@@ -1,6 +1,8 @@
-use vde_status::{Bluetooth, Peer, Question, Radio, Sort, Told};
+use std::rc::Rc;
+
+use vde_status::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told};
 use vde_toolkit::{
-    Element, End, Leaf, Menus, Plate, Post, Setting, Sign, Tone,
+    Button, Element, End, Leaf, Menus, Plate, Post, Setting, Sign, Tone, Typing,
     widgets::{Entry, Icon},
 };
 
@@ -15,6 +17,7 @@ pub enum Asked {
     Join(Box<Peer>),
     Leave(Box<Peer>),
     Forget(Box<Peer>),
+    Typed(String),
     Answer(bool),
 }
 
@@ -24,6 +27,7 @@ pub struct Teeth {
     state: Option<Bluetooth>,
     joining: Option<String>,
     question: Option<Question>,
+    typed: String,
     failed: Option<String>,
     is_open: bool,
 }
@@ -35,6 +39,18 @@ impl Teeth {
         self.radio = Some(Radio::watched(move |told| {
             post.send(M::from(Asked::Heard(told)))
         }));
+    }
+
+    pub fn watch_as_default<M: From<Asked> + Send + 'static>(&mut self, post: &Post<M>) {
+        let post = post.clone();
+
+        self.radio = Some(Radio::watched_as_default(move |told| {
+            post.send(M::from(Asked::Heard(told)))
+        }));
+    }
+
+    pub const fn is_open(&self) -> bool {
+        self.is_open
     }
 
     pub fn turned(&mut self, is_open: bool) {
@@ -49,30 +65,54 @@ impl Teeth {
     }
 
     pub fn take(&mut self, asked: Asked) {
-        let Some(radio) = &self.radio else {
-            return;
-        };
-
         match asked {
             Asked::Heard(Told::State(state)) => self.heard(state),
-            Asked::Heard(Told::Asked(question)) => self.question = Some(question),
-            Asked::Heard(Told::AskedNoMore) => self.question = None,
+
+            Asked::Heard(Told::Asked(question)) => {
+                self.typed.clear();
+                self.question = Some(question);
+            }
+
+            Asked::Heard(Told::AskedNoMore) => {
+                self.typed.clear();
+                self.question = None;
+            }
 
             Asked::Heard(Told::Failed(why)) => {
                 self.failed = Some(why);
                 self.joining = None;
+                self.typed.clear();
                 self.question = None;
             }
 
-            Asked::Turn(is_on) => radio.turn(is_on),
-            Asked::Leave(peer) => radio.leave(*peer),
-            Asked::Forget(peer) => radio.forget(*peer),
+            Asked::Typed(text) => self.typed = text,
             Asked::Answer(is_yes) => self.answer(is_yes),
+
+            Asked::Turn(is_on) => {
+                if let Some(radio) = &self.radio {
+                    radio.turn(is_on);
+                }
+            }
+
+            Asked::Leave(peer) => {
+                if let Some(radio) = &self.radio {
+                    radio.leave(*peer);
+                }
+            }
+
+            Asked::Forget(peer) => {
+                if let Some(radio) = &self.radio {
+                    radio.forget(*peer);
+                }
+            }
 
             Asked::Join(peer) => {
                 self.failed = None;
                 self.joining = Some(peer.name.clone());
-                radio.join(*peer);
+
+                if let Some(radio) = &self.radio {
+                    radio.join(*peer);
+                }
             }
         }
     }
@@ -96,7 +136,30 @@ impl Teeth {
 
         if has_joined {
             self.joining = None;
+
+            if self
+                .question
+                .as_ref()
+                .is_some_and(|question| !question.asking.wants_an_answer())
+            {
+                self.question = None;
+                self.typed.clear();
+            }
+        }
+
+        let type_there_paired = self.question.as_ref().is_some_and(|question| {
+            !question.asking.wants_an_answer()
+                && question.device.as_deref().is_some_and(|name| {
+                    self.state
+                        .iter()
+                        .flat_map(|state| &state.peers)
+                        .any(|peer| (peer.is_known || peer.is_joined) && peer.name == name)
+                })
+        });
+
+        if type_there_paired {
             self.question = None;
+            self.typed.clear();
         }
     }
 
@@ -109,8 +172,36 @@ impl Teeth {
     }
 
     fn answer(&mut self, is_yes: bool) {
-        if let Some(question) = self.question.take() {
-            question.answer(is_yes);
+        if !is_yes {
+            self.typed.clear();
+
+            if let Some(question) = self.question.take() {
+                question.answer(Answer::No);
+            }
+
+            return;
+        }
+
+        let Some(question) = &self.question else {
+            return;
+        };
+
+        if question.asking.wants_text() {
+            if !question.asking.accepts(&self.typed) {
+                return;
+            }
+
+            let typed = std::mem::take(&mut self.typed);
+
+            if let Some(question) = self.question.take() {
+                question.answer(Answer::Text(typed));
+            }
+        } else if question.asking.wants_an_answer() {
+            self.typed.clear();
+
+            if let Some(question) = self.question.take() {
+                question.answer(Answer::Yes);
+            }
         }
     }
 
@@ -258,28 +349,94 @@ impl Teeth {
     }
 
     fn asked<M: Clone + From<Asked> + 'static>(&self, question: &Question) -> Vec<Element<M>> {
-        let name = self.joining.as_deref().unwrap_or("The other device");
-        let text = match (&question.number, question.wants_an_answer) {
-            (Some(_), true) => format!("Does {name} show this number too?"),
-            (Some(_), false) => format!("Type this on {name}"),
-            (None, _) => format!("Let {name} join this computer?"),
-        };
-        let mut parts = vec![Element::prose(text, Tone::Plain)];
+        let name = question
+            .device
+            .as_deref()
+            .or(self.joining.as_deref())
+            .unwrap_or("The other device");
 
-        if let Some(number) = &question.number {
-            parts.push(Element::title(number));
+        match &question.asking {
+            Asking::Confirm(number) => vec![
+                Element::prose(format!("Does {name} show this number too?"), Tone::Plain),
+                Element::title(number),
+                yes_or_no(),
+            ],
+
+            Asking::TypeThere(code) => vec![
+                Element::prose(format!("Type this on {name}"), Tone::Plain),
+                Element::title(code),
+            ],
+
+            Asking::Pin => self.asked_text(
+                format!("Type a PIN for {name}"),
+                "pin",
+                "PIN",
+                question.asking.accepts(&self.typed),
+            ),
+
+            Asking::Passkey => self.asked_text(
+                format!("Type the number shown on {name}"),
+                "passkey",
+                "000000",
+                question.asking.accepts(&self.typed),
+            ),
+
+            Asking::Join => vec![
+                Element::prose(format!("Let {name} join this computer?"), Tone::Plain),
+                yes_or_no(),
+            ],
+
+            Asking::Service(service) => vec![
+                Element::prose(format!("Let {name} use {service}?"), Tone::Plain),
+                yes_or_no(),
+            ],
         }
-
-        if question.wants_an_answer {
-            parts.push(Element::row(vec![
-                Element::Spread,
-                Element::button("No", M::from(Asked::Answer(false))),
-                Element::main_button("Yes", M::from(Asked::Answer(true))),
-            ]));
-        }
-
-        parts
     }
+
+    fn asked_text<M: Clone + From<Asked> + 'static>(
+        &self,
+        prompt: String,
+        key: &str,
+        unless_typed: &str,
+        can_be_right: bool,
+    ) -> Vec<Element<M>> {
+        let send = M::from(Asked::Answer(true));
+        let button = Button {
+            text: "Pair".to_owned(),
+            icon: None,
+            is_main: true,
+            means: can_be_right.then(|| send.clone()),
+        };
+
+        vec![
+            Element::prose(prompt, Tone::Plain),
+            Element::Typing(Typing {
+                key: key.to_owned(),
+                text: self.typed.clone(),
+                unless_typed: unless_typed.to_owned(),
+                icon: Some(Icon::Lock),
+                takes_the_keys: true,
+                is_wide: true,
+                is_secret: false,
+                selects: None,
+                typed: Rc::new(|text| M::from(Asked::Typed(text))),
+                entered: can_be_right.then_some(send),
+            }),
+            Element::row(vec![
+                Element::Spread,
+                Element::button("Not now", M::from(Asked::Answer(false))),
+                Element::Button(button),
+            ]),
+        ]
+    }
+}
+
+fn yes_or_no<M: Clone + From<Asked> + 'static>() -> Element<M> {
+    Element::row(vec![
+        Element::Spread,
+        Element::button("No", M::from(Asked::Answer(false))),
+        Element::main_button("Yes", M::from(Asked::Answer(true))),
+    ])
 }
 
 const fn icon_of(sort: Sort) -> Icon {
@@ -296,7 +453,7 @@ fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
     let peer = peer.clone();
 
     peer.is_known.then(|| {
-        let menu: Menus<M> = std::rc::Rc::new(move || {
+        let menu: Menus<M> = Rc::new(move || {
             let entry = |icon, text: &str, asked| Entry {
                 means: M::from(asked),
                 icon,
@@ -321,4 +478,200 @@ fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
 
         menu
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_status::{Answer, Asking, Bluetooth, Question, Told};
+    use vde_toolkit::Element;
+
+    use super::{Asked, Teeth};
+
+    fn on_teeth() -> Teeth {
+        let mut teeth = Teeth::default();
+        let mut bluetooth = Bluetooth::default();
+
+        bluetooth.is_on = true;
+        teeth.take(Asked::Heard(Told::State(Some(bluetooth))));
+        teeth
+    }
+
+    fn collect_prose<M>(element: &Element<M>, out: &mut Vec<String>) {
+        match element {
+            Element::Prose(prose) => out.push(prose.text.clone()),
+            Element::Text(text) => out.push(text.text.clone()),
+
+            Element::Several(_, parts) => {
+                for part in parts {
+                    collect_prose(part, out);
+                }
+            }
+
+            Element::Around(_, inner) | Element::Middle(inner) | Element::AtMost(_, inner) => {
+                collect_prose(inner, out);
+            }
+
+            _ => {}
+        }
+    }
+
+    fn has_typing<M>(element: &Element<M>) -> bool {
+        match element {
+            Element::Typing(_) => true,
+            Element::Several(_, parts) => parts.iter().any(has_typing),
+
+            Element::Around(_, inner) | Element::Middle(inner) | Element::AtMost(_, inner) => {
+                has_typing(inner)
+            }
+
+            _ => false,
+        }
+    }
+
+    fn main_button_enabled<M>(element: &Element<M>) -> Option<bool> {
+        match element {
+            Element::Button(button) if button.is_main => Some(button.means.is_some()),
+            Element::Several(_, parts) => parts.iter().find_map(main_button_enabled),
+
+            Element::Around(_, inner) | Element::Middle(inner) | Element::AtMost(_, inner) => {
+                main_button_enabled(inner)
+            }
+
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn pin_and_passkey_views_check_what_is_typed_before_answering() {
+        let mut teeth = on_teeth();
+        let (question, heard) = Question::asked(Some("Speaker".to_owned()), Asking::Pin);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+
+        let view: Element<Asked> = teeth.view();
+        let mut texts = Vec::new();
+
+        collect_prose(&view, &mut texts);
+
+        assert!(texts.iter().any(|text| text == "Type a PIN for Speaker"));
+        assert!(has_typing(&view));
+        assert_eq!(main_button_enabled(&view), Some(false));
+
+        teeth.take(Asked::Answer(true));
+
+        assert!(heard.try_recv().is_err());
+
+        teeth.take(Asked::Typed("12345678901234567".to_owned()));
+
+        assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(false));
+
+        teeth.take(Asked::Typed("0482".to_owned()));
+
+        assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(true));
+
+        teeth.take(Asked::Answer(true));
+
+        assert_eq!(heard.try_recv(), Ok(Answer::Text("0482".to_owned())));
+        assert!(teeth.question.is_none());
+        assert!(teeth.typed.is_empty());
+
+        let (question, heard) = Question::asked(Some("Keyboard".to_owned()), Asking::Passkey);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+        teeth.take(Asked::Typed("1000000".to_owned()));
+
+        assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(false));
+
+        teeth.take(Asked::Typed("004215".to_owned()));
+
+        assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(true));
+
+        teeth.take(Asked::Answer(true));
+
+        assert_eq!(heard.try_recv(), Ok(Answer::Text("004215".to_owned())));
+    }
+
+    #[test]
+    fn service_and_confirm_and_type_there_name_the_device_and_closing_answers_no() {
+        let mut teeth = on_teeth();
+        let (question, heard) =
+            Question::asked(Some("Headphones".to_owned()), Asking::Service("sound"));
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+
+        let view: Element<Asked> = teeth.view();
+        let mut texts = Vec::new();
+
+        collect_prose(&view, &mut texts);
+
+        assert!(texts.iter().any(|text| text == "Let Headphones use sound?"));
+        assert!(!has_typing(&view));
+
+        teeth.turned(false);
+
+        assert_eq!(heard.try_recv(), Ok(Answer::No));
+        assert!(teeth.question.is_none());
+
+        let (question, _heard) = Question::asked(
+            Some("Phone".to_owned()),
+            Asking::TypeThere("012345".to_owned()),
+        );
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+
+        let view: Element<Asked> = teeth.view();
+        let mut texts = Vec::new();
+
+        collect_prose(&view, &mut texts);
+
+        assert!(texts.iter().any(|text| text == "Type this on Phone"));
+        assert_eq!(main_button_enabled(&view), None);
+
+        teeth.take(Asked::Heard(Told::AskedNoMore));
+
+        assert!(teeth.question.is_none());
+
+        let (question, heard) = Question::asked(
+            Some("Phone".to_owned()),
+            Asking::Confirm("123456".to_owned()),
+        );
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+
+        let view: Element<Asked> = teeth.view();
+        let mut texts = Vec::new();
+
+        collect_prose(&view, &mut texts);
+
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Does Phone show this number too?")
+        );
+        assert!(texts.iter().any(|text| text == "123456"));
+        assert_eq!(main_button_enabled(&view), Some(true));
+
+        teeth.take(Asked::Answer(true));
+
+        assert_eq!(heard.try_recv(), Ok(Answer::Yes));
+
+        let (question, heard) = Question::asked(None, Asking::Join);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+
+        let view: Element<Asked> = teeth.view();
+        let mut texts = Vec::new();
+
+        collect_prose(&view, &mut texts);
+
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "Let The other device join this computer?")
+        );
+
+        teeth.take(Asked::Answer(false));
+
+        assert_eq!(heard.try_recv(), Ok(Answer::No));
+    }
 }

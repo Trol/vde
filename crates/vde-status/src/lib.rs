@@ -20,7 +20,7 @@ mod uevent;
 pub use crate::{
     around::{Around, Lock, Nearby, NotJoined, Tunnel},
     battery::{Battery, Power},
-    bluetooth::{Bluetooth, Peer, Question, Radio, Sort, Told},
+    bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},
     brightness::Brightness,
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},

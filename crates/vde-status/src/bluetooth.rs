@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    fmt,
     future::poll_fn,
     sync::{
         Arc,
@@ -12,14 +13,14 @@ use std::{
 
 use parking_lot::Mutex;
 use zbus::{
-    Connection, MatchRule, OwnedObjectPath, Variant, block_on, connection::Builder, fdo, interface,
-    message::Type,
+    Connection, DBusError, MatchRule, OwnedObjectPath, Variant, block_on, connection::Builder,
+    interface, message::Type,
 };
 
 use crate::{
     patience::Patience,
     said::{Said, taken},
-    signals::heard,
+    signals::Ears,
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -31,6 +32,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const AGENT_AT: &str = "/vde/agent";
 
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Said>>;
+type Names = Arc<Mutex<HashMap<OwnedObjectPath, String>>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
@@ -60,11 +62,28 @@ pub struct Bluetooth {
     adapter: OwnedObjectPath,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asking {
+    Confirm(String),
+    TypeThere(String),
+    Pin,
+    Passkey,
+    Join,
+    Service(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    Text(String),
+    No,
+}
+
 #[derive(Clone, Debug)]
 pub struct Question {
-    pub number: Option<String>,
-    pub wants_an_answer: bool,
-    answer: Answer,
+    pub device: Option<String>,
+    pub asking: Asking,
+    holder: Arc<Holder>,
 }
 
 #[derive(Clone, Debug)]
@@ -88,102 +107,365 @@ enum Ask {
     Leave(Peer),
     Forget(Peer),
     Changed,
+    OwnerChanged,
     Lost,
 }
 
-#[derive(Clone, Debug, Default)]
-struct Answer(Arc<Mutex<(Option<bool>, Option<Waker>)>>);
-
-struct Agent<T> {
-    told: Arc<T>,
+#[derive(Clone, Debug)]
+enum Outcome {
+    Answered(Answer),
+    Canceled,
+    Rejected,
 }
 
-impl Question {
-    pub fn answer(&self, is_yes: bool) {
-        let (answer, waker) = &mut *self.answer.0.lock();
+#[derive(Default)]
+struct Waiting {
+    outcome: Option<Outcome>,
+    waker: Option<Waker>,
+    heard: Option<Sender<Answer>>,
+}
 
-        *answer = Some(is_yes);
+struct Holder(Arc<Mutex<Waiting>>);
 
-        if let Some(waker) = waker.take() {
-            waker.wake();
+struct ActiveGuard<'a> {
+    open: &'a Mutex<Option<Arc<Mutex<Waiting>>>>,
+    waiting: Arc<Mutex<Waiting>>,
+}
+
+#[derive(Debug, DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum Refused {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    Rejected(String),
+    Canceled(String),
+}
+
+struct Agent<T: Fn(Told) -> bool> {
+    told: Arc<T>,
+    names: Names,
+    open: Mutex<Option<Arc<Mutex<Waiting>>>>,
+}
+
+impl fmt::Debug for Holder {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Holder")
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        resolve(&self.0, Outcome::Rejected);
+    }
+}
+
+impl Drop for ActiveGuard<'_> {
+    fn drop(&mut self) {
+        let mut open = self.open.lock();
+
+        if open
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.waiting))
+        {
+            *open = None;
         }
     }
 }
 
-impl Answer {
-    async fn given(&self) -> bool {
-        poll_fn(|context| {
-            let (answer, waker) = &mut *self.0.lock();
-
-            match *answer {
-                Some(is_yes) => Poll::Ready(is_yes),
-
-                None => {
-                    *waker = Some(context.waker().clone());
-                    Poll::Pending
-                }
-            }
-        })
-        .await
+impl<T: Fn(Told) -> bool> Drop for Agent<T> {
+    fn drop(&mut self) {
+        if let Some(waiting) = self.open.lock().take() {
+            resolve(&waiting, Outcome::Canceled);
+            (self.told)(Told::AskedNoMore);
+        }
     }
+}
+
+impl Asking {
+    pub const fn wants_an_answer(&self) -> bool {
+        !matches!(self, Self::TypeThere(_))
+    }
+
+    pub const fn wants_text(&self) -> bool {
+        matches!(self, Self::Pin | Self::Passkey)
+    }
+
+    pub fn accepts(&self, text: &str) -> bool {
+        match self {
+            Self::Pin => (1..=16).contains(&text.chars().count()),
+            Self::Passkey => passkey_of(text).is_some(),
+            _ => false,
+        }
+    }
+}
+
+impl Question {
+    pub fn asked(device: Option<String>, asking: Asking) -> (Self, Receiver<Answer>) {
+        let (says, heard) = channel();
+        let waiting = Arc::new(Mutex::new(Waiting {
+            outcome: None,
+            waker: None,
+            heard: Some(says),
+        }));
+
+        (
+            Self {
+                device,
+                asking,
+                holder: Arc::new(Holder(waiting)),
+            },
+            heard,
+        )
+    }
+
+    pub fn answer(&self, answer: Answer) {
+        resolve(&self.holder.0, Outcome::Answered(answer));
+    }
+}
+
+fn resolve(waiting: &Mutex<Waiting>, outcome: Outcome) {
+    let (waker, heard, answer) = {
+        let mut waiting = waiting.lock();
+
+        if waiting.outcome.is_some() {
+            return;
+        }
+
+        let answer = match &outcome {
+            Outcome::Answered(answer) => answer.clone(),
+            Outcome::Canceled | Outcome::Rejected => Answer::No,
+        };
+
+        waiting.outcome = Some(outcome);
+        (waiting.waker.take(), waiting.heard.take(), answer)
+    };
+
+    if let Some(heard) = heard {
+        let _ = heard.send(answer);
+    }
+
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+}
+
+async fn awaited(waiting: &Arc<Mutex<Waiting>>) -> Outcome {
+    poll_fn(|context| {
+        let mut waiting = waiting.lock();
+
+        match &waiting.outcome {
+            Some(outcome) => Poll::Ready(outcome.clone()),
+
+            None => {
+                waiting.waker = Some(context.waker().clone());
+                Poll::Pending
+            }
+        }
+    })
+    .await
 }
 
 #[interface(name = "org.bluez.Agent1")]
 impl<T: Fn(Told) -> bool + Send + Sync + 'static> Agent<T> {
-    fn release(&self) {}
-
-    fn request_pin_code(&self, _device: OwnedObjectPath) -> String {
-        const USUAL: &str = "0000";
-
-        self.show(USUAL.to_owned());
-        USUAL.to_owned()
+    fn release(&self) {
+        self.end_open();
     }
 
-    fn display_pin_code(&self, _device: OwnedObjectPath, code: String) {
-        self.show(code);
+    async fn request_pin_code(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+    ) -> Result<String, Refused> {
+        match self.ask(connection, device, Asking::Pin).await? {
+            Answer::Text(pin) if Asking::Pin.accepts(&pin) => Ok(pin),
+            _ => Err(Refused::Rejected("not a valid PIN".to_owned())),
+        }
     }
 
-    fn display_passkey(&self, _device: OwnedObjectPath, number: u32, _typed: u16) {
-        self.show(format!("{number:06}"));
+    async fn display_pin_code(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+        code: String,
+    ) {
+        self.show(connection, device, code).await;
     }
 
-    async fn request_confirmation(&self, _device: OwnedObjectPath, number: u32) -> fdo::Result<()> {
-        self.ask(Some(format!("{number:06}"))).await
+    async fn request_passkey(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+    ) -> Result<u32, Refused> {
+        match self.ask(connection, device, Asking::Passkey).await? {
+            Answer::Text(text) => {
+                passkey_of(&text).ok_or_else(|| Refused::Rejected("not a valid passkey".to_owned()))
+            }
+
+            _ => Err(Refused::Rejected("not a valid passkey".to_owned())),
+        }
     }
 
-    async fn request_authorization(&self, _device: OwnedObjectPath) -> fdo::Result<()> {
-        self.ask(None).await
+    async fn display_passkey(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+        number: u32,
+        _typed: u16,
+    ) {
+        self.show(connection, device, format!("{number:06}")).await;
     }
 
-    fn authorize_service(&self, _device: OwnedObjectPath, _service: String) {}
+    async fn request_confirmation(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+        number: u32,
+    ) -> Result<(), Refused> {
+        self.agreed(connection, device, Asking::Confirm(format!("{number:06}")))
+            .await
+    }
+
+    async fn request_authorization(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+    ) -> Result<(), Refused> {
+        self.agreed(connection, device, Asking::Join).await
+    }
+
+    async fn authorize_service(
+        &self,
+        #[zbus(connection)] connection: &Connection,
+        device: OwnedObjectPath,
+        service: String,
+    ) -> Result<(), Refused> {
+        self.agreed(connection, device, Asking::Service(service_name(&service)))
+            .await
+    }
 
     fn cancel(&self) {
-        (self.told)(Told::AskedNoMore);
+        self.end_open();
     }
 }
 
 impl<T: Fn(Told) -> bool> Agent<T> {
-    fn show(&self, number: String) {
+    fn new(told: Arc<T>, names: Names) -> Self {
+        Self {
+            told,
+            names,
+            open: Mutex::default(),
+        }
+    }
+
+    fn end_open(&self) {
+        if let Some(waiting) = self.open.lock().take() {
+            resolve(&waiting, Outcome::Canceled);
+        }
+
+        (self.told)(Told::AskedNoMore);
+    }
+
+    async fn name_of(&self, connection: &Connection, device: &OwnedObjectPath) -> Option<String> {
+        if let Some(name) = self.names.lock().get(device).cloned() {
+            return Some(name);
+        }
+
+        let said: Said = connection
+            .call_method(Some(BLUEZ), device, Some(PROPERTIES), "GetAll", &(DEVICE,))
+            .await
+            .ok()?
+            .body()
+            .deserialize()
+            .ok()?;
+
+        device_name(&said)
+    }
+
+    async fn show(&self, connection: &Connection, device: OwnedObjectPath, number: String) {
+        if self.open.lock().is_some() {
+            return;
+        }
+
+        let name = self.name_of(connection, &device).await;
+
+        if self.open.lock().is_some() {
+            return;
+        }
+
+        let waiting = Arc::new(Mutex::new(Waiting::default()));
+
         (self.told)(Told::Asked(Question {
-            number: Some(number),
-            wants_an_answer: false,
-            answer: Answer::default(),
+            device: name,
+            asking: Asking::TypeThere(number),
+            holder: Arc::new(Holder(waiting)),
         }));
     }
 
-    async fn ask(&self, number: Option<String>) -> fdo::Result<()> {
-        let answer = Answer::default();
+    async fn agreed(
+        &self,
+        connection: &Connection,
+        device: OwnedObjectPath,
+        asking: Asking,
+    ) -> Result<(), Refused> {
+        match self.ask(connection, device, asking).await? {
+            Answer::Yes => Ok(()),
+            Answer::Text(_) | Answer::No => Err(Refused::Rejected("not wanted".to_owned())),
+        }
+    }
 
-        (self.told)(Told::Asked(Question {
-            number,
-            wants_an_answer: true,
-            answer: answer.clone(),
-        }));
+    async fn ask(
+        &self,
+        connection: &Connection,
+        device: OwnedObjectPath,
+        asking: Asking,
+    ) -> Result<Answer, Refused> {
+        let waiting = Arc::new(Mutex::new(Waiting::default()));
 
-        if answer.given().await {
-            Ok(())
-        } else {
-            Err(fdo::Error::AccessDenied("not wanted".to_owned()))
+        {
+            let mut open = self.open.lock();
+
+            if open.is_some() {
+                return Err(Refused::Rejected(
+                    "another question is already open".to_owned(),
+                ));
+            }
+
+            *open = Some(Arc::clone(&waiting));
+        }
+
+        let _guard = ActiveGuard {
+            open: &self.open,
+            waiting: Arc::clone(&waiting),
+        };
+        let name = self.name_of(connection, &device).await;
+
+        if waiting.lock().outcome.is_some() {
+            return match awaited(&waiting).await {
+                Outcome::Canceled => Err(Refused::Canceled("called off".to_owned())),
+
+                Outcome::Rejected | Outcome::Answered(_) => {
+                    Err(Refused::Rejected("not wanted".to_owned()))
+                }
+            };
+        }
+
+        let question = Question {
+            device: name,
+            asking,
+            holder: Arc::new(Holder(Arc::clone(&waiting))),
+        };
+
+        if !(self.told)(Told::Asked(question)) {
+            resolve(&waiting, Outcome::Rejected);
+        }
+
+        match awaited(&waiting).await {
+            Outcome::Answered(Answer::No) | Outcome::Rejected => {
+                Err(Refused::Rejected("not wanted".to_owned()))
+            }
+
+            Outcome::Canceled => Err(Refused::Canceled("called off".to_owned())),
+            Outcome::Answered(answer) => Ok(answer),
         }
     }
 }
@@ -202,10 +484,18 @@ impl Sort {
 
 impl Radio {
     pub fn watched(told: impl Fn(Told) -> bool + Send + Sync + 'static) -> Self {
+        Self::started(told, false)
+    }
+
+    pub fn watched_as_default(told: impl Fn(Told) -> bool + Send + Sync + 'static) -> Self {
+        Self::started(told, true)
+    }
+
+    fn started(told: impl Fn(Told) -> bool + Send + Sync + 'static, is_default: bool) -> Self {
         let (asks, asked) = channel();
         let radio = Self { asks: asks.clone() };
 
-        thread::spawn(move || keep_up(&asks, &asked, &Arc::new(told)));
+        thread::spawn(move || keep_up(&asks, &asked, &Arc::new(told), is_default));
         radio
     }
 
@@ -231,7 +521,7 @@ impl Radio {
 }
 
 impl Bluetooth {
-    async fn read(connection: &Connection) -> zbus::Result<Option<Self>> {
+    async fn read(connection: &Connection, names: &Names) -> zbus::Result<Option<Self>> {
         let objects: Objects = connection
             .call_method(
                 Some(BLUEZ),
@@ -243,6 +533,11 @@ impl Bluetooth {
             .await?
             .body()
             .deserialize()?;
+
+        *names.lock() = objects
+            .iter()
+            .filter_map(|(path, said)| Some((path.clone(), device_name(said.get(DEVICE)?)?)))
+            .collect();
 
         Ok(Self::of(&objects))
     }
@@ -297,13 +592,13 @@ fn keep_up<T: Fn(Told) -> bool + Send + Sync + 'static>(
     asks: &Sender<Ask>,
     asked: &Receiver<Ask>,
     told: &Arc<T>,
+    is_default: bool,
 ) {
     let mut patience = Patience::default();
 
     loop {
-        let agent = Agent {
-            told: Arc::clone(told),
-        };
+        let names = Names::default();
+        let agent = Agent::new(Arc::clone(told), Arc::clone(&names));
         let reached = block_on(Builder::system().serve_at(AGENT_AT, agent).build());
 
         if let Ok(connection) = reached {
@@ -314,7 +609,7 @@ fn keep_up<T: Fn(Told) -> bool + Send + Sync + 'static>(
                 let _ = asks.send(Ask::Lost);
             });
 
-            if !follow(&connection, asked, told, &mut patience) {
+            if !follow(&connection, asked, told, &names, is_default, &mut patience) {
                 return;
             }
         }
@@ -331,14 +626,20 @@ fn follow<T: Fn(Told) -> bool + Send + Sync + 'static>(
     connection: &Connection,
     asked: &Receiver<Ask>,
     told: &Arc<T>,
+    names: &Names,
+    is_default: bool,
     patience: &mut Patience,
 ) -> bool {
     const AT_REST: Duration = Duration::from_millis(200);
 
     let mut known = None;
+    let mut is_registered = false;
 
     loop {
-        let state = block_on(Bluetooth::read(connection)).ok().flatten();
+        let (is_reached, state) = match block_on(Bluetooth::read(connection, names)) {
+            Ok(state) => (true, state),
+            Err(_) => (false, None),
+        };
 
         if state.is_some() {
             *patience = Patience::default();
@@ -349,6 +650,12 @@ fn follow<T: Fn(Told) -> bool + Send + Sync + 'static>(
         }
 
         known = Some(state.clone());
+
+        if !is_reached {
+            is_registered = false;
+        } else if !is_registered && block_on(register(connection, is_default)).is_ok() {
+            is_registered = true;
+        }
 
         let Ok(first) = asked.recv() else {
             return false;
@@ -361,6 +668,7 @@ fn follow<T: Fn(Told) -> bool + Send + Sync + 'static>(
         for ask in std::iter::once(first).chain(asked.try_iter()) {
             match (ask, &state) {
                 (Ask::Lost, _) => return true,
+                (Ask::OwnerChanged, _) => is_registered = false,
                 (Ask::Changed, _) | (_, None) => {}
 
                 (ask, Some(state)) => {
@@ -376,6 +684,35 @@ fn follow<T: Fn(Told) -> bool + Send + Sync + 'static>(
             }
         }
     }
+}
+
+async fn register(connection: &Connection, is_default: bool) -> zbus::Result<()> {
+    let agent = OwnedObjectPath::try_from(AGENT_AT)?;
+
+    connection
+        .call_method(
+            Some(BLUEZ),
+            "/org/bluez",
+            Some(AGENTS),
+            "RegisterAgent",
+            &(&agent, "KeyboardDisplay"),
+        )
+        .await
+        .or_else(already)?;
+
+    if is_default {
+        connection
+            .call_method(
+                Some(BLUEZ),
+                "/org/bluez",
+                Some(AGENTS),
+                "RequestDefaultAgent",
+                &(&agent,),
+            )
+            .await?;
+    }
+
+    Ok(())
 }
 
 impl Ask {
@@ -397,18 +734,6 @@ impl Ask {
             }
 
             Self::Look(true) => {
-                let agent = OwnedObjectPath::try_from(AGENT_AT)?;
-
-                connection
-                    .call_method(
-                        Some(BLUEZ),
-                        "/org/bluez",
-                        Some(AGENTS),
-                        "RegisterAgent",
-                        &(agent, "KeyboardDisplay"),
-                    )
-                    .await
-                    .or_else(already)?;
                 on_the_adapter("StartDiscovery").await.or_else(already)?;
             }
 
@@ -441,11 +766,60 @@ impl Ask {
                     .await?;
             }
 
-            Self::Changed | Self::Lost => {}
+            Self::Changed | Self::OwnerChanged | Self::Lost => {}
         }
 
         Ok(())
     }
+}
+
+fn device_name(about: &Said) -> Option<String> {
+    taken::<String>(about, "Name")
+        .filter(|name| !name.is_empty())
+        .or_else(|| taken::<String>(about, "Alias").filter(|alias| !alias.is_empty()))
+}
+
+fn passkey_of(text: &str) -> Option<u32> {
+    const HIGHEST: u32 = 999_999;
+
+    if text.is_empty() || text.len() > 6 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+
+    text.parse::<u32>().ok().filter(|number| *number <= HIGHEST)
+}
+
+fn service_name(uuid: &str) -> &'static str {
+    let Some(short) = bluetooth_uuid(uuid) else {
+        return "something this computer does not know";
+    };
+
+    match short {
+        0x1108 | 0x110a..=0x110f | 0x1112 | 0x1131 | 0x184e..=0x1850 | 0x1853 | 0x1855 => "sound",
+        0x1124 | 0x1812 => "input",
+        0x1105 | 0x1106 => "files",
+        0x111e | 0x111f | 0x112e..=0x1130 | 0x1132..=0x1134 => "calls",
+        0x1103 | 0x1115..=0x1117 => "network",
+        _ => "something this computer does not know",
+    }
+}
+
+fn bluetooth_uuid(uuid: &str) -> Option<u16> {
+    const BASE_TAIL: &str = "-0000-1000-8000-00805f9b34fb";
+
+    let uuid = uuid.trim();
+
+    if uuid.len() == 4 {
+        return u16::from_str_radix(uuid, 16).ok();
+    }
+
+    let (head, tail) = uuid.split_at_checked(8)?;
+
+    if !tail.eq_ignore_ascii_case(BASE_TAIL) || !head.starts_with("0000") {
+        return None;
+    }
+
+    u16::from_str_radix(&head[4..], 16).ok()
 }
 
 fn already(error: zbus::Error) -> zbus::Result<zbus::Message> {
@@ -508,20 +882,61 @@ async fn listen(asks: &Sender<Ask>) -> zbus::Result<()> {
         .msg_type(Type::Signal)
         .sender(BLUEZ)
         .build()?;
+    let owned = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(0, BLUEZ)
+        .build()?;
 
-    heard(&connection, BLUEZ, changed, || {
-        asks.send(Ask::Changed).is_ok()
+    let ears = Ears::open(&connection, [changed, owned]).await?;
+
+    if asks.send(Ask::Changed).is_err() {
+        return Ok(());
+    }
+
+    ears.hear(|message| {
+        let is_owner = message
+            .header()
+            .member()
+            .is_some_and(|member| member.as_str() == "NameOwnerChanged");
+        let ask = if is_owner {
+            Ask::OwnerChanged
+        } else {
+            Ask::Changed
+        };
+
+        asks.send(ask).is_ok()
     })
-    .await
+    .await;
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, sync::mpsc::channel, thread};
+    use std::{
+        collections::HashMap,
+        os::unix::net::UnixStream,
+        sync::{Arc, mpsc::channel},
+        thread,
+        time::Duration,
+    };
 
-    use zbus::{OwnedObjectPath, OwnedVariant, Variant, block_on};
+    use parking_lot::Mutex;
+    use zbus::{
+        Connection, Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
+        interface,
+    };
 
-    use super::{ADAPTER, Agent, BATTERY, Bluetooth, DEVICE, Objects, Said, Sort, Told};
+    use super::{
+        ADAPTER, AGENT_AT, Agent, Answer, Ask, Asking, BATTERY, BLUEZ, Bluetooth, DEVICE, Names,
+        Objects, Patience, Said, Sort, Told, follow, service_name,
+    };
+
+    const PHONE: &str = "/org/bluez/hci0/dev_1";
+    const OTHER_DEVICE: &str = "/org/bluez/hci0/dev_2";
+    const AGENT: &str = "org.bluez.Agent1";
 
     fn path(path: &str) -> OwnedObjectPath {
         OwnedObjectPath::try_from(path).unwrap()
@@ -545,6 +960,69 @@ mod tests {
             ("Paired", is_known.into()),
             ("Connected", is_joined.into()),
         ])
+    }
+
+    fn error_name(result: Result<zbus::Message, zbus::Error>) -> String {
+        match result.unwrap_err() {
+            zbus::Error::MethodError(name, ..) => name.as_str().to_owned(),
+            other => panic!("expected D-Bus MethodError, got {other:?}"),
+        }
+    }
+
+    fn agent_bus(
+        names: Names,
+        told: impl Fn(Told) -> bool + Send + Sync + 'static,
+    ) -> (Connection, Connection) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let agent = Agent::new(Arc::new(told), names);
+
+        let server = thread::spawn(move || {
+            let served = Builder::unix_stream(theirs)
+                .server(Guid::generate())
+                .p2p()
+                .serve_at(AGENT_AT, agent);
+
+            block_on(served.build()).unwrap()
+        });
+        let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
+
+        (client, server.join().unwrap())
+    }
+
+    fn named_devices() -> Names {
+        Arc::new(Mutex::new(HashMap::from([(
+            path(PHONE),
+            "Pixel".to_owned(),
+        )])))
+    }
+
+    struct PretendBluez;
+
+    #[interface(name = "org.freedesktop.DBus.ObjectManager")]
+    impl PretendBluez {
+        fn get_managed_objects(&self) -> Objects {
+            HashMap::from([(
+                path("/org/bluez/hci0"),
+                HashMap::from([(ADAPTER.to_owned(), said(&[("Powered", true.into())]))]),
+            )])
+        }
+    }
+
+    struct PretendManager {
+        calls: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[interface(name = "org.bluez.AgentManager1")]
+    impl PretendManager {
+        fn register_agent(&self, agent: OwnedObjectPath, capability: String) {
+            self.calls
+                .lock()
+                .push(format!("register:{agent}:{capability}"));
+        }
+
+        fn request_default_agent(&self, agent: OwnedObjectPath) {
+            self.calls.lock().push(format!("default:{agent}"));
+        }
     }
 
     #[test]
@@ -601,23 +1079,431 @@ mod tests {
     }
 
     #[test]
-    fn a_number_is_agreed_on_only_once_the_person_says_so() {
-        for is_yes in [true, false] {
+    fn a_pin_is_asked_for_given_and_refused() {
+        let (says, heard) = channel();
+        let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+
+        let asking_pin = client.clone();
+        let given = thread::spawn(move || {
+            block_on(asking_pin.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestPinCode",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        assert_eq!(question.device.as_deref(), Some("Pixel"));
+        assert_eq!(question.asking, Asking::Pin);
+        assert!(!given.is_finished());
+
+        question.answer(Answer::Text("4829".to_owned()));
+
+        let pin: String = given.join().unwrap().unwrap().body().deserialize().unwrap();
+
+        assert_eq!(pin, "4829");
+
+        let refusing = client.clone();
+        let refused = thread::spawn(move || {
+            block_on(refusing.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestPinCode",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        question.answer(Answer::No);
+
+        assert_eq!(
+            error_name(refused.join().unwrap()),
+            "org.bluez.Error.Rejected"
+        );
+
+        let too_long = client.clone();
+        let rejected = thread::spawn(move || {
+            block_on(too_long.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestPinCode",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        question.answer(Answer::Text("12345678901234567".to_owned()));
+
+        assert_eq!(
+            error_name(rejected.join().unwrap()),
+            "org.bluez.Error.Rejected"
+        );
+    }
+
+    #[test]
+    fn a_passkey_is_asked_for_and_parsed_as_a_number() {
+        let (says, heard) = channel();
+        let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+
+        let asking = client.clone();
+        let given = thread::spawn(move || {
+            block_on(asking.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestPasskey",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        assert_eq!(question.device.as_deref(), Some("Pixel"));
+        assert_eq!(question.asking, Asking::Passkey);
+
+        question.answer(Answer::Text("004215".to_owned()));
+
+        let passkey: u32 = given.join().unwrap().unwrap().body().deserialize().unwrap();
+
+        assert_eq!(passkey, 4215);
+
+        let too_large = client.clone();
+        let refused = thread::spawn(move || {
+            block_on(too_large.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestPasskey",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        question.answer(Answer::Text("1000000".to_owned()));
+
+        assert_eq!(
+            error_name(refused.join().unwrap()),
+            "org.bluez.Error.Rejected"
+        );
+    }
+
+    #[test]
+    fn a_question_called_off_by_the_other_side_ends_while_waiting() {
+        for method in ["Cancel", "Release"] {
             let (says, heard) = channel();
-            let agent = Agent {
-                told: std::sync::Arc::new(move |told| says.send(told).is_ok()),
-            };
-            let asked = thread::spawn(move || block_on(agent.ask(Some("012345".to_owned()))));
-            let Told::Asked(question) = heard.recv().unwrap() else {
+            let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+            let asking = client.clone();
+            let waiting = thread::spawn(move || {
+                block_on(asking.call_method(
+                    Some(BLUEZ),
+                    AGENT_AT,
+                    Some(AGENT),
+                    "RequestConfirmation",
+                    &(path(PHONE), 12_345_u32),
+                ))
+            });
+
+            let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
                 panic!("nobody was asked");
             };
 
-            assert_eq!(question.number.as_deref(), Some("012345"));
-            assert!(question.wants_an_answer && !asked.is_finished());
+            assert_eq!(question.asking, Asking::Confirm("012345".to_owned()));
+            assert!(!waiting.is_finished());
 
-            question.answer(is_yes);
+            block_on(client.call_method(Some(BLUEZ), AGENT_AT, Some(AGENT), method, &())).unwrap();
 
-            assert_eq!(asked.join().unwrap().is_ok(), is_yes);
+            assert_eq!(
+                error_name(waiting.join().unwrap()),
+                "org.bluez.Error.Canceled"
+            );
+            assert!(matches!(
+                heard.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Told::AskedNoMore
+            ));
+        }
+    }
+
+    #[test]
+    fn a_question_whose_view_is_gone_never_waits_for_good() {
+        let (says, heard) = channel();
+        let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+        let asking = client.clone();
+        let waiting = thread::spawn(move || {
+            block_on(asking.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestAuthorization",
+                &(path(PHONE),),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        assert_eq!(question.asking, Asking::Join);
+
+        drop(question);
+
+        assert_eq!(
+            error_name(waiting.join().unwrap()),
+            "org.bluez.Error.Rejected"
+        );
+
+        drop(heard);
+
+        let unanswered = block_on(client.call_method(
+            Some(BLUEZ),
+            AGENT_AT,
+            Some(AGENT),
+            "RequestPinCode",
+            &(path(PHONE),),
+        ));
+
+        assert_eq!(error_name(unanswered), "org.bluez.Error.Rejected");
+    }
+
+    #[test]
+    fn a_second_question_is_refused_while_the_first_is_open() {
+        let (says, heard) = channel();
+        let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+        let first_client = client.clone();
+        let first = thread::spawn(move || {
+            block_on(first_client.call_method(
+                Some(BLUEZ),
+                AGENT_AT,
+                Some(AGENT),
+                "RequestConfirmation",
+                &(path(PHONE), 654_321_u32),
+            ))
+        });
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        let second = block_on(client.call_method(
+            Some(BLUEZ),
+            AGENT_AT,
+            Some(AGENT),
+            "RequestAuthorization",
+            &(path(OTHER_DEVICE),),
+        ));
+
+        assert_eq!(error_name(second), "org.bluez.Error.Rejected");
+        assert!(heard.try_recv().is_err());
+
+        question.answer(Answer::Yes);
+        first.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_service_request_names_the_device_and_service_in_plain_words() {
+        let (says, heard) = channel();
+        let (client, _server) = agent_bus(named_devices(), move |told| says.send(told).is_ok());
+
+        for (uuid, expected, answer) in [
+            ("0000110b-0000-1000-8000-00805f9b34fb", "sound", Answer::Yes),
+            (
+                "12345678-1234-1234-1234-123456789abc",
+                "something this computer does not know",
+                Answer::No,
+            ),
+        ] {
+            let asking = client.clone();
+            let call = thread::spawn(move || {
+                block_on(asking.call_method(
+                    Some(BLUEZ),
+                    AGENT_AT,
+                    Some(AGENT),
+                    "AuthorizeService",
+                    &(path(PHONE), uuid),
+                ))
+            });
+
+            let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+                panic!("nobody was asked");
+            };
+
+            assert_eq!(question.device.as_deref(), Some("Pixel"));
+            assert_eq!(question.asking, Asking::Service(expected));
+
+            let is_yes = answer == Answer::Yes;
+
+            question.answer(answer);
+
+            let result = call.join().unwrap();
+
+            if is_yes {
+                result.unwrap();
+            } else {
+                assert_eq!(error_name(result), "org.bluez.Error.Rejected");
+            }
+        }
+
+        assert_eq!(
+            service_name("00001124-0000-1000-8000-00805f9b34fb"),
+            "input"
+        );
+        assert_eq!(
+            service_name("00001105-0000-1000-8000-00805f9b34fb"),
+            "files"
+        );
+        assert_eq!(
+            service_name("0000111e-0000-1000-8000-00805f9b34fb"),
+            "calls"
+        );
+        assert_eq!(
+            service_name("00001116-0000-1000-8000-00805f9b34fb"),
+            "network"
+        );
+    }
+
+    struct PretendDevice(&'static str);
+
+    #[interface(name = "org.bluez.Device1")]
+    impl PretendDevice {
+        #[zbus(property)]
+        fn name(&self) -> String {
+            self.0.to_owned()
+        }
+    }
+
+    #[test]
+    fn an_unknown_device_is_named_from_bluez_when_it_asks() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (says, heard) = channel();
+        let agent = Agent::new(
+            Arc::new(move |told| says.send(told).is_ok()),
+            Names::default(),
+        );
+
+        let server = thread::spawn(move || {
+            let served = Builder::unix_stream(theirs)
+                .server(Guid::generate())
+                .p2p()
+                .serve_at(AGENT_AT, agent);
+
+            block_on(served.build()).unwrap()
+        });
+        let client = block_on(
+            Builder::unix_stream(ours)
+                .p2p()
+                .serve_at(OTHER_DEVICE, PretendDevice("Keyboard"))
+                .build(),
+        )
+        .unwrap();
+        let _server = server.join().unwrap();
+
+        block_on(client.call_method(
+            Some(BLUEZ),
+            AGENT_AT,
+            Some(AGENT),
+            "DisplayPasskey",
+            &(path(OTHER_DEVICE), 42_u32, 0_u16),
+        ))
+        .unwrap();
+
+        let Told::Asked(question) = heard.recv_timeout(Duration::from_secs(2)).unwrap() else {
+            panic!("nobody was asked");
+        };
+
+        assert_eq!(question.device.as_deref(), Some("Keyboard"));
+        assert_eq!(question.asking, Asking::TypeThere("000042".to_owned()));
+    }
+
+    #[test]
+    fn the_agent_is_registered_without_a_search_and_again_when_bluez_restarts() {
+        for is_default in [true, false] {
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let calls_served = Arc::clone(&calls);
+
+            let server = thread::spawn(move || {
+                let served = Builder::unix_stream(theirs)
+                    .server(Guid::generate())
+                    .p2p()
+                    .serve_at("/", PretendBluez)
+                    .serve_at(
+                        "/org/bluez",
+                        PretendManager {
+                            calls: calls_served,
+                        },
+                    );
+
+                block_on(served.build()).unwrap()
+            });
+            let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
+            let _server = server.join().unwrap();
+            let (asks, asked) = channel();
+            let (says, heard) = channel();
+            let told = Arc::new(move |told| says.send(told).is_ok());
+            let names = Names::default();
+
+            let runner = thread::spawn(move || {
+                let mut patience = Patience::default();
+
+                follow(&client, &asked, &told, &names, is_default, &mut patience)
+            });
+
+            let _ = heard.recv_timeout(Duration::from_secs(2)).unwrap();
+
+            for _ in 0..40 {
+                let expected = if is_default { 2 } else { 1 };
+
+                if calls.lock().len() >= expected {
+                    break;
+                }
+
+                thread::sleep(Duration::from_millis(10));
+            }
+
+            let once = if is_default {
+                vec![
+                    format!("register:{AGENT_AT}:KeyboardDisplay"),
+                    format!("default:{AGENT_AT}"),
+                ]
+            } else {
+                vec![format!("register:{AGENT_AT}:KeyboardDisplay")]
+            };
+
+            assert_eq!(*calls.lock(), once);
+
+            calls.lock().clear();
+            asks.send(Ask::OwnerChanged).unwrap();
+
+            for _ in 0..40 {
+                if calls.lock().len() >= once.len() {
+                    break;
+                }
+
+                thread::sleep(Duration::from_millis(10));
+            }
+
+            assert_eq!(*calls.lock(), once);
+
+            drop(asks);
+
+            let _ = runner.join().unwrap();
         }
     }
 }

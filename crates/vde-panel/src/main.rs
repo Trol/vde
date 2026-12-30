@@ -24,7 +24,9 @@ use vde_connections::{
 use vde_core::Edge;
 use vde_dates::Dates;
 use vde_programs::{Dress, Entry as Program};
-use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound};
+use vde_status::{
+    Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Told,
+};
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
@@ -74,6 +76,7 @@ struct Panel {
     start: Start,
     air: Air,
     teeth: Teeth,
+    open_leaf: Option<&'static str>,
     basket: Basket,
     shelf: Shelf,
     players: Option<Players>,
@@ -227,7 +230,6 @@ impl App for Panel {
         self.look_for_faces();
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
-        self.teeth.watch(&desk.post());
         self.basket.watch(&desk.post());
 
         let of_players = desk.post();
@@ -238,7 +240,10 @@ impl App for Panel {
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         if self.seat.as_ref().is_some_and(Seat::is_the_first) {
+            self.teeth.watch_as_default(&desk.post());
             beginning::begin_once();
+        } else {
+            self.teeth.watch(&desk.post());
         }
 
         if let Some(screen) = self.missing.take() {
@@ -298,6 +303,12 @@ impl App for Panel {
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
+        if is_open {
+            self.open_leaf = Some(name);
+        } else if self.open_leaf == Some(name) {
+            self.open_leaf = None;
+        }
+
         match name {
             network::NAME if is_open => self.air.begin(&desk.post()),
             network::NAME => self.air.end(),
@@ -449,7 +460,20 @@ impl App for Panel {
                 self.look_for_faces();
             }
 
-            Message::Bluetooth(asked) => self.teeth.take(asked),
+            Message::Bluetooth(asked) => {
+                let is_asked = matches!(asked, bluetooth::Asked::Heard(Told::Asked(_)));
+
+                self.teeth.take(asked);
+
+                if is_asked && !self.teeth.is_open() {
+                    if self.can_show_bluetooth() {
+                        desk.raise(bluetooth::NAME);
+                    } else {
+                        self.teeth.take(bluetooth::Asked::Answer(false));
+                    }
+                }
+            }
+
             Message::Missed(asked) => self.basket.take(asked),
             Message::TurnTheCalendar(months) => self.calendar.turn(months),
 
@@ -564,6 +588,7 @@ impl Panel {
             start: Start::default(),
             air: Air::default(),
             teeth: Teeth::default(),
+            open_leaf: None,
             basket: Basket::default(),
             shelf: Shelf::of(emblems),
             players: None,
@@ -785,6 +810,12 @@ impl Panel {
 
     const fn is_quiet(&self) -> bool {
         self.settings.notifications.is_quiet
+    }
+
+    fn can_show_bluetooth(&self) -> bool {
+        self.open_leaf.is_none()
+            && self.settings.panel.parts.contains(&Part::Signs)
+            && self.teeth.sign::<Message>().is_some()
     }
 
     fn shown(&self, part: Part) -> Vec<Element<Message>> {
@@ -1248,13 +1279,15 @@ fn watch_for_the_menu(crew: Crew<Message>) {
 
 #[cfg(test)]
 mod tests {
+    use vde_connections::bluetooth;
     use vde_core::Edge;
+    use vde_status::{Answer, Asking, Bluetooth, Question, Told};
     use vde_toolkit::{
-        Place,
-        config::{Buttons, Settings},
+        App, Desk, Place,
+        config::{Buttons, Part, Settings},
     };
 
-    use super::{first_said, place_for};
+    use super::{Crew, Message, Panel, first_said, place_for};
 
     #[test]
     fn a_window_without_a_title_is_named_after_its_program() {
@@ -1280,5 +1313,60 @@ mod tests {
         assert_eq!(thickness(Edge::Bottom, Buttons::Names), 48);
         assert_eq!(thickness(Edge::Left, Buttons::Icons), 48);
         assert_eq!(thickness(Edge::Left, Buttons::Names), 48);
+    }
+
+    #[test]
+    fn a_panel_without_signs_refuses_a_bluetooth_question_and_closing_the_leaf_refuses_too() {
+        let mut settings = Settings::default();
+
+        settings.panel.parts.retain(|part| *part != Part::Signs);
+
+        let mut panel = Panel::new(settings, Crew::default(), None, None, None);
+        let mut desk = Desk::default();
+
+        let mut bluetooth = Bluetooth::default();
+
+        bluetooth.is_on = true;
+
+        panel.update(
+            Message::Bluetooth(bluetooth::Asked::Heard(Told::State(Some(
+                bluetooth.clone(),
+            )))),
+            &mut desk,
+        );
+
+        let (question, heard) = Question::asked(Some("Phone".to_owned()), Asking::Join);
+
+        panel.update(
+            Message::Bluetooth(bluetooth::Asked::Heard(Told::Asked(question))),
+            &mut desk,
+        );
+
+        assert_eq!(heard.try_recv(), Ok(Answer::No));
+
+        let mut shown = Panel::new(Settings::default(), Crew::default(), None, None, None);
+
+        shown.update(
+            Message::Bluetooth(bluetooth::Asked::Heard(Told::State(Some(bluetooth)))),
+            &mut desk,
+        );
+
+        let (question, heard) = Question::asked(Some("Phone".to_owned()), Asking::Join);
+
+        shown.update(
+            Message::Bluetooth(bluetooth::Asked::Heard(Told::Asked(question))),
+            &mut desk,
+        );
+
+        assert!(shown.can_show_bluetooth());
+        assert!(heard.try_recv().is_err());
+
+        shown.leaf_turned(bluetooth::NAME, true, &mut desk);
+
+        assert!(heard.try_recv().is_err());
+
+        shown.leaf_turned(bluetooth::NAME, false, &mut desk);
+
+        assert_eq!(heard.try_recv(), Ok(Answer::No));
     }
 }

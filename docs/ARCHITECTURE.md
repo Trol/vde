@@ -225,7 +225,7 @@ fingers or a click in the panel. What is brought up brings the person to its des
 instead. Panels of any kind hear of them over `ext-workspace-v1`, and VDE's own over `vde-shell-v1`.
 
 **There is one panel, or one on every screen.** All of them live in one process as a `Crew`. What only one may do, such as
-turning the sound with a key or asking about a hung program, the first of them does, and the start menu opens on the one
+turning the sound with a key, asking about a hung program or answering Bluetooth pairing from outside, the first of them does, and the start menu opens on the one
 whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
 the panel keeps the order of what is pinned once it is let go.
 
