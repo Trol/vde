@@ -10,13 +10,15 @@ use vde_toolkit::{Offscreen, config::Settings, render::Renderer, theme::Appearan
 use vde_vault::{
     Bytes, Id, Item, Listed, Outcome, PASSING, Place, Read, Recipe, Ring, Stands, USUAL,
 };
+use vde_wallets::kept_in;
 use vde_words::Language;
 
 use crate::{
     app::{Keyring, Message, Page},
-    error::NotBroughtBack,
-    keeper::{Answer, Purpose},
+    error::{NotBroughtBack, NotFromKde},
+    keeper::{Answer, InTheWallet, Purpose},
     looking::Face,
+    tests::made_wallets,
 };
 
 const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/look/keyring");
@@ -392,6 +394,30 @@ impl Stage<'_> {
                 Message::TypedTheCopyPassword(Secret::of("wrong one")),
                 Message::BringsTheCopyBack,
                 Message::Answered(Answer::BroughtBack(Err(NotBroughtBack::NotThePassword))),
+            ],
+        );
+        let found = || Message::Answered(Answer::FoundWallets(kept_in(&made_wallets())));
+
+        self.after(
+            "22-from-kde",
+            vec![
+                Message::Goes(Page::Ring(USUAL.to_owned())),
+                found(),
+                Message::AsksToBringFromKde,
+                Message::OpensTheWallet,
+                Message::Answered(Answer::WalletOpened(Err(NotFromKde::NotThePassword))),
+            ],
+        );
+        self.after(
+            "23-in-the-wallet",
+            vec![
+                found(),
+                Message::AsksToBringFromKde,
+                Message::OpensTheWallet,
+                Message::Answered(Answer::WalletOpened(Ok(InTheWallet {
+                    many: 16,
+                    missing: 12,
+                }))),
             ],
         );
     }

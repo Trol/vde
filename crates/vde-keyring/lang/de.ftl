@@ -232,3 +232,39 @@ the-keyring-is-locked = Der Schlüsselbund ist gesperrt.
 it-is-gone = Es ist nicht mehr da.
 not-understood = Die Antwort des Schlüsselbunds wurde nicht verstanden.
 no-file-chooser = Es kann keine Datei gewählt werden: { $why }
+
+bring-from-kde = Passwörter von KDE holen
+bring-from-kde-ellipsis = Passwörter von KDE holen…
+bring-from-kde-about = Gib das Passwort der KDE-Brieftasche ein. Meist ist es das, mit dem du dich anmeldest. Die Brieftasche von KDE bleibt, wie sie ist.
+kde-keeps-passwords-too = Auch KDE bewahrt hier Passwörter auf
+kde-stays-as-it-is = Hol sie in diesen Schlüsselbund. Die von KDE bleiben, wie sie sind.
+bring-over-ellipsis = Übernehmen…
+bring-over = Übernehmen
+wallet = Brieftasche
+not-the-wallet-password = Das ist nicht das Passwort dieser Brieftasche.
+sealed-with-gnupg = Diese Brieftasche ist mit einem GnuPG-Schlüssel gesperrt und lässt sich hier nicht öffnen.
+wallet-not-read = Die Brieftasche lässt sich nicht lesen: { $why }
+found-in-the-wallet =
+    { $count ->
+        [0] In dieser Brieftasche ist nichts.
+        [one] In dieser Brieftasche ist { $count } Eintrag.
+       *[other] In dieser Brieftasche sind { $count } Einträge.
+    }
+there-already =
+    { $count ->
+        [one] { $count } ist schon in deinem Schlüsselbund und bleibt, wie er ist.
+       *[other] { $count } sind schon in deinem Schlüsselbund und bleiben, wie sie sind.
+    }
+would-come-over =
+    { $count ->
+        [one] { $count } wird übernommen.
+       *[other] { $count } werden übernommen.
+    }
+asked-when-a-program-reads-them = Du wirst gefragt, wenn ein Programm zum ersten Mal einen davon lesen will.
+comes-over = Wird übernommen…
+came-over =
+    { $count ->
+        [one] { $count } Eintrag wurde von KDE übernommen
+       *[other] { $count } Einträge wurden von KDE übernommen
+    }
+not-come-over = Es wurde nichts übernommen: { $why }

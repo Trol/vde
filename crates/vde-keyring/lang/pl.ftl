@@ -245,3 +245,43 @@ the-keyring-is-locked = Pęk kluczy jest zablokowany.
 it-is-gone = Już tego nie ma.
 not-understood = Nie zrozumiano odpowiedzi pęku kluczy.
 no-file-chooser = Nie można wybrać pliku: { $why }
+
+bring-from-kde = Przenieś hasła z KDE
+bring-from-kde-ellipsis = Przenieś hasła z KDE…
+bring-from-kde-about = Wpisz hasło portfela KDE. Zwykle to hasło, którym się logujesz. Portfel KDE pozostanie bez zmian.
+kde-keeps-passwords-too = KDE też przechowuje tu hasła
+kde-stays-as-it-is = Przenieś je do tego pęku kluczy. Te w KDE pozostaną bez zmian.
+bring-over-ellipsis = Przenieś…
+bring-over = Przenieś
+wallet = Portfel
+not-the-wallet-password = To nie jest hasło tego portfela.
+sealed-with-gnupg = Ten portfel jest zablokowany kluczem GnuPG i nie można go tu otworzyć.
+wallet-not-read = Nie można odczytać portfela: { $why }
+found-in-the-wallet =
+    { $count ->
+        [0] W tym portfelu nic nie ma.
+        [one] W tym portfelu jest { $count } wpis.
+        [few] W tym portfelu są { $count } wpisy.
+       *[many] W tym portfelu jest { $count } wpisów.
+    }
+there-already =
+    { $count ->
+        [one] { $count } jest już w twoim pęku kluczy i pozostanie bez zmian.
+        [few] { $count } są już w twoim pęku kluczy i pozostaną bez zmian.
+       *[many] { $count } jest już w twoim pęku kluczy i pozostanie bez zmian.
+    }
+would-come-over =
+    { $count ->
+        [one] { $count } zostanie przeniesiony.
+        [few] { $count } zostaną przeniesione.
+       *[many] { $count } zostanie przeniesionych.
+    }
+asked-when-a-program-reads-them = Zobaczysz pytanie, gdy program po raz pierwszy zechce odczytać któryś z nich.
+comes-over = Przenoszenie…
+came-over =
+    { $count ->
+        [one] Przeniesiono z KDE { $count } wpis
+        [few] Przeniesiono z KDE { $count } wpisy
+       *[many] Przeniesiono z KDE { $count } wpisów
+    }
+not-come-over = Nic nie przeniesiono: { $why }

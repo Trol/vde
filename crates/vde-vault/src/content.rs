@@ -219,24 +219,38 @@ impl Content {
         Ok(())
     }
 
+    pub fn lacks(&self, other: &Self) -> usize {
+        other
+            .rings
+            .iter()
+            .map(|ring| {
+                let there = self.the_same_ring_as(ring);
+
+                ring.items
+                    .iter()
+                    .filter(|item| is_missing(there, item))
+                    .count()
+            })
+            .sum()
+    }
+
     pub fn takes_in(&mut self, other: Self, now: u64) -> usize {
         let mut taken = 0;
 
         for ring in other.rings {
-            let to = match self.rings.iter().find(|known| {
-                known.id == ring.id && ring.id == USUAL
-                    || !ring.label.is_empty() && known.label == ring.label
-            }) {
+            let there = self.the_same_ring_as(&ring);
+            let missing: Vec<Item> = ring
+                .items
+                .into_iter()
+                .filter(|item| is_missing(there, item))
+                .collect();
+            let to = match there {
                 Some(known) => known.id.clone(),
-                None => self.adds_a_ring(ring.label.clone(), now).id.clone(),
+                None => self.adds_a_ring(ring.label, now).id.clone(),
             };
 
-            for item in ring.items {
-                let is_there = self
-                    .ring(&to)
-                    .is_ok_and(|ring| ring.the_same_as(&item).is_some());
-
-                if !is_there && self.keeps(&to, item, false, now).is_ok() {
+            for item in missing {
+                if self.keeps(&to, item, false, now).is_ok() {
                     taken += 1;
                 }
             }
@@ -310,12 +324,23 @@ impl Content {
         Ok(())
     }
 
+    fn the_same_ring_as(&self, ring: &Ring) -> Option<&Ring> {
+        self.rings.iter().find(|known| {
+            known.id == ring.id && ring.id == USUAL
+                || !ring.label.is_empty() && known.label == ring.label
+        })
+    }
+
     fn numbered(&mut self) -> Id {
         let id = Id(self.next);
 
         self.next += 1;
         id
     }
+}
+
+fn is_missing(from: Option<&Ring>, item: &Item) -> bool {
+    from.is_none_or(|ring| ring.the_same_as(item).is_none())
 }
 
 #[cfg(test)]
@@ -457,11 +482,26 @@ mod tests {
         copy.keeps(USUAL, item("ben", b"2"), true, 1).unwrap();
         copy.keeps(&work, item("ada", b"3"), true, 1).unwrap();
 
+        assert_eq!(content.lacks(&copy), 2);
         assert_eq!(content.takes_in(copy.clone(), 5), 2);
+        assert_eq!(content.lacks(&copy), 0);
         assert_eq!(content.takes_in(copy, 6), 0);
         assert_eq!(content.item(kept).unwrap().value.reveal(), b"new");
         assert_eq!(content.rings.len(), 2);
         assert_eq!(content.rings[1].label, "Work");
+    }
+
+    #[test]
+    fn two_entries_of_a_copy_that_are_found_alike_both_come_back_and_only_once() {
+        let mut content = Content::default();
+        let mut copy = Content::default();
+
+        copy.keeps(USUAL, item("ada", b"1"), false, 1).unwrap();
+        copy.keeps(USUAL, item("ada", b"2"), false, 1).unwrap();
+
+        assert_eq!(content.lacks(&copy), 2);
+        assert_eq!(content.takes_in(copy.clone(), 5), 2);
+        assert_eq!(content.takes_in(copy, 6), 0);
     }
 
     #[test]

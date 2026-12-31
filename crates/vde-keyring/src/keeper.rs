@@ -12,12 +12,17 @@ use std::{
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_core::Secret;
 use vde_password::{Checker, People, waits_after};
+use vde_programs::of_data;
 use vde_toolkit::Post;
-use vde_vault::{By, Bytes, Closed, Line, Listed, Place, Recipe, Reply, Request, Stands};
+use vde_vault::{
+    By, Bytes, Closed, Content, Key, Line, Listed, Place, Recipe, Reply, Request, Stands, Vault,
+    door,
+};
+use vde_wallets::{Wallet, kept_in};
 
 use crate::{
     app::Message,
-    error::{NotBroughtBack, NotSaved, Refusal},
+    error::{NotBroughtBack, NotFromKde, NotSaved, Refusal},
 };
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
@@ -26,6 +31,12 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
 pub enum Purpose {
     Show,
     Copy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InTheWallet {
+    pub many: usize,
+    pub missing: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +59,13 @@ pub enum Errand {
         from: PathBuf,
         password: Secret,
     },
+    FindsWallets,
+    OpensAWallet {
+        wallet: Wallet,
+        password: Secret,
+    },
+    TakesTheWalletIn,
+    LeavesTheWallet,
     ChoosesWhereToSave(Secret),
     ChoosesACopy,
     Reconnects,
@@ -67,6 +85,9 @@ pub enum Answer {
     Refused(Refusal),
     CopySaved(Result<(), NotSaved>),
     BroughtBack(Result<usize, NotBroughtBack>),
+    FoundWallets(Vec<Wallet>),
+    WalletOpened(Result<InTheWallet, NotFromKde>),
+    CameOver(Result<usize, NotFromKde>),
     ChoseWhere(PathBuf, Secret),
     ChoseACopy(PathBuf),
     NoChooser { why: String },
@@ -97,6 +118,9 @@ pub struct Hands {
     pause: fn(u32) -> Duration,
     wrong: u32,
     is_shut: bool,
+    wallets: Option<PathBuf>,
+    copied_into: PathBuf,
+    from_kde: Option<Content>,
 }
 
 #[derive(Debug)]
@@ -153,6 +177,9 @@ impl Hands {
             pause: waits_after,
             wrong: 0,
             is_shut: false,
+            wallets: of_data().first().map(|folder| folder.join("kwalletd")),
+            copied_into: door().parent().map(Path::to_path_buf).unwrap_or_default(),
+            from_kde: None,
         }
     }
 
@@ -165,6 +192,15 @@ impl Hands {
         Self {
             who: Box::new(who),
             pause,
+            ..self
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_wallets_in(self, folder: &Path) -> Self {
+        Self {
+            wallets: Some(folder.join("kwalletd")),
+            copied_into: folder.to_path_buf(),
             ..self
         }
     }
@@ -205,6 +241,30 @@ impl Hands {
 
                 answers.extend(self.looks());
                 answers
+            }
+
+            Errand::FindsWallets => {
+                vec![Answer::FoundWallets(
+                    self.wallets.as_deref().map(kept_in).unwrap_or_default(),
+                )]
+            }
+
+            Errand::OpensAWallet { wallet, password } => {
+                vec![Answer::WalletOpened(
+                    self.opens_a_wallet(&wallet, &password),
+                )]
+            }
+
+            Errand::TakesTheWalletIn => {
+                let mut answers = vec![Answer::CameOver(self.takes_the_wallet_in())];
+
+                answers.extend(self.looks());
+                answers
+            }
+
+            Errand::LeavesTheWallet => {
+                self.from_kde = None;
+                Vec::new()
             }
 
             Errand::ChoosesWhereToSave(_) | Errand::ChoosesACopy => Vec::new(),
@@ -388,6 +448,44 @@ impl Hands {
             Err(refusal) => Err(NotBroughtBack::Refused(refusal)),
         }
     }
+
+    fn opens_a_wallet(
+        &mut self,
+        wallet: &Wallet,
+        password: &Secret,
+    ) -> Result<InTheWallet, NotFromKde> {
+        let found = wallet.read(password, &self.copied_into)?;
+        let mut kept = Content::default();
+
+        kept.rings = match self.asks(&Request::Lists) {
+            Ok(Reply::Listed(listed)) => listed.rings,
+            Ok(other) => return Err(NotFromKde::Refused(refusal_in(other))),
+            Err(refusal) => return Err(NotFromKde::Refused(refusal)),
+        };
+
+        let counted = InTheWallet {
+            many: found.items().count(),
+            missing: kept.lacks(&found),
+        };
+
+        self.from_kde = Some(found);
+        Ok(counted)
+    }
+
+    fn takes_the_wallet_in(&mut self) -> Result<usize, NotFromKde> {
+        let Some(found) = self.from_kde.take() else {
+            return Ok(0);
+        };
+        let (copy, key) = sealed(found).map_err(|error| NotFromKde::NotSealed {
+            why: error.to_string(),
+        })?;
+
+        match self.asks(&Request::BringsBack { copy, key }) {
+            Ok(Reply::BroughtBack { many }) => Ok(many),
+            Ok(other) => Err(NotFromKde::Refused(refusal_in(other))),
+            Err(refusal) => Err(NotFromKde::Refused(refusal)),
+        }
+    }
 }
 
 impl Courier {
@@ -441,6 +539,14 @@ fn who_is_here() -> Option<Who> {
     found
         .inspect_err(|error| eprintln!("vde-keyring: {error}"))
         .ok()
+}
+
+fn sealed(content: Content) -> vde_vault::Result<(Bytes, Key)> {
+    let key = Key::random()?;
+    let mut vault = Vault::new(By::Password, Recipe::fresh()?, &key)?;
+
+    vault.content = content;
+    vault.closed().map(|(copy, _)| (Bytes::owned(copy), key))
 }
 
 fn refusal_in(reply: Reply) -> Refusal {

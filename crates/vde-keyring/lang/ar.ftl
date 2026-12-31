@@ -271,3 +271,47 @@ the-keyring-is-locked = حلقة المفاتيح مقفلة.
 it-is-gone = لم يعد موجودًا.
 not-understood = لم يُفهم رد حلقة المفاتيح.
 no-file-chooser = لا يمكن اختيار ملف: { $why }
+
+bring-from-kde = جلب كلمات المرور من KDE
+bring-from-kde-ellipsis = جلب كلمات المرور من KDE…
+bring-from-kde-about = اكتب كلمة مرور محفظة KDE. غالبًا هي التي تسجّل الدخول بها. تبقى محفظة KDE كما هي.
+kde-keeps-passwords-too = يحفظ KDE كلمات مرور هنا أيضًا
+kde-stays-as-it-is = اجلبها إلى حلقة المفاتيح هذه. تبقى كلمات مرور KDE كما هي.
+bring-over-ellipsis = جلب…
+bring-over = جلب
+wallet = المحفظة
+not-the-wallet-password = ليست هذه كلمة مرور هذه المحفظة.
+sealed-with-gnupg = هذه المحفظة مقفلة بمفتاح GnuPG ولا يمكن فتحها هنا.
+wallet-not-read = تتعذر قراءة المحفظة: { $why }
+found-in-the-wallet =
+    { $count ->
+        [0] لا شيء في هذه المحفظة.
+        [one] في هذه المحفظة شيء واحد.
+        [two] في هذه المحفظة شيئان.
+        [few] في هذه المحفظة { $count } أشياء.
+        [many] في هذه المحفظة { $count } شيئًا.
+       *[other] في هذه المحفظة { $count } شيء.
+    }
+there-already =
+    { $count ->
+        [one] واحد منها موجود في حلقة مفاتيحك ويبقى كما هو.
+        [two] اثنان منها موجودان في حلقة مفاتيحك ويبقيان كما هما.
+       *[other] { $count } منها موجودة في حلقة مفاتيحك وتبقى كما هي.
+    }
+would-come-over =
+    { $count ->
+        [one] سيُجلب واحد.
+        [two] سيُجلب اثنان.
+       *[other] سيُجلب { $count }.
+    }
+asked-when-a-program-reads-them = ستُسأل في أول مرة يريد فيها برنامج قراءة أحدها.
+comes-over = جارٍ الجلب…
+came-over =
+    { $count ->
+        [one] جُلب شيء واحد من KDE
+        [two] جُلب شيئان من KDE
+        [few] جُلبت { $count } أشياء من KDE
+        [many] جُلب { $count } شيئًا من KDE
+       *[other] جُلب { $count } شيء من KDE
+    }
+not-come-over = لم يُجلب شيء: { $why }

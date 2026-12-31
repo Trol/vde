@@ -20,11 +20,12 @@ use vde_toolkit::{
 use vde_vault::{
     Bytes, Change, Listed, PASSING, Place, Recipe, Request, RingChange, Rule, Stands, USUAL,
 };
+use vde_wallets::Wallet;
 use vde_work::{Asked, Choosing, Wanted};
 
 use crate::{
-    error::{NotBroughtBack, Refusal},
-    keeper::{Answer, Courier, Door, Errand, Hands, Purpose},
+    error::{NotBroughtBack, NotFromKde, Refusal},
+    keeper::{Answer, Courier, Door, Errand, Hands, InTheWallet, Purpose},
     looking::{Face, Faces, Looker},
     model::{self, NOBODY},
     times::Times,
@@ -86,6 +87,15 @@ pub enum Editing {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromKde {
+    Asked,
+    Refused(NotFromKde),
+    Opens,
+    Opened(InTheWallet),
+    ComesOver,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asks {
     NewKeyring {
         name: String,
@@ -103,6 +113,11 @@ pub enum Asks {
         password: Secret,
         problem: Option<NotBroughtBack>,
         is_working: bool,
+    },
+    BringFromKde {
+        wallet: Wallet,
+        password: Secret,
+        stage: FromKde,
     },
 }
 
@@ -164,6 +179,11 @@ pub enum Message {
     AsksToBringBack,
     TypedTheCopyPassword(Secret),
     BringsTheCopyBack,
+    AsksToBringFromKde,
+    ChoosesTheWallet(Wallet),
+    TypedTheWalletPassword(Secret),
+    OpensTheWallet,
+    TakesTheWalletIn,
     ClosesTheDialog,
     PasswordTyped(Secret),
     Unlocks,
@@ -193,6 +213,7 @@ pub struct Keyring {
     pub awaited: Option<(Place, Purpose)>,
     pub editing: Option<Editing>,
     pub asking: Option<Asks>,
+    pub wallets: Vec<Wallet>,
     pub clipboard_until: Option<Instant>,
     pub removal: Option<Removal>,
     pub gone: Vec<Place>,
@@ -242,7 +263,11 @@ impl Keyring {
 
     fn is_served(&mut self, alone: Option<Alone>, post: &Post<Message>) {
         match Courier::started(Hands::over(Door(post.clone())), post.clone()) {
-            Ok(courier) => self.courier = Some(courier),
+            Ok(courier) => {
+                courier.sends(Errand::FindsWallets);
+                self.courier = Some(courier);
+            }
+
             Err(error) => {
                 eprintln!("vde-keyring: the keeper cannot be asked: {error}");
                 self.stage = Stage::Unreachable;
@@ -860,6 +885,24 @@ impl Keyring {
 
             Answer::BroughtBack(brought) => self.brought_back(brought, desk),
 
+            Answer::FoundWallets(wallets) => self.wallets = wallets,
+
+            Answer::WalletOpened(opened) => {
+                if let Some(Asks::BringFromKde { stage, .. }) = &mut self.asking {
+                    *stage = opened.map_or_else(FromKde::Refused, FromKde::Opened);
+                } else {
+                    self.sends(Errand::LeavesTheWallet);
+                }
+            }
+
+            Answer::CameOver(came) => {
+                self.asking = None;
+                desk.say(match came {
+                    Ok(many) => words::came_over(many as u64),
+                    Err(why) => words::not_come_over(why),
+                });
+            }
+
             Answer::ChoseWhere(to, password) => {
                 self.sends(Errand::SavesACopy { to, password });
             }
@@ -1273,7 +1316,31 @@ impl Keyring {
                     words::bring_back_a_saved_copy(),
                     Message::AsksToBringBack,
                 ),
-            ],
+            ]
+            .into_iter()
+            .chain((!self.wallets.is_empty()).then(|| {
+                entry(
+                    Icon::Key,
+                    words::bring_from_kde_ellipsis(),
+                    Message::AsksToBringFromKde,
+                )
+            }))
+            .collect(),
+        ]
+    }
+
+    pub fn wallets_menu(&self, chosen: &Wallet) -> Vec<Vec<Entry<Message>>> {
+        vec![
+            self.wallets
+                .iter()
+                .map(|wallet| {
+                    ticked(
+                        wallet.name.clone(),
+                        wallet == chosen,
+                        Message::ChoosesTheWallet(wallet.clone()),
+                    )
+                })
+                .collect(),
         ]
     }
 
@@ -1571,7 +1638,68 @@ impl Keyring {
                 }
             }
 
-            Message::ClosesTheDialog => self.asking = None,
+            Message::AsksToBringFromKde => {
+                self.asking = self.wallets.first().map(|wallet| Asks::BringFromKde {
+                    wallet: wallet.clone(),
+                    password: Secret::default(),
+                    stage: FromKde::Asked,
+                });
+            }
+
+            Message::ChoosesTheWallet(chosen) => {
+                if let Some(Asks::BringFromKde { wallet, stage, .. }) = &mut self.asking
+                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                {
+                    *wallet = chosen;
+                    *stage = FromKde::Asked;
+                }
+            }
+
+            Message::TypedTheWalletPassword(typed) => {
+                if let Some(Asks::BringFromKde {
+                    password, stage, ..
+                }) = &mut self.asking
+                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                {
+                    *password = typed;
+                    *stage = FromKde::Asked;
+                }
+            }
+
+            Message::OpensTheWallet => {
+                if let Some(Asks::BringFromKde {
+                    wallet,
+                    password,
+                    stage,
+                }) = &mut self.asking
+                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                {
+                    let wallet = wallet.clone();
+                    let password = password.clone();
+
+                    *stage = FromKde::Opens;
+                    self.sends(Errand::OpensAWallet { wallet, password });
+                }
+            }
+
+            Message::TakesTheWalletIn => {
+                if let Some(Asks::BringFromKde { stage, .. }) = &mut self.asking
+                    && matches!(stage, FromKde::Opened(_))
+                {
+                    *stage = FromKde::ComesOver;
+                    self.sends(Errand::TakesTheWalletIn);
+                }
+            }
+
+            Message::ClosesTheDialog => {
+                if let Some(Asks::BringFromKde {
+                    stage: FromKde::Opened(_),
+                    ..
+                }) = self.asking.take()
+                {
+                    self.sends(Errand::LeavesTheWallet);
+                }
+            }
 
             Message::PasswordTyped(typed) => {
                 self.password = typed;

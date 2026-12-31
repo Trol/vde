@@ -849,7 +849,24 @@ fn for_every_keyring(app: &Keyring) -> Vec<View> {
         )
     };
 
-    vec![
+    let from_kde = padded(
+        "from-kde",
+        (BESIDE_A_ROW, 8.0),
+        50.0,
+        Element::row(vec![
+            two_lines(
+                "from-kde-words",
+                plain(words::kde_keeps_passwords_too()),
+                prose(words::kde_stays_as_it_is(), Size::Small, Tone::Faint),
+            ),
+            button(
+                words::bring_over_ellipsis(),
+                Some(Message::AsksToBringFromKde),
+            ),
+        ]),
+    );
+
+    let mut all = vec![
         row(
             "opens-at-sign-in",
             50.0,
@@ -884,7 +901,13 @@ fn for_every_keyring(app: &Keyring) -> Vec<View> {
             ),
         ),
         padded("locked-copy", (BESIDE_A_ROW, 8.0), 50.0, copy),
-    ]
+    ];
+
+    if !app.wallets.is_empty() {
+        all.push(from_kde);
+    }
+
+    all
 }
 
 fn name_of_the_ring(app: &Keyring, ring: &str) -> View {

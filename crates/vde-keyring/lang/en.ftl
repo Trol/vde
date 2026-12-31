@@ -232,3 +232,39 @@ the-keyring-is-locked = The keyring is locked.
 it-is-gone = It is not there any more.
 not-understood = The answer of the keyring was not understood.
 no-file-chooser = No file can be chosen: { $why }
+
+bring-from-kde = Bring passwords from KDE
+bring-from-kde-ellipsis = Bring passwords from KDE…
+bring-from-kde-about = Type the password of KDE's wallet. Mostly it is the one you sign in with. KDE's wallet stays as it is.
+kde-keeps-passwords-too = KDE keeps passwords here too
+kde-stays-as-it-is = Bring them into this keyring. KDE's own stay as they are.
+bring-over-ellipsis = Bring over…
+bring-over = Bring over
+wallet = Wallet
+not-the-wallet-password = That is not the password of this wallet.
+sealed-with-gnupg = This wallet is locked with a GnuPG key and cannot be opened here.
+wallet-not-read = The wallet cannot be read: { $why }
+found-in-the-wallet =
+    { $count ->
+        [0] Nothing is in this wallet.
+        [one] { $count } thing is in this wallet.
+       *[other] { $count } things are in this wallet.
+    }
+there-already =
+    { $count ->
+        [one] { $count } is in your keyring already and stays as it is.
+       *[other] { $count } are in your keyring already and stay as they are.
+    }
+would-come-over =
+    { $count ->
+        [one] { $count } comes over.
+       *[other] { $count } come over.
+    }
+asked-when-a-program-reads-them = You are asked the first time a program wants to read one of them.
+comes-over = Bringing them over…
+came-over =
+    { $count ->
+        [one] { $count } thing came over from KDE
+       *[other] { $count } things came over from KDE
+    }
+not-come-over = Nothing came over: { $why }

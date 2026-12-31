@@ -165,18 +165,29 @@ pub fn nothing_kept(app: &Keyring) -> View {
         words::open_now()
     };
 
+    let mut ways = vec![signed_button(
+        Icon::Upload,
+        words::bring_back_a_copy_button(),
+        Message::AsksToBringBack,
+        false,
+    )];
+
+    if !app.wallets.is_empty() {
+        ways.push(signed_button(
+            Icon::Key,
+            words::bring_from_kde(),
+            Message::AsksToBringFromKde,
+            false,
+        ));
+    }
+
     page(vec![
         own_sign(app, SMALLER_OWN_SIGN),
         gap(4.0),
         title(words::nothing_kept_title()),
         said(words::nothing_kept_about()),
         gap(4.0),
-        in_the_middle(vec![signed_button(
-            Icon::Upload,
-            words::bring_back_a_copy_button(),
-            Message::AsksToBringBack,
-            false,
-        )]),
+        in_the_middle(ways),
         note(state),
     ])
 }

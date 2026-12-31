@@ -57,6 +57,7 @@ members = [
     "crates/vde-vault",
     "crates/vde-vk",
     "crates/vde-wallpaper",
+    "crates/vde-wallets",
     "crates/vde-wayland",
     "crates/vde-widgets",
     "crates/vde-wm",
@@ -112,6 +113,7 @@ jiff = {
     features = ["std", "tz-system", "tzdb-zoneinfo"]
 }
 kbvm = { version = "0.2.0", default-features = false }
+kwallet-parser = { version = "0.7.3", default-features = false }
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
 opus-pure = "0.2.6"
 parking_lot = { version = "0.13.0", default-features = false }
@@ -177,6 +179,7 @@ vde-theme = { version = "0.1.0", path = "crates/vde-theme" }
 vde-toolkit = { version = "0.1.0", path = "crates/vde-toolkit" }
 vde-vault = { version = "0.1.0", path = "crates/vde-vault" }
 vde-vk = { version = "0.1.0", path = "crates/vde-vk" }
+vde-wallets = { version = "0.1.0", path = "crates/vde-wallets" }
 vde-wayland = { version = "0.1.0", path = "crates/vde-wayland" }
 vde-widgets = { version = "0.1.0", path = "crates/vde-widgets" }
 vde-wm = { version = "0.1.0", path = "crates/vde-wm" }

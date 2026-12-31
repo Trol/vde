@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     env, fs,
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
     sync::mpsc::{Receiver, Sender, channel},
     time::{Duration, Instant},
@@ -15,11 +15,15 @@ use vde_vault::{
     Bytes, Change, Id, Item, Listed, Outcome, PASSING, Place, Read, Recipe, Reply, Request, Ring,
     RingChange, Rule, Stands, USUAL,
 };
+use vde_wallets::{Wallet, kept_in};
 
 use crate::{
     app::{Asks, CLIPBOARD_KEEPS, Editing, Keyring, Message, Page, Stage, UNDO_LASTS, Unlocking},
-    error::{NotBroughtBack, Refusal},
-    keeper::{Answer, Errand, Hands, Keeper, Purpose, Reach, Who, written_for_the_person_alone},
+    error::{NotBroughtBack, NotFromKde, Refusal},
+    keeper::{
+        Answer, Errand, Hands, InTheWallet, Keeper, Purpose, Reach, Who,
+        written_for_the_person_alone,
+    },
 };
 
 const MAIL_SECRET: &str = "correct-horse-mail";
@@ -231,6 +235,10 @@ fn stands(is_open: bool, wants_the_former_password: bool) -> Stands {
         is_open,
         wants_the_former_password,
     }
+}
+
+pub fn made_wallets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../vde-wallets/tests/wallets")
 }
 
 fn hands(lines: Vec<Vec<Reply>>) -> (Hands, Receiver<String>) {
@@ -939,6 +947,163 @@ fn a_saved_copy_is_brought_back_with_its_own_password() {
     window.answers(Answer::BroughtBack(Ok(2)));
 
     assert!(window.app().asking.is_none());
+}
+
+#[test]
+fn passwords_of_kde_are_offered_only_where_it_keeps_some() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Goes(Page::Ring(USUAL.to_owned())));
+
+    assert!(!window.drawn().contains("KDE"));
+
+    window.says(Message::AsksToBringFromKde);
+
+    assert!(window.app().asking.is_none());
+
+    window.answers(Answer::FoundWallets(kept_in(&made_wallets())));
+
+    assert!(window.drawn().contains("KDE keeps passwords here too"));
+}
+
+#[test]
+fn a_wallet_is_opened_counted_and_brought_over_only_when_it_is_wished() {
+    let mut window = Window::with(listed());
+    let wallets = kept_in(&made_wallets());
+    let [usual, old] = &wallets[..] else {
+        panic!("two wallets were made");
+    };
+    let opens = |wallet: &Wallet, password| Errand::OpensAWallet {
+        wallet: wallet.clone(),
+        password: Secret::of(password),
+    };
+
+    window.answers(Answer::FoundWallets(wallets.clone()));
+    window.says(Message::AsksToBringFromKde);
+    window.says(Message::TypedTheWalletPassword(Secret::of("wrong")));
+    window.says(Message::OpensTheWallet);
+    window.says(Message::OpensTheWallet);
+
+    assert_eq!(window.errands(), [opens(usual, "wrong")]);
+
+    window.answers(Answer::WalletOpened(Err(NotFromKde::NotThePassword)));
+
+    assert!(window.drawn().contains("That is not the password"));
+
+    window.says(Message::ChoosesTheWallet(old.clone()));
+    window.says(Message::TypedTheWalletPassword(Secret::default()));
+    window.says(Message::OpensTheWallet);
+
+    assert_eq!(window.errands(), [opens(old, "")]);
+
+    window.answers(Answer::WalletOpened(Ok(InTheWallet {
+        many: 3,
+        missing: 2,
+    })));
+
+    assert!(window.drawn().contains("3 things are in this wallet."));
+
+    window.says(Message::TakesTheWalletIn);
+    window.says(Message::TakesTheWalletIn);
+
+    assert_eq!(window.errands(), [Errand::TakesTheWalletIn]);
+
+    window.answers(Answer::CameOver(Ok(2)));
+
+    assert!(window.app().asking.is_none());
+}
+
+#[test]
+fn a_wallet_that_was_opened_is_let_go_of_once_nobody_waits_for_it() {
+    let mut window = Window::with(listed());
+    let opened = || {
+        Answer::WalletOpened(Ok(InTheWallet {
+            many: 1,
+            missing: 1,
+        }))
+    };
+
+    window.answers(Answer::FoundWallets(kept_in(&made_wallets())));
+    window.says(Message::AsksToBringFromKde);
+    window.says(Message::OpensTheWallet);
+    window.answers(opened());
+    window.errands();
+    window.says(Message::ClosesTheDialog);
+
+    assert_eq!(window.errands(), [Errand::LeavesTheWallet]);
+
+    window.answers(opened());
+
+    assert_eq!(window.errands(), [Errand::LeavesTheWallet]);
+}
+
+#[test]
+fn what_is_in_a_wallet_reaches_the_keeper_sealed_and_what_is_there_is_not_counted() {
+    let folder = env::temp_dir().join(format!("vde-keyring-kde-{}", process::id()));
+    let wallets = folder.join("kwalletd");
+
+    fs::create_dir_all(&wallets).unwrap();
+
+    for name in ["kdewallet.kwl", "kdewallet.salt"] {
+        fs::copy(made_wallets().join(name), wallets.join(name)).unwrap();
+    }
+
+    let there = Item {
+        attributes: [("server", "test2"), ("user", "help"), ("type", "plaintext")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into(),
+        ..Item::default()
+    };
+    let with = |items| {
+        Reply::Listed(Listed {
+            rings: vec![Ring {
+                id: USUAL.to_owned(),
+                items,
+                ..Ring::default()
+            }],
+            ..Listed::default()
+        })
+    };
+    let (hands, heard) = hands(vec![vec![
+        with(vec![there]),
+        with(Vec::new()),
+        Reply::BroughtBack { many: 1 },
+        Reply::IsClosed,
+    ]]);
+    let mut hands = hands.with_wallets_in(&folder);
+    let [Answer::FoundWallets(found)] = &hands.does(Errand::FindsWallets)[..] else {
+        panic!("the wallet was not found");
+    };
+    let mut opens = |password| {
+        hands.does(Errand::OpensAWallet {
+            wallet: found[0].clone(),
+            password: Secret::of(password),
+        })
+    };
+    let holds = |missing| Answer::WalletOpened(Ok(InTheWallet { many: 1, missing }));
+
+    assert_eq!(
+        opens("wrong"),
+        [Answer::WalletOpened(Err(NotFromKde::NotThePassword))]
+    );
+    assert_eq!(opens("password"), [holds(0)]);
+    assert_eq!(opens("password"), [holds(1)]);
+
+    let answers = hands.does(Errand::TakesTheWalletIn);
+
+    assert_eq!(answers[0], Answer::CameOver(Ok(1)));
+    assert_eq!(
+        hands.does(Errand::TakesTheWalletIn)[0],
+        Answer::CameOver(Ok(0))
+    );
+
+    let told: Vec<String> = heard.try_iter().collect();
+
+    assert!(told.iter().any(|told| told.starts_with("BringsBack")));
+    assert!(told.iter().all(|told| !told.contains("ttttt")));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+    fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]

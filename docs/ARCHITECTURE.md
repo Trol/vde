@@ -636,6 +636,7 @@ vde-dm, vde-greeter   bins
   └── vde-password        a password checked by PAM's helper, how long a guess must wait, who may log in
 vde-secrets           bin: the keyring, for programs and for VDE's own
   └── vde-vault           the sealed file, who may read what, and the words spoken at its door
+vde-wallets                 lib: reads a copy of what KDE keeps, for vde-keyring
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
         ├── vde-render
@@ -1048,6 +1049,11 @@ those in a sandbox. No keyring of another desktop is started or asked.
 - **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring,
   `vde-notifications` and `vde-dm` alike. Only they may change
   who reads what, or see everything.
+- **What KDE's wallets hold comes over once, when the person asks for it.** `vde-wallets` copies a wallet and what lies beside it into a folder of the
+  runtime directory that only the person may enter, reads the copy and takes it away again; nothing of KDE's is written. What the entries are
+  found by stands in `<wallet>_attributes.json`. An entry that has nothing there gets what KDE itself would give it, and the keys of Chrome and Chromium what
+  those browsers ask a secret service for. It reaches the keeper as a sealed copy does, so what is in the keyring already stays as it is, and it belongs to no
+  program: the first that wants to read an entry is asked about.
 - What is told to last for the session is held in memory alone. Every secret is wiped when it is let go of, and other programs cannot look into
   `vde-secrets`.
 
@@ -1080,6 +1086,7 @@ Pure Rust, and few. What was chosen:
 - **`zbus`** speaks to logind and to the settings portal, to NetworkManager, and serves notifications, without libdbus or libsystemd.
 - **`argon2`**, **`chacha20poly1305`**, **`sha2`** and **`hmac`** seal the keyring; **`aes`**, **`cbc`** and **`crypto-bigint`** speak the sealed line that
   `libsecret` asks for.
+- **`kwallet-parser`** reads KDE's wallets. It is of the authors of `oo7`, only reads, and has no `unsafe`.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 
 - **`cosmic-text`** lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz. It is given only the

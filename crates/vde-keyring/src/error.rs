@@ -48,6 +48,24 @@ pub enum NotBroughtBack {
     Refused(Refusal),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NotFromKde {
+    #[error("{}", words::not_the_wallet_password())]
+    NotThePassword,
+
+    #[error("{}", words::sealed_with_gnupg())]
+    SealedWithGnuPg,
+
+    #[error("{}", words::wallet_not_read(why))]
+    NotRead { why: String },
+
+    #[error("{why}")]
+    NotSealed { why: String },
+
+    #[error(transparent)]
+    Refused(Refusal),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -55,3 +73,15 @@ pub enum Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl From<vde_wallets::Error> for NotFromKde {
+    fn from(error: vde_wallets::Error) -> Self {
+        match error {
+            vde_wallets::Error::NotThePassword => Self::NotThePassword,
+            vde_wallets::Error::SealedWithGnuPg => Self::SealedWithGnuPg,
+            error => Self::NotRead {
+                why: error.to_string(),
+            },
+        }
+    }
+}

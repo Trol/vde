@@ -1,0 +1,18 @@
+[package]
+name = "vde-wallets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+kwallet-parser.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-vault.workspace = true
+
+[lints]
+workspace = true

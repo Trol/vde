@@ -218,6 +218,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-work",
         ],
     ),
+    ("vde-wallets", &["vde-core", "vde-vault"]),
     (
         "vde-keyring",
         &[
@@ -228,6 +229,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-programs",
             "vde-toolkit",
             "vde-vault",
+            "vde-wallets",
             "vde-words",
             "vde-words-build",
             "vde-work",

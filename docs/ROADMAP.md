@@ -168,12 +168,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Which parts the session starts, from the settings.
 - [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
 - [S] Settings → Notifications: the sound theme chosen from those installed. Now only `sound-theme` in the settings file names one.
-- [M] `vde-keyring`: what KDE's keyring holds brought into VDE's, once and when the person asks for it, beside "bring one back". Only a copy of the wallet is read and nothing
-  of KDE's is ever changed. It says what was found and what would come over, asks for the password of the wallet, which may be another than that of the login, and keeps what is
-  in VDE's keyring already, as `Content::takes_in` does. `kwallet-parser` (MIT, pure Rust, no `unsafe`) may be the reader once its code has been read. To find out first: whether what
-  programs find their entries by lies in `kdewallet_attributes.json` alone, and whether that crate reads it. What comes over has no known owner, so no program reads it unasked.
-  Tested with wallets made for it, never with a real one.
-- [S] The same for the keyring of GNOME.
+- [S] What GNOME's keyring holds brought into VDE's, as `vde-wallets` does it with KDE's.
+- [S] A wallet of KDE that is sealed with a key of GnuPG cannot be opened, only told of.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now.
 - [S] Chromium and programs built on it take the keyring only of desktops they know by name: what they need to be told, and whether VDE says it for them.
 - [M] An agent for SSH, and the key phrases of its keys in the keyring.
