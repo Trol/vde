@@ -1,7 +1,10 @@
 use vde_input::{Drives, Gesture, Input};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
-    protocol::wl_pointer::{Axis, AxisSource},
+    protocol::{
+        wl_pointer::{Axis, AxisRelativeDirection, AxisSource},
+        wl_seat::WlSeat,
+    },
 };
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1::{self, ZwpPointerGesturePinchV1},
@@ -24,6 +27,7 @@ pub enum Glided {
     From(WEnum<AxisSource>),
     By(WEnum<Axis>, f64),
     Stops(WEnum<Axis>),
+    Towards(WEnum<Axis>, WEnum<AxisRelativeDirection>),
 }
 
 impl Dispatch<ZwpPointerGestureSwipeV1, ()> for Heard {
@@ -194,6 +198,7 @@ fn what_scrolls_says_so_and_when_it_stops_and_only_fingers_let_a_page_coast() {
             right: 0.0,
             down: 2.5,
             by,
+            is_inverted: false,
         });
         desk.hear(Input::GlideEnds(by));
         desk.talk(&mut program);
@@ -202,6 +207,7 @@ fn what_scrolls_says_so_and_when_it_stops_and_only_fingers_let_a_page_coast() {
             program.heard.glided,
             [
                 source,
+                Glided::Towards(down, WEnum::Value(AxisRelativeDirection::Identical)),
                 Glided::By(down, 2.5),
                 source,
                 Glided::Stops(across),
@@ -209,4 +215,81 @@ fn what_scrolls_says_so_and_when_it_stops_and_only_fingers_let_a_page_coast() {
             ]
         );
     }
+}
+
+#[test]
+fn a_wheel_and_fingers_say_whether_natural_scrolling_turned_them_round() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let _pointer = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+    let down = WEnum::Value(Axis::VerticalScroll);
+    let towards = |direction| Glided::Towards(down, WEnum::Value(direction));
+
+    desk.point_at(450, 380);
+
+    for (is_inverted, direction) in [
+        (true, AxisRelativeDirection::Inverted),
+        (false, AxisRelativeDirection::Identical),
+    ] {
+        program.heard.glided.clear();
+        desk.hear(Input::Scrolled {
+            right: 0,
+            down: 120,
+            is_inverted,
+        });
+        desk.hear(Input::Glided {
+            right: 0.0,
+            down: 2.5,
+            by: Drives::Fingers,
+            is_inverted,
+        });
+        desk.talk(&mut program);
+
+        assert_eq!(
+            program.heard.glided,
+            [
+                Glided::From(WEnum::Value(AxisSource::Wheel)),
+                towards(direction),
+                Glided::By(down, 15.0),
+                Glided::From(WEnum::Value(AxisSource::Finger)),
+                towards(direction),
+                Glided::By(down, 2.5),
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_program_that_knows_an_older_seat_is_not_told_the_direction() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let _pointer = program.older::<WlSeat>(8).get_pointer(&program.handle, ());
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    desk.point_at(450, 380);
+    desk.hear(Input::Scrolled {
+        right: 0,
+        down: 120,
+        is_inverted: true,
+    });
+    desk.talk(&mut program);
+
+    assert!(
+        program
+            .heard
+            .glided
+            .iter()
+            .all(|heard| !matches!(heard, Glided::Towards(..)))
+    );
+    assert!(
+        program
+            .heard
+            .glided
+            .contains(&Glided::By(WEnum::Value(Axis::VerticalScroll), 15.0))
+    );
 }

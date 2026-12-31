@@ -47,11 +47,13 @@ pub enum Input {
     Scrolled {
         right: i32,
         down: i32,
+        is_inverted: bool,
     },
     Glided {
         right: f64,
         down: f64,
         by: Drives,
+        is_inverted: bool,
     },
     GlideEnds(Drives),
     Gesture(Gesture),
@@ -350,6 +352,7 @@ impl Reading {
             inputs.push(Input::Scrolled {
                 right: scrolled(gathered.0),
                 down: scrolled(gathered.1),
+                is_inverted: self.manner.scrolls_naturally,
             });
         }
     }
@@ -756,6 +759,7 @@ mod tests {
             right: 0.0,
             down,
             by: Drives::Button,
+            is_inverted: false,
         };
 
         assert_eq!(
@@ -817,7 +821,8 @@ mod tests {
             read(fine, &turned),
             [Input::Scrolled {
                 right: 0,
-                down: -120
+                down: -120,
+                is_inverted: false
             }]
         );
         assert_eq!(read(Reading::default(), &turned[..1]), []);
@@ -825,7 +830,8 @@ mod tests {
             read(Reading::default(), &[(REL, 8, -2), DONE]),
             [Input::Scrolled {
                 right: 0,
-                down: 240
+                down: 240,
+                is_inverted: false
             }]
         );
     }

@@ -613,7 +613,7 @@ impl Shell {
         }
 
         if pen.turned != 0 {
-            self.scroll(0, pen.turned * A_NOTCH, time);
+            self.scroll((0, pen.turned * A_NOTCH), false, time);
         }
     }
 

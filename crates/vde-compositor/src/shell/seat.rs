@@ -27,7 +27,7 @@ use wayland_server::{
     backend::ClientId,
     protocol::{
         wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
-        wl_pointer::{self, Axis, AxisSource, ButtonState, WlPointer},
+        wl_pointer::{self, Axis, AxisRelativeDirection, AxisSource, ButtonState, WlPointer},
         wl_seat::{self, WlSeat},
     },
 };
@@ -47,6 +47,7 @@ const REPEATS_SINCE: u32 = 4;
 const UNTIL_THE_X_SERVER_HAS_HEARD: Duration = Duration::from_millis(20);
 pub(super) const FRAMED_SINCE: u32 = 5;
 pub(super) const FINE_SINCE: u32 = 8;
+const DIRECTED_SINCE: u32 = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
@@ -378,8 +379,18 @@ impl Shell {
                 }
             }
 
-            Input::Scrolled { right, down } => self.scroll(right, down, time),
-            Input::Glided { right, down, by } => self.glide((right, down), by, time),
+            Input::Scrolled {
+                right,
+                down,
+                is_inverted,
+            } => self.scroll((right, down), is_inverted, time),
+
+            Input::Glided {
+                right,
+                down,
+                by,
+                is_inverted,
+            } => self.glide((right, down), by, is_inverted, time),
             Input::GlideEnds(by) => self.stop_gliding(by, time),
             Input::Gesture(gesture) => self.gestured(gesture, time),
             Input::Touch(touch) => self.touched(touch, time),
@@ -1079,7 +1090,7 @@ impl Shell {
         }
     }
 
-    fn glide(&self, (right, down): (f64, f64), by: Drives, time: u32) {
+    fn glide(&self, (right, down): (f64, f64), by: Drives, is_inverted: bool, time: u32) {
         let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
             return;
         };
@@ -1094,6 +1105,7 @@ impl Shell {
                 (Axis::VerticalScroll, down),
             ] {
                 if by != 0.0 {
+                    tell_the_direction(pointer, axis, is_inverted);
                     pointer.axis(time, axis, by);
                 }
             }
@@ -1117,7 +1129,7 @@ impl Shell {
         }
     }
 
-    pub(super) fn scroll(&mut self, right: i32, down: i32, time: u32) {
+    pub(super) fn scroll(&mut self, (right, down): (i32, i32), is_inverted: bool, time: u32) {
         const A_NOTCH: f64 = 120.0;
         const LENGTH_OF_A_NOTCH: f64 = 15.0;
 
@@ -1144,6 +1156,7 @@ impl Shell {
                     pointer.axis_discrete(axis, turned / A_NOTCH as i32);
                 }
 
+                tell_the_direction(pointer, axis, is_inverted);
                 pointer.axis(time, axis, f64::from(turned) / A_NOTCH * LENGTH_OF_A_NOTCH);
             }
 
@@ -1444,6 +1457,18 @@ impl Shell {
             .pointers
             .iter()
             .filter(|pointer| pointer.id().same_client_as(&of.id()))
+    }
+}
+
+pub(super) fn tell_the_direction(pointer: &WlPointer, axis: Axis, is_inverted: bool) {
+    let direction = if is_inverted {
+        AxisRelativeDirection::Inverted
+    } else {
+        AxisRelativeDirection::Identical
+    };
+
+    if pointer.version() >= DIRECTED_SINCE {
+        pointer.axis_relative_direction(axis, direction);
     }
 }
 

@@ -890,6 +890,12 @@ impl Dispatch<WlPointer, ()> for Heard {
                 heard.glided.push(gestures::Glided::Stops(axis));
             }
 
+            wl_pointer::Event::AxisRelativeDirection { axis, direction } => {
+                heard
+                    .glided
+                    .push(gestures::Glided::Towards(axis, direction));
+            }
+
             _ => {}
         }
 
@@ -1672,7 +1678,11 @@ fn the_pointer_is_told_where_it_is_in_the_window_below_it() {
 
     desk.point_at(410, 360);
     desk.point_at(420, 370);
-    desk.hear(Input::Scrolled { right: 0, down: 30 });
+    desk.hear(Input::Scrolled {
+        right: 0,
+        down: 30,
+        is_inverted: false,
+    });
     desk.point_at(10, 10);
     desk.talk(&mut program);
 

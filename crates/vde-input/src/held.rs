@@ -62,6 +62,7 @@ impl Held {
                         right,
                         down,
                         by: Drives::Button,
+                        is_inverted: manner.scrolls_naturally,
                     });
                 }
             }

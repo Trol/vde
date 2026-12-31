@@ -409,7 +409,7 @@ impl Shell {
         const SUBCOMPOSITOR: u32 = 1;
         const SHM: u32 = 1;
         const WINDOWS: u32 = 6;
-        const SEAT: u32 = 8;
+        const SEAT: u32 = 9;
         const LAYERS: u32 = 5;
         const CAPTURES: u32 = 1;
         const OLDER_CAPTURES: u32 = 3;

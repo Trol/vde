@@ -946,6 +946,8 @@ up which are still there, their icons and their dates for the start screen and "
 
 - **`vde-input` reads the devices itself**, without libinput. `Device` turns what the kernel says into `Input`, once for each
   report, and the compositor alone decides what it means.
+- **What natural scrolling turns round says so.** `vde-input` turns it round and hands that on with it, and programs hear it by
+  `axis_relative_direction` of `wl_seat` 9, so that a slider can still go the way the hand does.
 - **A mouse goes as far as the hand** unless the settings ask for one that goes farther with haste. A program that
   asks for relative movement is told both, so a game reads the hand and not the curve. Programs outside a sandbox may
   also steer the pointer over `wlr-virtual-pointer-v1` while the session is unlocked, and buttons they held are let go

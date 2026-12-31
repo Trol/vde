@@ -4,7 +4,7 @@ use wayland_client::{
     protocol::{
         wl_compositor::WlCompositor,
         wl_output::WlOutput,
-        wl_pointer::{Axis, AxisSource, ButtonState, WlPointer},
+        wl_pointer::{Axis, AxisRelativeDirection, AxisSource, ButtonState, WlPointer},
         wl_region::WlRegion,
         wl_seat::WlSeat,
     },
@@ -400,6 +400,10 @@ fn a_virtual_pointer_moves_clicks_and_scrolls_across_screens() {
         game.program.heard.glided,
         [
             Glided::From(WEnum::Value(AxisSource::Wheel)),
+            Glided::Towards(
+                WEnum::Value(Axis::VerticalScroll),
+                WEnum::Value(AxisRelativeDirection::Identical)
+            ),
             Glided::By(WEnum::Value(Axis::VerticalScroll), 15.0),
             Glided::Stops(WEnum::Value(Axis::VerticalScroll)),
         ]

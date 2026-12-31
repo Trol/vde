@@ -397,6 +397,7 @@ impl Touchpad {
                         right: scrolled(mean.0),
                         down: scrolled(mean.1),
                         by: Drives::Fingers,
+                        is_inverted: self.manner.moves.scrolls_naturally,
                     });
                 }
             }
@@ -658,6 +659,12 @@ mod tests {
                 })
         }
 
+        fn glides_as_inverted(&self, expected: bool) -> bool {
+            self.heard.iter().all(|input| {
+                !matches!(input, Input::Glided { is_inverted, .. } if *is_inverted != expected)
+            })
+        }
+
         fn glided(&self) -> (f64, f64) {
             self.heard
                 .iter()
@@ -755,6 +762,7 @@ mod tests {
         stand.slide(&[(300, 200), (500, 200)], (0, 15), 10).lift(2);
 
         assert!(stand.glided().1 < -100.0, "{:?}", stand.glided());
+        assert!(stand.glides_as_inverted(true));
         assert_eq!(stand.heard.last(), Some(&Input::GlideEnds(Drives::Fingers)));
         assert_eq!(stand.moved(), (0.0, 0.0));
         assert_eq!(stand.buttons(), []);
@@ -764,6 +772,7 @@ mod tests {
         stand.slide(&[(300, 200), (500, 200)], (0, 15), 10).lift(2);
 
         assert!(stand.glided().1 > 100.0);
+        assert!(stand.glides_as_inverted(false));
     }
 
     #[test]

@@ -29,7 +29,7 @@ use wayland_server::{
 
 use super::{
     Shell,
-    seat::{FINE_SINCE, FRAMED_SINCE, finish},
+    seat::{FINE_SINCE, FRAMED_SINCE, finish, tell_the_direction},
     surface::{Region, SurfaceId},
 };
 
@@ -292,6 +292,7 @@ impl Shell {
                     }
                 }
 
+                tell_the_direction(pointer, step.axis, false);
                 pointer.axis(step.time, step.axis, step.value);
             }
 

@@ -111,7 +111,11 @@ impl Turned {
         } = std::mem::take(self);
 
         if (right, down) != (0, 0) {
-            Some(Input::Scrolled { right, down })
+            Some(Input::Scrolled {
+                right,
+                down,
+                is_inverted: false,
+            })
         } else if ends {
             Some(Input::GlideEnds(Drives::Fingers))
         } else if !by_a_wheel && glided != (0.0, 0.0) {
@@ -119,6 +123,7 @@ impl Turned {
                 right: glided.0,
                 down: glided.1,
                 by: Drives::Fingers,
+                is_inverted: false,
             })
         } else {
             None
@@ -701,7 +706,8 @@ mod tests {
             wheel.told(),
             Some(Input::Scrolled {
                 right: 0,
-                down: 120
+                down: 120,
+                is_inverted: false,
             })
         );
         assert_eq!(
@@ -710,6 +716,7 @@ mod tests {
                 right: 0.0,
                 down: 3.5,
                 by: Drives::Fingers,
+                is_inverted: false,
             })
         );
         assert_eq!(wheel.told(), None);
