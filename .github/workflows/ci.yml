@@ -74,6 +74,8 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             dbus-daemon openssh-client openssh-server xkb-data
           sudo ln --symbolic --force /usr/sbin/sshd /usr/bin/sshd
+      - name: Let programs make user namespaces, as the tests do
+        run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
       - name: Slang
         run: .github/install-slang.sh
       - uses: taiki-e/install-action@v2.91.14

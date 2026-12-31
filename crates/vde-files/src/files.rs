@@ -2062,10 +2062,10 @@ mod tests {
     fn a_folder_opens_where_it_is_and_a_typed_path_goes_there() {
         let mut files = files();
 
-        after(&mut files, Message::Seek("usr".to_owned()));
+        after(&mut files, Message::Seek("var".to_owned()));
 
         assert_eq!(files.shown().listing.order.len(), 1);
-        assert_eq!(after(&mut files, Message::Picked(Pick::Open(0))), "/usr");
+        assert_eq!(after(&mut files, Message::Picked(Pick::Open(0))), "/var");
 
         after(&mut files, Message::TypeAPath);
         after(&mut files, Message::Typed("../etc/passwd".to_owned()));
