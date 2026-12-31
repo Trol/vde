@@ -14,16 +14,26 @@ pub struct Pace {
     sent: Area,
     held: Option<Area>,
     until: Option<Instant>,
+    patience: Duration,
     is_stalled: bool,
 }
 
 impl Pace {
     pub const fn from(value: i64, lies: Area) -> Self {
+        Self::over(value, lies, Duration::from_millis(500))
+    }
+
+    pub const fn by_frames(lies: Area) -> Self {
+        Self::over(0, lies, Duration::from_millis(200))
+    }
+
+    const fn over(value: i64, lies: Area, patience: Duration) -> Self {
         Self {
             value,
             sent: lies,
             held: None,
             until: None,
+            patience,
             is_stalled: false,
         }
     }
@@ -37,8 +47,6 @@ impl Pace {
     }
 
     pub fn goes_to(&mut self, to: Area, now: Instant) -> Option<Step> {
-        const PATIENCE: Duration = Duration::from_millis(500);
-
         let is_as_large = (to.width, to.height) == (self.sent.width, self.sent.height);
 
         if !is_as_large && self.until.is_some() {
@@ -51,7 +59,7 @@ impl Pace {
 
         let drawn_at = (!is_as_large && !self.is_stalled).then(|| {
             self.value = self.value.wrapping_add(1);
-            self.until = Some(now + PATIENCE);
+            self.until = Some(now + self.patience);
             self.value
         });
 
@@ -65,6 +73,10 @@ impl Pace {
 
         self.is_stalled = false;
         Some(self.goes_on(now))
+    }
+
+    pub fn is_presented(&mut self, now: Instant) -> Option<Option<Step>> {
+        self.is_drawn(self.value, now)
     }
 
     pub fn gives_up(&mut self, now: Instant) -> Option<Option<Step>> {
@@ -144,5 +156,19 @@ mod tests {
             pace.goes_to(wide(140), later),
             Some(step(wide(140), Some(2)))
         );
+    }
+
+    #[test]
+    fn a_window_that_only_shows_its_frames_is_waited_for_a_shorter_time() {
+        let now = Instant::now();
+        let mut pace = Pace::by_frames(wide(100));
+
+        pace.goes_to(wide(110), now);
+        pace.goes_to(wide(120), now);
+
+        assert_eq!(pace.is_presented(now), Some(Some(step(wide(120), Some(2)))));
+        assert_eq!(pace.gives_up(now + Duration::from_millis(200)), Some(None));
+        assert_eq!(pace.is_presented(now), Some(None));
+        assert_eq!(pace.is_presented(now), None);
     }
 }

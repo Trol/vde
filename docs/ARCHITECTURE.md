@@ -173,7 +173,8 @@ moment, so none is copied and none is late.
 **It can be tried in a window.** `cargo xtask nested` builds the compositor with its feature `nested`. Then `vde-nested` stands in for
 `vde-kms`, `vde-seat` and the devices of `vde-input` (`outside.rs` picks one or the other), with the same names and the same
 answers: every window is a screen, its frame is shown once the GPU is done with it, and what the desktop around says of when it was
-seen is the flip. All else is the compositor as it is. It is one more way to look, not a test of what only real screens do:
+seen is the flip. Once a program inside locks or confines the pointer, the real one is locked by the desktop around and only its movement
+is heard, and when it is let go of it stands where the one inside does. All else is the compositor as it is. It is one more way to look, not a test of what only real screens do:
 planes, tearing, HDR, consoles and the machine's own login stay with `vm-test`, which is run before a merge.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
@@ -950,6 +951,9 @@ a session without such programs pays for a socket.
   `_NET_WM_SYNC_REQUEST` counter, `vde-x11` asks it to count when it has drawn, has Xwayland hold its commits back meanwhile
   (`_XWAYLAND_ALLOW_COMMITS`) and keeps the sizes that come until then, of which only the last is taken. After half a second
   it goes on without, until the window counts again. The compositor waits for nothing.
+  Many games keep no such counter, and the X server paints a window black that it makes larger. There the X Present extension tells
+  when frames were shown, and the second after the new size is taken for one drawn at it. A window that shows none is waited for
+  once, a fifth of a second long.
 - **A window that does not answer is one window**, not the X server: its pulse is kept by the window, asked by `_NET_WM_PING`,
   and ending it is left to `vde-x11`, which kills the process the X server says is at the other end, where it runs on this
   machine, and cuts its connection.

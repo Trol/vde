@@ -18,11 +18,12 @@ use rustix::{
 use vde_protocol::x11::client::vde_x11_window_v1::{Edge, Manner, State, VdeX11WindowV1};
 use x11rb::{
     COPY_DEPTH_FROM_PARENT, CURRENT_TIME, NONE,
-    connection::Connection as _,
+    connection::{Connection as _, RequestConnection as _},
     errors::ReplyError,
     protocol::{
         Event,
         composite::{ConnectionExt as _, Redirect},
+        present::{self, CompleteKind, CompleteNotifyEvent, ConnectionExt as _},
         res::{ClientIdMask, ClientIdSpec, ConnectionExt as _},
         sync::{ChangeAlarmAux, ConnectionExt as _, CreateAlarmAux, Int64, TESTTYPE, VALUETYPE},
         xfixes::{ClientDisconnectFlags, ConnectionExt as _},
@@ -60,9 +61,14 @@ pub struct Area {
 }
 
 #[derive(Debug)]
+enum Drawn {
+    Counted { counter: u32, alarm: u32 },
+    Presented { watch: u32, since: Option<u32> },
+}
+
+#[derive(Debug)]
 struct Paced {
-    counter: u32,
-    alarm: u32,
+    by: Drawn,
     pace: Pace,
 }
 
@@ -92,6 +98,16 @@ pub struct Manager {
     selections: Selections,
     dress: Dress,
     density: u32,
+    tells_of_frames: bool,
+}
+
+impl Drawn {
+    const fn counter(&self) -> Option<u32> {
+        match self {
+            Self::Counted { counter, .. } => Some(*counter),
+            Self::Presented { .. } => None,
+        }
+    }
 }
 
 impl Area {
@@ -153,6 +169,10 @@ impl Manager {
         x11.composite_redirect_subwindows(root, Redirect::MANUAL)?
             .check()?;
         x11.sync_initialize(3, 1)?.reply()?;
+        let tells_of_frames = x11
+            .extension_information(present::X11_EXTENSION_NAME)?
+            .is_some();
+
         x11.create_window(
             COPY_DEPTH_FROM_PARENT,
             sign,
@@ -184,6 +204,7 @@ impl Manager {
             selections,
             dress: Dress::new(),
             density: desktop.heard.density,
+            tells_of_frames,
         };
 
         manager
@@ -424,6 +445,8 @@ impl Manager {
             Event::SyncAlarmNotify(alarm) => {
                 self.is_counted(alarm.alarm, whole(alarm.counter_value))?;
             }
+
+            Event::PresentCompleteNotify(shown) => self.is_presented(&shown)?,
 
             Event::DestroyNotify(gone) => {
                 self.takes_away(gone.window)?;
@@ -696,6 +719,14 @@ impl Manager {
 
         known.is_loose = told.override_redirect;
 
+        if let Some(Paced {
+            by: Drawn::Presented { since, .. },
+            ..
+        }) = &mut known.paced
+        {
+            since.get_or_insert(0);
+        }
+
         if known.lies != now {
             known.lies = now;
 
@@ -921,13 +952,18 @@ impl Manager {
         let Some(known) = self.windows.get(&window) else {
             return Ok(());
         };
+        let can_be_paced = known.raw.is_some() && !known.is_loose;
         let counter = known
             .told
             .as_ref()
             .and_then(|told| told.counter)
-            .filter(|_| known.raw.is_some() && !known.is_loose);
+            .filter(|_| can_be_paced);
 
-        if known.paced.as_ref().map(|paced| paced.counter) == counter {
+        if known
+            .paced
+            .as_ref()
+            .is_some_and(|paced| paced.by.counter() == counter)
+        {
             return Ok(());
         }
 
@@ -935,9 +971,12 @@ impl Manager {
 
         self.stops_pacing(window)?;
 
-        let Some(counter) = counter.filter(|_| (to.width, to.height) != (lies.width, lies.height))
-        else {
+        if !can_be_paced || (to.width, to.height) == (lies.width, lies.height) {
             return Ok(());
+        }
+
+        let Some(counter) = counter else {
+            return self.paces_by_frames(window, lies);
         };
 
         let value = match self.x11.sync_query_counter(counter)?.reply() {
@@ -960,9 +999,25 @@ impl Manager {
 
         if let Some(known) = self.windows.get_mut(&window) {
             known.paced = Some(Paced {
-                counter,
-                alarm,
+                by: Drawn::Counted { counter, alarm },
                 pace: Pace::from(value, lies),
+            });
+        }
+
+        Ok(())
+    }
+
+    fn paces_by_frames(&mut self, window: Window, lies: Area) -> Result<()> {
+        if !self.tells_of_frames {
+            return Ok(());
+        }
+
+        let watch = self.x11.generate_id()?;
+
+        if let Some(known) = self.windows.get_mut(&window) {
+            known.paced = Some(Paced {
+                by: Drawn::Presented { watch, since: None },
+                pace: Pace::by_frames(lies),
             });
         }
 
@@ -978,7 +1033,17 @@ impl Manager {
             return Ok(());
         };
 
-        self.x11.sync_destroy_alarm(paced.alarm)?;
+        match paced.by {
+            Drawn::Counted { alarm, .. } => {
+                self.x11.sync_destroy_alarm(alarm)?;
+            }
+
+            Drawn::Presented { watch, .. } => {
+                self.x11
+                    .present_select_input(watch, window, present::EventMask::NO_EVENT)?;
+            }
+        }
+
         self.may_be_shown(window, true)
     }
 
@@ -988,33 +1053,8 @@ impl Manager {
 
     fn takes(&mut self, window: Window, Step { to, drawn_at }: Step) -> Result<()> {
         if let Some(value) = drawn_at {
-            let Int64 { hi, lo } = halves(value);
-            let asked = [
-                self.atoms._NET_WM_SYNC_REQUEST,
-                CURRENT_TIME,
-                lo,
-                hi as u32,
-                0,
-            ];
-
             self.may_be_shown(window, false)?;
-
-            if let Some(paced) = self
-                .windows
-                .get(&window)
-                .and_then(|known| known.paced.as_ref())
-            {
-                self.x11.sync_change_alarm(
-                    paced.alarm,
-                    &ChangeAlarmAux::new()
-                        .value_type(VALUETYPE::ABSOLUTE)
-                        .value(halves(value))
-                        .test_type(TESTTYPE::POSITIVE_COMPARISON)
-                        .delta(halves(1)),
-                )?;
-            }
-
-            self.sends(window, asked)?;
+            self.awaits(window, value)?;
         }
 
         if let Some(known) = self.windows.get_mut(&window) {
@@ -1023,6 +1063,48 @@ impl Manager {
 
         self.x11.configure_window(window, &to.aux())?;
         Ok(())
+    }
+
+    fn awaits(&mut self, window: Window, value: i64) -> Result<()> {
+        let paced = self
+            .windows
+            .get_mut(&window)
+            .and_then(|known| known.paced.as_mut());
+
+        match paced.map(|paced| &mut paced.by) {
+            Some(Drawn::Counted { alarm, .. }) => {
+                let Int64 { hi, lo } = halves(value);
+                let asked = [
+                    self.atoms._NET_WM_SYNC_REQUEST,
+                    CURRENT_TIME,
+                    lo,
+                    hi as u32,
+                    0,
+                ];
+
+                self.x11.sync_change_alarm(
+                    *alarm,
+                    &ChangeAlarmAux::new()
+                        .value_type(VALUETYPE::ABSOLUTE)
+                        .value(halves(value))
+                        .test_type(TESTTYPE::POSITIVE_COMPARISON)
+                        .delta(halves(1)),
+                )?;
+                self.sends(window, asked)
+            }
+
+            Some(Drawn::Presented { watch, since }) => {
+                *since = None;
+                self.x11.present_select_input(
+                    *watch,
+                    window,
+                    present::EventMask::COMPLETE_NOTIFY,
+                )?;
+                Ok(())
+            }
+
+            None => Ok(()),
+        }
     }
 
     fn goes_on(&mut self, window: Window, next: Option<Step>) -> Result<()> {
@@ -1041,7 +1123,9 @@ impl Manager {
     fn is_counted(&mut self, alarm: u32, counted: i64) -> Result<()> {
         let now = Instant::now();
         let drawn = self.windows.iter_mut().find_map(|(window, known)| {
-            let paced = known.paced.as_mut().filter(|paced| paced.alarm == alarm)?;
+            let paced = known.paced.as_mut().filter(
+                |paced| matches!(paced.by, Drawn::Counted { alarm: known, .. } if known == alarm),
+            )?;
 
             Some((*window, paced.pace.is_drawn(counted, now)?))
         });
@@ -1050,6 +1134,41 @@ impl Manager {
             Some((window, next)) => self.goes_on(window, next),
             None => Ok(()),
         }
+    }
+
+    fn is_presented(&mut self, shown: &CompleteNotifyEvent) -> Result<()> {
+        const UNTIL_ONE_OF_THE_NEW_SIZE: u32 = 2;
+
+        let Some(Paced {
+            by:
+                Drawn::Presented {
+                    watch,
+                    since: Some(since),
+                },
+            pace,
+        }) = self
+            .windows
+            .get_mut(&shown.window)
+            .and_then(|known| known.paced.as_mut())
+        else {
+            return Ok(());
+        };
+
+        *since += u32::from(shown.kind == CompleteKind::PIXMAP);
+
+        if *since < UNTIL_ONE_OF_THE_NEW_SIZE {
+            return Ok(());
+        }
+
+        let watch = *watch;
+        let next = pace.is_presented(Instant::now()).flatten();
+
+        if next.is_none() {
+            self.x11
+                .present_select_input(watch, shown.window, present::EventMask::NO_EVENT)?;
+        }
+
+        self.goes_on(shown.window, next)
     }
 
     fn gives_up_on_the_slow(&mut self) -> Result<()> {

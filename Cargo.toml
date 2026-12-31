@@ -205,7 +205,7 @@ wayland-server = { version = "0.31.14", default-features = false }
 x11rb = {
     version = "0.14.0",
     default-features = false,
-    features = ["composite", "cursor", "res", "sync", "xfixes"]
+    features = ["composite", "cursor", "dri3", "present", "res", "sync", "xfixes"]
 }
 xcursor = { version = "0.3.12", default-features = false }
 yescrypt = { version = "0.1.0", default-features = false, features = ["password-hash"] }
