@@ -1,0 +1,19 @@
+[package]
+name = "vde-secrets-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+futures-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-vault.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

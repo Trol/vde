@@ -212,6 +212,8 @@ impl Files {
                 if let Some(visit) = &mut self.shares.visit {
                     visit.remembers = remembers;
                 }
+
+                desk.give_the_keys_to_a_field(view::SHARE_PASSWORD);
             }
 
             Net::Remembered(number, login, was_wrong) => {
@@ -532,7 +534,7 @@ mod tests {
 
     use vde_core::Secret;
     use vde_shares::{Address, Joined, Keyring, KeyringError, Login, Share};
-    use vde_toolkit::{App, Desk};
+    use vde_toolkit::{App, Desk, Keys};
 
     use super::{Field, KeyringAt, Net, Shut, Stage, Visit, meant};
     use crate::{
@@ -740,6 +742,18 @@ mod tests {
         files.update(Message::Net(Net::Remember(remembers)), desk);
         files.update(Message::Net(Net::GoOn), desk);
         files.update(Message::Net(Net::IsLetIn(1, Ok(()))), desk);
+    }
+
+    #[test]
+    fn enter_goes_on_after_it_was_ticked_as_the_password_is_typed_into_again() {
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.update(Message::Net(Net::Remember(true)), &mut desk);
+
+        assert_eq!(
+            desk.wanted_keys(),
+            Some(&Keys::Field(view::SHARE_PASSWORD.to_owned()))
+        );
     }
 
     fn is_told_it_was_not_kept(desk: &mut Desk<Message>) -> bool {

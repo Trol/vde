@@ -1,0 +1,259 @@
+use std::{
+    fs::{self, File},
+    path::Path,
+};
+
+use vde_core::{Pixels, Secret, Size};
+use vde_picture::write_a_png;
+use vde_toolkit::{Offscreen, config::Settings, render::Renderer, theme::Appearance};
+use vde_words::Language;
+use vde_work::{Asker, Missed, Question, WantsAnAnswer};
+
+use crate::question::{Answering, Message};
+
+const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/look/askpass");
+const CELL: Size = Size {
+    width: 480,
+    height: 640,
+};
+const ACROSS: usize = 4;
+const FINGERPRINT: &str = "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s";
+
+struct State {
+    name: &'static str,
+    wants: WantsAnAnswer,
+    typed: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    name: &'static str,
+    appearance: Appearance,
+    text: f64,
+    language: Language,
+}
+
+fn state(name: &'static str, question: Question, can_be_remembered: bool) -> State {
+    State {
+        name,
+        wants: WantsAnAnswer {
+            asker: Asker::Ssh,
+            question,
+            can_be_remembered,
+            missed: None,
+        },
+        typed: "",
+    }
+}
+
+fn of(asker: Asker, state: State) -> State {
+    State {
+        wants: WantsAnAnswer {
+            asker,
+            ..state.wants
+        },
+        ..state
+    }
+}
+
+fn missed(missed: Missed, typed: &'static str, state: State) -> State {
+    State {
+        wants: WantsAnAnswer {
+            missed: Some(missed),
+            ..state.wants
+        },
+        typed,
+        ..state
+    }
+}
+
+fn states() -> Vec<State> {
+    let passphrase = |name| {
+        state(
+            name,
+            Question::Passphrase {
+                key: "/home/nora/.ssh/id_ed25519".to_owned(),
+            },
+            true,
+        )
+    };
+    let unknown = Question::UnknownHost {
+        host: "files.lumenmail.example".to_owned(),
+        kind: "ED25519".to_owned(),
+        fingerprint: FINGERPRINT.to_owned(),
+    };
+    let password = Question::Password {
+        person: "nora".to_owned(),
+        host: "files.lumenmail.example".to_owned(),
+    };
+    let long = Question::Passphrase {
+        key: format!(
+            "/home/nora/Documents/Work/Studio Nordlicht/keys/{}-deploy",
+            "a-very-long-name-of-a-key".repeat(2)
+        ),
+    };
+    let script = Asker::Program {
+        name: "fetch-everything.py".to_owned(),
+        path: "script:/home/nora/bin/fetch-everything.py".to_owned(),
+    };
+
+    vec![
+        passphrase("passphrase"),
+        missed(Missed::Remembered, "harbour", passphrase("not-it")),
+        missed(Missed::KeyChanged, "", passphrase("key-changed")),
+        state("password", password, true),
+        of(
+            Asker::Git,
+            state(
+                "git-name",
+                Question::GitName {
+                    at: "https://git.studio-nordlicht.example".to_owned(),
+                },
+                true,
+            ),
+        ),
+        of(
+            Asker::Git,
+            state(
+                "git-password",
+                Question::GitPassword {
+                    at: "https://nora@git.studio-nordlicht.example/team".to_owned(),
+                },
+                true,
+            ),
+        ),
+        of(
+            Asker::Sudo,
+            state("sudo", Question::Sudo { person: None }, false),
+        ),
+        state("unknown-host", unknown, false),
+        state(
+            "key-use",
+            Question::KeyUse {
+                key: "nora@laptop".to_owned(),
+                fingerprint: FINGERPRINT.to_owned(),
+            },
+            false,
+        ),
+        state(
+            "touch",
+            Question::Touch {
+                fingerprint: FINGERPRINT.to_owned(),
+            },
+            false,
+        ),
+        of(script, state("another-program", long, false)),
+        state(
+            "server",
+            Question::FromAServer {
+                server: "nora@files.lumenmail.example".to_owned(),
+                said: "Verification code:".to_owned(),
+            },
+            false,
+        ),
+    ]
+}
+
+fn drawn(renderer: &Renderer, look: Look, state: &State) -> Pixels {
+    const BEHIND: [u8; 3] = [0x6b, 0x55, 0x47];
+
+    let mut settings = Settings {
+        appearance: look.appearance,
+        language: Some(look.language),
+        ..Settings::default()
+    };
+
+    settings.text.size = look.text;
+
+    let measure = Offscreen::<Answering>::measure_of(renderer, &settings);
+    let asked = Answering::new(state.wants.clone(), |_| {});
+    let mut window = Offscreen::of(asked, &settings, measure);
+
+    window.is_sized(CELL.width as u32, CELL.height as u32);
+
+    if !state.typed.is_empty() {
+        window.says(Message::Typed(Secret::of(state.typed)));
+    }
+
+    let mut pixels = window.pictured(renderer).unwrap();
+
+    for pixel in pixels.bytes.as_chunks_mut::<4>().0 {
+        let through = 255 - u32::from(pixel[3]);
+
+        for (part, behind) in pixel.iter_mut().zip(BEHIND) {
+            *part = (u32::from(*part) + u32::from(behind) * through / 255).min(255) as u8;
+        }
+
+        pixel[3] = 255;
+    }
+
+    pixels
+}
+
+fn sheet(pictures: &[Pixels]) -> Pixels {
+    let cell = (CELL.width as usize, CELL.height as usize);
+    let rows = pictures.len().div_ceil(ACROSS);
+    let wide = ACROSS * cell.0;
+    let mut bytes = [0, 0, 0, 255].repeat(wide * rows * cell.1);
+
+    for (at, picture) in pictures.iter().enumerate() {
+        let left = at % ACROSS * cell.0;
+        let top = at / ACROSS * cell.1;
+
+        for (line, pixels) in picture.bytes.chunks_exact(cell.0 * 4).enumerate() {
+            let from = ((top + line) * wide + left) * 4;
+
+            bytes[from..from + pixels.len()].copy_from_slice(pixels);
+        }
+    }
+
+    Pixels {
+        size: Size {
+            width: wide as i32,
+            height: (rows * cell.1) as i32,
+        },
+        bytes,
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn every_question_of_a_program_is_drawn_to_look_at() {
+    let renderer = Renderer::open(None).unwrap();
+    let look = |name, appearance, text, language| Look {
+        name,
+        appearance,
+        text,
+        language,
+    };
+    let written = |name: String, pixels: &Pixels| {
+        let path = Path::new(INTO).join(format!("{name}.png"));
+
+        write_a_png(pixels, File::create(path).unwrap()).unwrap();
+    };
+
+    fs::create_dir_all(INTO).unwrap();
+
+    for look in [
+        look("dark", Appearance::Dark, 1.0, Language::English),
+        look("light", Appearance::Light, 1.0, Language::English),
+        look("large", Appearance::Dark, 1.5, Language::English),
+        look("german", Appearance::Dark, 1.0, Language::German),
+        look("polish", Appearance::Light, 1.0, Language::Polish),
+        look("arabic", Appearance::Dark, 1.0, Language::Arabic),
+    ] {
+        vde_words::settle(Some(look.language));
+
+        let pictures: Vec<Pixels> = states()
+            .iter()
+            .map(|state| {
+                let pixels = drawn(&renderer, look, state);
+
+                written(format!("{}-{}", look.name, state.name), &pixels);
+                pixels
+            })
+            .collect();
+
+        written(format!("{}-all", look.name), &sheet(&pictures));
+    }
+}

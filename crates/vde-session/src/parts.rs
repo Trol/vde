@@ -116,6 +116,7 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X1
     ];
 
     let pointers = pointers_beside(&program);
+    let asking = asking_beside(&program, |name| env::var_os(name));
     let of_x11 = x11.map(|x11| ("DISPLAY", x11.name().into()));
     let is_told_of_the_lock = name == TELLS_OF_THE_LOCK;
     let open_while =
@@ -129,6 +130,7 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X1
             .into_iter()
             .chain(of_x11)
             .chain(pointers)
+            .chain(asking)
             .chain(open_while)
             .collect(),
         importance: Importance::Replaceable,
@@ -149,6 +151,56 @@ fn pointers_beside(program: &Path) -> Option<(&'static str, OsString)> {
         .then(|| (LOOK_UP, before(LOOK_UP, &icons, &usual)))
 }
 
+pub fn told_for_secrets() -> Result<Vec<&'static str>> {
+    let asking = asking_beside(&own_place()?, |name| env::var_os(name));
+
+    Ok(asking.into_iter().map(|(name, _)| name).collect())
+}
+
+fn asking_beside(
+    program: &Path,
+    said: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, OsString)> {
+    const ASKS: &str = "vde-askpass";
+
+    let askpass = program.with_file_name(ASKS);
+
+    if !askpass.is_file() {
+        return Vec::new();
+    }
+
+    let is_said = |name: &str| said(name).is_some_and(|value| !value.is_empty());
+    let mut told = Vec::new();
+
+    if !is_said("SUDO_ASKPASS") {
+        told.push(("SUDO_ASKPASS", askpass.clone().into()));
+    }
+
+    if is_said("SSH_ASKPASS") {
+        return told;
+    }
+
+    told.push(("SSH_ASKPASS", askpass.clone().into()));
+
+    if !is_said("SSH_ASKPASS_REQUIRE") {
+        told.push(("SSH_ASKPASS_REQUIRE", "prefer".into()));
+    }
+
+    let plain_path = askpass.to_str().filter(|path| !path.contains('\''));
+
+    if !is_said("GIT_CONFIG_COUNT")
+        && let Some(path) = plain_path
+    {
+        told.extend([
+            ("GIT_CONFIG_COUNT", "1".into()),
+            ("GIT_CONFIG_KEY_0", "credential.helper".into()),
+            ("GIT_CONFIG_VALUE_0", format!("!'{path}' credential").into()),
+        ]);
+    }
+
+    told
+}
+
 fn unless_said(name: &str, usual: &str) -> OsString {
     env::var_os(name)
         .filter(|said| !said.is_empty())
@@ -161,4 +213,54 @@ fn before(name: &str, first: &Path, usual: &str) -> OsString {
     folders.push(":");
     folders.push(unless_said(name, usual));
     folders
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, ffi::OsString, fs, process};
+
+    use super::asking_beside;
+
+    #[test]
+    fn secrets_are_asked_for_by_us_only_where_the_person_has_not_said_otherwise() {
+        let folder = env::temp_dir().join(format!("vde-parts-{}", process::id()));
+        let program = folder.join("vde-panel");
+        let askpass = folder.join("vde-askpass");
+
+        fs::create_dir_all(&folder).unwrap();
+
+        assert_eq!(asking_beside(&program, |_| None), []);
+
+        fs::write(&askpass, "").unwrap();
+
+        let told = |theirs: &[&str]| {
+            asking_beside(&program, |name| {
+                theirs.contains(&name).then(|| OsString::from("theirs"))
+            })
+        };
+        let names = |theirs: &[&str]| -> Vec<&str> {
+            told(theirs).into_iter().map(|(name, _)| name).collect()
+        };
+        let of_git = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"];
+        let all: Vec<&str> = ["SUDO_ASKPASS", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"]
+            .into_iter()
+            .chain(of_git)
+            .collect();
+
+        assert_eq!(names(&[]), all);
+        assert_eq!(
+            told(&[]).last().map(|(_, value)| value.clone()),
+            Some(format!("!'{}' credential", askpass.display()).into())
+        );
+        assert_eq!(names(&["SSH_ASKPASS"]), ["SUDO_ASKPASS"]);
+        assert_eq!(names(&["SUDO_ASKPASS"]), all[1..]);
+        assert!(!names(&["SSH_ASKPASS_REQUIRE"]).contains(&"SSH_ASKPASS_REQUIRE"));
+        assert_eq!(names(&["GIT_CONFIG_COUNT"]), all[..3]);
+        assert_eq!(
+            asking_beside(&program, |_| Some(OsString::new())).len(),
+            all.len()
+        );
+
+        fs::remove_dir_all(folder).unwrap();
+    }
 }

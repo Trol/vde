@@ -1,0 +1,27 @@
+[package]
+name = "vde-askpass"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustix.workspace = true
+thiserror.workspace = true
+vde-config.workspace = true
+vde-core.workspace = true
+vde-kin.workspace = true
+vde-secrets-client.workspace = true
+vde-words.workspace = true
+vde-work.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+parking_lot.workspace = true
+vde-vault.workspace = true
+zbus = { workspace = true, features = ["p2p", "service"] }
+
+[build-dependencies]
+vde-words-build.workspace = true
+
+[lints]
+workspace = true

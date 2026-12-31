@@ -2785,6 +2785,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-askpass"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-config",
+ "vde-core",
+ "vde-kin",
+ "vde-secrets-client",
+ "vde-vault",
+ "vde-words",
+ "vde-words-build",
+ "vde-work",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "vde-begin"
 version = "0.1.0"
 dependencies = [
@@ -2894,6 +2913,7 @@ name = "vde-consent"
 version = "0.1.0"
 dependencies = [
  "parking_lot",
+ "rustix",
  "thiserror 2.0.27",
  "vde-core",
  "vde-password",
@@ -3381,6 +3401,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-secrets-client"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "serde",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-vault",
+ "zbus",
+]
+
+[[package]]
 name = "vde-session"
 version = "0.1.0"
 dependencies = [
@@ -3426,11 +3458,11 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "rustix",
- "serde",
  "smb2",
  "smol",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-secrets-client",
  "vde-vault",
  "vde-words",
  "vde-words-build",

@@ -26,6 +26,7 @@ use vde_widgets::{
     Coming, Entrance, Entry, Glider, GrowsFrom, Icon, Ink, Measure, Number, Rect, SecretField,
     Size, Sketch, Style, TextField, draw_bound, draw_choice_in, draw_field, draw_secret_field,
     draw_slider, draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
+    wrapped,
 };
 
 pub use self::{
@@ -1946,10 +1947,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let ink = self.ink_of(text);
         let height = line_height(text.size, self.on.measure);
 
-        for (place, line) in self
-            .on
-            .measure
-            .wrapped(text.size, &text.text, rect.width, MOST_LINES)
+        for (place, line) in lines_of_prose(text, rect.width, self.on.measure)
             .iter()
             .enumerate()
         {
@@ -1968,10 +1966,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_centred_prose(&mut self, text: &Text, rect: Rect) {
         let ink = self.ink_of(text);
         let height = line_height(text.size, self.on.measure);
-        let lines = self
-            .on
-            .measure
-            .wrapped(text.size, &text.text, rect.width, MOST_LINES);
+        let lines = lines_of_prose(text, rect.width, self.on.measure);
 
         for (place, line) in lines.iter().enumerate() {
             let row = Rect {
@@ -2896,6 +2891,12 @@ fn shuffled(key: &str) -> u64 {
     named(("shuffled", key))
 }
 
+fn lines_of_prose(text: &Text, width: f32, measure: &Measure) -> Vec<String> {
+    wrapped(&text.text, width, MOST_LINES, |line| {
+        measure.width_as(text.size, text.is_bold, line)
+    })
+}
+
 fn line_height(size: Size, measure: &Measure) -> f32 {
     measure.letters(size).height + measure.of(4.0)
 }
@@ -3273,7 +3274,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Text(text) => line_height(text.size, measure),
 
         Element::Prose(text) | Element::Centred(text) => {
-            let lines = measure.wrapped(text.size, &text.text, width, MOST_LINES);
+            let lines = lines_of_prose(text, width, measure);
 
             line_height(text.size, measure) * lines.len() as f32
         }
@@ -3653,10 +3654,10 @@ mod tests {
     use std::collections::HashMap;
 
     use vde_theme::{Appearance, Theme, Wear};
-    use vde_widgets::{Icon, Measure, Rect, Size, Sketch};
+    use vde_widgets::{Icon, Measure, Rect, Ruler, Size, Sketch};
 
-    use super::{Deed, Look, Page, in_two_lines};
-    use crate::element::{Element, Item, Railed, Setting, Tone};
+    use super::{Deed, Look, Page, in_two_lines, lines_of_prose};
+    use crate::element::{Element, Item, Railed, Setting, Text, Tone};
 
     const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
 
@@ -3919,6 +3920,35 @@ mod tests {
         assert_eq!(broken("a picture.png"), ("a picture", ".png"));
         assert_eq!(broken("holiday-2026.jpg"), ("holiday-", "2026.jpg"));
         assert_eq!(broken("a-verylongnamehere"), ("a-verylong", "namehere"));
+    }
+
+    #[test]
+    fn bold_prose_is_broken_by_the_width_of_bold_letters() {
+        #[derive(Debug)]
+        struct Wider;
+
+        impl Ruler for Wider {
+            fn width_of(&self, text: &str, _: Size, is_bold: bool) -> f32 {
+                text.chars().count() as f32 * if is_bold { 12.0 } else { 8.0 }
+            }
+        }
+
+        let measure = Measure {
+            ruler: Some(std::sync::Arc::new(Wider)),
+            ..Measure::like(1.0, 8.0, 17.0)
+        };
+        let lines = |is_bold| {
+            let text = Text {
+                text: "the password for git.example".to_owned(),
+                is_bold,
+                ..Text::default()
+            };
+
+            lines_of_prose(&text, 240.0, &measure)
+        };
+
+        assert_eq!(lines(false), ["the password for git.example"]);
+        assert_eq!(lines(true), ["the password for", "git.example"]);
     }
 
     #[test]

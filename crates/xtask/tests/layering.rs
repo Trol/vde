@@ -166,6 +166,20 @@ const ALLOWED: Allowed<'static> = &[
             "vde-words-build",
         ],
     ),
+    ("vde-secrets-client", &["vde-core", "vde-vault"]),
+    (
+        "vde-askpass",
+        &[
+            "vde-config",
+            "vde-core",
+            "vde-kin",
+            "vde-secrets-client",
+            "vde-vault",
+            "vde-words",
+            "vde-words-build",
+            "vde-work",
+        ],
+    ),
     (
         "vde-secrets",
         &[
@@ -252,7 +266,13 @@ const ALLOWED: Allowed<'static> = &[
     ),
     (
         "vde-shares",
-        &["vde-core", "vde-vault", "vde-words", "vde-words-build"],
+        &[
+            "vde-core",
+            "vde-secrets-client",
+            "vde-vault",
+            "vde-words",
+            "vde-words-build",
+        ],
     ),
     (
         "vde-shot",
@@ -453,7 +473,8 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 25] = [
+const PROCESSES: [&str; 26] = [
+    "vde-askpass",
     "vde-begin",
     "vde-cast",
     "vde-clipboard",

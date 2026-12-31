@@ -152,6 +152,8 @@ pub fn is_the_window_of(entries: &[Entry], app_id: &str, program: &str) -> bool 
 }
 
 pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, Option<String>) {
+    const ASKS_FOR_SSH_AND_GIT: &str = "vde-askpass";
+
     let entry = match program.strip_prefix(FLATPAK) {
         Some(id) => of_a_window(entries, id),
         None => {
@@ -168,6 +170,10 @@ pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, O
             .rsplit(['/', ':'])
             .next()
             .filter(|name| !name.is_empty() && *name != "?")
+            .map(|name| match name {
+                ASKS_FOR_SSH_AND_GIT => "SSH & Git",
+                _ => name,
+            })
             .map(str::to_owned)
     });
 
@@ -442,6 +448,10 @@ mod tests {
         assert_eq!(
             called("appimage:Cursor/usr/bin/cursor").as_deref(),
             Some("cursor")
+        );
+        assert_eq!(
+            called("/usr/lib/vde/vde-askpass").as_deref(),
+            Some("SSH & Git")
         );
         assert_eq!(called("?"), None);
     }

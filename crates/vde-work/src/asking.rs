@@ -81,7 +81,9 @@ fn answered(program: &mut Command, told: &[u8], asked: &Asked) -> io::Result<Opt
 }
 
 fn put(mut stdin: ChildStdin, mut stdout: ChildStdout, told: &[u8]) -> io::Result<Vec<u8>> {
-    let mut answer = Vec::new();
+    const ROOM_FOR_AN_ANSWER: usize = 4096;
+
+    let mut answer = Vec::with_capacity(ROOM_FOR_AN_ANSWER);
 
     stdin.write_all(told)?;
     drop(stdin);

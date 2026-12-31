@@ -49,6 +49,7 @@ pub const RENAMING: &str = "renaming";
 pub const CLASHING: &str = "clashing";
 pub const UNLOCKING: &str = "unlocking";
 pub const VISITING: &str = "visiting";
+pub const SHARE_PASSWORD: &str = "visiting Password";
 pub const TROUBLES: &str = "troubles";
 pub const PACKING: &str = "packing";
 pub const LOCKED: &str = "locked";
@@ -619,7 +620,7 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
             Element::heading(words::share_asks_who(host)),
             field(Field::Name, &visit.login.name, common::name(), false),
             Element::Secret(SecretTyping {
-                key: "visiting Password".to_owned(),
+                key: SHARE_PASSWORD.to_owned(),
                 text: visit.login.password.clone(),
                 unless_typed: words::share_password().to_owned(),
                 icon: Some(Icon::Lock),

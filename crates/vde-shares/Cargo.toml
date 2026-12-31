@@ -10,11 +10,11 @@ doctest = false
 [dependencies]
 futures-core.workspace = true
 rustix.workspace = true
-serde.workspace = true
 smb2.workspace = true
 smol.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
+vde-secrets-client.workspace = true
 vde-vault.workspace = true
 vde-words.workspace = true
 zbus.workspace = true

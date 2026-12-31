@@ -47,6 +47,7 @@ fn done() -> Result<()> {
         .ok();
 
     let parts = parts::all(&door, x11.as_ref())?;
+    let told_for_secrets = parts::told_for_secrets()?;
 
     tracing::info!(display = door.name(), "the session begins");
 
@@ -54,6 +55,7 @@ fn done() -> Result<()> {
     let is_locked = door.is_locked();
 
     what_belongs_to_it_ends();
+    is_taken_back(&told_for_secrets);
 
     if is_locked && was_begun_from_a_shell() {
         the_login_ends();
@@ -97,8 +99,26 @@ fn the_login_ends() {
 }
 
 fn what_belongs_to_it_ends() {
+    systemd_is_told(&["stop", "vde-session.target"]);
+}
+
+fn is_taken_back(names: &[&str]) {
+    if names.is_empty() {
+        return;
+    }
+
+    let words: Vec<&str> = ["unset-environment"]
+        .into_iter()
+        .chain(names.iter().copied())
+        .collect();
+
+    systemd_is_told(&words);
+}
+
+fn systemd_is_told(words: &[&str]) {
     let _ = Command::new("systemctl")
-        .args(["--user", "--no-block", "stop", "vde-session.target"])
+        .args(["--user", "--no-block"])
+        .args(words)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

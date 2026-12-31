@@ -16,6 +16,7 @@ mod leave;
 mod mounts;
 mod orders;
 mod packed;
+mod question;
 mod said;
 mod saving;
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub use crate::{
     leave::{Granted, Leave},
     mounts::{Filesystem, MOUNTED, Mounts, unescaped},
     orders::{Orders, Sorting},
+    question::{Answered, Asker, Missed, Question, WantsAnAnswer},
     saving::{Stamp, Unsaved, saved},
     seeing::WantsToSee,
     setting::OneSetting,

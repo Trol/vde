@@ -45,6 +45,20 @@ pub enum KeyringError {
     },
 }
 
+impl From<vde_secrets_client::Error> for KeyringError {
+    fn from(error: vde_secrets_client::Error) -> Self {
+        use vde_secrets_client::Error as Client;
+
+        match error {
+            Client::NotThere { source } => Self::NotThere { source },
+            Client::Refused { source } => Self::Refused { source },
+            Client::Dismissed => Self::Dismissed,
+            Client::Garbled => Self::Garbled,
+            Client::NotSealed { source } => Self::NotSealed { source },
+        }
+    }
+}
+
 impl Error {
     pub(crate) fn told_by(host: &str, share: Option<&str>, source: smb2::Error) -> Self {
         let host = host.to_owned();

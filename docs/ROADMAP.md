@@ -144,7 +144,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A wallet of KDE that is sealed with a key of GnuPG cannot be opened, only told of.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now.
 - [S] Programs built on Chromium that are begun from a terminal, or that live in a sandbox, are not told of the keyring.
-- [M] An agent for SSH, and the key phrases of its keys in the keyring.
+- [S] OpenSSH's own `ssh-agent` begun by the session where none runs, for who forwards an agent or adds keys by hand. A passphrase that is
+  remembered makes it unneeded for most, and a distribution's `ssh-agent.socket` does it where it is turned on.
+- [S] The passphrase of a key that signs commits, which `ssh-keygen` asks for, is typed each time and never remembered.
+- [S] What both kinds of `sudo` ask, and a security key that is touched for `ssh`, tried with real ones.
 - [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and
   the site. By `credentialsd` and `libwebauthn` of Credentials for Linux if they hold, whose portal is still a proposal: to be decided.
 - [M] Passkeys on a security key over USB and NFC: which key to touch, its PIN, how many tries are left, and which account where it holds several.

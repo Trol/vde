@@ -2,6 +2,9 @@ mod error;
 mod keyring;
 mod keys;
 mod leave;
+#[cfg(test)]
+mod pictures;
+mod question;
 mod seeing;
 mod share;
 mod words;
@@ -14,6 +17,7 @@ use std::{
     thread,
 };
 
+use rustix::process::{Signal, set_parent_process_death_signal};
 use vde_core::{Chord, Key, Modifiers, Picture, Secret};
 use vde_programs::Dress;
 use vde_status::{Consent, Heard, Person, Reply};
@@ -26,8 +30,8 @@ use vde_toolkit::{
 };
 use vde_words::common;
 use vde_work::{
-    Given, GivenKeys, Granted, Leave, Shared, Sharing, WantsKeys, WantsSecrets, WantsTheKeyring,
-    WantsToSee,
+    Answered, Given, GivenKeys, Granted, Leave, Shared, Sharing, WantsAnAnswer, WantsKeys,
+    WantsSecrets, WantsTheKeyring, WantsToSee,
 };
 
 use crate::error::{Error, Result};
@@ -386,6 +390,22 @@ fn done() -> Result<()> {
             wants,
             keyring::opened_here,
         ))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(WantsAnAnswer::ASKED_BY) {
+        if let Err(errno) = set_parent_process_death_signal(Some(Signal::TERM)) {
+            eprintln!("vde-consent: the window stays when the question is called off: {errno}");
+        }
+
+        let wants = WantsAnAnswer::heard(io::stdin().lock())
+            .map_err(|source| Error::NotAsked { source })?;
+        let says = |answered: &Answered| {
+            if let Err(error) = answered.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard the answer: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(question::Answering::new(wants, says))?);
     }
 
     let (asks, asked) = channel();

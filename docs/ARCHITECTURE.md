@@ -32,6 +32,7 @@ vde-editor, vde-files           applications like any other, as are vde-settings
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
+vde-askpass                     started by ssh, git or sudo -A for each thing they ask
 ```
 
 `vde-dm` is one way in. Any other display manager can begin `vde-session` too, and `vde-dm` begins any other desktop.
@@ -801,6 +802,8 @@ vde-dm, vde-greeter   bins
   └── vde-password        a password checked by PAM's helper, how long a guess must wait, who may log in
 vde-secrets           bin: the keyring, for programs and for VDE's own
   └── vde-vault           the sealed file, who may read what, and the words spoken at its door
+vde-askpass           bin: what ssh, git and sudo ask, put to the person or answered from the keyring
+  └── vde-secrets-client      a keyring asked over org.freedesktop.secrets, for vde-shares too
 vde-wallets                 lib: reads what KDE and GNOME keep, for vde-keyring
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
@@ -1262,6 +1265,22 @@ those in a sandbox. No keyring of another desktop is started or asked.
   follows one goes on until a key that is known. The files in `tests/keyrings` were written by GNOME's own daemon.
 - What is told to last for the session is held in memory alone. Every secret is wiped when it is let go of, and other programs cannot look into
   `vde-secrets`.
+
+## What `ssh`, `git` and `sudo` ask
+
+The session names `vde-askpass` in `SSH_ASKPASS` and `SUDO_ASKPASS`, with `SSH_ASKPASS_REQUIRE=prefer`, where the person has set none, and
+unsets in systemd what it set once it ends. `git` asks by `SSH_ASKPASS` too, so `GIT_ASKPASS` is left to the person. The question is read,
+`vde-consent` puts it to the person, and what is to be remembered is kept in the keyring over `org.freedesktop.secrets`, the passphrase of a
+key under the names `gcr` looks for. So VDE writes no cryptography of its own for this, and begins no agent.
+
+- **What is remembered goes only to the tool that uses it.** The parent has to be the very file of `ssh`, `ssh-add` or `git-remote-http` of
+  the system, left alone (no tracer, nothing mapped that is not of the system), and holding the reading end of the pipe the answer is written
+  to. Plain `git` is not believed, as `git credential fill` prints what it is given. A password of `sudo` is never kept, nor a PIN, a code a
+  server asks for, or a yes about a computer that is not known.
+- **It is not given twice to one process for one thing**: a question that comes back was answered wrongly. `git` gives up after one try and
+  tells only its credential helpers, so `vde-askpass` is named to it as one that hears `erase` alone and never says a word.
+- **This keeps out who asks `vde-askpass`, not who steers the real tool.** A program that runs as the person can hand `ssh-add` an agent of
+  its own, or `ssh` a server of its own. Only a sandbox is a wall.
 
 ## Installed
 

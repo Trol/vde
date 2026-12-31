@@ -1,0 +1,558 @@
+use std::rc::Rc;
+
+use vde_core::{Chord, Key, Modifiers, Secret};
+use vde_toolkit::{
+    App, Button, Command, Desk, Element, Place, Plea, SecretTyping, Text, Tone, darkened,
+    widgets::{Icon, Rect, Size as Letters, Sketch},
+};
+use vde_words::common;
+use vde_work::{Answered, Asker, Missed, Question, WantsAnAnswer};
+
+use crate::{keyring::in_the_middle, words};
+
+const FIELD: &str = "secret";
+
+pub struct Answering {
+    wants: WantsAnAnswer,
+    typed: Secret,
+    is_remembered: bool,
+    says: Box<dyn Fn(&Answered)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Message {
+    Typed(Secret),
+    Remember(bool),
+    Answer,
+    NotNow,
+}
+
+struct Field {
+    unless_typed: &'static str,
+    icon: Icon,
+    is_hidden: bool,
+}
+
+struct Shown {
+    icon: Icon,
+    title: String,
+    about: Vec<String>,
+    fingerprint: Option<(String, String)>,
+    field: Option<Field>,
+    denies: &'static str,
+    grants: Option<&'static str>,
+}
+
+impl Field {
+    fn hidden(unless_typed: &'static str) -> Self {
+        Self {
+            unless_typed,
+            icon: Icon::Lock,
+            is_hidden: true,
+        }
+    }
+}
+
+impl Shown {
+    fn asking(icon: Icon, title: String, field: Field, grants: &'static str) -> Self {
+        Self {
+            icon,
+            title,
+            about: Vec::new(),
+            fingerprint: None,
+            field: Some(field),
+            denies: common::not_now(),
+            grants: Some(grants),
+        }
+    }
+
+    fn of(question: &Question, program: &str) -> Self {
+        let passphrase = || Field::hidden(words::passphrase());
+        let password = || Field::hidden(words::password());
+
+        match question {
+            Question::Passphrase { key } => Self {
+                about: vec![key.clone()],
+                ..Self::asking(
+                    Icon::Key,
+                    words::needs_the_passphrase(file_of(key), program),
+                    passphrase(),
+                    words::unlock(),
+                )
+            },
+
+            Question::Password { person, host } => Self {
+                about: vec![words::asks_for_it(program)],
+                ..Self::asking(
+                    Icon::Lock,
+                    words::the_password_of(format!("{person}@{host}")),
+                    password(),
+                    words::sign_in(),
+                )
+            },
+
+            Question::Pin { of } => Self::asking(
+                Icon::Lock,
+                words::needs_the_pin(of, program),
+                Field::hidden(words::pin()),
+                words::unlock(),
+            ),
+
+            Question::GitName { at } => Self {
+                about: vec![at.clone()],
+                ..Self::asking(
+                    Icon::Person,
+                    words::needs_your_name_for(host_of(at), program),
+                    Field {
+                        unless_typed: common::name(),
+                        icon: Icon::Person,
+                        is_hidden: false,
+                    },
+                    words::sign_in(),
+                )
+            },
+
+            Question::GitPassword { at } => Self {
+                about: vec![at.clone()],
+                ..Self::asking(
+                    Icon::Lock,
+                    words::needs_the_password_for(host_of(at), program),
+                    password(),
+                    words::sign_in(),
+                )
+            },
+
+            Question::Sudo { person } => Self::asking(
+                Icon::Shield,
+                person.as_ref().map_or_else(
+                    || words::needs_your_password(program),
+                    |person| words::needs_the_password_of(person, program),
+                ),
+                password(),
+                common::allow(),
+            ),
+
+            Question::UnknownHost {
+                host,
+                kind,
+                fingerprint,
+            } => Self {
+                icon: Icon::Shield,
+                title: words::does_not_know_yet(host, program),
+                about: vec![words::connect_only_if().to_owned()],
+                fingerprint: Some((words::fingerprint_of_the_kind(kind), fingerprint.clone())),
+                field: None,
+                denies: words::do_not_connect(),
+                grants: Some(common::connect()),
+            },
+
+            Question::KeyUse { key, fingerprint } => Self {
+                icon: Icon::Key,
+                title: words::wants_to_use_the_key(key, program),
+                about: Vec::new(),
+                fingerprint: Some((words::fingerprint().to_owned(), fingerprint.clone())),
+                field: None,
+                denies: words::do_not_allow(),
+                grants: Some(common::allow()),
+            },
+
+            Question::Touch { fingerprint } => Self {
+                icon: Icon::Key,
+                title: words::touch_your_security_key().to_owned(),
+                about: vec![words::is_waiting_for_it(program)],
+                fingerprint: Some((words::fingerprint().to_owned(), fingerprint.clone())),
+                field: None,
+                denies: common::close(),
+                grants: None,
+            },
+
+            Question::FromAServer { server, said } => Self {
+                about: vec![said.clone()],
+                ..Self::asking(
+                    Icon::Lock,
+                    words::asks(server),
+                    Field::hidden(words::answer_field()),
+                    words::answer(),
+                )
+            },
+
+            Question::Other { said } => Self {
+                about: vec![said.clone()],
+                ..Self::asking(
+                    Icon::Lock,
+                    words::asks(program),
+                    Field::hidden(words::answer_field()),
+                    words::answer(),
+                )
+            },
+
+            Question::YesOrNo { said } => Self {
+                icon: Icon::Info,
+                title: words::asks(program),
+                about: vec![said.clone()],
+                fingerprint: None,
+                field: None,
+                denies: words::no(),
+                grants: Some(words::yes()),
+            },
+
+            Question::Notice { said } => Self {
+                icon: Icon::Info,
+                title: words::says(program),
+                about: vec![said.clone()],
+                fingerprint: None,
+                field: None,
+                denies: common::close(),
+                grants: None,
+            },
+        }
+    }
+}
+
+impl Answering {
+    pub fn new(wants: WantsAnAnswer, says: impl Fn(&Answered) + 'static) -> Self {
+        let was_remembered = matches!(wants.missed, Some(Missed::Remembered | Missed::KeyChanged));
+
+        Self {
+            is_remembered: wants.can_be_remembered && was_remembered,
+            wants,
+            typed: Secret::default(),
+            says: Box::new(says),
+        }
+    }
+
+    fn program(&self) -> &str {
+        match &self.wants.asker {
+            Asker::Ssh => "SSH",
+            Asker::Git => "git",
+            Asker::Sudo => "sudo",
+            Asker::Program { name, .. } => name,
+        }
+    }
+
+    fn may_answer(&self) -> bool {
+        Shown::of(&self.wants.question, self.program())
+            .field
+            .is_none()
+            || !self.typed.is_empty()
+    }
+
+    fn asked(&self) -> Element<Message> {
+        let shown = Shown::of(&self.wants.question, self.program());
+        let asked_by = match &self.wants.asker {
+            Asker::Program { name, path } => {
+                let from = if path.is_empty() { name } else { path };
+
+                Some(words::asked_by(from))
+            }
+
+            _ => None,
+        };
+        let missed = self.wants.missed.map(|missed| {
+            let (said, tone) = match missed {
+                Missed::Typed => (words::that_was_not_it(), Tone::Danger),
+                Missed::Remembered => (words::remembered_did_not_work(), Tone::Danger),
+                Missed::KeyChanged => (words::key_has_changed(), Tone::Warning),
+            };
+
+            Element::prose(said, tone)
+        });
+        let fingerprint = shown.fingerprint.map(|(of, fingerprint)| {
+            Element::close(vec![
+                Element::Text(Text {
+                    text: of,
+                    size: Letters::Small,
+                    tone: Tone::Faint,
+                    is_bold: true,
+                }),
+                Element::Prose(Text {
+                    text: fingerprint,
+                    size: Letters::Code,
+                    ..Text::default()
+                }),
+            ])
+        });
+        let field = shown.field.map(|field| {
+            Element::Secret(SecretTyping {
+                key: FIELD.to_owned(),
+                text: self.typed.clone(),
+                unless_typed: field.unless_typed.to_owned(),
+                icon: Some(field.icon),
+                takes_the_keys: true,
+                is_wide: true,
+                is_hidden: field.is_hidden,
+                typed: Rc::new(Message::Typed),
+                entered: self.may_answer().then_some(Message::Answer),
+            })
+        });
+        let remember = self.wants.can_be_remembered.then(|| {
+            Element::switch(
+                words::remember_it(),
+                self.is_remembered,
+                Message::Remember(!self.is_remembered),
+            )
+        });
+        let within = fingerprint
+            .into_iter()
+            .chain(field)
+            .chain(missed)
+            .chain(remember);
+        let about = shown.about.into_iter().chain(asked_by).collect();
+
+        match shown.grants {
+            Some(grants) => Plea {
+                icon: shown.icon,
+                picture: None,
+                title: shown.title,
+                about,
+                within: within.collect(),
+                denies: (shown.denies.to_owned(), Message::NotNow),
+                also: None,
+                grants: (
+                    grants.to_owned(),
+                    self.may_answer().then_some(Message::Answer),
+                ),
+            }
+            .into(),
+
+            None => {
+                let head = Element::asked(shown.icon, None, shown.title, about);
+                let close = Element::Button(Button {
+                    text: shown.denies.to_owned(),
+                    icon: None,
+                    is_main: false,
+                    means: Some(Message::NotNow),
+                });
+
+                Element::column(
+                    [head]
+                        .into_iter()
+                        .chain(within)
+                        .chain([Element::answers(vec![close])])
+                        .collect(),
+                )
+            }
+        }
+    }
+}
+
+impl App for Answering {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        words::consent().to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        darkened(whole, on);
+    }
+
+    fn view(&self) -> Element<Message> {
+        in_the_middle(self.asked())
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        let denies = Shown::of(&self.wants.question, self.program()).denies;
+
+        vec![
+            Command::new(Icon::Close, denies, Message::NotNow)
+                .on(Chord::new(Modifiers::NONE, Key::Escape)),
+        ]
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Typed(typed) => self.typed = typed,
+
+            Message::Remember(is_so) => {
+                self.is_remembered = is_so;
+                desk.give_the_keys_to_a_field(FIELD);
+            }
+
+            Message::Answer => {
+                if self.may_answer() {
+                    (self.says)(&Answered {
+                        said: std::mem::take(&mut self.typed),
+                        is_remembered: self.is_remembered,
+                    });
+                    desk.close();
+                }
+            }
+
+            Message::NotNow => {
+                self.typed.clear();
+                desk.close();
+            }
+        }
+    }
+}
+
+fn file_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn host_of(url: &str) -> &str {
+    let after = url.split_once("://").map_or(url, |(_, after)| after);
+    let authority = after
+        .split_once('/')
+        .map_or(after, |(authority, _)| authority);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+
+    if host.is_empty() { url } else { host }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{Receiver, channel};
+
+    use vde_core::Secret;
+    use vde_toolkit::{App, Desk, Keys, Wish};
+    use vde_work::{Answered, Asker, Missed, Question, WantsAnAnswer};
+
+    use super::{Answering, FIELD, Message, Shown, host_of};
+
+    fn answering(wants: WantsAnAnswer) -> (Answering, Receiver<Answered>) {
+        let (sender, said) = channel();
+        let answering = Answering::new(wants, move |answered| {
+            sender.send(answered.clone()).unwrap();
+        });
+
+        (answering, said)
+    }
+
+    fn wants(question: Question, can_be_remembered: bool) -> WantsAnAnswer {
+        WantsAnAnswer {
+            asker: Asker::Ssh,
+            question,
+            can_be_remembered,
+            missed: None,
+        }
+    }
+
+    fn passphrase() -> Question {
+        Question::Passphrase {
+            key: "/home/ada/.ssh/id_ed25519".to_owned(),
+        }
+    }
+
+    #[test]
+    fn what_is_typed_is_given_once_and_nothing_at_all_where_the_person_says_not_now() {
+        let (mut answering, said) = answering(wants(passphrase(), true));
+        let mut desk = Desk::default();
+
+        answering.update(Message::Answer, &mut desk);
+
+        assert!(said.try_recv().is_err());
+        assert!(desk.wishes().is_empty());
+
+        answering.update(Message::Typed(Secret::of("pass phrase")), &mut desk);
+        answering.update(Message::NotNow, &mut desk);
+
+        assert!(said.try_recv().is_err());
+        assert!(answering.typed.is_empty());
+        assert_eq!(desk.wishes(), [Wish::Close]);
+
+        answering.update(Message::Typed(Secret::of("pass phrase")), &mut desk);
+        answering.update(Message::Remember(true), &mut desk);
+
+        assert_eq!(desk.wanted_keys(), Some(&Keys::Field(FIELD.to_owned())));
+
+        answering.update(Message::Answer, &mut desk);
+
+        assert_eq!(
+            said.try_recv(),
+            Ok(Answered {
+                said: Secret::of("pass phrase"),
+                is_remembered: true,
+            })
+        );
+        assert!(answering.typed.is_empty());
+    }
+
+    #[test]
+    fn remembering_is_off_at_first_and_on_where_what_was_remembered_failed() {
+        for (missed, can_be_remembered, is_on) in [
+            (None, true, false),
+            (Some(Missed::Typed), true, false),
+            (Some(Missed::Remembered), true, true),
+            (Some(Missed::KeyChanged), true, true),
+            (Some(Missed::Remembered), false, false),
+        ] {
+            let asked = WantsAnAnswer {
+                missed,
+                ..wants(passphrase(), can_be_remembered)
+            };
+
+            assert_eq!(answering(asked).0.is_remembered, is_on, "{missed:?}");
+        }
+    }
+
+    #[test]
+    fn a_question_of_yes_or_no_is_answered_by_its_button_alone() {
+        let unknown = Question::UnknownHost {
+            host: "files.example".to_owned(),
+            kind: "ED25519".to_owned(),
+            fingerprint: "SHA256:abc".to_owned(),
+        };
+        let (mut answering, said) = answering(wants(unknown, false));
+        let mut desk = Desk::default();
+
+        answering.update(Message::Answer, &mut desk);
+
+        assert_eq!(said.try_recv(), Ok(Answered::default()));
+    }
+
+    #[test]
+    fn a_program_that_is_no_tool_of_ours_is_named_and_no_other() {
+        let asked = WantsAnAnswer {
+            asker: Asker::Program {
+                name: "fetch.py".to_owned(),
+                path: "script:/home/ada/fetch.py".to_owned(),
+            },
+            ..wants(passphrase(), false)
+        };
+        let (answering, _) = answering(asked);
+        let shown = format!("{:?}", answering.asked());
+
+        assert!(shown.contains("fetch.py needs the passphrase"), "{shown}");
+        assert!(shown.contains("script:/home/ada/fetch.py"), "{shown}");
+        assert!(!shown.contains("SSH"), "{shown}");
+        assert!(!shown.contains("Remember it"), "{shown}");
+    }
+
+    #[test]
+    fn a_title_says_who_asks_and_for_what() {
+        let title = |question: Question, program: &str| Shown::of(&question, program).title;
+
+        assert_eq!(
+            title(passphrase(), "SSH"),
+            "SSH needs the passphrase of the key id_ed25519"
+        );
+        assert_eq!(
+            title(
+                Question::Password {
+                    person: "ada".to_owned(),
+                    host: "files.example".to_owned(),
+                },
+                "SSH"
+            ),
+            "The password of ada@files.example"
+        );
+        assert_eq!(
+            title(
+                Question::GitPassword {
+                    at: "https://ada@git.example:8443/team".to_owned(),
+                },
+                "git"
+            ),
+            "git needs the password for git.example:8443"
+        );
+        assert_eq!(host_of("cert:///etc/client.pem"), "cert:///etc/client.pem");
+    }
+}
