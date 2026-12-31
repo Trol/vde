@@ -24,6 +24,7 @@ pub struct Layout {
 #[derive(Debug)]
 pub struct DmaBuf {
     pub memory: OwnedFd,
+    pub memory_of_colour: Option<OwnedFd>,
     pub size: Size,
     pub format: u32,
     pub modifier: u64,
@@ -49,6 +50,8 @@ impl DmaBuf {
     pub const XRGB16161616F: u32 = u32::from_le_bytes(*b"XR4H");
     pub const ABGR16161616F: u32 = u32::from_le_bytes(*b"AB4H");
     pub const XBGR16161616F: u32 = u32::from_le_bytes(*b"XB4H");
+    pub const NV12: u32 = u32::from_le_bytes(*b"NV12");
+    pub const P010: u32 = u32::from_le_bytes(*b"P010");
     pub const LINEAR: u64 = 0;
 
     pub const fn opaque(format: u32) -> u32 {
@@ -68,6 +71,14 @@ impl DmaBuf {
 
     pub const fn is_in_floats(&self) -> bool {
         matches!(self.format.to_le_bytes(), [.., b'4', b'H'])
+    }
+
+    pub const fn is_yuv(format: u32) -> bool {
+        matches!(format, Self::NV12 | Self::P010)
+    }
+
+    pub const fn is_in_yuv(&self) -> bool {
+        Self::is_yuv(self.format)
     }
 }
 
@@ -92,6 +103,8 @@ mod tests {
             (DmaBuf::ARGB8888, DmaBuf::XRGB8888),
             (DmaBuf::XRGB8888, DmaBuf::XRGB8888),
             (u32::from_le_bytes(*b"AB30"), DmaBuf::XBGR2101010),
+            (DmaBuf::NV12, DmaBuf::NV12),
+            (DmaBuf::P010, DmaBuf::P010),
         ] {
             assert_eq!(DmaBuf::opaque(format), twin);
         }

@@ -49,6 +49,12 @@ pub enum Error {
     Stride { stride: u32 },
     #[error("a picture in the format {format:#010x} is not known")]
     Format { format: u32 },
+    #[error("a picture whose colour is kept for two pixels at once is not {width} by {height}")]
+    OddSize { width: u32, height: u32 },
+    #[error("a picture in YUV has two planes and not {found}")]
+    Planes { found: usize },
+    #[error("a picture is not drawn from the planes it has")]
+    OtherPlanes,
     #[error("a picture needs {needed} bytes, and its memory has {found}")]
     TooShort { needed: u64, found: u64 },
     #[error("the memory of a picture could not be measured")]

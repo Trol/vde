@@ -105,6 +105,11 @@ impl Renderer {
         Picture::in_depth(&self.pipelines, size, depth, has_alpha)
     }
 
+    #[cfg(any(test, feature = "stand-ins"))]
+    pub fn picture_in_yuv(&self, size: Size, format: u32, planes: [&[u8]; 2]) -> Result<Picture> {
+        Picture::in_yuv(&self.pipelines, size, format, planes)
+    }
+
     pub fn layouts(&self) -> Vec<Layout> {
         self.device.layouts()
     }

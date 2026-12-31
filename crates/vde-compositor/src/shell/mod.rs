@@ -188,7 +188,6 @@ use wayland_server::{
 use self::{
     answering::Pulses,
     asked_keys::AskedKeys,
-    buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
     colours::Preferring,
@@ -652,7 +651,8 @@ impl Shell {
     pub fn fences(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         self.surfaces
             .values()
-            .filter_map(|surface| surface.queued.front()?.fence.as_ref())
+            .filter_map(|surface| surface.queued.front())
+            .flat_map(|queued| &queued.fences)
             .map(|fence| fence.0.as_fd())
     }
 
@@ -931,7 +931,7 @@ impl Shell {
     }
 
     pub fn stored_of(&self, surface: SurfaceId) -> Option<Stored> {
-        Some(self.surfaces.get(&surface)?.stored)
+        Some(self.surfaces.get(&surface)?.stored())
     }
 
     pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
@@ -955,7 +955,7 @@ impl Shell {
                     seen,
                     opacity: surface.opacity,
                     colours: surface.colours,
-                    stored: surface.stored,
+                    stored: surface.stored(),
                     piece: Piece::Picture,
                     round: None,
                     is_a_miniature: false,
@@ -1014,21 +1014,20 @@ impl Shell {
         let waits_too_long = surface.queued.len() >= MOST_THAT_WAIT;
         let mut change = surface.next();
 
-        let fence = match &surface.timed {
-            Some(timed) => timeline::agreed(timed, &mut change),
+        let fences = match &surface.timed {
+            Some(timed) => timeline::agreed(timed, &mut change).into_iter().collect(),
             None => change
                 .attached
                 .iter()
                 .flatten()
-                .filter_map(Attached::drawn)
-                .find_map(|drawn| drawn.memory.memory.try_clone().ok())
-                .map(Fence),
+                .flat_map(Attached::fences)
+                .collect(),
         };
 
         surface.queued.push_back(Queued {
             number,
             change,
-            fence,
+            fences,
         });
         self.let_through(id);
 
@@ -1076,15 +1075,11 @@ impl Shell {
             return false;
         };
 
-        if first
-            .fence
-            .as_ref()
-            .is_some_and(|fence| !fence.is_reached())
-        {
+        first.fences.retain(|fence| !fence.is_reached());
+
+        if !first.fences.is_empty() {
             return false;
         }
-
-        first.fence = None;
 
         let number = first.number;
         let parts = first

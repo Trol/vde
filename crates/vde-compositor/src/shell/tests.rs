@@ -46,6 +46,7 @@ mod unused;
 mod watcher;
 mod writing;
 mod x11;
+mod yuv;
 
 use std::{
     fs::File,

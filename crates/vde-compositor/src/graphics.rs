@@ -685,9 +685,9 @@ impl Graphics {
         let is_too_bright = shell.haste_of(filling) == Haste::AtTheBeat
             && written.is_said_to_be_brighter_than(&screen);
 
-        let is_stretched = shell.stored_of(filling)?.range != vde_color::Range::Full;
+        let is_as_taken = shell.stored_of(filling)?.is_as_a_screen_takes_it();
 
-        if !written.is_written_like(&screen) || is_too_bright || is_stretched {
+        if !written.is_written_like(&screen) || is_too_bright || !is_as_taken {
             return None;
         }
 

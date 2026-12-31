@@ -117,9 +117,14 @@ impl Surface {
             Some(Some(attached)) => attached.buffer.has_alpha() == self.has_alpha(),
             _ => true,
         };
+        let is_written_alike = match &change.attached {
+            Some(Some(attached)) => attached.buffer.is_in_yuv() == self.is_in_yuv(),
+            _ => true,
+        };
 
         is_as_large
             && is_as_opaque
+            && is_written_alike
             && change.scale.is_none()
             && change.turned.is_none()
             && change.source.is_none()
@@ -131,7 +136,7 @@ impl Surface {
             && change.opaque.is_none()
             && change.opacity.is_none()
             && change.colours.is_none_or(|colours| colours == self.colours)
-            && change.stored_over(self.stored) == self.stored
+            && change.said_over(self.said) == self.said
             && change.moved == Point::default()
             && change.miniatures.is_none()
     }

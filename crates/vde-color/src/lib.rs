@@ -9,6 +9,7 @@ mod profile_file;
 mod sight;
 mod stored;
 mod transfer;
+mod yuv;
 
 pub use crate::{
     calibration::Calibration,
@@ -21,4 +22,5 @@ pub use crate::{
     sight::{Filter, Sight},
     stored::{Alpha, Range, Stored},
     transfer::{ENCODING_POINTS, Encoding, Transfer},
+    yuv::{Chroma, Coefficients, IntoRgb, Yuv},
 };

@@ -35,7 +35,7 @@ const FEEDBACK_SINCE: u32 = 4;
 pub struct Drawn {
     pub number: u64,
     pub memory: DmaBuf,
-    _counted: Option<Counted>,
+    _counted: Vec<Counted>,
 }
 
 #[derive(Debug)]
@@ -95,7 +95,8 @@ impl Gpu {
                 .collect()
         };
         let direct = places_of(&|layout| {
-            shown_as_they_are.contains(&(DmaBuf::opaque(layout.format), layout.modifier))
+            !DmaBuf::is_yuv(layout.format)
+                && shown_as_they_are.contains(&(DmaBuf::opaque(layout.format), layout.modifier))
         });
 
         feedback.format_table(
@@ -135,13 +136,80 @@ pub struct Parts {
 
 pub type Assembled = HashMap<ZwpLinuxBufferParamsV1, Parts>;
 
+struct LaidPlane {
+    laid_out: PlaneLayout,
+    rows: u64,
+    length: u64,
+}
+
+impl LaidPlane {
+    fn begins(&self) -> u64 {
+        self.laid_out.offset.into()
+    }
+
+    fn ends(&self) -> u64 {
+        self.begins() + u64::from(self.laid_out.stride) * self.rows
+    }
+
+    fn fits(&self) -> bool {
+        self.ends() <= self.length
+    }
+
+    fn meets(&self, other: &Self) -> bool {
+        self.begins() < other.ends() && other.begins() < self.ends()
+    }
+
+    const fn is_made_of(&self, bytes_of_a_texel: u32, texels: u32) -> bool {
+        let PlaneLayout { offset, stride } = self.laid_out;
+
+        offset.is_multiple_of(bytes_of_a_texel)
+            && stride.is_multiple_of(bytes_of_a_texel)
+            && stride as u64 >= bytes_of_a_texel as u64 * texels as u64
+    }
+}
+
+fn found_wrong_in_yuv(
+    [luma, colour]: [&LaidPlane; 2],
+    size: Size,
+    format: u32,
+    are_rows_of_one_memory: bool,
+) -> Option<(Fault, &'static str)> {
+    let bytes_of_a_sample = if format == DmaBuf::NV12 { 1 } else { 2 };
+    let width = size.width.unsigned_abs();
+    let is_odd = [size.width, size.height]
+        .iter()
+        .any(|side| side.rem_euclid(2) != 0);
+
+    let has_whole_rows = luma.is_made_of(bytes_of_a_sample, width)
+        && colour.is_made_of(2 * bytes_of_a_sample, width / 2);
+
+    if is_odd {
+        Some((
+            Fault::InvalidWlBuffer,
+            "two pixels share a colour, so no side is odd",
+        ))
+    } else if !has_whole_rows {
+        Some((
+            Fault::InvalidWlBuffer,
+            "a row of a plane does not hold its pixels",
+        ))
+    } else if are_rows_of_one_memory && luma.meets(colour) {
+        Some((
+            Fault::InvalidWlBuffer,
+            "a plane does not lie within another",
+        ))
+    } else {
+        None
+    }
+}
+
 impl Parts {
     fn assembled(
         self,
         layouts: &[Layout],
         size: Size,
         format: u32,
-    ) -> Result<(DmaBuf, Option<Counted>), (Fault, &'static str)> {
+    ) -> Result<(DmaBuf, Vec<Counted>), (Fault, &'static str)> {
         let count = self.planes.len() as u32;
         let is_whole = count > 0 && self.planes.keys().copied().eq(0..count);
         let mut planes = self.planes.into_values();
@@ -165,39 +233,65 @@ impl Parts {
 
         let (length, inode) = measured(&first.memory)
             .map_err(|_| (Fault::InvalidWlBuffer, "the memory cannot be measured"))?;
-        let rows = u64::from(first.laid_out.stride) * u64::from(size.height.unsigned_abs());
-        let mut laid_out = vec![first.laid_out];
+        let is_yuv = DmaBuf::is_yuv(format);
+        let rows = u64::from(size.height.unsigned_abs());
 
-        let mut fits = u64::from(first.laid_out.offset) + rows <= length;
+        let rows_of_the_others = if is_yuv { rows / 2 } else { 1 };
+        let mut laid = vec![LaidPlane {
+            laid_out: first.laid_out,
+            rows,
+            length,
+        }];
+        let mut counted: Vec<_> = first.counted.into_iter().collect();
+        let mut memory_of_colour = None;
 
         for plane in planes {
-            let is_alike = plane.modifier == modifier
-                && measured(&plane.memory).is_ok_and(|(_, other)| other == inode);
+            let (length, other) = measured(&plane.memory)
+                .map_err(|_| (Fault::InvalidWlBuffer, "the memory cannot be measured"))?;
+            let is_apart = other != inode;
 
-            if !is_alike {
+            if plane.modifier != modifier || is_apart && !is_yuv {
                 return Err((
                     Fault::InvalidWlBuffer,
                     "the planes are not of one memory and one layout",
                 ));
             }
 
-            fits &= u64::from(plane.laid_out.offset) + u64::from(plane.laid_out.stride) <= length;
-            laid_out.push(plane.laid_out);
+            laid.push(LaidPlane {
+                laid_out: plane.laid_out,
+                rows: rows_of_the_others,
+                length,
+            });
+
+            if is_apart {
+                memory_of_colour = Some(plane.memory);
+                counted.extend(plane.counted);
+            }
         }
 
-        if !fits {
+        if !laid.iter().all(LaidPlane::fits) {
             return Err((Fault::OutOfBounds, "the picture leaves its memory"));
+        }
+
+        if let ([luma, colour], true) = (&laid[..], is_yuv) {
+            let are_rows_of_one_memory = modifier == DmaBuf::LINEAR && memory_of_colour.is_none();
+            let wrong = found_wrong_in_yuv([luma, colour], size, format, are_rows_of_one_memory);
+
+            if let Some(wrong) = wrong {
+                return Err(wrong);
+            }
         }
 
         let whole = DmaBuf {
             memory: first.memory,
+            memory_of_colour,
             size,
             format,
             modifier,
-            planes: laid_out,
+            planes: laid.iter().map(|plane| plane.laid_out).collect(),
         };
 
-        Ok((whole, first.counted))
+        Ok((whole, counted))
     }
 }
 

@@ -47,6 +47,7 @@ vde-words-build.workspace = true
 
 [dev-dependencies]
 vde-protocol = { workspace = true, features = ["client"] }
+vde-render = { workspace = true, features = ["stand-ins"] }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { workspace = true, features = ["client"] }

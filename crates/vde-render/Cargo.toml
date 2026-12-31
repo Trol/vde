@@ -7,6 +7,9 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+stand-ins = ["vde-vk/stand-ins"]
+
 [dependencies]
 parking_lot.workspace = true
 thiserror.workspace = true
@@ -16,6 +19,9 @@ vde-core.workspace = true
 vde-text.workspace = true
 vde-vk.workspace = true
 vde-widgets.workspace = true
+
+[dev-dependencies]
+vde-vk = { workspace = true, features = ["stand-ins"] }
 
 [lints]
 workspace = true

@@ -1,8 +1,9 @@
-use vde_color::{Alpha, Range};
+use vde_color::{Alpha, Chroma, Coefficients as Known, Range};
 use wayland_protocols::wp::color_representation::v1::server::{
     wp_color_representation_manager_v1::{self, WpColorRepresentationManagerV1},
     wp_color_representation_surface_v1::{
-        self, AlphaMode, Coefficients, Range as Ranged, WpColorRepresentationSurfaceV1,
+        self, AlphaMode, ChromaLocation, Coefficients, Range as Ranged,
+        WpColorRepresentationSurfaceV1,
     },
 };
 use wayland_server::{
@@ -22,6 +23,44 @@ const RANGES: [(Ranged, Range); 2] = [
     (Ranged::Limited, Range::Limited),
 ];
 
+const COEFFICIENTS: [(Coefficients, Option<Known>); 4] = [
+    (Coefficients::Identity, None),
+    (Coefficients::Bt601, Some(Known::Bt601)),
+    (Coefficients::Bt709, Some(Known::Bt709)),
+    (Coefficients::Bt2020, Some(Known::Bt2020)),
+];
+const CHROMAS: [(ChromaLocation, Chroma); 6] = [
+    (ChromaLocation::Type0, Chroma::Left),
+    (ChromaLocation::Type1, Chroma::Middle),
+    (ChromaLocation::Type2, Chroma::TopLeft),
+    (ChromaLocation::Type3, Chroma::Top),
+    (ChromaLocation::Type4, Chroma::BottomLeft),
+    (ChromaLocation::Type5, Chroma::Bottom),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coded {
+    InRgb(Range),
+    InYuv(Known, Range),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    pub alpha: Alpha,
+    pub coded: Option<Coded>,
+    pub chroma: Option<Chroma>,
+}
+
+fn offered() -> impl Iterator<Item = (Coefficients, Ranged, Coded)> {
+    COEFFICIENTS.into_iter().flat_map(|(coefficients, known)| {
+        RANGES.map(|(ranged, range)| {
+            let coded = known.map_or(Coded::InRgb(range), |known| Coded::InYuv(known, range));
+
+            (coefficients, ranged, coded)
+        })
+    })
+}
+
 impl GlobalDispatch<WpColorRepresentationManagerV1, Audience> for Shell {
     fn bind(
         _: &mut Self,
@@ -37,8 +76,8 @@ impl GlobalDispatch<WpColorRepresentationManagerV1, Audience> for Shell {
             raw.supported_alpha_mode(mode);
         }
 
-        for (range, _) in RANGES {
-            raw.supported_coefficients_and_ranges(Coefficients::Identity, range);
+        for (coefficients, range, _) in offered() {
+            raw.supported_coefficients_and_ranges(coefficients, range);
         }
 
         raw.done();
@@ -119,21 +158,24 @@ impl Dispatch<WpColorRepresentationSurfaceV1, SurfaceId> for Shell {
                 coefficients,
                 range,
             } => {
-                let known = RANGES
-                    .into_iter()
-                    .find(|(ranged, _)| range == WEnum::Value(*ranged))
-                    .filter(|_| coefficients == WEnum::Value(Coefficients::Identity));
+                let known = offered().find(|(known, ranged, _)| {
+                    coefficients == WEnum::Value(*known) && range == WEnum::Value(*ranged)
+                });
 
                 match known {
-                    Some((_, range)) => surface.pending.range = Some(range),
+                    Some((_, _, coded)) => surface.pending.coded = Some(Some(coded)),
 
                     None => raw.post_error(Error::Coefficients, "this was not offered"),
                 }
             }
 
             Request::SetChromaLocation { chroma_location } => {
-                if matches!(chroma_location, WEnum::Unknown(_)) {
-                    raw.post_error(Error::ChromaLocation, "there is no such location");
+                match CHROMAS
+                    .into_iter()
+                    .find(|(known, _)| chroma_location == WEnum::Value(*known))
+                {
+                    Some((_, chroma)) => surface.pending.chroma = Some(Some(chroma)),
+                    None => raw.post_error(Error::ChromaLocation, "there is no such location"),
                 }
             }
 
@@ -151,7 +193,8 @@ impl Dispatch<WpColorRepresentationSurfaceV1, SurfaceId> for Shell {
             && surface.represented.take_if(|known| known == raw).is_some()
         {
             surface.pending.alpha = Some(Alpha::default());
-            surface.pending.range = Some(Range::default());
+            surface.pending.coded = Some(None);
+            surface.pending.chroma = Some(None);
         }
     }
 }

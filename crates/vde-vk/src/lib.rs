@@ -23,7 +23,7 @@ pub use crate::{
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
         Alpha, Colours, Correction, Curve, Cut, ENCODING_POINTS, Glass, Paint, Parametric,
-        Pipelines, Quad, Round, Signal, Stored,
+        Pipelines, Quad, Round, Signal, Stored, Yuv,
     },
     texture::Texture,
     version::{BASELINE, Version},

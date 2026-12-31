@@ -7,7 +7,7 @@ use crate::{
     adapter::{Adapter, Extension},
     error::{Error, Op, Result},
     instance::Loaded,
-    memory::{Drawn, Image, LIGHT},
+    memory::{Drawn, Image, InTwoPlanes, LIGHT},
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -427,10 +427,38 @@ impl Device {
     }
 
     pub fn layouts(&self) -> Vec<Layout> {
-        self.layouts_for(
+        let mut layouts = self.layouts_for(
             vk::ImageUsageFlags::SAMPLED,
             vk::FormatFeatureFlags::SAMPLED_IMAGE,
-        )
+        );
+
+        layouts.extend(self.layouts_in_yuv());
+        layouts
+    }
+
+    fn layouts_in_yuv(&self) -> Vec<Layout> {
+        InTwoPlanes::ALL
+            .iter()
+            .flat_map(|written| {
+                let [of_light, of_colour] = written.planes.map(|format| {
+                    self.taken_in(&Shared {
+                        format,
+                        usage: vk::ImageUsageFlags::SAMPLED,
+                        features: vk::FormatFeatureFlags::SAMPLED_IMAGE
+                            | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
+                        external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
+                    })
+                });
+
+                taken_by_both(&of_light, &of_colour)
+                    .into_iter()
+                    .map(|modifier| Layout {
+                        format: written.code,
+                        modifier,
+                        planes: InTwoPlanes::COUNT,
+                    })
+            })
+            .collect()
     }
 
     pub fn layouts_to_draw_on(&self) -> Vec<Layout> {
@@ -449,6 +477,26 @@ impl Device {
         usage: vk::ImageUsageFlags,
         features: vk::FormatFeatureFlags,
     ) -> Vec<Layout> {
+        Drawn::ALL
+            .iter()
+            .flat_map(|drawn| {
+                self.taken_in(&Shared {
+                    format: drawn.format,
+                    usage,
+                    features,
+                    external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
+                })
+                .into_iter()
+                .map(|told| Layout {
+                    format: drawn.code,
+                    modifier: told.drm_format_modifier,
+                    planes: told.drm_format_modifier_plane_count,
+                })
+            })
+            .collect()
+    }
+
+    fn taken_in(&self, shared: &Shared) -> Vec<vk::DrmFormatModifierPropertiesEXT> {
         const SMALLEST: vk::Extent2D = vk::Extent2D {
             width: 1,
             height: 1,
@@ -458,31 +506,34 @@ impl Device {
             return Vec::new();
         }
 
-        Drawn::ALL
-            .iter()
-            .flat_map(|drawn| {
-                let shared = Shared {
-                    format: drawn.format,
-                    usage,
-                    features,
-                    external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
-                };
+        let mut taken = self.opened.told_modifiers(shared);
 
-                self.opened
-                    .told_modifiers(&shared)
-                    .into_iter()
-                    .filter(move |told| {
-                        self.opened
-                            .shares(&shared, told.drm_format_modifier, SMALLEST)
-                    })
-                    .map(|told| Layout {
-                        format: drawn.code,
-                        modifier: told.drm_format_modifier,
-                        planes: told.drm_format_modifier_plane_count,
-                    })
-            })
-            .collect()
+        taken.retain(|told| {
+            self.opened
+                .shares(shared, told.drm_format_modifier, SMALLEST)
+        });
+        taken
     }
+}
+
+fn taken_by_both(
+    of_light: &[vk::DrmFormatModifierPropertiesEXT],
+    of_colour: &[vk::DrmFormatModifierPropertiesEXT],
+) -> Vec<u64> {
+    let whole =
+        |told: &&vk::DrmFormatModifierPropertiesEXT| told.drm_format_modifier_plane_count == 1;
+
+    of_light
+        .iter()
+        .filter(whole)
+        .map(|told| told.drm_format_modifier)
+        .filter(move |modifier| {
+            of_colour
+                .iter()
+                .filter(whole)
+                .any(|told| told.drm_format_modifier == *modifier)
+        })
+        .collect()
 }
 
 fn can_export_sync_fd(loaded: &Loaded, physical: vk::PhysicalDevice) -> bool {
@@ -515,5 +566,25 @@ pub(crate) fn extent_of(size: Size) -> Result<vk::Extent2D> {
             width: size.width,
             height: size.height,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ash::vk;
+
+    use super::taken_by_both;
+
+    #[test]
+    fn yuv_is_taken_in_the_layouts_that_both_its_planes_have_without_more_beside_them() {
+        let told = |modifier, planes| {
+            vk::DrmFormatModifierPropertiesEXT::default()
+                .drm_format_modifier(modifier)
+                .drm_format_modifier_plane_count(planes)
+        };
+        let of_light = [told(0, 1), told(1, 1), told(2, 2), told(3, 1)];
+        let of_colour = [told(3, 1), told(2, 1), told(1, 2), told(0, 1), told(4, 1)];
+
+        assert_eq!(taken_by_both(&of_light, &of_colour), [0, 3]);
     }
 }

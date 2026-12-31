@@ -77,6 +77,7 @@ impl Stretch {
 
             Step::Stroke(
                 Stroke::Picture { area, .. }
+                | Stroke::Yuv { area, .. }
                 | Stroke::Letter { area, .. }
                 | Stroke::Blurred { area, .. },
             ) => {

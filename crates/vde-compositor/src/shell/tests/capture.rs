@@ -1013,8 +1013,10 @@ fn film_colours_is_offered_only_to_vdes_parts_and_helpers() {
 mod drawn {
     use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 
-    use vde_color::{Described, Primaries, Signal, Stored, Transfer};
-    use vde_core::{Rect, Rgba, Seen, Size};
+    use vde_color::{
+        Chroma, Coefficients, Described, Primaries, Range, Signal, Stored, Transfer, Yuv,
+    };
+    use vde_core::{DmaBuf, Rect, Rgba, Seen, Size};
     use vde_protocol::client::vde_film_colour_v1::{Curve, Primaries as Corners};
     use vde_render::{Depth, Framed, Image, Quad, Renderer, Scene};
     use wayland_client::protocol::wl_shm::Format;
@@ -1148,6 +1150,77 @@ mod drawn {
         }
 
         results
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_film_in_yuv_is_captured_in_the_colours_it_was_said_to_be_written_in() {
+        const LUMA: u8 = 100;
+        const COLOUR: [u8; 2] = [110, 170];
+
+        let renderer = Renderer::open_to_draw().unwrap();
+        let pixels = (SIZE.width * SIZE.height) as usize;
+
+        let film = renderer
+            .picture_in_yuv(
+                SIZE,
+                DmaBuf::NV12,
+                [&vec![LUMA; pixels], &COLOUR.repeat(pixels / 4)],
+            )
+            .unwrap();
+        let ways = [
+            Coefficients::Bt601,
+            Coefficients::Bt709,
+            Coefficients::Bt2020,
+        ]
+        .map(|coefficients| Yuv {
+            coefficients,
+            chroma: Chroma::Left,
+        });
+
+        let scenes = ways.map(|yuv| {
+            let mut scene = Scene::default();
+
+            scene.image(Image {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                seen: Seen::WHOLE,
+                picture: film.clone(),
+                opacity: 1.0,
+                colours: Described::SRGB,
+                stored: Stored {
+                    range: Range::Limited,
+                    yuv: Some(yuv),
+                    ..Stored::AS_USUAL
+                },
+            });
+            scene
+        });
+        let wanted = ways.map(|yuv| {
+            let codes = [LUMA, COLOUR[0], COLOUR[1]].map(|code| f64::from(code) / 255.0);
+
+            yuv.into_rgb(Range::Limited, 8)
+                .applied_to(codes)
+                .map(|channel| channel * 255.0)
+        });
+
+        let captured = run_alone(
+            &renderer,
+            &scenes,
+            (Format::Xrgb8888, SIZE.width * 4),
+            |colour| colour.set(Curve::Srgb, Corners::Bt709, 0, 0),
+        );
+
+        for ((bytes, _), wanted) in captured.iter().zip(wanted) {
+            for pixel in bytes.as_chunks::<4>().0 {
+                let found = [pixel[2], pixel[1], pixel[0]].map(f64::from);
+                let is_as_wanted = found
+                    .iter()
+                    .zip(wanted)
+                    .all(|(found, wanted)| (found - wanted).abs() <= 1.0);
+
+                assert!(is_as_wanted, "{found:?} is not {wanted:?}");
+            }
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc, sync::Arc};
 
 use vde_color::{
-    Alpha, Described, Display, Filter, Matrix, Primaries, RollOff, Signal, Stored, Transfer,
+    Alpha, Described, Display, Filter, Matrix, Primaries, Range, RollOff, Signal, Stored, Transfer,
 };
 use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
@@ -14,7 +14,7 @@ use crate::{
     letters::{Letters, Mark, Sheet},
     picture::Picture,
     pictures::{Pictures, Sent},
-    scene::{Framed, Item, Quad, Round, Scene},
+    scene::{Framed, Image, Item, Quad, Round, Scene},
     sketched::{Drawing, Inked, Step},
 };
 
@@ -248,15 +248,9 @@ impl Canvas {
             match item {
                 Item::Quad(quad) => steps.push(Step::Stroke(Stroke::Quad(self.lit(quad)))),
 
-                Item::Image(image) => steps.push(Step::Stroke(Stroke::Picture {
-                    area: sides_of(&image.area),
-                    seen: image.seen,
-                    opacity: image.opacity,
-                    stored: stored_in(&image.picture.texture, image.stored),
-                    colours: item_colours.as_ref(),
-                    texture: &image.picture.texture,
-                    content: image.picture.content.as_deref(),
-                })),
+                Item::Image(image) => {
+                    steps.push(Step::Stroke(picture_of(image, item_colours.as_ref())));
+                }
 
                 Item::Blurred(blurred) => steps.push(Step::Stroke(Stroke::Blurred {
                     area: sides_of(&blurred.area),
@@ -404,7 +398,52 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
     })
 }
 
-fn stored_in(texture: &Texture, Stored { alpha, range }: Stored) -> vde_vk::Stored {
+fn picture_of<'a>(image: &'a Image, colours: Option<&'a Colours>) -> Stroke<'a> {
+    let texture = &image.picture.texture;
+    let area = sides_of(&image.area);
+    let content = image.picture.content.as_deref();
+
+    if texture.is_in_yuv() {
+        Stroke::Yuv {
+            area,
+            seen: image.seen,
+            opacity: image.opacity,
+            written: yuv_in(texture, image.stored),
+            colours,
+            texture,
+            content,
+        }
+    } else {
+        Stroke::Picture {
+            area,
+            seen: image.seen,
+            opacity: image.opacity,
+            stored: stored_in(texture, image.stored),
+            colours,
+            texture,
+            content,
+        }
+    }
+}
+
+fn yuv_in(texture: &Texture, stored: Stored) -> vde_vk::Yuv {
+    let usual = Stored::usual_for_yuv(texture.height().cast_signed());
+    let (written, range) = match stored.yuv {
+        Some(written) => (written, stored.range),
+        None => (usual.yuv.unwrap_or_default(), usual.range),
+    };
+
+    let into_rgb = written.into_rgb(range, texture.bits_of_a_code().unwrap_or(8));
+
+    vde_vk::Yuv {
+        rows: narrowed(&into_rgb.matrix),
+        lifted: into_rgb.lifted.map(|value| value as f32),
+        colour_moved: written.chroma.moved_in_its_plane().map(|side| side as f32),
+    }
+}
+
+fn stored_in(texture: &Texture, Stored { alpha, range, yuv }: Stored) -> vde_vk::Stored {
+    let range = if yuv.is_some() { Range::Full } else { range };
     let (black, stretch) = texture
         .bits_of_a_code()
         .map_or((0.0, 1.0), |bits| range.black_and_stretch(bits));
@@ -678,6 +717,7 @@ mod tests {
         let unknown = DmaBuf {
             format: 0,
             memory: drawn.memory.try_clone().unwrap(),
+            memory_of_colour: None,
             planes: drawn.planes.clone(),
             ..drawn
         };
@@ -700,6 +740,8 @@ mod tests {
     }
 
     mod drawn {
+        mod yuv;
+
         use std::{any::Any, rc::Rc, sync::Arc};
 
         use vde_color::{

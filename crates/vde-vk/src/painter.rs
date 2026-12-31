@@ -16,7 +16,7 @@ use crate::{
     memory::{For, Image, Mapped, WHOLE},
     pipelines::{
         Colours, Correction, Curve, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Signal,
-        Stored,
+        Stored, Yuv,
     },
     texture::Texture,
 };
@@ -56,6 +56,15 @@ pub enum Stroke<'a> {
         seen: Seen,
         opacity: f32,
         stored: Stored,
+        colours: Option<&'a Colours>,
+        texture: &'a Rc<Texture>,
+        content: Option<&'a Content>,
+    },
+    Yuv {
+        area: [f32; 4],
+        seen: Seen,
+        opacity: f32,
+        written: Yuv,
         colours: Option<&'a Colours>,
         texture: &'a Rc<Texture>,
         content: Option<&'a Content>,
@@ -110,6 +119,20 @@ impl<'a> Stroke<'a> {
                 Laid::picture(*area, *seen, *opacity, *stored, place)
             }
 
+            Self::Yuv {
+                area,
+                seen,
+                opacity,
+                written,
+                colours: theirs,
+                ..
+            } => {
+                let place = theirs.map_or(0, |theirs| beside.place_of_colours(theirs));
+                let written = beside.place_of_yuv(written);
+
+                Laid::picture_in_yuv(*area, *seen, *opacity, written, place)
+            }
+
             Self::Letter {
                 area,
                 seen,
@@ -127,9 +150,10 @@ impl<'a> Stroke<'a> {
             Self::Within(_) | Self::Round(_) => [0.0; 4],
             Self::Quad(quad) => quad.area,
 
-            Self::Picture { area, .. } | Self::Letter { area, .. } | Self::Blurred { area, .. } => {
-                *area
-            }
+            Self::Picture { area, .. }
+            | Self::Yuv { area, .. }
+            | Self::Letter { area, .. }
+            | Self::Blurred { area, .. } => *area,
         }
     }
 
@@ -139,6 +163,9 @@ impl<'a> Stroke<'a> {
             Self::Letter { sheet, .. } => Some((sheet.number, 0)),
 
             Self::Picture {
+                texture, content, ..
+            }
+            | Self::Yuv {
                 texture, content, ..
             } => Some(content.map_or_else(
                 || (texture.number, texture.version()),
@@ -161,6 +188,20 @@ impl<'a> Stroke<'a> {
                 &content.rows_since(version)?,
                 texture.height(),
             ),
+
+            Self::Yuv {
+                area,
+                seen,
+                texture,
+                content: Some(content),
+                ..
+            } => part_of(
+                *area,
+                *seen,
+                &reached_by_the_colour(&content.rows_since(version)?),
+                texture.height(),
+            ),
+
             _ => None,
         }
     }
@@ -168,9 +209,14 @@ impl<'a> Stroke<'a> {
     const fn texture(&self) -> Option<&'a Rc<Texture>> {
         match self {
             Self::Quad(_) | Self::Within(_) | Self::Round(_) | Self::Blurred { .. } => None,
-            Self::Picture { texture, .. } => Some(*texture),
+            Self::Picture { texture, .. } | Self::Yuv { texture, .. } => Some(*texture),
             Self::Letter { sheet, .. } => Some(*sheet),
         }
+    }
+
+    fn has_the_planes_it_is_drawn_from(&self) -> bool {
+        self.texture()
+            .is_none_or(|texture| texture.is_in_yuv() == matches!(self, Self::Yuv { .. }))
     }
 
     fn is_laid_with(&self, other: &Self) -> bool {
@@ -220,6 +266,11 @@ impl Beside<'_> {
 
         self.colours.push((*colours, place));
         place
+    }
+
+    fn place_of_yuv(&mut self, yuv: &Yuv) -> usize {
+        self.laid.push(Laid::yuv(yuv));
+        self.first + self.laid.len() - 1
     }
 
     fn place_of_round(&mut self, round: Round) -> usize {
@@ -582,6 +633,10 @@ impl Painter {
             .any(|texture| !texture.is_kept_by(self.opened()))
         {
             return Err(Error::ForeignPicture);
+        }
+
+        if !strokes.iter().all(Stroke::has_the_planes_it_is_drawn_from) {
+            return Err(Error::OtherPlanes);
         }
 
         let mut held: Vec<_> = pictures.cloned().collect();
@@ -967,7 +1022,8 @@ impl Painter {
 
         let mut borrowed: Vec<_> = strokes
             .iter()
-            .filter_map(|stroke| stroke.texture()?.of_a_program())
+            .filter_map(Stroke::texture)
+            .flat_map(|texture| texture.of_a_program())
             .collect();
 
         borrowed.sort_unstable();
@@ -1269,6 +1325,7 @@ impl Painter {
             let pipeline = match alike[0] {
                 Stroke::Quad(_) | Stroke::Within(_) | Stroke::Round(_) => self.pipelines.quads,
                 Stroke::Picture { .. } | Stroke::Blurred { .. } => self.pipelines.picture,
+                Stroke::Yuv { .. } => self.pipelines.yuv,
                 Stroke::Letter { .. } => self.pipelines.letters,
             };
 
@@ -1418,6 +1475,12 @@ impl Drop for Painter {
             raw.destroy_command_pool(self.pool, None);
         }
     }
+}
+
+fn reached_by_the_colour(rows: &Range<u32>) -> Range<u32> {
+    const ROWS_OF_A_SAMPLE: u32 = 2;
+
+    rows.start.saturating_sub(ROWS_OF_A_SAMPLE)..rows.end.saturating_add(ROWS_OF_A_SAMPLE)
 }
 
 fn whole_of(extent: vk::Extent2D) -> Rect {
@@ -1662,7 +1725,7 @@ mod tests {
         };
         use crate::{
             Adapter, Content, Correction, Cut, Depth, Error, Glass, Half, Instance, Onto, Paint,
-            Painter, Paper, Pipelines, Quad, Round, Stored, Stroke, Texture,
+            Painter, Paper, Pipelines, Quad, Round, Stored, Stroke, Texture, Yuv,
         };
 
         fn made(area: [f32; 4], corner: f32, paint: Paint) -> Stroke<'static> {
@@ -1679,6 +1742,7 @@ mod tests {
 
             DmaBuf {
                 memory,
+                memory_of_colour: None,
                 size: SIZE,
                 format: DmaBuf::XRGB8888,
                 modifier: DmaBuf::LINEAR,
@@ -1772,6 +1836,98 @@ mod tests {
             ));
             assert!(matches!(reading.pixels(), Err(Error::NoHalves)));
             assert_eq!(reading.read().unwrap(), None);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_in_yuv_is_drawn_from_its_two_planes_and_no_other_way() {
+            let pipelines = Pipelines::new(&device_to_draw()).unwrap();
+            let mut painter = reader_with(&pipelines);
+
+            let plain = texture(&pipelines, false, [30, 120, 220, 255]);
+            let in_yuv = Texture::in_yuv(
+                &pipelines,
+                Size {
+                    width: 2,
+                    height: 2,
+                },
+                DmaBuf::NV12,
+                [&[128; 4], &[128; 2]],
+            );
+            let in_yuv = Rc::new(in_yuv.unwrap());
+
+            let area = [0.0, 0.0, 16.0, 16.0];
+            let as_rgb = |texture| Stroke::Picture {
+                area,
+                seen: Seen::WHOLE,
+                opacity: 1.0,
+                stored: Stored::AS_USUAL,
+                colours: None,
+                texture,
+                content: None,
+            };
+            let as_yuv = |texture| Stroke::Yuv {
+                area,
+                seen: Seen::WHOLE,
+                opacity: 1.0,
+                written: Yuv {
+                    rows: [[1.0, 0.0, 0.0]; 3],
+                    lifted: [0.0; 3],
+                    colour_moved: [0.0; 2],
+                },
+                colours: None,
+                texture,
+                content: None,
+            };
+
+            for wrong in [as_rgb(&in_yuv), as_yuv(&plain)] {
+                assert!(matches!(
+                    painter.paint_to_read(&[wrong], &AS_IT_IS, &WHOLE),
+                    Err(Error::OtherPlanes)
+                ));
+            }
+
+            for right in [as_rgb(&plain), as_yuv(&in_yuv)] {
+                painter.paint_to_read(&[right], &AS_IT_IS, &WHOLE).unwrap();
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn planes_that_cannot_be_those_of_yuv_are_refused_before_they_are_taken_in() {
+            let pipelines = Pipelines::new(&device_to_draw()).unwrap();
+            let plane = PlaneLayout {
+                offset: 0,
+                stride: 64,
+            };
+            let taken_in = |size, planes| {
+                Texture::over(
+                    &pipelines,
+                    &DmaBuf {
+                        size,
+                        format: DmaBuf::NV12,
+                        planes,
+                        ..dummy_dmabuf()
+                    },
+                )
+            };
+            let odd = Size { width: 63, ..SIZE };
+
+            for count in [0, 1, 3] {
+                assert!(matches!(
+                    taken_in(SIZE, vec![plane; count]),
+                    Err(Error::Planes { found }) if found == count
+                ));
+            }
+
+            assert!(matches!(
+                taken_in(odd, vec![plane; 2]),
+                Err(Error::OddSize { width: 63, .. })
+            ));
+            assert!(matches!(
+                taken_in(SIZE, vec![plane; 2]),
+                Err(Error::NotOpenedToShare)
+            ));
         }
 
         #[test]

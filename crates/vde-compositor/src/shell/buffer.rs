@@ -57,6 +57,10 @@ impl Buffer {
         matches!(self, Self::Drawn(drawn) if drawn.memory.is_in_floats())
     }
 
+    pub fn is_in_yuv(&self) -> bool {
+        matches!(self, Self::Drawn(drawn) if drawn.memory.is_in_yuv())
+    }
+
     pub fn has_alpha(&self) -> bool {
         match self {
             Self::Written(buffer) => buffer.has_alpha,
@@ -78,6 +82,21 @@ impl Attached {
             Buffer::Written(_) => None,
             Buffer::Drawn(drawn) => Some(drawn),
         }
+    }
+
+    pub fn fences(&self) -> Vec<Fence> {
+        self.drawn()
+            .into_iter()
+            .flat_map(|drawn| {
+                [
+                    Some(&drawn.memory.memory),
+                    drawn.memory.memory_of_colour.as_ref(),
+                ]
+            })
+            .flatten()
+            .filter_map(|memory| memory.try_clone().ok())
+            .map(Fence)
+            .collect()
     }
 }
 

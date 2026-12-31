@@ -28,6 +28,13 @@ pub struct Stored {
     pub stretch: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Yuv {
+    pub rows: [[f32; 3]; 3],
+    pub lifted: [f32; 3],
+    pub colour_moved: [f32; 2],
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Paint {
     #[default]
@@ -221,6 +228,33 @@ impl Laid {
         }
     }
 
+    pub const fn yuv(yuv: &Yuv) -> Self {
+        let [[a, b, c], [d, e, f], [g, h, i]] = yuv.rows;
+        let [luma, blue, red] = yuv.lifted;
+
+        Self {
+            area: [a, b, c, luma],
+            colour: [d, e, f, blue],
+            across_and_down: [[g, h], [i, red]],
+            origin: yuv.colour_moved,
+            corner: 0.0,
+            round: 0.0,
+        }
+    }
+
+    pub const fn picture_in_yuv(
+        area: [f32; 4],
+        seen: Seen,
+        opacity: f32,
+        written: usize,
+        colours: usize,
+    ) -> Self {
+        Self {
+            colour: [written as f32, 0.0, 0.0, opacity],
+            ..Self::picture(area, seen, opacity, Stored::AS_USUAL, colours)
+        }
+    }
+
     pub const fn letter(area: [f32; 4], seen: Seen, colour: [f32; 4], behind: f32) -> Self {
         Self {
             colour,
@@ -377,6 +411,7 @@ pub struct Pipelines {
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) quads: vk::Pipeline,
     pub(crate) picture: vk::Pipeline,
+    pub(crate) yuv: vk::Pipeline,
     pub(crate) letters: vk::Pipeline,
     pub(crate) blurs: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
@@ -394,6 +429,7 @@ impl Pipelines {
             layout: vk::PipelineLayout::null(),
             quads: vk::Pipeline::null(),
             picture: vk::Pipeline::null(),
+            yuv: vk::Pipeline::null(),
             letters: vk::Pipeline::null(),
             blurs: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
@@ -427,7 +463,7 @@ impl Pipelines {
 
         self.set_layout = unsafe { raw.create_descriptor_set_layout(&set, None) }?;
 
-        let pictures = [binding(0, vk::DescriptorType::COMBINED_IMAGE_SAMPLER)];
+        let pictures = [0, 1].map(|at| binding(at, vk::DescriptorType::COMBINED_IMAGE_SAMPLER));
         let picture = vk::DescriptorSetLayoutCreateInfo::default().bindings(&pictures);
 
         self.picture_layout = unsafe { raw.create_descriptor_set_layout(&picture, None) }?;
@@ -474,6 +510,7 @@ impl Pipelines {
 
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
+        let yuv = self.built(module, [c"quad_corner", c"yuv_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
         let blurs = self.built(module, [c"quad_corner", c"blurred_pixel"], LIGHT, replaced);
         let [screen, deep_screen, half_screen] = [
@@ -489,6 +526,7 @@ impl Pipelines {
 
         self.quads = quads.unwrap_or_default();
         self.picture = picture.unwrap_or_default();
+        self.yuv = yuv.unwrap_or_default();
         self.letters = letters.unwrap_or_default();
         self.blurs = blurs.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
@@ -497,6 +535,7 @@ impl Pipelines {
 
         quads
             .and(picture)
+            .and(yuv)
             .and(letters)
             .and(blurs)
             .and(screen)
@@ -571,6 +610,7 @@ impl Drop for Pipelines {
         unsafe {
             raw.destroy_pipeline(self.quads, None);
             raw.destroy_pipeline(self.picture, None);
+            raw.destroy_pipeline(self.yuv, None);
             raw.destroy_pipeline(self.letters, None);
             raw.destroy_pipeline(self.blurs, None);
             raw.destroy_pipeline(self.screen, None);

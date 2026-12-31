@@ -1060,6 +1060,13 @@ The state of windows, `Shell`, knows of no GPU, and is tested by a client in the
 **What a program drew with the GPU is shown from where it is**, without a copy, and is lent: the program has it
 back once no frame that shows it is under way. The layouts offered are those the first card's GPU can read.
 
+**A film in YUV is two pictures over one memory**: its luma and its colour at half the size (`R8` and `RG8`, or `R16` and
+`RG16`), each with its own barriers, and drawn by a pipeline of its own, so that RGB takes no longer way. Vulkan's own
+conversion is not used, as no test could hold it to `vde-color`. Offered are the modifiers both planes can be read in with
+one plane each, so those with a compression plane beside them are not. NVIDIA's VA-API driver hands over each plane in a file
+of its own, so `DmaBuf` may hold a second one (`memory_of_colour`), both count for the program, and a commit waits for both. lavapipe
+has no modifiers, so tests fill such pictures from memory, behind the feature `stand-ins` that only tests turn on.
+
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
 wait behind it. A window waits for the parts that were committed before it.
@@ -1372,7 +1379,13 @@ keys from the keyboard.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it
-  is on a plane. Only RGB pictures are taken, so no other coefficients are offered *(open)*.
+  is on a plane.
+- **Films in YUV are turned into RGB by the shader**, NV12 and P010 alike, by the coefficients of BT.601, BT.709 or BT.2020
+  (not of constant luminance), full or limited. That gives the signal the picture's own curve and corners go on from. Where a
+  program says nothing it is limited, BT.709 or BT.601 under 720 lines, with the colour at the left (type 0). All six
+  places the protocol names for the colour work, and an edge or a cut mixes in nothing from beyond it. `Yuv` in `vde-color` holds the numbers,
+  and drawn tests hold the shader to it. What is said of RGB over a film, or of a film over RGB, the place of the colour
+  included, is the protocol's `pixel_format` error at the commit. A film is always drawn, never put on a plane as it is.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
   brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets (1000
@@ -1596,6 +1609,10 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   only say on the session bus that one is wanted. So nothing is taken as hidden from it that the screen shows, except what is `hushed`, a
   secret field never tells its letters or their number, and the lock, the keyring and the windows of `vde-consent` are read
   and never worked over the bus.
+
+- **What a program says of its planes is checked before Vulkan hears of it**: how many there are, that they are of one
+  layout and lie within their file, and for a film that no side is odd, that every row holds its pixels, that a linear luma
+  and colour do not overlap, and that only its colour lies in another file. A program that lies is refused or cut off alone.
 
 ### Who is offered what
 

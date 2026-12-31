@@ -36,6 +36,7 @@ fn shared_memory_is_as_long_as_the_bytes_of_its_pixels_ask_for() {
 fn memory_of_the_gpu_is_said_to_have_alpha_only_where_the_picture_has_it() {
     let lent = || DmaBuf {
         memory: File::open("/dev/null").unwrap().into(),
+        memory_of_colour: None,
         size: Size {
             width: 8,
             height: 8,

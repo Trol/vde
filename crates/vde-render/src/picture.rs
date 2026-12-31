@@ -46,6 +46,20 @@ impl Picture {
         })
     }
 
+    #[cfg(any(test, feature = "stand-ins"))]
+    pub(crate) fn in_yuv(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        format: u32,
+        planes: [&[u8]; 2],
+    ) -> Result<Self> {
+        Ok(Self {
+            texture: Rc::new(Texture::in_yuv(pipelines, size, format, planes)?),
+            lent: None,
+            content: None,
+        })
+    }
+
     pub fn lent_by(&self, lender: Rc<dyn Any>) -> Self {
         Self {
             texture: Rc::clone(&self.texture),

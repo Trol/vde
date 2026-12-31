@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use vde_core::{Rect, Size};
+use vde_color::Stored;
+use vde_core::{DmaBuf, Rect, Size};
 use vde_protocol::client::{vde_miniatures_v1::VdeMiniaturesV1, vde_shell_v1::VdeShellV1};
 use wayland_client::delegate_noop;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
@@ -160,6 +161,26 @@ fn a_window_is_drawn_small_in_the_middle_of_its_place_on_the_leaf_and_never_stre
             .round
             .is_some_and(|round| round.area.contains(&placed.area) && round.corner > 0.0)
     }));
+}
+
+#[test]
+fn a_film_drawn_small_is_read_as_the_large_one_is() {
+    let mut desk = Desk::that_takes_films();
+
+    let (mut program, pane) = a_window(&mut desk, (64, 32));
+
+    program.shows_a_film(&pane, DmaBuf::NV12, (64, 32));
+    desk.talk(&mut program);
+
+    let names = identifiers(&desk);
+    let mut leaf = a_leaf(&mut desk);
+
+    leaf.shows(&mut desk, &[(&names[0], Rect::new(20, 30, 32, 16))]);
+
+    let small = desk.small();
+
+    assert_eq!(small.len(), 1);
+    assert_eq!(small[0].stored, Stored::usual_for_yuv(32));
 }
 
 #[test]
