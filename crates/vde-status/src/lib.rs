@@ -7,6 +7,7 @@ mod brightness;
 mod chime;
 mod clock;
 mod consent;
+mod ddc;
 mod drives;
 mod emblems;
 mod guard;
@@ -39,7 +40,7 @@ pub use crate::{
     around::{Around, Lock, Nearby, NotJoined, Tunnel},
     battery::{Battery, Power, has_a_lid},
     bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},
-    brightness::Brightness,
+    brightness::{Light, Lights},
     chime::{Clip, play},
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},

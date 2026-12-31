@@ -43,8 +43,8 @@ use vde_dates::{Dates, Place as OnEarth};
 use vde_programs::{Dress, Entry as Program, Used};
 use vde_search::{Ending, Typed};
 use vde_status::{
-    Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
-    Tallies, Tally, Told, Tuner,
+    Around, Clock, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Tallies,
+    Tally, Told, Tuner,
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
@@ -55,6 +55,7 @@ use vde_toolkit::{
     theme::Appearance,
     wayland::{
         Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
+        screens_here,
     },
     widgets::{Entry, Measure},
 };
@@ -108,6 +109,7 @@ struct Panel {
     told: Tallies,
     status: Status,
     tuner: Option<Arc<Tuner>>,
+    lights: Option<Lights>,
     start: Start,
     air: Air,
     teeth: Teeth,
@@ -376,11 +378,13 @@ impl App for Panel {
         remember_the_flight(desk.post());
         look_where_the_computer_stands(desk.post());
 
-        let of_the_light = desk.post();
+        if let Some(lights) = &self.lights {
+            let of_the_lights = desk.post();
 
-        Brightness::watched(move |brightness| {
-            of_the_light.send(Message::Quick(quick::Asked::Lit(brightness)))
-        });
+            lights.tell(move |lights| {
+                of_the_lights.send(Message::Quick(quick::Asked::Lit(lights.to_vec())))
+            });
+        }
 
         let of_players = desk.post();
 
@@ -588,6 +592,7 @@ impl Panel {
             sources,
             status: Status::default(),
             tuner: None,
+            lights: None,
             start: Start::default(),
             air: Air::default(),
             teeth: Teeth::default(),
@@ -654,8 +659,8 @@ impl Panel {
         const A_NOTCH: f32 = 0.05;
 
         let brighten = |by| {
-            if let Some(says) = self.basket.says() {
-                knobs::brighten(by, move |said| says.say(said));
+            if let Some((says, lights)) = self.basket.says().zip(self.lights.as_ref()) {
+                lights.raise(by, move |share| says.say(knobs::said_of_the_light(share)));
             }
         };
         let input = self.status.sound().and_then(Sound::input);
@@ -1451,6 +1456,10 @@ impl Panel {
             players.look();
         }
 
+        if let Some(lights) = &self.lights {
+            lights.look_again();
+        }
+
         if self.is_running() {
             remember_the_flight(desk.post());
         }
@@ -1526,8 +1535,15 @@ impl Panel {
                 }
             }
 
-            quick::Asked::Brighten(share) => self.quick.brighten(share),
-            quick::Asked::Lit(brightness) => self.quick.lit(brightness),
+            quick::Asked::Brighten(screen, share) => {
+                self.quick.brighten(&screen, share);
+
+                if let Some(lights) = &self.lights {
+                    lights.put(screen, share);
+                }
+            }
+
+            quick::Asked::Lit(lights) => self.quick.lit(lights),
 
             quick::Asked::TurnWifi(is_on) => {
                 self.quick.want_wifi(is_on);
@@ -1741,6 +1757,13 @@ fn done() -> Result<()> {
         .ok()
         .map(Arc::new);
 
+    let lights = Lights::watched(|| {
+        let here = screens_here().unwrap_or_default().into_iter();
+
+        here.filter(|screen| screen.is_on)
+            .map(|screen| screen.name)
+            .collect()
+    });
     let of_emblems = crew.clone();
     let emblems = Emblems::watched(move |of| of_emblems.tell_all(&of.into()));
 
@@ -1756,7 +1779,7 @@ fn done() -> Result<()> {
         if settings.panel.is_everywhere {
             let (crew, emblems) = (crew.clone(), emblems.clone());
             let (memory, told) = (memory.clone(), told.clone());
-            let tuner = tuner.clone();
+            let (tuner, lights) = (tuner.clone(), lights.clone());
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
@@ -1767,6 +1790,7 @@ fn done() -> Result<()> {
                     memory: memory.clone(),
                     told: told.clone(),
                     tuner: tuner.clone(),
+                    lights: Some(lights.clone()),
                     ..Panel::new(
                         settings.clone(),
                         crew.clone(),
@@ -1789,6 +1813,7 @@ fn done() -> Result<()> {
                 memory: memory.clone(),
                 told: told.clone(),
                 tuner: tuner.clone(),
+                lights: Some(lights.clone()),
                 ..Panel::new(
                     settings,
                     crew.clone(),

@@ -11,6 +11,7 @@ doctest = false
 crypto-bigint.workspace = true
 futures-core.workspace = true
 getrandom.workspace = true
+i2cdev.workspace = true
 jiff.workspace = true
 parking_lot.workspace = true
 pulseaudio.workspace = true
@@ -20,6 +21,7 @@ thiserror.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
 vde-dates.workspace = true
+vde-edid.workspace = true
 vde-stream.workspace = true
 vde-words.workspace = true
 zbus = { workspace = true, features = ["service"] }

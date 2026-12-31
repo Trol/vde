@@ -67,11 +67,21 @@ const PLACES: [(&str, &str); 17] = [
     ("packaging/vde-session.target", "usr/lib/systemd/user"),
     ("packaging/vde-dm.service", "usr/lib/systemd/system"),
 ];
-const RENAMED: [(&str, &str, &str); 4] = [
+const RENAMED: [(&str, &str, &str); 6] = [
     ("packaging/vde-login.pam", "etc/pam.d", "vde-login"),
     ("packaging/vde-greeter.pam", "etc/pam.d", "vde-greeter"),
     ("packaging/vde.sysusers", "usr/lib/sysusers.d", "vde.conf"),
     ("packaging/vde.tmpfiles", "usr/lib/tmpfiles.d", "vde.conf"),
+    (
+        "packaging/vde-monitors.rules",
+        "usr/lib/udev/rules.d",
+        "60-vde-monitors.rules",
+    ),
+    (
+        "packaging/vde.modules",
+        "usr/lib/modules-load.d",
+        "vde.conf",
+    ),
 ];
 
 const HAVE_ICONS: [&str; 6] = [

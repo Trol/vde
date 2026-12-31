@@ -350,6 +350,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_a_slider(&mut self, level: &Slider<M>, rect: Rect, who: u64) {
         const NUMBER: f32 = 40.0;
         const NAME: f32 = 62.0;
+        const LONG_NAME: f32 = 92.0;
         const PICTURE: f32 = 17.0;
 
         let wear = *self.on.wear;
@@ -390,7 +391,12 @@ impl<M: Clone> Pen<'_, '_, M> {
                 at.right()
             }
 
-            Lead::Program { picture, name } => {
+            Lead::Named {
+                icon,
+                picture,
+                name,
+                is_long,
+            } => {
                 let side = self.on.of(PICTURE);
                 let at = Rect {
                     x: rect.x + between,
@@ -402,13 +408,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                 if let Some(picture) = picture {
                     self.on.picture_amid(at, side, picture);
                 } else {
-                    self.on
-                        .icon_within(at, PICTURE, Icon::Music, wear.faint, behind);
+                    self.on.icon_within(at, PICTURE, *icon, wear.faint, behind);
                 }
 
+                let wide = if *is_long { LONG_NAME } else { NAME };
                 let named = Rect {
                     x: at.right() + between,
-                    width: self.on.of(NAME),
+                    width: self.on.of(wide),
                     ..rect
                 };
 

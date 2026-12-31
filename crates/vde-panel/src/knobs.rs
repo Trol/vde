@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_status::{Brightness, Device, Said};
+use vde_status::{Device, Said};
 use vde_toolkit::{
     Crew,
     config::Settings,
@@ -146,20 +146,12 @@ fn shot(arguments: impl IntoIterator<Item = String>) -> io::Result<Command> {
     Ok(shot)
 }
 
-pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {
-    thread::spawn(move || {
-        let Some(brightness) = Brightness::read().map(|brightness| brightness.raised(by)) else {
-            return;
-        };
-
-        if brightness.put().is_ok() {
-            told(Said {
-                icon: "display-brightness",
-                text: words::brightness().to_owned(),
-                share: brightness.share(),
-            });
-        }
-    });
+pub fn said_of_the_light(share: f32) -> Said {
+    Said {
+        icon: "display-brightness",
+        text: words::brightness().to_owned(),
+        share,
+    }
 }
 
 fn repeat(heard: &Receiver<(Knob, bool)>, turn: impl Fn(Knob)) {

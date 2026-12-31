@@ -539,6 +539,14 @@ as locked only once such a screen shows the lock too. Super+P asks what a second
 compositor tells the panel, which starts it, and pressed again it goes on by one. The first screen is the built-in one or else the
 main one, and turning it off is taken back like any change that may leave nothing to see.
 
+**The brightness of every screen is changed the same way**, by quick settings, which have a slider for each, and by the keys, which
+change all of them. `Lights` of `vde-status` keeps them in one thread for the whole panel. A built-in screen goes through logind. One
+on a cable is asked and told over its own wires (DDC/CI, `ddc.rs`), which takes some 50 ms each time, so screens are spoken to at
+once and only the latest of what a slider says is sent. Over DisplayPort the bus lies in the folder of the connector, and only for
+HDMI and DVI is it the one `ddc` leads to. They are asked how bright they are when one is plugged in and when quick settings open,
+never in between. Only screens VDE shows something on count, so VDE in a window leaves the monitors to the desktop around it. The
+package lets whoever sits at the machine use these wires (`vde-monitors.rules`), as `ddcutil` does.
+
 **A window fits the screen it is on.** One that reaches past its screen, because that was made smaller, is scaled more or gave way to
 another, lies on it whole again and shrinks where it has to. `Away` remembers where it was and how large, so it goes back with the
 screen unless someone moved or resized it meanwhile.
@@ -1347,6 +1355,7 @@ Pure Rust, and few. What was chosen:
 - **`kwallet-parser`** reads KDE's wallets. It is of the authors of `oo7`, only reads, and has no `unsafe`.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 - **`fuser`** speaks the kernel's side of FUSE, without libfuse. SFTP is spoken by `vde-afar` itself, and SSH by OpenSSH.
+- **`i2cdev`** opens the wires a monitor is asked over, as that takes an `ioctl` no other crate here has without `unsafe`.
 
 - **`cosmic-text`** lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz. It is given only the
   faces in use, since it opens every one it knows for each weight asked for. Which are installed is written down

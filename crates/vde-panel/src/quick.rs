@@ -3,7 +3,6 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Sender, channel},
     },
     thread,
     time::{Duration, Instant},
@@ -16,7 +15,7 @@ use vde_connections::{
     sound::{self, Fold},
 };
 use vde_dates::{Dates, Place, is_warm_at, warmth_changes_after};
-use vde_status::{Battery, Brightness, Link, Network, Of, Playing, PowerProfiles, Sound};
+use vde_status::{Battery, Light, Link, Network, Of, Playing, PowerProfiles, Sound};
 use vde_toolkit::{
     Chip, Element, Heed, Lead, Leaf, Post, Quick as Part, Slider, Switch,
     config::{Aeroplane, NightLight},
@@ -64,8 +63,8 @@ pub enum Asked {
     ShowPlayers(bool),
     ChoosePlayer(String),
     Seek(String, Duration),
-    Brighten(f32),
-    Lit(Option<Brightness>),
+    Brighten(String, f32),
+    Lit(Vec<Light>),
     TurnWifi(bool),
     Fly(bool),
     Warm(bool),
@@ -98,8 +97,8 @@ pub struct Quick {
     paused_here: Option<String>,
     sought: Option<Sought>,
     wifi_wanted: Option<bool>,
-    brightness: Option<Brightness>,
-    dimmer: Option<Sender<Brightness>>,
+    lights: Vec<Light>,
+    brightened: Option<Instant>,
     ticks: Option<Arc<AtomicBool>>,
 }
 
@@ -195,20 +194,23 @@ impl Quick {
         }
     }
 
-    pub fn lit(&mut self, brightness: Option<Brightness>) {
-        self.brightness = brightness;
+    pub fn lit(&mut self, lights: Vec<Light>) {
+        const STILL_IN_HAND: Duration = Duration::from_millis(400);
+
+        let is_in_hand = self
+            .brightened
+            .is_some_and(|at| at.elapsed() < STILL_IN_HAND);
+
+        if !is_in_hand || lights.len() != self.lights.len() {
+            self.lights = lights;
+        }
     }
 
-    pub fn brighten(&mut self, share: f32) {
-        let Some(brightness) = self.brightness.take() else {
-            return;
-        };
-        let brightness = brightness.set_to(share);
-        let dimmer = self.dimmer.get_or_insert_with(dimmer);
-
-        let _ = dimmer.send(brightness.clone());
-
-        self.brightness = Some(brightness);
+    pub fn brighten(&mut self, screen: &str, share: f32) {
+        if let Some(light) = self.lights.iter_mut().find(|light| light.screen == screen) {
+            light.set_to(share);
+            self.brightened = Some(Instant::now());
+        }
     }
 
     pub fn current<'a>(&self, playing: &'a [Playing]) -> Option<&'a Playing> {
@@ -461,22 +463,37 @@ impl Quick {
             })
             .into()
         });
-        let brightness = self.brightness.as_ref().map(|brightness| {
-            let share = brightness.share();
-
-            Part::Slider(Slider {
-                key: "brightness".to_owned(),
-                lead: Lead::Press {
+        let are_several = self.lights.len() > 1;
+        let keeps_room = volume.is_some();
+        let brightness = self.lights.iter().map(|light| {
+            let share = light.share();
+            let screen = light.screen.clone();
+            let lead = if are_several {
+                Lead::Named {
+                    icon: Icon::Sun,
+                    picture: None,
+                    name: name_of(light),
+                    is_long: true,
+                }
+            } else {
+                Lead::Press {
                     icon: Icon::Sun,
                     means: None,
                     told: String::new(),
-                },
+                }
+            };
+
+            Part::Slider(Slider {
+                key: format!("brightness {screen}"),
+                lead,
                 number: sound::number_of(share),
                 said: sound::percent(share),
                 is_muted: false,
-                slid: Rc::new(|share| Message::Quick(Asked::Brighten(share as f32))),
+                slid: Rc::new(move |share| {
+                    Message::Quick(Asked::Brighten(screen.clone(), share as f32))
+                }),
                 end: None,
-                keeps_room: volume.is_some(),
+                keeps_room,
             })
             .into()
         });
@@ -682,20 +699,12 @@ fn foot(seen: &Seen<'_>) -> Element<Message> {
     )
 }
 
-fn dimmer() -> Sender<Brightness> {
-    let (says, asked) = channel::<Brightness>();
-
-    thread::spawn(move || {
-        while let Ok(first) = asked.recv() {
-            let latest = asked.try_iter().last().unwrap_or(first);
-
-            if let Err(error) = latest.put() {
-                eprintln!("vde-panel: the screen stays as bright as it was: {error}");
-            }
-        }
-    });
-
-    says
+fn name_of(light: &Light) -> String {
+    match &light.name {
+        Some(name) => name.clone(),
+        None if light.is_built_in() => words::built_in_screen().to_owned(),
+        None => light.screen.clone(),
+    }
 }
 
 pub fn tick_every_second(post: Post<Message>, goes_on: Arc<AtomicBool>) {
@@ -726,8 +735,8 @@ mod tests {
     };
     use vde_dates::Dates;
     use vde_status::{
-        Bluetooth, Brightness, Device, Link, Listener, Network, Of, Playing, Radios, Sound,
-        Timeline, Told,
+        Bluetooth, Device, Light, Link, Listener, Network, Of, Playing, Radios, Sound, Timeline,
+        Told,
     };
     use vde_toolkit::{
         Element, Quick as Part,
@@ -971,9 +980,27 @@ mod tests {
 
         assert!(quick.sliders(&computer.seen()).is_none());
 
-        quick.lit(Some(Brightness::of(0.4)));
+        quick.lit(vec![Light::of("DP-1", 0.4)]);
 
         assert!(quick.sliders(&computer.seen()).is_some());
+    }
+
+    #[test]
+    fn a_slider_in_hand_is_not_pulled_back_by_what_was_told_before() {
+        let mut quick = Quick::default();
+        let two = |share| vec![Light::of("DP-1", share), Light::of("DP-2", 1.0)];
+        let shares =
+            |quick: &Quick| -> Vec<f32> { quick.lights.iter().map(Light::share).collect() };
+
+        quick.lit(two(0.4));
+        quick.brighten("DP-1", 0.7);
+        quick.lit(two(0.6));
+
+        assert_eq!(shares(&quick), [0.7, 1.0]);
+
+        quick.lit(vec![Light::of("DP-2", 0.2)]);
+
+        assert_eq!(shares(&quick), [0.2]);
     }
 
     #[test]

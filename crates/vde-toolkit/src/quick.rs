@@ -20,9 +20,11 @@ pub enum Lead<M> {
         means: Option<M>,
         told: String,
     },
-    Program {
+    Named {
+        icon: Icon,
         picture: Option<Picture>,
         name: String,
+        is_long: bool,
     },
 }
 

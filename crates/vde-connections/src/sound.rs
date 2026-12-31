@@ -343,9 +343,11 @@ fn level_of_a_program<M: Clone + From<Asked> + 'static>(
 
     Quick::Slider(Slider {
         key: format!("program {}", player.index),
-        lead: Lead::Program {
+        lead: Lead::Named {
+            icon: Icon::Music,
             picture,
             name: name.clone(),
+            is_long: false,
         },
         number: number_of(player.share),
         said,

@@ -428,6 +428,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-config",
             "vde-core",
             "vde-dates",
+            "vde-edid",
             "vde-stream",
             "vde-words",
             "vde-words-build",
