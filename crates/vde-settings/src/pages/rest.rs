@@ -79,6 +79,11 @@ fn screen_and_sleep(sheet: &mut Sheet, has_a_battery: bool) -> Vec<Row> {
             words::rest_lock_when_off_about(),
             |settings| &mut settings.rest.locks,
         ),
+        sheet.switch(
+            words::rest_shows_what_plays(),
+            words::rest_shows_what_plays_about(),
+            |settings| &mut settings.rest.shows_what_plays,
+        ),
     ];
 
     if has_a_battery {

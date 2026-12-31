@@ -1496,6 +1496,7 @@ struct Gate {
     tried: Vec<vde_core::Secret>,
     is_hidden: bool,
     is_shown: bool,
+    is_checked: Option<bool>,
 }
 
 impl App for Gate {
@@ -1510,7 +1511,7 @@ impl App for Gate {
             return Element::text("gone");
         }
 
-        Element::Pill(crate::SecretTyping {
+        let typing = crate::SecretTyping {
             key: "password".to_owned(),
             text: self.typed.clone(),
             unless_typed: "Password".to_owned(),
@@ -1520,7 +1521,22 @@ impl App for Gate {
             is_hidden: self.is_hidden,
             typed: Rc::new(Some),
             entered: Some(None),
-        })
+        };
+
+        match self.is_checked {
+            None => Element::Pill(typing),
+
+            Some(is_checked) => crate::Greeting::Password(crate::PasswordPill {
+                typing,
+                shows: Some(vde_core::Secret::default()),
+                tried: if is_checked {
+                    crate::Tried::IsChecked
+                } else {
+                    crate::Tried::NotYet
+                },
+            })
+            .into(),
+        }
     }
 
     fn update(
@@ -1533,6 +1549,22 @@ impl App for Gate {
             None => self.tried.push(self.typed.clone()),
         }
     }
+}
+
+#[test]
+fn who_has_no_password_gets_in_by_enter_alone_but_not_twice_at_once() {
+    let tried_with = |is_checked| {
+        let mut face = face(Gate {
+            is_checked: Some(is_checked),
+            ..Gate::default()
+        });
+
+        press(&mut face, Key::Enter, Modifiers::NONE);
+        face.app.tried
+    };
+
+    assert_eq!(tried_with(false), [vde_core::Secret::default()]);
+    assert_eq!(tried_with(true), []);
 }
 
 #[test]

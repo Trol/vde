@@ -7,6 +7,7 @@ mod look;
 #[cfg(test)]
 mod made;
 mod moving;
+mod outside;
 mod parts;
 mod preview;
 mod read;
@@ -21,6 +22,7 @@ pub use crate::{
     error::{Error, Result},
     look::{Looked, look},
     moving::{Frame, Moving},
+    outside::{Cut, made_small_outside, makes_a_picture_small},
     preview::preview,
     read::{decoded, opened, read},
     round::round,

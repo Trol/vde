@@ -432,6 +432,10 @@ impl Settings {
                 unless_usual(&self.rest.locks, &usual.rest.locks),
             ),
             (
+                ["rest", "shows-what-plays"],
+                unless_usual(&self.rest.shows_what_plays, &usual.rest.shows_what_plays),
+            ),
+            (
                 ["rest", "sleeps-on-battery"],
                 unless_usual(&self.rest.sleeps_on_battery, &usual.rest.sleeps_on_battery),
             ),
@@ -1321,6 +1325,7 @@ mod tests {
             rest: Rest {
                 darkens_after: 0,
                 locks: false,
+                shows_what_plays: false,
                 sleeps_on_battery: 30,
                 sleeps_on_power: 60,
                 when_empty: WhenEmpty::Hibernate,

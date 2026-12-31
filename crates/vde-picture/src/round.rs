@@ -14,7 +14,7 @@ pub fn round(path: &Path, side: u32) -> Result<Pixels> {
     Ok(in_a_circle(covering(&read(path, side)?, square)))
 }
 
-fn in_a_circle(mut pixels: Pixels) -> Pixels {
+pub(crate) fn in_a_circle(mut pixels: Pixels) -> Pixels {
     let (width, height) = (
         pixels.size.width.max(1) as f32,
         pixels.size.height.max(1) as f32,

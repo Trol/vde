@@ -354,6 +354,7 @@ pub enum Lid {
 pub struct Rest {
     pub darkens_after: u32,
     pub locks: bool,
+    pub shows_what_plays: bool,
     pub sleeps_on_battery: u32,
     pub sleeps_on_power: u32,
     pub when_empty: WhenEmpty,
@@ -1052,6 +1053,7 @@ impl Default for Rest {
         Self {
             darkens_after: 10,
             locks: true,
+            shows_what_plays: true,
             sleeps_on_battery: 15,
             sleeps_on_power: 0,
             when_empty: WhenEmpty::default(),

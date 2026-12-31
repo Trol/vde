@@ -679,6 +679,12 @@ while a compositor is on its way. It shows the wallpaper, dimmed, by the same co
 `vde-scenery` reads the picture beside the drawing, so that the lock is there before the picture is. Both open per
 named screen so each screen can have its own picture, painted wall, or fitting (filled, fitted, centred, or tiled).
 
+**What takes a password reads no picture of others.** The face of a person and the cover of what plays are files that anyone
+may have made. `vde_picture::made_small_outside` starts the same program anew for each, with nothing but the open file, no
+environment and bounds on its memory and time. It hands back exactly the pixels that were asked for, or it is ended and none is
+shown. The login screen reads faces in the same way. Of what plays, the lock tells the title, the artist and the cover, and can
+pause it or go to another song; a setting keeps all of it back.
+
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
 anything it is built of has to, and `vde-dm` asks it in the same way. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
 went dark.

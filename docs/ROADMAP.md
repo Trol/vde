@@ -163,8 +163,6 @@ the settings say so. For one in a sandbox it is a wall.
   beside them.
 - [M] Settings: passkeys and security keys: what is kept, taken away one by one, the PIN of a key set and changed, a key emptied, and fingers added.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
-- [M] What plays is shown and paused on the lock screen. The cover is a file another program wrote, so it must be read and made
-  small outside the process that takes the password, and only the title, the artist and the buttons may be given away.
 - [S] `vde-shot`: with or without the pointer, chosen in the tool before anything is taken, once the pointer can be captured apart from the screen.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
   and a helper of the shell is not told the windows at all.
@@ -207,7 +205,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] One person logged in without a password when the machine starts, for who wants that.
 - [S] The login screen in the colours and with the picture of who logged in last.
 - [S] Nothing of the console is seen between the login screen and the desktop.
-- [S] The pictures of people read by a process that never holds a password.
 
 ## 8. Applications
 

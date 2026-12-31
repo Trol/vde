@@ -1,3 +1,4 @@
+mod around;
 mod error;
 mod keyring;
 mod words;
@@ -21,7 +22,8 @@ use vde_password::{Checker, People, Person, Standing, waits_after};
 use vde_scenery::Scenery;
 use vde_status::{Clock, Guard, Guarded, Held};
 use vde_toolkit::{
-    App, Command, Desk, Element, Heeded, Input, Place, SecretTyping, Text, Tone,
+    App, Command, Desk, Element, Greeting, Hangs, Heeded, Hung, Input, PasswordPill, Place,
+    SecretTyping, Text, Tone, Tried, Word,
     config::Settings,
     theme::Appearance,
     wayland::{Gate, Gated, Latch},
@@ -29,7 +31,10 @@ use vde_toolkit::{
 };
 use vde_words::common;
 
-use crate::error::{Error, Result};
+use crate::{
+    around::{Around, News},
+    error::{Error, Result},
+};
 
 #[derive(Clone)]
 struct Way {
@@ -49,8 +54,10 @@ struct Lock {
     now: ZonedDateTime,
     dates: Dates,
     typed: Secret,
+    is_hidden: bool,
     answer: Answer,
     has_caps_lock: bool,
+    around: Around,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +76,15 @@ enum Message {
     Try,
     Tried(Answer),
     CapsLock(bool),
+    Shows,
     Clear,
+    Around(News),
+}
+
+impl From<News> for Message {
+    fn from(news: News) -> Self {
+        Self::Around(news)
+    }
 }
 
 impl Lock {
@@ -81,8 +96,10 @@ impl Lock {
             now: ZonedDateTime::now(),
             dates: Dates::default(),
             typed: Secret::default(),
+            is_hidden: true,
             answer: Answer::Awaited,
             has_caps_lock: false,
+            around: Around::default(),
         }
     }
 
@@ -96,6 +113,7 @@ impl Lock {
         let waits = waits_after(self.way.wrong.load(Ordering::Acquire));
 
         self.answer = Answer::Checked;
+        self.is_hidden = true;
         thread::spawn(move || {
             let answer = match way.checker.is_right(&way.person.name, &typed) {
                 Ok(true) => {
@@ -124,6 +142,54 @@ impl Lock {
     }
 }
 
+impl Lock {
+    fn word(&self) -> Option<Word> {
+        let (icon, text, tone) = match self.answer {
+            Answer::Awaited if self.has_caps_lock => (
+                Some(Icon::Warning),
+                common::caps_lock_is_on(),
+                Tone::Warning,
+            ),
+
+            Answer::Awaited => return None,
+            Answer::Checked => (None, words::a_moment(), Tone::Plain),
+            Answer::Wrong => (Some(Icon::Trouble), words::that_was_not_it(), Tone::Danger),
+            Answer::Unasked => (Some(Icon::Trouble), words::not_asked(), Tone::Danger),
+        };
+
+        Some(Word {
+            icon,
+            text: text.to_owned(),
+            tone,
+        })
+    }
+
+    fn pill(&self) -> Element<Message> {
+        let tried = match self.answer {
+            Answer::Awaited => Tried::NotYet,
+            Answer::Checked => Tried::IsChecked,
+            Answer::Wrong | Answer::Unasked => Tried::WasWrong,
+        };
+
+        Greeting::Password(PasswordPill {
+            typing: SecretTyping {
+                key: "password".to_owned(),
+                text: self.typed.clone(),
+                unless_typed: words::password().to_owned(),
+                icon: None,
+                takes_the_keys: true,
+                is_wide: true,
+                is_hidden: self.is_hidden,
+                typed: Rc::new(Message::Typed),
+                entered: Some(Message::Try),
+            },
+            shows: Message::Shows,
+            tried,
+        })
+        .into()
+    }
+}
+
 impl App for Lock {
     type Message = Message;
 
@@ -141,6 +207,8 @@ impl App for Lock {
         if let Ok(clock) = Clock::new() {
             clock.tell_every_minute(move |now| post.send(Message::Told(now)));
         }
+
+        self.around.is_watched(&self.way.person, &desk.post());
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
@@ -149,6 +217,8 @@ impl App for Lock {
 
         self.dates = Dates::of_the_person(settings.time.hours);
         self.scenery.show(&wall, move || post.send(Message::Ready));
+        self.around
+            .hears_what_plays(settings.rest.shows_what_plays, &desk.post());
     }
 
     fn appearance(&self) -> Option<Appearance> {
@@ -157,51 +227,67 @@ impl App for Lock {
 
     fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
         const BLACK: Rgb = Rgb::new(0, 0, 0);
-        const DIM: f32 = 0.4;
+        const OVER_THE_HILLS: f32 = 0.12;
+        const OVER_A_PICTURE: f32 = 0.5;
+
+        let veil = if self.scenery.is_of_the_theme() {
+            OVER_THE_HILLS
+        } else {
+            OVER_A_PICTURE
+        };
 
         self.scenery.draw(whole, on);
-        on.faded(whole, BLACK, DIM, 0.0);
+        on.faded(whole, BLACK, veil, 0.0);
     }
 
     fn view(&self) -> Element<Message> {
-        let is_checked = self.answer == Answer::Checked;
-        let said = match &self.answer {
-            Answer::Awaited if self.has_caps_lock => {
-                Element::toned(common::caps_lock_is_on(), Tone::Warning)
-            }
+        const FACE: f32 = 88.0;
+        const WIDEST_NAME: f32 = 600.0;
 
-            Answer::Awaited => Element::toned(" ", Tone::Faint),
-            Answer::Checked => Element::toned(words::a_moment(), Tone::Faint),
-            Answer::Wrong => Element::toned(words::that_was_not_it(), Tone::Danger),
-            Answer::Unasked => Element::prose(words::not_asked(), Tone::Danger),
-        };
-        let password = Element::Pill(SecretTyping {
-            key: "password".to_owned(),
-            text: self.typed.clone(),
-            unless_typed: words::password().to_owned(),
-            icon: None,
-            takes_the_keys: true,
-            is_wide: true,
-            is_hidden: true,
-            typed: Rc::new(Message::Typed),
-            entered: (!is_checked).then_some(Message::Try),
-        });
-        let in_the_middle = |inner| Element::row(vec![Element::Spread, inner, Element::Spread]);
-
-        Element::column(vec![
-            Element::Spread,
-            in_the_middle(Element::Text(Text {
-                text: self.dates.time(self.now.time()),
-                size: Size::Huge,
+        let person = &self.way.person;
+        let written = |text: String, size| {
+            Element::Text(Text {
+                text,
+                size,
+                is_bold: size == Size::Large,
                 ..Text::default()
-            })),
-            in_the_middle(Element::title(self.dates.date(self.now.date()))),
-            Element::Spread,
-            in_the_middle(Element::heading(self.way.person.called.clone())),
-            in_the_middle(password),
-            in_the_middle(said),
-            Element::Spread,
-        ])
+            })
+        };
+        let word = self
+            .word()
+            .map_or_else(|| Element::gap(20.0), |word| Greeting::Word(word).into());
+        let mut column = vec![
+            (
+                Hangs::At(0.128),
+                written(self.dates.time(self.now.time()), Size::Huge),
+            ),
+            (
+                Hangs::Below(6.0),
+                written(self.dates.day(self.now.date()), Size::Large),
+            ),
+            (
+                Hangs::At(0.416),
+                Greeting::Face(self.around.face(person), FACE).into(),
+            ),
+            (
+                Hangs::Below(12.0),
+                Element::at_most(WIDEST_NAME, written(person.called.clone(), Size::Large)),
+            ),
+            (Hangs::Below(16.0), self.pill()),
+            (Hangs::Below(10.0), word),
+        ];
+
+        column.extend(
+            self.around
+                .what_plays()
+                .map(|plays| (Hangs::At(0.84), plays)),
+        );
+
+        Greeting::Hung(Hung {
+            column,
+            corner: self.around.battery().into_iter().collect(),
+        })
+        .into()
     }
 
     fn hears(
@@ -232,7 +318,14 @@ impl App for Lock {
             Message::Ready => {}
             Message::Told(now) => self.now = now,
             Message::Try => self.try_it(desk),
-            Message::Clear => self.typed.clear(),
+            Message::Shows => self.is_hidden = !self.is_hidden,
+            Message::Around(news) => self.around.take(news, &desk.post()),
+
+            Message::Clear => {
+                self.typed.clear();
+                self.is_hidden = true;
+            }
+
             Message::CapsLock(is_on) => self.has_caps_lock = is_on,
 
             Message::Typed(typed) => {
@@ -249,6 +342,10 @@ impl App for Lock {
 }
 
 fn main() -> ExitCode {
+    if let Some(made) = vde_picture::makes_a_picture_small() {
+        return made;
+    }
+
     vde_toolkit::config::speak();
     vde_core::outcome("vde-lock", done())
 }

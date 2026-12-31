@@ -1,6 +1,6 @@
 use vde_widgets::{Entrance, Icon, Ink, Measure, Moving, Rect, Size, Tint, mixed};
 
-use super::{Deed, Pen, line_height, named, plates, tall, wide};
+use super::{Deed, Pen, line_height, most_of, named, plates, tall, wide};
 use crate::{
     element::{SecretTyping, Tone},
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
@@ -47,7 +47,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         let mut below = rect.y;
 
         for (place, (hangs, element)) in hung.column.iter().enumerate() {
-            let width = wide(element, measure).min(rect.width).ceil();
+            let most = most_of(element, measure).unwrap_or(rect.width);
+            let width = wide(element, measure).min(most).min(rect.width).ceil();
             let height = tall(element, width, measure).ceil();
             let top = match hangs {
                 Hangs::At(share) => (rect.y + rect.height * share).max(below),
@@ -162,7 +163,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         &mut self,
         pill: Rect,
         entered: Option<M>,
-        is_checked: bool,
+        (is_typed, is_checked): (bool, bool),
         who: u64,
     ) -> Rect {
         const AROUND: f32 = 6.0;
@@ -183,11 +184,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             return at;
         }
 
-        let is_ready = entered.is_some();
-        let behind = match (is_ready, self.is_pointed(at)) {
+        let is_ready = is_typed && entered.is_some();
+        let behind = match (is_ready, entered.is_some() && self.is_pointed(at)) {
             (true, false) => wear.accent,
             (true, true) => mixed(wear.accent, wear.on_accent, 0.12),
-            (false, _) => wear.lifted,
+            (false, false) => wear.lifted,
+            (false, true) => mixed(wear.lifted, wear.text, 0.08),
         };
         let ink = if is_ready { wear.on_accent } else { wear.faint };
 
@@ -213,10 +215,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         } = password;
         let is_focused = self.look.focused == Some(named(("typing", &typing.key)));
         let is_open = !matches!(tried, Tried::IsChecked | Tried::MustWait);
-        let entered = typing
-            .entered
-            .clone()
-            .filter(|_| is_open && !typing.text.is_empty());
+        let entered = typing.entered.clone().filter(|_| is_open);
+        let is_typed = !typing.text.is_empty();
 
         self.draw_the_pill(rect, is_focused, *tried);
 
@@ -234,7 +234,8 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.take_what_is_secret(&taken, rect, field(rect.right() - rect.height * 2.0, aside));
 
-        let button = self.draw_what_goes_on(rect, entered, *tried == Tried::IsChecked, who);
+        let button =
+            self.draw_what_goes_on(rect, entered, (is_typed, *tried == Tried::IsChecked), who);
         let eye = Rect {
             x: button.x - button.width,
             ..button

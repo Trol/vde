@@ -2,6 +2,7 @@ use std::{collections::HashMap, path::Path, thread};
 
 use vde_core::Picture;
 use vde_greet::Welcome;
+use vde_picture::{Cut, made_small_outside};
 use vde_programs::{Dress, Icons, Shelf};
 
 #[derive(Clone, Debug, Default)]
@@ -60,7 +61,7 @@ fn icon_of(desktop: &str, icons: &mut Icons) -> Option<Picture> {
 fn face(path: &Path) -> Option<Picture> {
     const SIDE: u32 = 256;
 
-    vde_picture::round(path, SIDE)
+    made_small_outside(path, SIDE, Cut::Round)
         .inspect_err(|error| eprintln!("vde-greeter: a picture of a person is not shown: {error}"))
         .ok()
         .map(Into::into)

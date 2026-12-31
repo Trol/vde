@@ -12,6 +12,7 @@ thiserror.workspace = true
 vde-core.workspace = true
 vde-dates.workspace = true
 vde-password.workspace = true
+vde-picture.workspace = true
 vde-scenery.workspace = true
 vde-status.workspace = true
 vde-toolkit.workspace = true

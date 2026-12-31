@@ -20,6 +20,10 @@ use crate::{
 };
 
 fn main() -> ExitCode {
+    if let Some(made) = vde_picture::makes_a_picture_small() {
+        return made;
+    }
+
     vde_toolkit::config::speak();
 
     vde_core::outcome("vde-greeter", done())

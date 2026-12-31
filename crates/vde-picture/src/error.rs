@@ -79,6 +79,13 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("the program that makes pictures small did not run")]
+    NoHelper {
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} was not made small", path.display())]
+    NotMadeSmall { path: PathBuf },
     #[error("{} was changed by another program", path.display())]
     Changed { path: PathBuf },
     #[error("{} is only half written, the whole picture is in {}", path.display(), kept.display())]
