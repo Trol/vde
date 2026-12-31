@@ -25,6 +25,7 @@ use crate::{
     admin::Pending,
     files::{Files, Message},
     properties::{Asked, Properties},
+    renaming::{Renames, Renaming},
     seen::Step,
     view, words,
 };
@@ -40,6 +41,7 @@ pub enum Deed {
     Name(Naming),
     Named(String),
     TakeTheName,
+    NameAll(Renames),
     Take(bool),
     Paste,
     Drop(Vec<PathBuf>, PathBuf),
@@ -107,6 +109,7 @@ pub struct Doing {
     pub looking: Vec<Looking>,
     pub clashing: Option<Clashing>,
     pub naming: Option<Naming>,
+    pub renaming: Option<Renaming>,
     pub selects: usize,
     pub typed: String,
     pub troubles: Vec<String>,
@@ -223,6 +226,7 @@ impl Files {
             Deed::Decide(clash) => self.decide(clash, desk),
             Deed::Named(name) => self.doing.typed = name,
             Deed::TakeTheName => self.take_the_name(desk),
+            Deed::NameAll(said) => self.name_all(said, desk),
             Deed::Take(are_cut) => self.take_with(are_cut, desk),
             Deed::Paste => desk.paste_files(),
             Deed::Drop(paths, into) => Self::look_between(paths, into, desk),
@@ -305,6 +309,7 @@ impl Files {
             Deed::NotNow => {
                 self.doing.clashing = None;
                 self.doing.naming = None;
+                self.doing.renaming = None;
                 self.plugged.close_the_lock();
                 self.shares.close_the_door();
                 desk.leave_the_leaf();
@@ -892,6 +897,27 @@ impl Files {
         };
 
         self.start_now(work, desk);
+    }
+
+    fn name_all(&mut self, said: Renames, desk: &mut Desk<Message>) {
+        match (said, &mut self.doing.renaming) {
+            (Renames::Begin, _) => {
+                self.doing.renaming = Some(Renaming::of(&self.shown().listing));
+                desk.raise(view::RENAMING);
+            }
+
+            (Renames::By(by), Some(renaming)) => renaming.is_by(by),
+            (Renames::Typed(field, text), Some(renaming)) => renaming.is_typed(field, text),
+
+            (Renames::Done, renaming) => {
+                if let Some(renaming) = renaming.take_if(|renaming| renaming.is_ready()) {
+                    desk.leave_the_leaf();
+                    self.start_now(Work::RenameAll(renaming.names()), desk);
+                }
+            }
+
+            (Renames::By(_) | Renames::Typed(..), None) => {}
+        }
     }
 
     fn take_with(&mut self, are_cut: bool, desk: &mut Desk<Message>) {

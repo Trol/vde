@@ -61,6 +61,7 @@ menu-open-with-other = Open with another program…
 menu-put-back = Put back
 menu-delete-for-good-more = Delete for good…
 menu-rename-more = Give it another name…
+menu-rename-all-more = Give them other names…
 menu-move-to-bin = Move to the bin
 menu-copy-paths =
     { $count ->
@@ -140,6 +141,7 @@ status-percent = { $percent } %
 command-new-folder = New folder
 command-new-file = New file
 command-rename = Give it another name
+command-rename-all = Give them other names
 command-delete-for-good = Delete for good
 command-go-back = Go back
 command-go-forward = Go forward
@@ -174,6 +176,30 @@ naming-default-file = New file.txt
 naming-hint = A name
 naming-too-long = That name is too long
 naming-done = Done
+
+renaming-heading = New names for { $count } things
+renaming-replace = Replace text
+renaming-add = Add text
+renaming-number = Number them
+renaming-sought = Text in the names
+renaming-instead = Text instead
+renaming-before = Before the name
+renaming-after = After the name
+renaming-called = Name
+renaming-first = First number
+renaming-done = Give them these names
+renaming-nowhere = None of the names has this text in it. Capital letters count.
+renaming-no-name = A name cannot be empty and has no “/” in it
+renaming-too-long =
+    { $count ->
+        [one] { $count } name would be too long
+       *[other] { $count } names would be too long
+    }
+renaming-taken =
+    { $count ->
+        [one] { $count } name is taken already
+       *[other] { $count } names are taken already
+    }
 
 clashing-one = { $name } is there already
 clashing-many = { $count } of these are there already

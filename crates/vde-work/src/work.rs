@@ -1,5 +1,6 @@
 use std::{
-    ffi::OsString,
+    collections::HashMap,
+    ffi::{OsStr, OsString},
     fs::{self, File},
     io,
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
@@ -49,6 +50,7 @@ pub enum Work {
         path: PathBuf,
         name: OsString,
     },
+    RenameAll(Vec<NewName>),
     MakeAFolder(#[serde(with = "said::path")] PathBuf),
     MakeAFile(#[serde(with = "said::path")] PathBuf),
     Allow {
@@ -59,6 +61,13 @@ pub enum Work {
     },
     Undo(Vec<Done>),
     DoAgain(Vec<Done>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct NewName {
+    #[serde(with = "said::path")]
+    pub path: PathBuf,
+    pub name: OsString,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -114,7 +123,7 @@ impl Work {
             Self::Bin(_) => words::binning(name),
             Self::PutBack(_) => words::putting_back(name),
             Self::Delete(_) => words::deleting(name),
-            Self::Rename { .. } => words::renaming(name),
+            Self::Rename { .. } | Self::RenameAll(_) => words::renaming(name),
             Self::MakeAFolder(_) | Self::MakeAFile(_) => words::making(name),
             Self::Allow { .. } => words::changing_allowed(name),
             Self::Undo(_) => words::undoing(name),
@@ -170,6 +179,8 @@ impl Work {
 
                 worker.note(renamed);
             }
+
+            Self::RenameAll(names) => worker.rename_all(names),
 
             Self::MakeAFolder(path) => {
                 let made = worker.make(&path, |path| fs::create_dir(path));
@@ -247,11 +258,115 @@ impl Worker<'_> {
 
         let to = path.with_file_name(name);
 
-        moved(path, &to).map_err(|source| Error::written(&to, source))?;
-        self.outcome.shows.push(to.clone());
+        self.rename_there(path, &to)?;
+        self.outcome.shows.push(to);
+        Ok(())
+    }
+
+    fn rename_all(&mut self, names: Vec<NewName>) {
+        self.going.expect(names.len() as u64);
+
+        let mut waiting = HashMap::new();
+        let mut order = Vec::new();
+
+        for NewName { path, name } in names {
+            if path.file_name() == Some(name.as_os_str()) {
+                self.going.advance(1);
+            } else if let Err(error) = checked_name(&name) {
+                self.note(Err(error));
+                self.going.advance(1);
+            } else {
+                waiting.insert(path.clone(), path.with_file_name(name));
+                order.push(path);
+            }
+        }
+
+        for first in order {
+            if self.going.is_stopped() {
+                break;
+            }
+
+            let mut chain = Vec::new();
+            let mut next = first.clone();
+
+            while let Some(to) = waiting.remove(&next) {
+                chain.push((next, to.clone()));
+                next = to;
+            }
+
+            if chain.len() > 1 && next == first {
+                self.rename_in_a_ring(&chain);
+            } else {
+                self.rename_from_the_end(&chain);
+            }
+
+            self.going.advance(chain.len() as u64);
+        }
+    }
+
+    fn rename_from_the_end(&mut self, chain: &[(PathBuf, PathBuf)]) {
+        for (from, to) in chain.iter().rev() {
+            self.going.at(from.file_name().unwrap_or_default());
+
+            let renamed = self.rename_there(from, to);
+
+            if renamed.is_ok() {
+                self.outcome.shows.push(to.clone());
+            }
+
+            self.note(renamed);
+        }
+    }
+
+    fn rename_in_a_ring(&mut self, ring: &[(PathBuf, PathBuf)]) {
+        const ASIDE: &str = ".renaming";
+
+        let Some(((first, first_to), others)) = ring.split_first() else {
+            return;
+        };
+        let aside = another_name(first.parent().unwrap_or(Path::new("/")), OsStr::new(ASIDE));
+
+        let before = self.outcome.done.len();
+        let renamed = self
+            .rename_there(first, &aside)
+            .and_then(|()| {
+                others
+                    .iter()
+                    .rev()
+                    .try_for_each(|(from, to)| self.rename_there(from, to))
+            })
+            .and_then(|()| self.rename_there(&aside, first_to));
+
+        if renamed.is_ok() {
+            self.outcome
+                .shows
+                .extend(ring.iter().map(|(_, to)| to.clone()));
+        } else {
+            let is_kept = self.take_back(before);
+
+            self.note(is_kept);
+        }
+
+        self.note(renamed);
+    }
+
+    fn take_back(&mut self, since: usize) -> Result<()> {
+        while self.outcome.done.len() > since {
+            if let Some(Done::Moved { from, to }) = self.outcome.done.last() {
+                moved(to, from).map_err(|source| Error::written(from, source))?;
+            }
+
+            self.outcome.done.pop();
+        }
+
+        Ok(())
+    }
+
+    fn rename_there(&mut self, from: &Path, to: &Path) -> Result<()> {
+        moved(from, to).map_err(|source| Error::written(to, source))?;
         self.outcome.done.push(Done::Moved {
-            from: path.to_path_buf(),
-            to,
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
         });
         Ok(())
     }
@@ -642,7 +757,7 @@ mod tests {
         sync::Arc,
     };
 
-    use super::{Allowed, Bin, Clash, Going, Outcome, Way, Work};
+    use super::{Allowed, Bin, Clash, Going, NewName, Outcome, Way, Work};
     use crate::{
         about::{May, Whose},
         copying::checked_name,
@@ -965,6 +1080,85 @@ mod tests {
         assert_eq!(rename(".."), 1);
         assert_eq!(rename("new.txt"), 0);
         assert_eq!(desk.said("from/new.txt").as_deref(), Some("a"));
+    }
+
+    fn names(desk: &Desk, all: &[(&str, &str)]) -> Work {
+        Work::RenameAll(
+            all.iter()
+                .map(|(file, name)| NewName {
+                    path: desk.scratch.at("from").join(file),
+                    name: (*name).into(),
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn many_names_are_changed_at_once_even_when_they_are_passed_on_or_swapped() {
+        let desk = Desk::new("rename-all");
+
+        for file in ["1", "2", "3", "x", "y", "z"] {
+            fs::write(desk.scratch.at("from").join(file), file).unwrap();
+        }
+
+        let before = desk.everything();
+        let outcome = desk.does(names(
+            &desk,
+            &[
+                ("1", "2"),
+                ("2", "3"),
+                ("3", "4"),
+                ("x", "y"),
+                ("y", "z"),
+                ("z", "x"),
+                ("a.txt", "a.txt"),
+            ],
+        ));
+        let after = desk.everything();
+
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(outcome.shows.len(), 6);
+        assert_eq!(
+            ["1", "2", "3", "4", "x", "y", "z"].map(|file| desk.said(&format!("from/{file}"))),
+            [
+                None,
+                Some("1"),
+                Some("2"),
+                Some("3"),
+                Some("z"),
+                Some("x"),
+                Some("y")
+            ]
+            .map(|said| said.map(str::to_owned))
+        );
+
+        let undone = desk.undoes(outcome);
+
+        assert_eq!(desk.everything(), before);
+
+        desk.undoes(undone);
+
+        assert_eq!(desk.everything(), after);
+    }
+
+    #[test]
+    fn of_many_names_one_that_is_taken_or_none_leaves_its_file_as_it_was() {
+        let desk = Desk::new("rename-all-taken");
+
+        for file in ["1", "2", "3"] {
+            fs::write(desk.scratch.at("from").join(file), file).unwrap();
+        }
+
+        let outcome = desk.does(names(
+            &desk,
+            &[("1", "same"), ("2", "same"), ("3", "a/b"), ("a.txt", "b")],
+        ));
+
+        assert_eq!(outcome.failed.len(), 3);
+        assert_eq!(desk.said("from/same").as_deref(), Some("1"));
+        assert_eq!(desk.said("from/2").as_deref(), Some("2"));
+        assert_eq!(desk.said("from/3").as_deref(), Some("3"));
+        assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
     }
 
     #[test]

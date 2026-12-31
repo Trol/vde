@@ -61,6 +61,7 @@ menu-open-with-other = Mit anderem Programm öffnen …
 menu-put-back = Zurücklegen
 menu-delete-for-good-more = Endgültig löschen …
 menu-rename-more = Umbenennen …
+menu-rename-all-more = Alle umbenennen …
 menu-move-to-bin = In den Papierkorb legen
 menu-copy-paths =
     { $count ->
@@ -140,6 +141,7 @@ status-percent = { $percent } %
 command-new-folder = Neuer Ordner
 command-new-file = Neue Datei
 command-rename = Umbenennen
+command-rename-all = Alle umbenennen
 command-delete-for-good = Endgültig löschen
 command-go-back = Zurück
 command-go-forward = Vor
@@ -174,6 +176,30 @@ naming-default-file = Neue Datei.txt
 naming-hint = Ein Name
 naming-too-long = Dieser Name ist zu lang
 naming-done = Fertig
+
+renaming-heading = Neue Namen für { $count } Einträge
+renaming-replace = Text ersetzen
+renaming-add = Text hinzufügen
+renaming-number = Nummerieren
+renaming-sought = Text in den Namen
+renaming-instead = Ersetzen durch
+renaming-before = Vor dem Namen
+renaming-after = Nach dem Namen
+renaming-called = Name
+renaming-first = Erste Nummer
+renaming-done = Umbenennen
+renaming-nowhere = Keiner der Namen enthält diesen Text. Groß- und Kleinschreibung zählt.
+renaming-no-name = Ein Name darf nicht leer sein und kein „/“ enthalten
+renaming-too-long =
+    { $count ->
+        [one] { $count } Name wäre zu lang
+       *[other] { $count } Namen wären zu lang
+    }
+renaming-taken =
+    { $count ->
+        [one] { $count } Name ist bereits vergeben
+       *[other] { $count } Namen sind bereits vergeben
+    }
 
 clashing-one = { $name } ist bereits vorhanden
 clashing-many = { $count } davon sind bereits vorhanden

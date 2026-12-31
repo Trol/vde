@@ -199,6 +199,12 @@ pub(crate) fn numbered_names(
     })
 }
 
+pub fn parted_name(name: &OsStr, is_a_folder: bool) -> (&OsStr, &OsStr) {
+    let (stem, ending) = split_name(name.as_bytes(), is_a_folder, LONGEST_NAME);
+
+    (OsStr::from_bytes(stem), OsStr::from_bytes(ending))
+}
+
 fn split_name(bytes: &[u8], is_a_folder: bool, longest: usize) -> (&[u8], &[u8]) {
     const DOUBLE: &[u8] = b".tar.";
 

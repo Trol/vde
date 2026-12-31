@@ -21,6 +21,7 @@ use crate::{
     files::{Arranging, Files, Kinds, Message},
     places::Places,
     plugged::{self, Plug},
+    renaming::Renames,
     seen::Listing,
     shares::{Net, is_let_go_here},
     view, words,
@@ -151,13 +152,18 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         does(Icon::Copy, common::copy(), Deed::Take(false)),
     ];
 
-    if let [path] = paths.as_slice() {
-        changed.push(does(
+    changed.push(match paths.as_slice() {
+        [path] => does(
             Icon::Pencil,
             words::menu_rename_more(),
             Deed::Name(Naming::Anew(path.clone())),
-        ));
-    }
+        ),
+        _ => does(
+            Icon::Pencil,
+            words::menu_rename_all_more(),
+            Deed::NameAll(Renames::Begin),
+        ),
+    });
 
     changed.push(does(
         Icon::Trash,

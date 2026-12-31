@@ -31,7 +31,7 @@ pub use crate::{
     asking::{Asked, answered_by},
     bin::{Bin, Binned, holds as is_a_bin},
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
-    copying::{Clash, Going, Told, checked_name, is_a_name},
+    copying::{Clash, Going, Told, checked_name, is_a_name, parted_name},
     error::{Error, Result},
     finding::{Finding, Found, MOST_FOUND, MOST_LOOKED_INSIDE, Stop, find},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
@@ -48,5 +48,5 @@ pub use crate::{
     sought::{Sought, folded},
     trouble::{Trouble, Why},
     watch::Watch,
-    work::{Done, Outcome, Way, Work, is_on_the_same_drive},
+    work::{Done, NewName, Outcome, Way, Work, is_on_the_same_drive},
 };

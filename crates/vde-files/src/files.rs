@@ -40,6 +40,7 @@ use crate::{
     places::Places,
     plugged::{Plug, Plugged},
     properties,
+    renaming::{self, Renames},
     seen::{Job, Ready, Seen, Step, Stood},
     shares::{Net, Shares},
     sizes, view, words,
@@ -911,19 +912,17 @@ impl Files {
             return commands;
         }
 
-        if listing.chosen.count() == 1
-            && let Some(path) = listing.chosen_paths().pop()
-        {
-            commands.push(
-                does(
-                    Icon::Pencil,
-                    words::command_rename(),
-                    Deed::Name(Naming::Anew(path)),
-                )
-                .on(Chord::new(Modifiers::NONE, Key::Function(2))),
-            );
-        }
+        let renames = match listing.chosen.count() {
+            1 => listing
+                .chosen_paths()
+                .pop()
+                .map(|path| (words::command_rename(), Deed::Name(Naming::Anew(path)))),
+            _ => Some((words::command_rename_all(), Deed::NameAll(Renames::Begin))),
+        };
 
+        commands.extend(renames.map(|(text, deed)| {
+            does(Icon::Pencil, text, deed).on(Chord::new(Modifiers::NONE, Key::Function(2)))
+        }));
         commands.extend([
             does(Icon::Copy, common::copy(), Deed::Take(false)).on(control(Key::Letter('c'))),
             does(Icon::Scissors, common::cut(), Deed::Take(true)).on(control(Key::Letter('x'))),
@@ -1113,6 +1112,7 @@ impl App for Files {
             choosing::ASKED => choosing::asked(self),
             view::OPENING => Some(view::opening(self)),
             view::NAMING => view::naming(self),
+            view::RENAMING => renaming::leaf(self),
             view::CLASHING => view::clashing(self),
             view::UNLOCKING => view::unlocking(self),
             view::VISITING => view::visiting(self),
@@ -1127,6 +1127,7 @@ impl App for Files {
         match name {
             _ if is_open => {}
             view::NAMING => self.doing.naming = None,
+            view::RENAMING => self.doing.renaming = None,
             view::CLASHING => self.doing.clashing = None,
             view::UNLOCKING => self.plugged.close_the_lock(),
             view::VISITING => self.shares.close_the_door(),

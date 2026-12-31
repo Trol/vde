@@ -17,6 +17,7 @@ mod pictures;
 mod places;
 mod plugged;
 mod properties;
+mod renaming;
 mod seen;
 mod shares;
 mod sizes;

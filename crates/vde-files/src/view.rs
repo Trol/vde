@@ -42,6 +42,7 @@ use crate::{
 pub const ARRANGING: &str = "arranging";
 pub const OPENING: &str = "opening";
 pub const NAMING: &str = "naming";
+pub const RENAMING: &str = "renaming";
 pub const CLASHING: &str = "clashing";
 pub const UNLOCKING: &str = "unlocking";
 pub const VISITING: &str = "visiting";

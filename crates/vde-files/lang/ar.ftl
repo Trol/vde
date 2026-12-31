@@ -61,6 +61,7 @@ menu-open-with-other = فتح باستخدام برنامج آخر…
 menu-put-back = استعادة
 menu-delete-for-good-more = حذف نهائي…
 menu-rename-more = إعادة تسمية…
+menu-rename-all-more = إعادة تسمية الكل…
 menu-move-to-bin = نقل إلى سلة المهملات
 menu-copy-paths =
     { $count ->
@@ -140,6 +141,7 @@ status-percent = { $percent }٪
 command-new-folder = مجلد جديد
 command-new-file = ملف جديد
 command-rename = إعادة تسمية
+command-rename-all = إعادة تسمية الكل
 command-delete-for-good = حذف نهائي
 command-go-back = رجوع
 command-go-forward = للأمام
@@ -186,6 +188,42 @@ naming-default-file = ملف جديد.txt
 naming-hint = اسم
 naming-too-long = هذا الاسم طويل جدًا
 naming-done = تم
+
+renaming-heading =
+    { $count ->
+        [two] اسمان جديدان لعنصرين
+        [few] أسماء جديدة لـ { $count } عناصر
+        [many] أسماء جديدة لـ { $count } عنصرًا
+       *[other] أسماء جديدة لـ { $count } عنصر
+    }
+renaming-replace = استبدال نص
+renaming-add = إضافة نص
+renaming-number = ترقيم
+renaming-sought = النص في الأسماء
+renaming-instead = النص البديل
+renaming-before = قبل الاسم
+renaming-after = بعد الاسم
+renaming-called = الاسم
+renaming-first = الرقم الأول
+renaming-done = إعادة التسمية
+renaming-nowhere = لا يوجد هذا النص في أي من الأسماء. حالة الأحرف مهمة.
+renaming-no-name = لا يمكن أن يكون الاسم فارغًا أو أن يحتوي على "/"
+renaming-too-long =
+    { $count ->
+        [one] اسم واحد سيكون طويلًا جدًا
+        [two] اسمان سيكونان طويلين جدًا
+        [few] { $count } أسماء ستكون طويلة جدًا
+        [many] { $count } اسمًا سيكون طويلًا جدًا
+       *[other] { $count } اسم سيكون طويلًا جدًا
+    }
+renaming-taken =
+    { $count ->
+        [one] اسم واحد مستخدم بالفعل
+        [two] اسمان مستخدمان بالفعل
+        [few] { $count } أسماء مستخدمة بالفعل
+        [many] { $count } اسمًا مستخدمًا بالفعل
+       *[other] { $count } اسم مستخدم بالفعل
+    }
 
 clashing-one = { $name } موجود بالفعل
 clashing-many = { $count } من هذه موجودة بالفعل
