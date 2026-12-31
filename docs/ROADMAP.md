@@ -234,9 +234,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
 - [S] `vde-files`: what is written in documents (ODT, DOCX, PDF) found by the search, which reads plain text only.
-- [L] `vde-archive`: archives looked into, unpacked and made, as Ark does: ZIP, 7z, tar with gzip, xz, zstd and bzip2, and RAR read. Files are dragged out
-  without unpacking the rest, passwords are asked for, and nothing is written outside the folder it is unpacked into. `vde-files` unpacks and packs
-  from its menu by the same crate.
+- [L] `vde-archive`: a program that looks into archives by `vde-packing`, as Ark does, with files dragged out without unpacking the rest.
+- [S] `vde-packing`: RAR read, tar archives that hold files with holes (as `bsdtar` writes them) unpacked, ZIP entries squeezed by LZMA, xz or
+  zstd read where they are locked too, and archives made with a password.
 - [M] `vde-space`: what fills a drive or a folder, as Filelight does: rings or blocks to go down into, counted while they are seen, and what
   is found opened in `vde-files` or put in the bin.
 - [L] `vde-disks`: drives and their partitions, as GNOME Disks does: made, resized, formatted, encrypted and mounted at start through UDisks, the health

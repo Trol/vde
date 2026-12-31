@@ -37,6 +37,7 @@ use crate::{
     keeper::{Keeper, Kept},
     menus,
     orders::{Orders, Sorting},
+    packing::{self, Packer, Packs},
     pictures::{Pictures, Wanted},
     places::Places,
     plugged::{Plug, Plugged},
@@ -107,6 +108,7 @@ pub enum Message {
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
     Plug(Plug),
+    Packs(Packs),
     Net(Net),
     Admin(Asking),
     Choose(Choice),
@@ -149,6 +151,7 @@ pub struct Files {
     pub doing: Doing,
     pub plugged: Plugged,
     pub shares: Shares,
+    pub packer: Packer,
     pub admin: Admin,
     pub chooser: Option<Chooser>,
     pub scope: Scope,
@@ -200,6 +203,7 @@ impl Files {
             doing: Doing::default(),
             plugged: Plugged::default(),
             shares: Shares::default(),
+            packer: Packer::default(),
             admin: Admin::default(),
             chooser: None,
             scope: Scope::default(),
@@ -1186,12 +1190,14 @@ impl App for Files {
             view::CLASHING => view::clashing(self),
             view::UNLOCKING => view::unlocking(self),
             view::VISITING => view::visiting(self),
+            view::PACKING => packing::leaf(self),
+            view::LOCKED => packing::password_leaf(self),
             view::TROUBLES => Some(view::troubles(self)),
             _ => None,
         }
     }
 
-    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _desk: &mut Desk<Message>) {
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
         self.own.leaf_turned();
 
         match name {
@@ -1201,6 +1207,12 @@ impl App for Files {
             view::CLASHING => self.doing.clashing = None,
             view::UNLOCKING => self.plugged.close_the_lock(),
             view::VISITING => self.shares.close_the_door(),
+            view::PACKING => self.packer.close_the_dialog(),
+            view::LOCKED => {
+                if self.packer.close_the_lock() {
+                    desk.raise(view::LOCKED);
+                }
+            }
             _ => {}
         }
     }
@@ -1302,6 +1314,7 @@ impl App for Files {
             }
 
             Message::Do(deed) => self.does(deed, desk),
+            Message::Packs(said) => self.packs(said, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::Own(asked) => self.own.update(asked, desk),
             Message::Side(siding) => self.side(siding, desk),

@@ -409,3 +409,20 @@ side-open-here = Open beside this folder
 side-turn = Go to the other folder
 side-copy = Copy to the other folder
 side-move = Move to the other folder
+menu-unpack-here = Unpack here
+menu-unpack-to-more = Unpack to…
+menu-pack-more = Pack…
+unpack-to-title = Unpack into which folder?
+unpack-to-failed = The folders could not be shown
+unpack-done = Unpack
+unpack-password-of = Password for { $name }
+unpack-wrong-password = That password is wrong
+pack-one = Pack { $name }
+pack-many =
+    { $count ->
+        [one] Pack { $count } thing
+       *[other] Pack { $count } things
+    }
+pack-name = Name
+pack-done = Pack
+pack-default-name = Archive

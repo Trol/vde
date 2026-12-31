@@ -401,3 +401,20 @@ side-open-here = Daneben öffnen
 side-turn = Zum anderen Ordner wechseln
 side-copy = In den anderen Ordner kopieren
 side-move = In den anderen Ordner verschieben
+menu-unpack-here = Hier entpacken
+menu-unpack-to-more = Entpacken nach …
+menu-pack-more = Packen …
+unpack-to-title = In welchen Ordner entpacken?
+unpack-to-failed = Die Ordner konnten nicht gezeigt werden
+unpack-done = Entpacken
+unpack-password-of = Passwort für { $name }
+unpack-wrong-password = Dieses Passwort ist falsch
+pack-one = Packen: { $name }
+pack-many =
+    { $count ->
+        [one] { $count } Objekt packen
+       *[other] { $count } Objekte packen
+    }
+pack-name = Name
+pack-done = Packen
+pack-default-name = Archiv

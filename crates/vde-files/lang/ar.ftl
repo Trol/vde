@@ -469,3 +469,24 @@ side-open-here = فتح بجانب هذا المجلد
 side-turn = الانتقال إلى المجلد الآخر
 side-copy = نسخ إلى المجلد الآخر
 side-move = نقل إلى المجلد الآخر
+menu-unpack-here = فك الضغط هنا
+menu-unpack-to-more = فك الضغط إلى…
+menu-pack-more = ضغط…
+unpack-to-title = في أي مجلد يُفك الضغط؟
+unpack-to-failed = تعذّر عرض المجلدات
+unpack-done = فك الضغط
+unpack-password-of = كلمة المرور لـ { $name }
+unpack-wrong-password = كلمة المرور هذه خاطئة
+pack-one = ضغط { $name }
+pack-many =
+    { $count ->
+        [zero] ضغط لا شيء
+        [one] ضغط عنصر واحد
+        [two] ضغط عنصرين
+        [few] ضغط { $count } عناصر
+        [many] ضغط { $count } عنصرًا
+       *[other] ضغط { $count } عنصر
+    }
+pack-name = الاسم
+pack-done = ضغط
+pack-default-name = أرشيف

@@ -20,6 +20,7 @@ use crate::{
     doing::{Deed, Naming},
     drive::{Said, Subject},
     files::{Arranging, Files, Kinds, Message},
+    packing::{Packs, is_an_archive},
     places::Places,
     plugged::{self, Plug},
     renaming::Renames,
@@ -186,6 +187,33 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         ]);
     }
 
+    let mut packed = Vec::new();
+
+    if files
+        .listing
+        .chosen_entries()
+        .all(|entry| !entry.is_folder && is_an_archive(&entry.kind))
+    {
+        packed.extend([
+            entry(
+                Icon::FolderOpen,
+                words::menu_unpack_here(),
+                Message::Packs(Packs::Unpack(paths.clone())),
+            ),
+            entry(
+                Icon::Folder,
+                words::menu_unpack_to_more(),
+                Message::Packs(Packs::UnpackTo(paths.clone())),
+            ),
+        ]);
+    }
+
+    packed.push(entry(
+        Icon::File,
+        words::menu_pack_more(),
+        Message::Packs(Packs::Begin(paths.clone())),
+    ));
+
     let told_about = paths.clone();
     let copy_paths = words::menu_copy_paths(paths.len() as u64);
     let mut kept = vec![entry(Icon::Copy, &copy_paths, Message::CopyThePaths(paths))];
@@ -198,7 +226,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
-    vec![opened, changed, kept, vec![about]]
+    vec![opened, changed, packed, kept, vec![about]]
 }
 
 pub fn of_the_folder(files: &Around) -> Menu {

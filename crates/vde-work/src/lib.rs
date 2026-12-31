@@ -28,7 +28,7 @@ mod watch;
 mod words;
 mod work;
 
-pub use vde_packing::{Format, name_without_ending};
+pub use vde_packing::Format;
 
 pub use crate::{
     about::{About, Allowed, May, Names, One, Weight, Whose, can_be_run, spelled},

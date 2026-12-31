@@ -428,3 +428,22 @@ side-open-here = Otwórz obok
 side-turn = Przejdź do drugiego folderu
 side-copy = Kopiuj do drugiego folderu
 side-move = Przenieś do drugiego folderu
+menu-unpack-here = Rozpakuj tutaj
+menu-unpack-to-more = Rozpakuj do…
+menu-pack-more = Spakuj…
+unpack-to-title = Do którego folderu rozpakować?
+unpack-to-failed = Nie udało się pokazać folderów
+unpack-done = Rozpakuj
+unpack-password-of = Hasło do { $name }
+unpack-wrong-password = To hasło jest błędne
+pack-one = Spakuj { $name }
+pack-many =
+    { $count ->
+        [one] Spakuj { $count } rzecz
+        [few] Spakuj { $count } rzeczy
+        [many] Spakuj { $count } rzeczy
+       *[other] Spakuj { $count } rzeczy
+    }
+pack-name = Nazwa
+pack-done = Spakuj
+pack-default-name = Archiwum

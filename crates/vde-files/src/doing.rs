@@ -320,6 +320,7 @@ impl Files {
                 self.doing.clashing = None;
                 self.doing.naming = None;
                 self.doing.renaming = None;
+                self.packer.close_the_dialog();
                 self.plugged.close_the_lock();
                 self.shares.close_the_door();
                 desk.leave_the_leaf();
@@ -770,6 +771,7 @@ impl Files {
             }
         }
 
+        self.ask_for_the_password(finished.as_ref(), outcome, desk);
         self.look_at_the_told_again(desk);
         self.show_what_came(outcome, desk);
         self.tell_what_failed(&outcome.failed, desk);
@@ -857,7 +859,15 @@ impl Files {
             .collect();
         let troubles: Vec<String> = failed
             .iter()
-            .filter(|trouble| !matches!(trouble.why, Why::NotBinned(_) | Why::NotReplaced { .. }))
+            .filter(|trouble| {
+                !matches!(
+                    trouble.why,
+                    Why::NotBinned(_)
+                        | Why::NotReplaced { .. }
+                        | Why::Locked(_)
+                        | Why::WrongPassword(_)
+                )
+            })
             .map(|trouble| trouble.told.clone())
             .collect();
 

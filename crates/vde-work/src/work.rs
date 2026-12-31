@@ -441,8 +441,10 @@ impl Worker<'_> {
             Err(error) => return self.note(Err(error)),
         };
 
-        if self.is_the_machine {
-            self.give_all_to(self.owner_in(into), &path);
+        if self.is_the_machine
+            && let Ok(whole) = without_links_above(&path)
+        {
+            give_all_to(self.owner_in(into), &whole);
         }
 
         if left_out > 0 {
@@ -456,20 +458,6 @@ impl Worker<'_> {
 
         self.outcome.shows.push(path.clone());
         self.outcome.done.push(Done::Made(path));
-    }
-
-    fn give_all_to(&self, owner: Owner, path: &Path) {
-        if is_a_folder(path) {
-            for entry in fs::read_dir(path).into_iter().flatten().flatten() {
-                self.give_all_to(owner, &entry.path());
-            }
-        }
-
-        if let Ok(path) = without_links_above(path)
-            && let Ok(about) = fs::symlink_metadata(&path)
-        {
-            let _ = owner.takes(&path, &about);
-        }
     }
 
     fn bring_all(&mut self, paths: &[PathBuf], into: &Path, way: Way, clash: Clash) {
@@ -797,6 +785,18 @@ impl Worker<'_> {
             self.note(undone);
             self.going.advance(1);
         }
+    }
+}
+
+fn give_all_to(owner: Owner, path: &Path) {
+    if is_a_folder(path) {
+        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+            give_all_to(owner, &entry.path());
+        }
+    }
+
+    if let Ok(about) = fs::symlink_metadata(path) {
+        let _ = owner.takes(path, &about);
     }
 }
 

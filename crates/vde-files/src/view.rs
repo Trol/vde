@@ -49,6 +49,8 @@ pub const CLASHING: &str = "clashing";
 pub const UNLOCKING: &str = "unlocking";
 pub const VISITING: &str = "visiting";
 pub const TROUBLES: &str = "troubles";
+pub const PACKING: &str = "packing";
+pub const LOCKED: &str = "locked";
 
 const FINER: u32 = 2;
 const FOLDER_WIDE: f32 = 220.0;
