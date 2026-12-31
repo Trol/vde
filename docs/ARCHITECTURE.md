@@ -1471,6 +1471,8 @@ keys from the keyboard.
   is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
   linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
   that refuses the signal goes on without it.
+  A screen is lit anew for HDR only when what it is told over the cable changes: how bright the person wants white changes the
+  pictures alone.
 - **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
   in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
   there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
