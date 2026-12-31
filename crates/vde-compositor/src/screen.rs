@@ -140,6 +140,7 @@ mod tests {
                 is_interlaced: false,
                 hertz: 60,
                 period: PERIOD,
+                blank: Duration::ZERO,
             }],
             edid,
             millimetres: Size {
@@ -193,6 +194,7 @@ mod tests {
             is_interlaced: false,
             hertz: 144,
             period: Duration::from_secs(1) / 144,
+            blank: Duration::ZERO,
         };
         let connector = connector(Some(edid));
 
@@ -209,6 +211,7 @@ mod tests {
             is_interlaced,
             hertz,
             period: Duration::from_secs(1) / hertz,
+            blank: Duration::ZERO,
         };
         let modes = [
             mode(1920, 60, false),

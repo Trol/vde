@@ -107,7 +107,7 @@ impl Screen {
         let gauge = StandIn::default();
 
         Self {
-            rhythm: Rhythm::new(Refresh::Fixed { period: PERIOD }),
+            rhythm: Rhythm::new(Refresh::Fixed { period: PERIOD }, Duration::ZERO),
             lights: Lights::measured_by(Some(gauge.clone())),
             gauge,
             written,

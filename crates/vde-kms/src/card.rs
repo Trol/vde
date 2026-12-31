@@ -42,18 +42,21 @@ pub struct Mode {
     pub is_interlaced: bool,
     pub hertz: u32,
     pub period: Duration,
+    pub blank: Duration,
 }
 
 impl Mode {
     fn of(mode: &drm::control::Mode) -> Self {
         let (width, height) = mode.size();
+        let timing = Timing::of(mode);
 
         Self {
             width,
             height,
             is_interlaced: mode.flags().contains(ModeFlags::INTERLACE),
             hertz: mode.vrefresh(),
-            period: period_of(mode),
+            period: timing.period(),
+            blank: timing.blank(),
         }
     }
 }
@@ -508,25 +511,51 @@ pub fn cards() -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-fn period_of(mode: &drm::control::Mode) -> Duration {
-    const NANOS_OF_A_KILOHERTZ: u64 = 1_000_000;
+#[derive(Clone, Copy, Debug)]
+struct Timing {
+    kilohertz: u32,
+    across: u16,
+    shown: u16,
+    total: u16,
+    vscan: u16,
+    is_doubled: bool,
+    is_interlaced: bool,
+}
 
-    let pixels = u64::from(mode.hsync().2) * u64::from(mode.vsync().2);
-    let scans = u64::from(mode.vscan().max(1));
-    let doubled = if mode.flags().contains(ModeFlags::DBLSCAN) {
-        2
-    } else {
-        1
-    };
-    let halved = if mode.flags().contains(ModeFlags::INTERLACE) {
-        2
-    } else {
-        1
-    };
+impl Timing {
+    fn of(mode: &drm::control::Mode) -> Self {
+        Self {
+            kilohertz: mode.clock(),
+            across: mode.hsync().2,
+            shown: mode.size().1,
+            total: mode.vsync().2,
+            vscan: mode.vscan(),
+            is_doubled: mode.flags().contains(ModeFlags::DBLSCAN),
+            is_interlaced: mode.flags().contains(ModeFlags::INTERLACE),
+        }
+    }
 
-    (pixels * scans * doubled * NANOS_OF_A_KILOHERTZ)
-        .checked_div(u64::from(mode.clock()) * halved)
-        .map_or(Duration::ZERO, Duration::from_nanos)
+    fn period(self) -> Duration {
+        const NANOS_OF_A_KILOHERTZ: u64 = 1_000_000;
+
+        let pixels = u64::from(self.across) * u64::from(self.total);
+        let scans = u64::from(self.vscan.max(1));
+        let doubled = if self.is_doubled { 2 } else { 1 };
+        let halved = if self.is_interlaced { 2 } else { 1 };
+
+        (pixels * scans * doubled * NANOS_OF_A_KILOHERTZ)
+            .checked_div(u64::from(self.kilohertz) * halved)
+            .map_or(Duration::ZERO, Duration::from_nanos)
+    }
+
+    fn blank(self) -> Duration {
+        let lines = self.total.saturating_sub(self.shown);
+
+        (self.period().as_nanos() * u128::from(lines))
+            .checked_div(u128::from(self.total))
+            .and_then(|nanos| u64::try_from(nanos).ok())
+            .map_or(Duration::ZERO, Duration::from_nanos)
+    }
 }
 
 fn is_primary_node(name: &str) -> bool {
@@ -537,6 +566,8 @@ fn is_primary_node(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use drm::{
         Device as _,
         buffer::{Buffer, DrmFourcc},
@@ -545,7 +576,7 @@ mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use vde_core::{DmaBuf, PlaneLayout, Rect, Size};
 
-    use super::{Card, is_primary_node};
+    use super::{Card, Timing, is_primary_node};
     use crate::{
         cards,
         node::Properties,
@@ -599,6 +630,62 @@ mod tests {
 
         assert_eq!(flips.len(), 1);
         assert_eq!(flips[0].crtc, output.crtc());
+    }
+
+    const FULL_HD: Timing = Timing {
+        kilohertz: 148_500,
+        across: 2200,
+        shown: 1080,
+        total: 1125,
+        vscan: 0,
+        is_doubled: false,
+        is_interlaced: false,
+    };
+
+    #[test]
+    fn the_blank_of_a_mode_is_the_share_of_its_period_that_shows_no_line() {
+        assert_eq!(FULL_HD.period(), Duration::from_nanos(16_666_666));
+        assert_eq!(FULL_HD.blank(), Duration::from_nanos(666_666));
+    }
+
+    #[test]
+    fn the_blank_of_an_interlaced_or_repeated_mode_is_that_share_too() {
+        let interlaced = Timing {
+            kilohertz: 74_250,
+            is_interlaced: true,
+            ..FULL_HD
+        };
+        let repeated = Timing {
+            is_doubled: true,
+            vscan: 2,
+            ..FULL_HD
+        };
+
+        assert_eq!(interlaced.period(), Duration::from_nanos(16_666_666));
+        assert_eq!(interlaced.blank(), Duration::from_nanos(666_666));
+        assert_eq!(repeated.blank(), Duration::from_nanos(2_666_666));
+    }
+
+    #[test]
+    fn a_mode_that_makes_no_sense_has_no_blank() {
+        let broken = [
+            Timing {
+                kilohertz: 0,
+                ..FULL_HD
+            },
+            Timing {
+                total: 0,
+                ..FULL_HD
+            },
+            Timing {
+                shown: 1200,
+                ..FULL_HD
+            },
+        ];
+
+        for timing in broken {
+            assert_eq!(timing.blank(), Duration::ZERO, "{timing:?}");
+        }
     }
 
     #[test]

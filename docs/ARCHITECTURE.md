@@ -1531,7 +1531,11 @@ keys from the keyboard.
 
 - **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
 - **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
-  a margin. Input is read then, so what is shown is as fresh as it can be.
+  a margin, less the blank of the mode. Input is read then, so what is shown is as fresh as it can be. The time a frame
+  is shown is that of its first line, as the kernel tells it, and the card takes a new picture only before the blank in
+  front of that line. The margin is 0.5 ms at first. A frame drawn in time and shown more than half a period late widens
+  it by 0.5 ms, up to a quarter of the shortest period, and every ten seconds without one narrows it by 0.1 ms. A
+  new mode starts over. A nested window has no blank.
 - **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
   is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over

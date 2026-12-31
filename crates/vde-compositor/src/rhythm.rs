@@ -27,17 +27,19 @@ pub struct Rhythm {
     clock: Clock,
     step: Step,
     began: Option<Duration>,
+    cost: Option<Duration>,
     missed: Option<Step>,
 }
 
 impl Rhythm {
-    pub const fn new(refresh: Refresh) -> Self {
+    pub const fn new(refresh: Refresh, blank: Duration) -> Self {
         Self {
             refresh,
             haste: Haste::AtTheBeat,
-            clock: Clock::new(refresh),
+            clock: Clock::new(refresh, blank),
             step: Step::Stale { can_wait: false },
             began: None,
+            cost: None,
             missed: None,
         }
     }
@@ -157,6 +159,7 @@ impl Rhythm {
         };
 
         self.began = Some(now);
+        self.cost = None;
         self.step = Step::Awaited {
             shown: self.next_beat(now),
             haste,
@@ -183,16 +186,21 @@ impl Rhythm {
         let cost = now.saturating_sub(self.began.take()?);
 
         self.clock.was_drawn_in(cost);
+        self.cost = Some(cost);
         Some(cost)
     }
 
     pub fn was_shown(&mut self, at: Duration) -> Option<Haste> {
-        let Step::Awaited { haste, .. } = self.step else {
+        let Step::Awaited { haste, frame, .. } = self.step else {
             return None;
         };
 
         if haste == Haste::AtTheBeat || self.refresh.varies() {
             self.clock.was_shown(at);
+        }
+
+        if let (Some(beat), Some(cost)) = (frame.beat, self.cost) {
+            self.clock.was_aimed_at(beat, frame.began + cost, at);
         }
 
         self.step = self.missed.take().unwrap_or(Step::Fresh);
@@ -202,7 +210,7 @@ impl Rhythm {
     pub fn was_taken_away(&mut self) {
         *self = Self {
             haste: self.haste,
-            ..Self::new(self.refresh)
+            ..Self::new(self.refresh, self.clock.blank())
         };
     }
 }
@@ -221,7 +229,7 @@ mod tests {
     }
 
     fn rhythm() -> Rhythm {
-        Rhythm::new(Refresh::Fixed { period: ms(10) })
+        Rhythm::new(Refresh::Fixed { period: ms(10) }, Duration::ZERO)
     }
 
     #[test]
@@ -457,7 +465,7 @@ mod tests {
             shortest: ms(5),
             longest: ms(40),
         };
-        let mut rhythm = lit(Rhythm::new(variable));
+        let mut rhythm = lit(Rhythm::new(variable, Duration::ZERO));
 
         assert_eq!(missed_by_a_change_at(&mut rhythm, 300, 15), 3);
     }
@@ -495,5 +503,72 @@ mod tests {
 
         assert_eq!(rhythm.was_drawn(ms(103)), Some(ms(3)));
         assert_eq!(rhythm.was_drawn(ms(104)), None);
+    }
+
+    fn drawn_and_shown(rhythm: &mut Rhythm, late: u64, cost: Option<u64>) -> Duration {
+        let starts = rhythm.starts(ms(111)).unwrap();
+        let beat = rhythm.next_beat(starts);
+
+        rhythm.begins(starts, Haste::AtTheBeat);
+
+        if let Some(cost) = cost {
+            rhythm.was_drawn(starts + ms(cost));
+        }
+
+        rhythm.was_shown(beat + ms(late));
+        rhythm.has_changed();
+
+        let next = rhythm.starts(beat + ms(late + 1)).unwrap();
+
+        rhythm.next_beat(next) - next
+    }
+
+    fn blanked() -> Rhythm {
+        lit(Rhythm::new(Refresh::Fixed { period: ms(10) }, ms(1)))
+    }
+
+    #[test]
+    fn only_a_frame_that_was_drawn_in_time_and_shown_late_widens_the_margin() {
+        const AT_FIRST: Duration = Duration::from_micros(1500);
+        const WIDENED: Duration = Duration::from_micros(2000);
+
+        for (late, cost, lead) in [
+            (0, Some(0), AT_FIRST),
+            (10, Some(0), WIDENED),
+            (10, None, AT_FIRST),
+        ] {
+            let mut rhythm = blanked();
+
+            rhythm.has_changed();
+
+            assert_eq!(drawn_and_shown(&mut rhythm, late, cost), lead);
+        }
+    }
+
+    #[test]
+    fn neither_a_frame_that_could_wait_nor_one_in_haste_widens_the_margin() {
+        let mut could_wait = blanked();
+
+        could_wait.has_changed_a_little();
+
+        assert_eq!(
+            drawn_and_shown(&mut could_wait, 10, Some(0)),
+            Duration::from_micros(1500)
+        );
+
+        let mut hurried = blanked();
+
+        hurried.hurries(Haste::AtOnce);
+        hurried.has_changed();
+        hurried.starts(ms(111));
+        hurried.begins(ms(111), Haste::AtOnce);
+        hurried.was_drawn(ms(111));
+        hurried.was_shown(ms(150));
+        hurried.hurries(Haste::AtTheBeat);
+        hurried.has_changed();
+
+        let next = hurried.starts(ms(151)).unwrap();
+
+        assert_eq!(hurried.next_beat(next) - next, Duration::from_micros(1500));
     }
 }

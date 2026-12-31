@@ -31,6 +31,13 @@ impl Refresh {
         matches!(self, Self::Variable { .. })
     }
 
+    pub const fn shortest(self) -> Duration {
+        match self {
+            Self::Fixed { period } => period,
+            Self::Variable { shortest, .. } => shortest,
+        }
+    }
+
     pub fn times_shown(self, between_frames: Duration) -> u32 {
         let Self::Variable { shortest, longest } = self else {
             return 1;

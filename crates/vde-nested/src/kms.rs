@@ -387,6 +387,7 @@ fn connector_of(at: usize, size: Size, refresh: Option<Duration>) -> Connector {
             is_interlaced: false,
             hertz: period.as_secs_f64().recip().round() as u32,
             period,
+            blank: Duration::ZERO,
         }],
         edid: None,
         millimetres: Size::default(),

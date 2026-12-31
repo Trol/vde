@@ -337,7 +337,7 @@ impl Monitor {
         let stage = Stage::own(&output.connector.name, turn.size(output.size()), scale);
 
         let mut monitor = Self {
-            rhythm: Rhythm::new(refresh),
+            rhythm: Rhythm::new(refresh, screen.mode.blank),
             scale,
             stage,
             shapes: Shapes::of(&wishes.pointer, scale),
