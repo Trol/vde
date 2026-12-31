@@ -1,8 +1,10 @@
 use std::{
+    collections::BTreeMap,
     os::{fd::AsFd, unix::net::UnixStream},
     time::Duration,
 };
 
+use vde_config::{OwnPlace, SideBySide};
 use vde_core::{Point, Rect, Scale, Size};
 use vde_input::Input;
 use vde_protocol::x11::client::{
@@ -39,6 +41,7 @@ use super::{
     watcher::watching,
 };
 use crate::shell::{
+    Piece,
     density::Density,
     frames::{Bars, Order},
     surface::SurfaceId,
@@ -1095,4 +1098,107 @@ fn nothing_is_carried_for_x11_unless_it_drags() {
 
     assert!(old.part.heard.is_cancelled);
     assert!(old.part.heard.of_x11.outside.is_empty());
+}
+
+#[test]
+fn a_window_of_x11_is_arranged_like_any_other() {
+    let mut old = Old::new();
+
+    old.desk.shell.arranges_windows(true);
+
+    let (_window, surface) = old.opened(Rect::new(30, 40, 300, 200), Manner::empty());
+
+    old.desk.shell.was_stale(Duration::ZERO);
+    old.talk();
+
+    assert_eq!(old.last_told(), Rect::new(0, 0, 1000, 800));
+    assert_eq!(
+        old.desk.areas(),
+        [Rect::new(0, 0, 300, 200)],
+        "one that never draws as large as it is told is seen all the same"
+    );
+
+    old.shows(&surface, 1000, 800);
+    old.talk();
+
+    assert_eq!(old.desk.areas(), [Rect::new(0, 0, 1000, 800)]);
+    assert!(
+        !old.part
+            .heard
+            .of_x11
+            .states
+            .last()
+            .unwrap()
+            .contains(State::Maximized)
+    );
+}
+
+#[test]
+fn a_program_of_x11_opens_where_it_is_chosen_to() {
+    let mut old = Old::on(Desk::new());
+
+    old.desk.shell.has_desks(2, false);
+    old.desk.shell.opens_windows_by(&BTreeMap::from([(
+        "oldpaint".to_owned(),
+        OwnPlace {
+            width: Some(640),
+            height: Some(480),
+            desktop: Some(2),
+            ..OwnPlace::default()
+        },
+    )]));
+
+    let window = old.told_of(SERIAL, Rect::new(0, 0, 300, 200), Manner::Bare);
+
+    window.app("OldPaint".to_owned());
+    window.done();
+
+    let surface = old.drawn(SERIAL);
+
+    old.shows(&surface, 300, 200);
+    old.talk();
+
+    let id = old.desk.shell.desktop.latest_first()[0].0;
+
+    assert_eq!(old.desk.shell.desktop.desk_of(id), Some(1));
+    assert_eq!(old.last_told().size, Rect::new(0, 0, 640, 480).size);
+
+    for (width, height) in [(300, 200), (640, 480)] {
+        old.shows(&surface, width, height);
+        old.talk();
+    }
+
+    let window = old.desk.shell.desktop.window(id).unwrap();
+
+    assert_eq!(old.last_told().size, Rect::new(0, 0, 640, 480).size);
+    assert_eq!(window.floating.size, Rect::new(0, 0, 640, 480).size);
+}
+
+#[test]
+fn the_bar_of_a_window_that_is_cut_is_written_as_wide_as_it_is_seen() {
+    let mut old = Old::with_bars();
+
+    old.desk.shell.arranges_windows(true);
+    old.desk.shell.dresses_the_arranged(SideBySide {
+        gap: 0,
+        has_title_bars: true,
+        ..SideBySide::default()
+    });
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    old.shows(&surface, 1200, 700);
+    old.talk();
+
+    let bar = old
+        .desk
+        .shell
+        .placed()
+        .into_iter()
+        .find(|placed| placed.piece == Piece::Bar)
+        .unwrap();
+    let frame = old.desk.shell.frame_of(bar.surface).unwrap();
+
+    assert_eq!(bar.area.size.width, 1000);
+    assert_eq!(frame.size.width, 1000);
 }

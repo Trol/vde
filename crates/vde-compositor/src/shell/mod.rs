@@ -1,9 +1,11 @@
 mod answering;
+mod arranging;
 mod asked_keys;
 mod blurring;
 mod buffer;
 mod capture;
 mod carried;
+mod choosing;
 mod clipboard;
 mod colours;
 mod compositor;
@@ -11,6 +13,7 @@ mod density;
 mod desks;
 mod dragging;
 mod drawn;
+mod dressing;
 mod family;
 mod filling;
 mod filmed;
@@ -69,7 +72,7 @@ mod x11;
 mod x11_drags;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io, mem,
     os::fd::{AsFd, BorrowedFd},
     sync::Arc,
@@ -77,7 +80,7 @@ use std::{
 };
 
 use vde_color::{Described, Stored};
-use vde_config::{Corner, Permitted};
+use vde_config::{Corner, OwnPlace, Permitted};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
@@ -179,6 +182,7 @@ use wayland_server::{
 
 use self::{
     answering::Pulses,
+    arranging::Exception,
     asked_keys::AskedKeys,
     buffer::Fence,
     capture::Captures,
@@ -187,6 +191,7 @@ use self::{
     desks::Pager,
     dragging::Dragging,
     drawn::{Advised, Assembled},
+    dressing::Dress,
     family::Families,
     filmed::FilmFrame,
     following::Following,
@@ -383,6 +388,11 @@ pub struct Shell {
     desktop: Desktop,
     screens: Vec<Screen>,
     arranged: Vec<String>,
+    arranges_windows: bool,
+    dress: Dress,
+    places: BTreeMap<String, OwnPlace>,
+    arranged_otherwise: Vec<Exception>,
+    follows_the_window: bool,
     gone: Vec<(Duration, GlobalId)>,
     drawn_with: Option<GlobalId>,
     timelines: Option<Timelines>,
@@ -566,6 +576,11 @@ impl Shell {
             desktop: Desktop::default(),
             screens: Vec::new(),
             arranged: Vec::new(),
+            arranges_windows: false,
+            dress: Dress::default(),
+            places: BTreeMap::new(),
+            arranged_otherwise: Vec::new(),
+            follows_the_window: true,
             gone: Vec::new(),
             drawn_with: None,
             timelines: None,
@@ -651,6 +666,7 @@ impl Shell {
             self.sessions_have_moved();
             self.tell_x11_where_windows_lie();
             self.tell_the_input_popups_where_the_text_is();
+            self.let_the_others_pale();
             self.set_in_motion();
         }
 
@@ -706,12 +722,14 @@ impl Shell {
     }
 
     pub fn placed_of(&self, subject: Subject) -> Vec<Placed> {
-        let mut placed = self.placed();
+        let Subject::Window(window) = subject else {
+            return self.placed();
+        };
+        let mut placed = self.cast_onto(Cast::undressed()).placed;
 
-        if let Subject::Window(window) = subject {
-            placed.retain(|placed| self.window_of(placed.surface) == Some(window));
-        }
-
+        placed.retain(|placed| {
+            !placed.is_a_miniature && self.window_of(placed.surface) == Some(window)
+        });
         placed
     }
 
@@ -723,8 +741,10 @@ impl Shell {
     }
 
     fn cast(&self) -> Cast {
-        let mut cast = Cast::default();
+        self.cast_onto(Cast::default())
+    }
 
+    fn cast_onto(&self, mut cast: Cast) -> Cast {
         if self.is_locked() {
             self.cast_parts(Layer::Lock, &mut cast);
             return cast;
@@ -793,12 +813,22 @@ impl Shell {
             has_a_desk: self.desktop.desk_of(window.id).is_some(),
         };
         let screen = self.screen_area_below(area);
+        let is_dressed = !cast.is_undressed;
 
         cast.enters(
             (Who::Window(window.id), kind),
             (lies, if is_nearly_so { lies } else { area }),
             screen,
-            |placed| self.place_a_window(window, placed),
+            |placed| {
+                let first = placed.len();
+
+                self.place_a_window(window, placed);
+
+                if is_dressed {
+                    self.dress_the_window(window, placed, first);
+                    self.place_the_line_in_hand(window, placed);
+                }
+            },
         );
 
         for popup in self.popups.iter().filter(|popup| popup.is_shown) {

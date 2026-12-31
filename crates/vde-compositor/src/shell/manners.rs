@@ -210,7 +210,7 @@ impl Dispatch<XdgActivationV1, ()> for Shell {
                     .and_then(|id| shell.window_of(*id));
 
                 match window {
-                    Some(window) if shell.tokens.take(&token) => shell.bring(window),
+                    Some(window) if shell.tokens.take(&token) => shell.is_called(window),
                     _ => shell.wants_to_be_seen(&surface),
                 }
             }

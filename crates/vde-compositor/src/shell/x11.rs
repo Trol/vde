@@ -423,6 +423,7 @@ impl Shell {
             Toplevel::new(surface, frame, wanted, Voice::X11(raw)),
         );
         self.describe(window, true);
+        self.decide_where_it_opens(window);
         self.tell(window);
         self.frame_the_window(window);
         self.settle(window);

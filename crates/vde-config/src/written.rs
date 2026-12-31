@@ -11,7 +11,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Settings, VERSION,
+    DeviceSound, Does, Numbered, Numbers, OwnPlace, OwnText, Power, Settings, SideBySide, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -50,6 +50,7 @@ impl Settings {
             source: Box::new(source),
         })?;
         let usual = Self::default();
+        let of_its_look = SideBySide::of(self.side_by_side.look);
         let keyboard = &self.keyboard;
         let said = |text: &str| (!text.is_empty()).then(|| Value::from(text));
 
@@ -113,12 +114,53 @@ impl Settings {
                 unless_usual(&self.windows.typing, &usual.windows.typing),
             ),
             (
+                ["windows", "typing-after"],
+                unless_usual(&self.windows.typing_after, &usual.windows.typing_after),
+            ),
+            (
                 ["windows", "comes-forward"],
                 unless_usual(&self.windows.comes_forward, &usual.windows.comes_forward),
             ),
             (
                 ["windows", "come-back"],
                 unless_usual(&self.windows.come_back, &usual.windows.come_back),
+            ),
+            (
+                ["windows", "arranged"],
+                unless_usual(&self.windows.are_arranged, &usual.windows.are_arranged),
+            ),
+            (
+                ["side-by-side", "look"],
+                unless_usual(&self.side_by_side.look, &usual.side_by_side.look),
+            ),
+            (
+                ["side-by-side", "gap"],
+                unless_usual(&self.side_by_side.gap, &of_its_look.gap),
+            ),
+            (
+                ["side-by-side", "corners"],
+                unless_usual(&self.side_by_side.corners, &of_its_look.corners),
+            ),
+            (
+                ["side-by-side", "marked"],
+                unless_usual(
+                    &self.side_by_side.marks_the_used,
+                    &of_its_look.marks_the_used,
+                ),
+            ),
+            (
+                ["side-by-side", "paler"],
+                unless_usual(
+                    &self.side_by_side.others_are_paler_by,
+                    &of_its_look.others_are_paler_by,
+                ),
+            ),
+            (
+                ["side-by-side", "title-bars"],
+                unless_usual(
+                    &self.side_by_side.has_title_bars,
+                    &of_its_look.has_title_bars,
+                ),
             ),
             (
                 ["panel", "edge"],
@@ -199,6 +241,13 @@ impl Settings {
             (
                 ["desktops", "each-screen-its-own"],
                 unless_usual(&self.desks.are_apart, &usual.desks.are_apart),
+            ),
+            (
+                ["desktops", "follow-the-window"],
+                unless_usual(
+                    &self.desks.follows_the_window,
+                    &usual.desks.follows_the_window,
+                ),
             ),
             (
                 ["start", "opens"],
@@ -406,6 +455,10 @@ impl Settings {
             (
                 ["keys", "super-alone"],
                 unless_usual(&self.keys.super_alone, &usual.keys.super_alone),
+            ),
+            (
+                ["keys", "super-scroll"],
+                unless_usual(&self.keys.super_scroll, &usual.keys.super_scroll),
             ),
             (
                 ["notifications", "quiet"],
@@ -786,6 +839,7 @@ impl Settings {
         self.write_what_was_asked_for(file.as_table_mut());
         self.write_the_wallpapers(file.as_table_mut());
         self.write_the_own_texts(file.as_table_mut());
+        self.write_the_own_places(file.as_table_mut());
         self.write_the_protocols(file.as_table_mut());
         self.write_who_may_capture(file.as_table_mut());
         self.write_the_powers(file.as_table_mut());
@@ -1081,6 +1135,37 @@ impl Settings {
         }
     }
 
+    fn write_the_own_places(&self, file: &mut Table) {
+        let kept: Vec<(&String, &OwnPlace)> = self
+            .windows_of
+            .iter()
+            .filter(|(_, own)| !own.is_empty())
+            .collect();
+        let Some(programs) = table_in(file, "windows-of", !kept.is_empty()) else {
+            return;
+        };
+
+        programs.retain(|program, _| kept.iter().any(|(kept, _)| kept.as_str() == program));
+
+        for (program, own) in &kept {
+            if let Some(table) = table_in(programs, program, true) {
+                let lies = own
+                    .lies
+                    .and_then(|lies| lies.serialize(ValueSerializer::new()).ok());
+
+                put(table, "lies", lies);
+                put(table, "width", own.width.map(number));
+                put(table, "height", own.height.map(number));
+                put(table, "screen", own.screen.as_deref().map(Value::from));
+                put(table, "desktop", own.desktop.map(number));
+            }
+        }
+
+        if kept.is_empty() {
+            file.remove("windows-of");
+        }
+    }
+
     fn write_the_wallpapers(&self, file: &mut Table) {
         let kept: Vec<(&String, &crate::ScreenWallpaper)> = self
             .wallpaper
@@ -1235,11 +1320,12 @@ mod tests {
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Colours, Comes, Corner, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does, Ease,
         Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring,
-        LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
-        OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power, Powers,
-        Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings, Sorted,
-        Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
-        TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        LastPart, Lid, Lies, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
+        OwnPlace, OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power,
+        Powers, Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings,
+        SideBySide, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, SuperScroll, Switcher,
+        Text, Tiles, Time, TitleBars, TitleButtons, Touchpad, Typing, Varies, Wallpaper, When,
+        WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1291,6 +1377,7 @@ mod tests {
                 keys.change(Does::Search, Vec::new());
                 keys.begin("kate".to_owned(), "super+k".parse().unwrap());
                 keys.super_alone = SuperAlone::Nothing;
+                keys.super_scroll = SuperScroll::Desktops;
                 keys.ask(
                     "org.example.Talk",
                     "talk",
@@ -1360,8 +1447,18 @@ mod tests {
                 x11_scale: X11Scale::Stretched,
                 switcher: Switcher::Icons,
                 typing: Typing::Follows,
+                typing_after: 40,
                 comes_forward: true,
                 come_back: true,
+                are_arranged: true,
+            },
+            side_by_side: SideBySide {
+                look: Tiles::WithNames,
+                gap: 3,
+                corners: 4,
+                marks_the_used: false,
+                others_are_paler_by: 20,
+                has_title_bars: true,
             },
             motion: Motion {
                 is_on: false,
@@ -1399,6 +1496,7 @@ mod tests {
             desks: Desks {
                 count: 2,
                 are_apart: true,
+                follows_the_window: false,
             },
             start: Start {
                 opens: Opens::Search,
@@ -1561,6 +1659,25 @@ mod tests {
                     OwnText {
                         fixed_font: Some("Hack".to_owned()),
                         ..OwnText::default()
+                    },
+                ),
+            ]),
+            windows_of: BTreeMap::from([
+                (
+                    "org.example.Notes".to_owned(),
+                    OwnPlace {
+                        lies: Some(Lies::Floating),
+                        width: Some(900),
+                        height: Some(600),
+                        screen: Some("DP-1".to_owned()),
+                        desktop: Some(2),
+                    },
+                ),
+                (
+                    "player".to_owned(),
+                    OwnPlace {
+                        lies: Some(Lies::FullScreen),
+                        ..OwnPlace::default()
                     },
                 ),
             ]),

@@ -142,6 +142,18 @@ impl Shell {
             .find(|attached| attached.source == *source)
     }
 
+    pub(super) fn is_put_by_hand(&self, window: WindowId) -> bool {
+        let lands = self
+            .dragging
+            .lands
+            .is_some_and(|(lands, _)| lands == window);
+
+        lands
+            || self
+                .dragged_window()
+                .is_some_and(|attached| attached.window == window)
+    }
+
     pub(super) fn is_dragged_itself(&self, surface: SurfaceId) -> bool {
         let drag = self.dragging.now.as_ref();
         let window = self.dragged_window().map(|attached| attached.window);

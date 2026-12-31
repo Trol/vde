@@ -55,6 +55,7 @@ struct Actor {
 pub struct Cast {
     actors: Vec<Actor>,
     pub placed: Vec<Placed>,
+    pub is_undressed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,6 +279,13 @@ impl Actor {
 }
 
 impl Cast {
+    pub fn undressed() -> Self {
+        Self {
+            is_undressed: true,
+            ..Self::default()
+        }
+    }
+
     pub fn enters(
         &mut self,
         (who, kind): (Who, Kind),
@@ -943,7 +951,8 @@ impl Shell {
         let is_moving = self.moving.is_going_on(self.now)
             || self.is_the_landing_moving()
             || self.is_what_is_carried_fading()
-            || self.is_a_film_frame_fading();
+            || self.is_a_film_frame_fading()
+            || self.is_anything_paling();
 
         if is_moving || self.moving.was_moving {
             self.stale.join(Stale::Everywhere);

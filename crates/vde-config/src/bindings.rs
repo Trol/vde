@@ -16,6 +16,8 @@ pub enum Does {
     Maximize,
     FillTheScreen,
     StayOnTop,
+    Float,
+    TurnTheSplit,
     StepLeft,
     StepRight,
     StepUp,
@@ -30,6 +32,7 @@ pub enum Does {
     TakeToTheDesktopAfter,
     ShowTheDesktop,
     ShowAllWindows,
+    ArrangeTheDesktop,
     Search,
     Clipboard,
     Emoji,
@@ -65,6 +68,14 @@ pub enum SuperAlone {
     Menu,
     AllWindows,
     Nothing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SuperScroll {
+    #[default]
+    Magnifies,
+    Desktops,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +122,7 @@ pub struct Bindings {
     pub programs: BTreeMap<Chord, String>,
     pub asked: BTreeMap<String, BTreeMap<String, AskedFor>>,
     pub super_alone: SuperAlone,
+    pub super_scroll: SuperScroll,
     pub numbers: Numbers,
     #[serde(flatten)]
     changed: BTreeMap<Does, Vec<Chord>>,
@@ -187,7 +199,7 @@ impl Numbers {
 }
 
 impl Does {
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 50] = [
         Self::SwitchWindows,
         Self::SwitchWindowsBack,
         Self::Close,
@@ -195,6 +207,8 @@ impl Does {
         Self::Maximize,
         Self::FillTheScreen,
         Self::StayOnTop,
+        Self::Float,
+        Self::TurnTheSplit,
         Self::StepLeft,
         Self::StepRight,
         Self::StepUp,
@@ -209,6 +223,7 @@ impl Does {
         Self::TakeToTheDesktopAfter,
         Self::ShowTheDesktop,
         Self::ShowAllWindows,
+        Self::ArrangeTheDesktop,
         Self::Search,
         Self::Clipboard,
         Self::Emoji,
@@ -244,6 +259,8 @@ impl Does {
             Self::Maximize => "super+page-up",
             Self::FillTheScreen => "super+f",
             Self::StayOnTop => "super+t",
+            Self::Float => "super+g",
+            Self::TurnTheSplit => "super+j",
             Self::StepLeft => "super+left",
             Self::StepRight => "super+right",
             Self::StepUp => "super+up",
@@ -258,6 +275,7 @@ impl Does {
             Self::TakeToTheDesktopAfter => "ctrl+shift+super+right",
             Self::ShowTheDesktop => "super+d",
             Self::ShowAllWindows => "super+w",
+            Self::ArrangeTheDesktop => "shift+super+g",
             Self::Search => "alt+space",
             Self::Clipboard => "super+v",
             Self::Emoji => "super+.",
@@ -285,7 +303,7 @@ impl Does {
             Self::Film => "shift+super+r",
             Self::Enlarge => "super+plus",
             Self::Reduce => "super+minus",
-            Self::UsualSize => "super+0",
+            Self::UsualSize => "super+backspace",
         }
     }
 
@@ -304,7 +322,7 @@ impl Bindings {
 
     pub fn taken(&self, chord: Chord) -> Option<Taken> {
         let by_a_number = || {
-            let Key::Letter(number @ '1'..='9') = chord.key else {
+            let Key::Letter(number @ '0'..='9') = chord.key else {
                 return None;
             };
 
@@ -441,6 +459,11 @@ mod tests {
         assert_eq!(
             taken(&bindings, "super+3"),
             Some(Taken::Numbered(Numbered::Button, '3'))
+        );
+
+        assert_eq!(
+            taken(&bindings, "ctrl+super+0"),
+            Some(Taken::Numbered(Numbered::Desktop, '0'))
         );
 
         bindings.begin("kate".to_owned(), "super+l".parse().unwrap());

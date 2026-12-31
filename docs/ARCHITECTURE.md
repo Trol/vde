@@ -62,6 +62,7 @@ neither the GPU, nor Wayland, nor the toolkit.
   as the session asks them to.
 - Where windows lay, in which order and how large is written down in the runtime folder half a second after they moved.
   The next compositor knows them again by the process and the title, and puts them there.
+  Of an arranged one the way to it through its tree is written down too, and its leaf is held by a stand-in until it is back.
 - A lost Vulkan device is built anew inside the process that lost it. When the graphics card is reset, the compositor opens it
   again, takes the last picture of every window anew from the memory that program gave it, and draws on; only where the card does
   not come back within five seconds does it end, and is started again. Then it tells every program of its card once more, as if it were another
@@ -310,11 +311,13 @@ holds already: nothing is captured, copied or asked for again, and they come, gl
 part of the surface to the pointer or to a capture of the window, and none is drawn while the session is locked. A screen with such
 a surface is drawn anew when a window seen on it draws, and one that is out of sight otherwise is asked for a picture twice a second.
 
-**A window lies in one of four ways**: where it was put, as a `Tile` of half or a quarter of what is free, maximized, or over the
-whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
+**A window lies in one of five ways**: where it was put, as a `Tile` of half or a quarter of what is free, arranged among the others,
+maximized, or over the whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
 let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
+One that is resized by hand is told its next size once it drew the last one, and then the newest only, so that a slow program is never behind
+by more than one picture. After 250 ms without an answer it is told all the same, and letting go tells the last size at once.
 A program that makes its window smaller while it fills its place is told the size of that place once more. Only one that insists, eight
 times within a second, is let go to where it lay before.
 
@@ -322,7 +325,38 @@ times within a second, is let go to where it lay before.
 both sides of a line is resized by it together, no further than the smallest any of them may be, and keeps its outer edge while its
 next picture is on its way. A window put beside others takes what they leave; the first one on a desk begins with halves.
 
-**Where the person chose so, the keys follow the pointer** (`following.rs`): to the window it rested on for a moment, which comes to
+**Where the person chose so, windows are arranged and never cover one another** (`arranged = true` under `[windows]`, off as VDE comes).
+Each desktop of each screen has a `Tree`, whose forks part an area in two by a line and a share and whose leaves are windows. One that opens
+takes half of the window used last, along its longer side, and is told that size before it draws. Dialogs, windows of one size and those
+seen on every desktop float, and lie above. One that is maximized, over the whole screen or put away keeps its leaf: put away, the others take
+its room until it is back. One that is dragged off, closed or sent elsewhere loses it. `Desktop::keeps_the_trees` makes the trees
+fit the windows each time these are told of themselves, so nothing else has to think of it, and leaves those of a screen that is gone as
+they were until it is back. A window that cannot be as small as its place is cut there on the right and below, its menus are not. One of
+X11 is shown at whatever size it draws first, as such programs may never draw the size they are told.
+
+A key turns that around for one desktop of one screen (`arranged_otherwise`), which is written down with the places of windows for the next
+compositor and forgotten at the end of the session. A window that comes to an arranged desktop from one that is not takes a place there, and the
+other way round it floats. The keys that step a window to half of the screen elsewhere go to the window beside here, of several to the one used last, and
+from the last one on to the next screen; those that send it to the next screen have it change places with the one beside first.
+One that is dragged off its place takes half of the window below the pointer, on the side that is nearest, or a whole side at the edge of
+the screen. One that floated already stays loose but for that edge. A line is dragged where two windows meet, or from anywhere on
+one of them while Super is held, and is in the middle again after two clicks. A floating window lies above the arranged ones of its own desktop only, so that one
+over the whole screen stays covered by none of them while another screen is used.
+
+How they are seen is `[side-by-side]`: a look, and what differs from what that look brings (`SideBySide::of`). The places in a tree leave no gap;
+a window is its place without half a gap on each side, and what is free is made as much smaller, so that lines are found and dragged in the gap too.
+`dressing.rs` adds the mark, the paleness and the line in hand only to what is shown on the screen: miniatures, the overview and a film of one
+window have none of them. One that is pale hides nothing below it.
+
+**How the windows of a program open is the person's choice** (`[windows-of."org.example.Notes"]`, `choosing.rs`): floating, maximized or over the
+whole screen (`lies`), how large they float (`width` and `height`, with the title bar), and on which `screen` and `desktop`, counted from 1. It is
+looked up by the name the program gives itself, large letters or small, as the window is first told its size, and comes before what the program
+remembers of itself. A screen or desktop that is not there counts for nothing. Dialogs, windows of one size, what is put somewhere by hand and
+what comes back after a compositor that failed are left alone. One that opens on another desktop takes the person there only if it was
+started by them, which its token tells, and else asks to be looked at. One that is to float joins the arranged ones once it is put there by hand.
+
+**Where the person chose so, the keys follow the pointer** (`following.rs`): to the window it rested on for as long as
+`typing-after` says, 120 ms unless chosen otherwise and at once with 0, which comes to
 the front after a longer rest only where that is chosen too. Only the hand moving the pointer counts, never a window that opens,
 closes or glides below it, and keys that something else moved meanwhile stay where they are.
 
@@ -330,7 +364,7 @@ closes or glides below it, and keys that something else moved meanwhile stay whe
 Super+Escape, which come before all others. Louder, brighter and the like are chords as well, and work whatever else is held
 unless that has a meaning of its own. Windows are switched for as long as what the chord holds is held, whichever chord that is. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it
 on the layout in use, so that a key that is pressed is compared with numbers only. A chord does one thing: given to another it is
-taken from the first, after the settings have asked. What is held with a number is chosen for all nine at once: they press a
+taken from the first, after the settings have asked. What is held with a number is chosen for all ten at once, of which 0 is the last: they press a
 button of the panel or go to a desktop, and any chord of its own comes first. A program that was given all keys by
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
 the compositor starts nothing. While the settings learn a key they are given all of them, those of the volume too.

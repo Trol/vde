@@ -60,6 +60,7 @@ pub struct Toplevel {
     pub asked: Option<Size>,
     pub held: Option<(Edges, Rect)>,
     pub is_resized: bool,
+    owes_a_picture_until: Option<Duration>,
     pub rests_at: Size,
     pub sight: Sight,
     pub found: Option<Found>,
@@ -75,6 +76,10 @@ pub struct Toplevel {
     pub asks_to_be_seen: bool,
     pub wanted: Placement,
     pub wanted_on: Option<String>,
+    pub opens_on: Option<u32>,
+    pub floats_at: Option<Size>,
+    pub stays_loose: bool,
+    pub is_called: bool,
     before_it_filled: Placement,
     told: Vec<Told>,
     accepted: Option<Told>,
@@ -111,6 +116,7 @@ impl Toplevel {
             asked: None,
             held: None,
             is_resized: false,
+            owes_a_picture_until: None,
             rests_at: Size {
                 width: 0,
                 height: 0,
@@ -135,6 +141,10 @@ impl Toplevel {
             asks_to_be_seen: false,
             wanted,
             wanted_on: None,
+            opens_on: None,
+            floats_at: None,
+            stays_loose: false,
+            is_called: false,
             before_it_filled: Placement::Floating,
             told: Vec::new(),
             accepted: None,
@@ -142,6 +152,14 @@ impl Toplevel {
             is_to_be_told_again: false,
             left_its_place: Vec::new(),
         }
+    }
+
+    pub fn wants(&mut self, placement: Placement) {
+        if placement == Placement::Fullscreen && self.wanted != placement {
+            self.before_it_filled = self.wanted;
+        }
+
+        self.wanted = placement;
     }
 
     pub fn ask_to_close(&self) {
@@ -225,6 +243,15 @@ impl Toplevel {
         true
     }
 
+    fn is_shown_at_any_size(&mut self) {
+        let has_a_size = self.wanted == Placement::Arranged || self.floats_at.is_some();
+        let is_waited_for = self.is_of_x11() && self.accepted.is_none() && has_a_size;
+
+        if is_waited_for && let Some(told) = self.told.last() {
+            self.accept(told.serial);
+        }
+    }
+
     pub fn bar_told(&self) -> i32 {
         self.told.last().map_or(0, |told| told.bar)
     }
@@ -242,6 +269,14 @@ impl Toplevel {
         }
     }
 
+    fn has_drawn_the_size_it_owed(&mut self) -> bool {
+        let is_told_nothing_newer = self.told.len() == 1;
+
+        self.owes_a_picture_until
+            .take_if(|_| is_told_nothing_newer)
+            .is_some()
+    }
+
     fn has_followed(&self) -> bool {
         !self.is_resized && self.told.len() == 1
     }
@@ -249,10 +284,15 @@ impl Toplevel {
     fn start_over(&mut self) {
         self.told.clear();
         self.accepted = None;
+        self.owes_a_picture_until = None;
         self.asked = None;
         self.held = None;
         self.sight = Sight::Seen;
         self.found = None;
+        self.opens_on = None;
+        self.floats_at = None;
+        self.stays_loose = false;
+        self.is_called = false;
         self.fills_its_place = false;
     }
 
@@ -283,6 +323,7 @@ impl Shell {
             .is_some_and(|toplevel| !toplevel.is_of_x11() || toplevel.was_told());
 
         if !is_told_already {
+            self.decide_where_it_opens(window);
             self.tell(window);
             self.frame_the_window(window);
         }
@@ -308,6 +349,7 @@ impl Shell {
                 self.tell_windows();
             } else if has_not_been_told {
                 self.restore_from_its_session(window);
+                self.decide_where_it_opens(window);
                 self.tell(window);
             }
 
@@ -317,6 +359,9 @@ impl Shell {
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
+
+        toplevel.is_shown_at_any_size();
+
         let Some(accepted) = toplevel.accepted else {
             if let Voice::Wayland { shell, .. } = &toplevel.voice {
                 shell.post_error(
@@ -329,7 +374,7 @@ impl Shell {
         };
 
         let size = toplevel.geometry.map_or(whole, |geometry| geometry.size);
-        let placement = toplevel.wanted;
+        let wanted = toplevel.wanted;
         let held = toplevel.held;
 
         if let Some(known) = self.desktop.window(window).copied() {
@@ -348,13 +393,25 @@ impl Shell {
                 self.desktop.lies_at(window, floating);
             }
 
-            if toplevel.has_followed() {
+            let grows_yet = toplevel.is_of_x11()
+                && toplevel.floats_at.is_some()
+                && !toplevel
+                    .told
+                    .last()
+                    .is_some_and(|told| told.is_met_by(Some(size)));
+
+            if toplevel.has_followed() && !grows_yet {
+                toplevel.floats_at = None;
                 toplevel.asked = None;
                 toplevel.held = None;
             }
 
+            let may_hear_the_next_size = toplevel.has_drawn_the_size_it_owed();
+
             if toplevel.leaves_its_place(size) {
                 self.call_back_to_its_place(window);
+            } else if may_hear_the_next_size {
+                self.tell(window);
             }
 
             return;
@@ -363,6 +420,23 @@ impl Shell {
         let free = self
             .wanted_on(window)
             .map_or_else(|| self.free_in_use(), |screen| self.free_on(screen));
+        let placement = self.placement_instead_of(window, wanted);
+        let floats_at = self
+            .toplevels
+            .get(&window)
+            .and_then(|toplevel| toplevel.floats_at)
+            .filter(|_| placement != Placement::Floating);
+        let size = if let Some(chosen) = floats_at {
+            chosen
+        } else if placement == Placement::Arranged {
+            self.size_once_it_floats(window, size, free)
+        } else {
+            size
+        };
+
+        if let Some(toplevel) = self.toplevels.get_mut(&window) {
+            toplevel.wanted = placement;
+        }
 
         let over = self.area_of_the_parent(window);
         let floating = over.map_or_else(
@@ -380,6 +454,11 @@ impl Shell {
             .toplevels
             .get_mut(&window)
             .and_then(|toplevel| toplevel.found.take().inspect(|_| toplevel.asked = None));
+        let chosen = self
+            .toplevels
+            .get(&window)
+            .and_then(|toplevel| toplevel.opens_on);
+        let desk = chosen.or(restored.or(stood).and_then(|stood| stood.desk));
         let stood = restored.or(stood);
         let mut opened = Window {
             id: window,
@@ -399,13 +478,14 @@ impl Shell {
             toplevel.wanted_on = None;
             opened.parent = toplevel.parent;
             opened.is_modal = toplevel.is_modal;
-            opened.desk = Some(stood.as_ref().and_then(|stood| stood.desk).map_or_else(
+            opened.desk = Some(desk.map_or_else(
                 || self.desktop.shown_at(opened.floating),
                 |desk| desk.min(self.desktop.desks() - 1),
             ));
         }
 
         self.desktop.open(opened);
+        self.takes_root(window);
 
         if opened.is_modal && self.desktop.is_here(window) {
             self.desktop.raise(self.desktop.head_of(window));
@@ -416,7 +496,10 @@ impl Shell {
         self.lands_where_it_was_let_go(window);
 
         match stood {
-            Some(stood) if stood.placement != placement && placement == Placement::Floating => {
+            Some(stood)
+                if stood.placement != placement
+                    && matches!(placement, Placement::Floating | Placement::Arranged) =>
+            {
                 self.put(window, stood.placement);
             }
 
@@ -426,9 +509,12 @@ impl Shell {
         if stood.is_some_and(|stood| stood.is_put_away) && opened.parent.is_none() {
             self.minimize(window);
         }
+
+        self.comes_where_it_was_called(window);
     }
 
     pub(super) fn tell_windows(&mut self) {
+        self.keep_the_trees();
         self.decide_who_is_seen();
 
         let known: Vec<WindowId> = self
@@ -627,8 +713,44 @@ impl Shell {
         self.put(window, before);
     }
 
+    pub(super) fn waits_for_an_owed_picture_until(&self) -> Option<Duration> {
+        self.toplevels
+            .values()
+            .filter_map(|toplevel| toplevel.owes_a_picture_until)
+            .min()
+    }
+
+    pub(super) fn wait_no_longer_for_owed_pictures(&mut self) {
+        let now = self.now;
+        let late: Vec<WindowId> = self
+            .toplevels
+            .iter_mut()
+            .filter_map(|(window, toplevel)| {
+                toplevel
+                    .owes_a_picture_until
+                    .take_if(|until| *until <= now)
+                    .map(|_| *window)
+            })
+            .collect();
+
+        for window in late {
+            self.tell(window);
+        }
+    }
+
     pub(super) fn tell(&mut self, window: WindowId) {
-        let height_of_a_bar = self.height_of_a_bar();
+        const PATIENCE: Duration = Duration::from_millis(250);
+
+        let now = self.now;
+        let is_arranged = self
+            .toplevels
+            .get(&window)
+            .is_some_and(|toplevel| toplevel.wanted == Placement::Arranged);
+        let height_of_a_bar = if is_arranged {
+            self.height_of_the_bar_while_arranged(window)
+        } else {
+            self.height_of_a_bar()
+        };
         let known = self.desktop.window_mut(window).copied();
         let screen = match (&known, self.wanted_on(window)) {
             (_, Some(wanted)) => Some(wanted),
@@ -644,6 +766,13 @@ impl Shell {
             .desktop
             .focused()
             .is_some_and(|focused| focused.id == window);
+        let arranged = screen
+            .filter(|_| is_arranged)
+            .map(|screen| match &known {
+                Some(known) => self.area_of_window(known),
+                None => self.area_it_will_have(window, screen),
+            })
+            .map(|area| area.size);
         let serial = self.next_serial();
 
         self.tell_x11_the_states(window);
@@ -653,7 +782,7 @@ impl Shell {
         };
 
         let placement = toplevel.wanted;
-        let placed = placement.area(home, free, split).map(|area| area.size);
+        let placed = arranged.or_else(|| placement.area(home, free, split).map(|area| area.size));
         let before = toplevel.told.last().copied();
         let bar = if toplevel.wants_a_bar && placement != Placement::Fullscreen {
             height_of_a_bar
@@ -695,6 +824,25 @@ impl Shell {
             self.configure(window, true);
             return;
         };
+        let differs_in_size_alone = before.is_some_and(|before| {
+            before.is_resized
+                && Told {
+                    serial,
+                    size: told.size,
+                    ..before
+                } == told
+        });
+
+        if differs_in_size_alone && !is_to_be_told_again && toplevel.owes_a_picture_until.is_some()
+        {
+            return;
+        }
+
+        let is_of_another_size = before.is_some_and(|before| before.size != told.size);
+
+        toplevel.owes_a_picture_until =
+            (told.is_resized && is_of_another_size).then(|| now.saturating_add(PATIENCE));
+
         let size = told
             .size
             .or_else(|| known.map(|known| known.floating.size))
@@ -717,6 +865,7 @@ impl Shell {
 
         let touches = |edge| match placement {
             Placement::Tiled(tile) => raw.version() >= TILED_SINCE && tile.touches(edge),
+            Placement::Arranged => raw.version() >= TILED_SINCE,
             _ => false,
         };
         let states = [
@@ -758,15 +907,12 @@ impl Shell {
     pub(super) fn area_of_window(&self, window: &Window) -> Rect {
         self.screen_below(window.floating)
             .map_or(window.floating, |screen| {
-                window.area(
-                    screen.area,
-                    self.free_on(screen),
-                    self.desktop.split_around(window),
-                )
+                self.desktop
+                    .area_of(window, screen.area, self.free_on(screen))
             })
     }
 
-    fn wanted_on(&self, window: WindowId) -> Option<&Screen> {
+    pub(super) fn wanted_on(&self, window: WindowId) -> Option<&Screen> {
         let wanted = self.toplevels.get(&window)?.wanted_on.as_ref()?;
 
         self.screens
@@ -805,6 +951,11 @@ impl Shell {
     }
 
     pub(super) fn lies_now(&mut self, window: WindowId, placement: Placement) {
+        self.lays(window, self.placement_instead_of(window, placement));
+        self.tell_windows();
+    }
+
+    pub(super) fn lays(&mut self, window: WindowId, placement: Placement) {
         self.x11_is_put(window, placement);
 
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
@@ -816,6 +967,7 @@ impl Shell {
         }
 
         toplevel.wanted = placement;
+        toplevel.stays_loose &= placement != Placement::Arranged;
         toplevel.asked = None;
         toplevel.held = None;
 
@@ -823,8 +975,6 @@ impl Shell {
             known.placement = placement;
             self.is_stale = true;
         }
-
-        self.tell_windows();
     }
 
     pub(super) fn close(&mut self, window: WindowId) {
