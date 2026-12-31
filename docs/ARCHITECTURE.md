@@ -1581,7 +1581,7 @@ keys from the keyboard.
   It needs both the connector's word and a range in the EDID: the base block first, then the
   variable-refresh blocks of CTA-861 (AMD, HDMI Forum) and DisplayID (Adaptive-Sync), and lastly
   DisplayID's timing range limits. A frame is then shown when it is
-  ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
+  ready. One slower than the panel's longest period is shown again by the driver, so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.
 - **A game that asks for it does not wait for the beat** (`tearing-control-v1`). While it fills the screen its picture is
