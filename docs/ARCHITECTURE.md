@@ -1263,6 +1263,9 @@ keys from the keyboard.
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
   brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and
   what is darker is left alone. A screen that refuses the signal goes on without it.
+- **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
+  every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
+  another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
   gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display hardware
   where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.

@@ -23,6 +23,16 @@ pub struct Screen {
     #[serde(rename = "hdr")]
     pub is_hdr: bool,
     pub white_nits: u32,
+    pub range: ColourRange,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ColourRange {
+    #[default]
+    Automatic,
+    Full,
+    Limited,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -70,7 +80,7 @@ impl Screen {
     pub fn may_not_be_seen_as(&self, before: &Self) -> bool {
         let shown = |screen: &Self| {
             (
-                (screen.is_on, screen.is_hdr, screen.turned),
+                (screen.is_on, screen.is_hdr, screen.turned, screen.range),
                 (screen.mode, screen.scale, screen.varies),
             )
         };
@@ -94,6 +104,7 @@ impl Default for Screen {
             is_corrected: true,
             is_hdr: false,
             white_nits: Self::USUAL_WHITE_NITS,
+            range: ColourRange::default(),
         }
     }
 }
@@ -264,7 +275,19 @@ mod tests {
 
     use vde_core::Point;
 
-    use super::{NoMode, NoPlace, Screen, Side, Stands, WishedMode, repeated_by};
+    use super::{ColourRange, NoMode, NoPlace, Screen, Side, Stands, WishedMode, repeated_by};
+
+    #[test]
+    fn changing_the_colour_range_may_leave_nothing_to_see() {
+        let before = Screen::default();
+        let after = Screen {
+            range: ColourRange::Full,
+            ..Screen::default()
+        };
+
+        assert!(after.may_not_be_seen_as(&before));
+        assert!(!before.may_not_be_seen_as(&before));
+    }
 
     #[test]
     fn a_screen_repeats_the_last_of_a_row_that_is_here_and_never_itself() {

@@ -6,8 +6,8 @@ use std::{
 };
 
 use vde_config::{
-    Depth, DeviceSound, OfDay, Page, ProgramSound, Resampling, ScreenWallpaper, SeenIcon, Settings,
-    Shows, Sound as SoundSettings, Turns,
+    ColourRange, Depth, DeviceSound, OfDay, Page, ProgramSound, Resampling, Screen,
+    ScreenWallpaper, SeenIcon, Settings, Shows, Sound as SoundSettings, Turns,
 };
 use vde_connections::{
     joining::{Field, Told},
@@ -22,7 +22,11 @@ use vde_status::{
     Profile, Proxy, Radios, Saved, Shape, Sound, Sounding, Tuned, Tunnel, Values, WireGuard,
 };
 use vde_theme::{Appearance, Theme};
-use vde_toolkit::{App, Desk, Dialog, Element, Offscreen, render::Renderer};
+use vde_toolkit::{
+    App, Desk, Dialog, Element, Offscreen,
+    render::Renderer,
+    wayland::{ModeHere, ScreenHere},
+};
 use vde_words::Language;
 
 use crate::{
@@ -32,6 +36,7 @@ use crate::{
         connections::Heard,
         networks::{self, Networks, VpnLine},
         panel::Remembered,
+        screens::{Known, Screens},
         sound_quality::Quality,
     },
 };
@@ -114,6 +119,7 @@ fn the_page_of_the_taskbar_is_drawn_in_every_look() {
             ..SettingsApp::default()
         };
         let measure = Offscreen::<SettingsApp>::measure_of(&renderer, &settings);
+
         let mut window = Offscreen::of(app, &settings, measure);
 
         window.is_sized(1060, 1800);
@@ -494,6 +500,7 @@ fn the_page_of_the_network_is_drawn_in_every_look() {
                 ..SettingsApp::default()
             };
             let measure = Offscreen::<Drawing>::measure_of(&renderer, &settings);
+
             let mut window = Offscreen::of(Drawing(app), &settings, measure);
             let is_tall = scene.starts_with("vpn");
 
@@ -541,6 +548,7 @@ fn appearance_of(settings: &Settings, part: Part) -> SettingsApp {
     app.choices.usual_fixed_font = "JetBrains Mono".to_owned();
     app.choices.usual_pointer = "VDE".to_owned();
     app.choices.icon_themes = ["Papirus", "Qogir", "breeze"].map(str::to_owned).into();
+
     for (theme, shades) in [
         (
             "Papirus",
@@ -647,6 +655,7 @@ fn the_page_of_the_appearance_is_drawn_in_every_look() {
 
         let now = jiff::ZonedDateTime::now();
         let is_light = appearance == Appearance::Light;
+
         let hours = |follows, when| {
             let mut settings = settings.clone();
 
@@ -720,6 +729,7 @@ fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
             ..SettingsApp::default()
         };
         let measure = vde_toolkit::widgets::Measure::like(1.0, 8.0, 17.0);
+
         let mut window = Offscreen::of(Drawing(app), &settings, measure);
 
         window.is_sized(1100, 2400);
@@ -730,5 +740,73 @@ fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
         assert!(walked.stops > 20, "{shown}: {walked:#?}");
         assert_eq!(walked.nameless, Vec::<String>::new(), "{shown}");
         assert_eq!(walked.unreached, Vec::<String>::new(), "{shown}");
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_page_of_the_screens_is_drawn_with_colour_range() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+    let mode = ModeHere {
+        width: 3840,
+        height: 2160,
+        millihertz: 60_000,
+    };
+    let hdmi = Known {
+        here: ScreenHere {
+            name: "HDMI-A-1".to_owned(),
+            model: "Living Room TV".to_owned(),
+            modes: vec![mode],
+            current: Some(mode),
+            is_on: true,
+            scale: 1.0,
+            ..ScreenHere::default()
+        },
+        takes_hdr: true,
+    };
+
+    for (name, appearance, language) in [
+        ("dark", Appearance::Dark, Language::English),
+        ("light", Appearance::Light, Language::English),
+        ("german", Appearance::Dark, Language::German),
+        ("arabic", Appearance::Dark, Language::Arabic),
+    ] {
+        let mut settings = Settings {
+            appearance,
+            language: Some(language),
+            ..Settings::default()
+        };
+
+        settings.screens.insert(
+            "HDMI-A-1".to_owned(),
+            Screen {
+                range: ColourRange::Full,
+                ..Screen::default()
+            },
+        );
+        vde_words::settle(settings.language);
+
+        let mut screens = Screens::default();
+
+        screens.here = vec![hdmi.clone()];
+
+        let app = SettingsApp {
+            page: Page::Screens,
+            settings: settings.clone(),
+            screens,
+            ..SettingsApp::default()
+        };
+        let measure = Offscreen::<SettingsApp>::measure_of(&renderer, &settings);
+
+        let mut window = Offscreen::of(Drawing(app), &settings, measure);
+
+        window.is_sized(1060, 1500);
+
+        let pixels = window.pictured(&renderer).unwrap();
+        let path = Path::new(INTO).join(format!("{name}-screens-range.png"));
+
+        write_a_png(&pixels, File::create(path).unwrap()).unwrap();
     }
 }

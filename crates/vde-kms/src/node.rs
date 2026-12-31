@@ -81,12 +81,14 @@ impl Properties {
             return None;
         };
 
-        choices
-            .values()
-            .1
-            .iter()
-            .find(|choice| choice.name() == wanted)
-            .map(|choice| choice.value())
+        chosen_from(
+            choices
+                .values()
+                .1
+                .iter()
+                .map(|choice| (choice.name(), choice.value())),
+            wanted,
+        )
     }
 
     pub fn most(&self, node: &Node, name: &str) -> Option<u64> {
@@ -119,4 +121,14 @@ impl Properties {
             }
         }
     }
+}
+
+pub(crate) fn chosen_from<'a>(
+    choices: impl IntoIterator<Item = (&'a CStr, u64)>,
+    wanted: &CStr,
+) -> Option<u64> {
+    choices
+        .into_iter()
+        .find(|(name, _)| *name == wanted)
+        .map(|(_, value)| value)
 }

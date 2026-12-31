@@ -9,7 +9,7 @@ use std::{
 };
 
 use vde_color::{Described, Display, Filter, Primaries};
-use vde_config::{Allowed, Screen as Wished, Stands, Varies};
+use vde_config::{Allowed, ColourRange, Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
 use vde_pace::Refresh;
@@ -123,8 +123,18 @@ pub enum Course {
 enum Blamed {
     Table,
     Hdr,
+    Range,
     Pointer,
     Varying,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tried {
+    table: bool,
+    hdr: bool,
+    range: bool,
+    pointer: bool,
+    varying: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +183,8 @@ pub struct Monitor {
     display: Display,
     hdr: Option<HdrLight>,
     was_hdr_refused: bool,
+    range: ColourRange,
+    was_range_refused: bool,
     filter: Filter,
     glass: Option<Glass>,
     lent: Option<Table>,
@@ -185,15 +197,36 @@ pub struct Monitor {
 }
 
 impl Blamed {
-    const ALL: [Self; 4] = [Self::Table, Self::Hdr, Self::Pointer, Self::Varying];
+    const ALL: [Self; 5] = [
+        Self::Table,
+        Self::Hdr,
+        Self::Range,
+        Self::Pointer,
+        Self::Varying,
+    ];
 
     const fn is_told(self) -> &'static str {
         match self {
             Self::Table => "the night light is drawn with the pictures from now on",
             Self::Hdr => "the screen goes without HDR from now on",
+            Self::Range => "the screen goes without a chosen colour range from now on",
             Self::Pointer => "the pointer is drawn with the rest from now on",
             Self::Varying => "the refresh stays fixed from now on",
         }
+    }
+}
+
+impl Tried {
+    fn blamed(self) -> Option<Blamed> {
+        let is_to_blame = |blamed: &Blamed| match blamed {
+            Blamed::Table => self.table,
+            Blamed::Hdr => self.hdr,
+            Blamed::Range => self.range,
+            Blamed::Pointer => self.pointer,
+            Blamed::Varying => self.varying,
+        };
+
+        Blamed::ALL.into_iter().find(is_to_blame)
     }
 }
 
@@ -230,6 +263,7 @@ impl Monitor {
         let display = wishes.display_on(&output.connector.name, colours, hdr);
 
         output.glows(glow_of(&display).as_ref())?;
+        output.ranges(Some(range_of(wished.range)));
 
         let turn = wished.turned;
         let scale = wishes.scale_on(&output.connector.name, screen.scale);
@@ -279,6 +313,8 @@ impl Monitor {
             display,
             hdr,
             was_hdr_refused: false,
+            range: wished.range,
+            was_range_refused: false,
             filter: Filter::default(),
             glass: None,
             lent: None,
@@ -313,6 +349,13 @@ impl Monitor {
             wishes.display_on(self.name(), self.colours, self.hdr),
             renderer,
         );
+
+        if self.range != wished.range {
+            self.range = wished.range;
+            self.was_range_refused = false;
+            self.output.ranges(Some(range_of(self.range)));
+        }
+
         self.has_changed();
     }
 
@@ -808,14 +851,14 @@ impl Monitor {
     }
 
     fn blamed(&self, has_moved: bool) -> Option<Blamed> {
-        let is_to_blame = |blamed: &Blamed| match blamed {
-            Blamed::Table => self.output.has_new_table(),
-            Blamed::Hdr => self.display.is_hdr(),
-            Blamed::Pointer => has_moved,
-            Blamed::Varying => self.varies_now == Some(true),
-        };
-
-        Blamed::ALL.into_iter().find(is_to_blame)
+        Tried {
+            table: self.output.has_new_table(),
+            hdr: self.display.is_hdr(),
+            range: !self.output.is_lit() && self.output.has_range(),
+            pointer: has_moved,
+            varying: self.varies_now == Some(true),
+        }
+        .blamed()
     }
 
     fn goes_without(&mut self, blamed: Blamed, error: &kms::Error) {
@@ -839,6 +882,12 @@ impl Monitor {
                 self.has_changed();
             }
 
+            Blamed::Range => {
+                self.was_range_refused = true;
+                self.output.ranges(None);
+                self.has_changed();
+            }
+
             Blamed::Pointer => {
                 self.above_at_rest = self.above.take();
                 self.has_changed();
@@ -858,6 +907,10 @@ impl Monitor {
 
         if std::mem::take(&mut self.was_varying_refused) {
             self.choose_a_refresh();
+        }
+
+        if std::mem::take(&mut self.was_range_refused) {
+            self.output.ranges(Some(range_of(self.range)));
         }
 
         if std::mem::take(&mut self.was_table_refused) {
@@ -927,6 +980,14 @@ impl Monitor {
     }
 }
 
+const fn range_of(range: ColourRange) -> kms::ColourRange {
+    match range {
+        ColourRange::Automatic => kms::ColourRange::Automatic,
+        ColourRange::Full => kms::ColourRange::Full,
+        ColourRange::Limited => kms::ColourRange::Limited,
+    }
+}
+
 fn glow_of(display: &Display) -> Option<Glow> {
     let Primaries {
         red,
@@ -966,12 +1027,37 @@ mod tests {
     use vde_render::{Renderer, Writing};
     use vde_theme::Wear;
 
-    use super::{Blamed, Letterhead, Monitor, Patience, Pointers, Then, Wishes};
+    use super::{Blamed, Letterhead, Monitor, Patience, Pointers, Then, Tried, Wishes};
     use crate::{screen::best_mode, shell::Order};
+
+    #[test]
+    fn a_refused_colour_range_goes_on_without_it() {
+        let mut patience = Patience::default();
+        let with_range = Tried {
+            range: true,
+            ..Tried::default()
+        };
+        let without_range = Tried::default();
+
+        assert_eq!(with_range.blamed(), Some(Blamed::Range));
+        assert_eq!(
+            patience.after(false, with_range.blamed()),
+            Then::GoWithout(Blamed::Range)
+        );
+        assert_eq!(patience.after(true, with_range.blamed()), Then::TryAgain);
+        assert_eq!(patience.after(true, with_range.blamed()), Then::TryAgain);
+        assert_eq!(
+            patience.after(true, with_range.blamed()),
+            Then::GoWithout(Blamed::Range)
+        );
+        assert_eq!(without_range.blamed(), None);
+        assert_eq!(patience.after(false, without_range.blamed()), Then::GiveUp);
+    }
 
     #[test]
     fn a_screen_that_was_lit_costs_nothing_until_it_was_refused_three_times_in_a_row() {
         let mut patience = Patience::default();
+
         let mut after = |was_ever_lit, blamed| patience.after(was_ever_lit, blamed);
         let hdr = Some(Blamed::Hdr);
 

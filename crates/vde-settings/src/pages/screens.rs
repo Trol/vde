@@ -1,6 +1,8 @@
 use std::{fs, rc::Rc, thread, time::Duration};
 
-use vde_config::{Screen, Settings, Stands, Varies, WishedMode, X11Scale, repeated_by};
+use vde_config::{
+    ColourRange, Screen, Settings, Stands, Varies, WishedMode, X11Scale, repeated_by,
+};
 use vde_connections::sound;
 use vde_core::{Point, Rect as Area, Size as Covered, Turn};
 use vde_edid::Edid;
@@ -24,8 +26,8 @@ const NEAR: i32 = 80;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
-    here: ScreenHere,
-    takes_hdr: bool,
+    pub(crate) here: ScreenHere,
+    pub(crate) takes_hdr: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +56,10 @@ struct Map {
 impl Known {
     pub fn name(&self) -> &str {
         &self.here.name
+    }
+
+    pub fn takes_range(&self) -> bool {
+        self.here.name.starts_with("HDMI-")
     }
 
     pub fn label(&self) -> String {
@@ -297,6 +303,7 @@ impl Screens {
 
         let known = &self.here[held.at];
         let at = beside(moved(known.here.area(), held.moved), &around);
+
         let stands: Vec<(String, Point)> = others
             .into_iter()
             .map(|(name, area)| (name, area.origin))
@@ -776,6 +783,7 @@ fn what_it_shows(sheet: &mut Sheet, app: &SettingsApp, picked: usize) -> Row {
         .clone()
         .filter(|name| !screens.here.iter().any(|known| known.name() == name))
         .map(|name| (words::screens_same_as(&name), Some(name)));
+
     let options = std::iter::once((words::screens_own_desktop().to_owned(), None))
         .chain(screens.here.iter().enumerate().filter_map(another))
         .chain(gone)
@@ -835,6 +843,21 @@ fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
                 of_the_screen(name, |screen| &mut screen.white_nits),
             ));
         }
+    }
+
+    if known.takes_range() {
+        let ranges = [
+            (words::screens_range_automatic(), ColourRange::Automatic),
+            (words::screens_range_full(), ColourRange::Full),
+            (words::screens_range_limited(), ColourRange::Limited),
+        ];
+
+        rows.push(sheet.choice(
+            words::screens_range(),
+            words::screens_range_about(),
+            &ranges,
+            of_the_screen(name, |screen| &mut screen.range),
+        ));
     }
 
     rows.push(sheet.switch(
@@ -1007,14 +1030,15 @@ fn dropping(
 
 #[cfg(test)]
 mod tests {
-    use vde_config::{Settings, Stands};
+    use vde_config::{ColourRange, Settings, Stands};
     use vde_core::{Point, Rect as Area};
     use vde_toolkit::{
-        Stroke,
+        Element, Setting, Stroke,
         wayland::{ModeHere, ScreenHere},
     };
 
-    use super::{Known, Light, Screens, beside, mode_of};
+    use super::{Known, Light, Screens, beside, mode_of, of_games};
+    use crate::{Message, sheet::Sheet, words};
 
     fn screens() -> Screens {
         let known = |name: &str, x, width, height| Known {
@@ -1119,6 +1143,7 @@ mod tests {
     fn a_screen_that_repeats_another_lies_on_it_in_the_map_and_is_never_the_main_one() {
         let mut screens = screens();
         let mut settings = Settings::default();
+
         let second = settings.screens.entry("DP-2".to_owned()).or_default();
 
         second.repeats = Some("DP-1".to_owned());
@@ -1190,6 +1215,60 @@ mod tests {
 
                 assert_eq!(screens.map(&settings).unwrap().picked, Some(shown));
             }
+        }
+    }
+
+    #[test]
+    fn the_colour_range_choice_is_shown_only_for_hdmi_and_changes_the_setting() {
+        let known = |name: &str| Known {
+            here: ScreenHere {
+                name: name.to_owned(),
+                is_on: true,
+                scale: 1.0,
+                current: Some(ModeHere {
+                    width: 1920,
+                    height: 1080,
+                    millihertz: 60_000,
+                }),
+                ..ScreenHere::default()
+            },
+            takes_hdr: false,
+        };
+        let mut settings = Settings::default();
+
+        let mut sheet = Sheet::of(&settings);
+
+        assert!(
+            of_games(&mut sheet, &known("DP-1"))
+                .iter()
+                .all(|row| row.name != words::screens_range())
+        );
+
+        let rows = of_games(&mut sheet, &known("HDMI-A-1"));
+        let row = rows
+            .into_iter()
+            .find(|row| row.name == words::screens_range())
+            .expect("colour range row is shown for HDMI");
+
+        let Element::Setting {
+            control: Setting::Choice { options, chosen },
+            ..
+        } = row.element
+        else {
+            panic!("colour range is not a choice");
+        };
+
+        assert_eq!(chosen, Some(0));
+        assert_eq!(options.len(), 3);
+
+        for (at, expected) in [(1, ColourRange::Full), (2, ColourRange::Limited)] {
+            let Message::Change(change) = &options[at].1 else {
+                panic!("choice option does not change settings");
+            };
+
+            change.make(&mut settings);
+
+            assert_eq!(settings.screens["HDMI-A-1"].range, expected);
         }
     }
 }

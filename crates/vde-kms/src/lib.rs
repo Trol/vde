@@ -14,7 +14,7 @@ pub use crate::{
     card::{Card, Connector, Flip, Found, Mode, cards},
     error::{Error, Result},
     glow::Glow,
-    output::{Laid, Output, Pointing},
+    output::{ColourRange, Laid, Output, Pointing},
     picture::Picture,
     timeline::{Timeline, Timelines},
 };

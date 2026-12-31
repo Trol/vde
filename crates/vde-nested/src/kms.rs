@@ -8,7 +8,7 @@ use std::{
 
 use rustix::fs::stat;
 use vde_core::{DeviceNumber, DmaBuf, Point, Rect, Size};
-pub use vde_kms::{Connector, Glow, Mode, Timeline, Timelines};
+pub use vde_kms::{ColourRange, Connector, Glow, Mode, Timeline, Timelines};
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::Flags;
 
@@ -250,6 +250,12 @@ impl Output {
         self.is_lit = false;
         Ok(())
     }
+
+    pub const fn has_range(&self) -> bool {
+        false
+    }
+
+    pub const fn ranges(&mut self, _: Option<ColourRange>) {}
 
     pub const fn table_length(&self) -> Option<usize> {
         None

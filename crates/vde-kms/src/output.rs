@@ -1,4 +1,5 @@
 use std::{
+    ffi::CStr,
     io, mem,
     os::fd::{AsRawFd, BorrowedFd},
     rc::Rc,
@@ -19,6 +20,7 @@ use crate::{
 
 const METADATA: &str = "HDR_OUTPUT_METADATA";
 const SPACE: &str = "Colorspace";
+const BROADCAST_RGB: &str = "Broadcast RGB";
 const LINK: &str = "link-status";
 const BITS_OF_A_COLOUR: &str = "max bpc";
 const TABLE: &str = "GAMMA_LUT";
@@ -68,6 +70,24 @@ pub(crate) struct Read {
     pub at_once: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColourRange {
+    #[default]
+    Automatic,
+    Full,
+    Limited,
+}
+
+impl ColourRange {
+    pub const fn property_name(self) -> &'static CStr {
+        match self {
+            Self::Automatic => c"Automatic",
+            Self::Full => c"Full",
+            Self::Limited => c"Limited 16:235",
+        }
+    }
+}
+
 struct Bright {
     metadata: u64,
     space: u64,
@@ -92,6 +112,7 @@ pub struct Output {
     varies: Option<bool>,
     pointer: Option<PointerPlane>,
     bright: Option<Bright>,
+    range: Option<u64>,
     table: u64,
     has_new_table: bool,
     node: Rc<Node>,
@@ -123,6 +144,7 @@ impl Output {
             varies: None,
             pointer,
             bright: None,
+            range: None,
             table: NOTHING,
             has_new_table: false,
             route,
@@ -223,6 +245,22 @@ impl Output {
 
     fn wide_space(&self) -> Option<u64> {
         self.of_connector.choice(&self.node, SPACE, c"BT2020_RGB")
+    }
+
+    pub const fn has_range(&self) -> bool {
+        self.range.is_some()
+    }
+
+    pub fn ranges(&mut self, range: Option<ColourRange>) {
+        let next = range.and_then(|range| {
+            self.of_connector
+                .choice(&self.node, BROADCAST_RGB, range.property_name())
+        });
+
+        if self.range != next {
+            self.range = next;
+            self.is_lit = false;
+        }
     }
 
     pub fn table_length(&self) -> Option<usize> {
@@ -452,6 +490,11 @@ impl Output {
                 .set_if_known(request, &[(BITS_OF_A_COLOUR, bits)]);
         }
 
+        if let Some(range) = self.range {
+            self.of_connector
+                .set_if_known(request, &[(BROADCAST_RGB, range)]);
+        }
+
         self.of_crtc
             .set(request, &[("MODE_ID", self.mode), ("ACTIVE", LIT)])?;
         self.of_crtc.set_if_known(
@@ -593,4 +636,47 @@ pub(crate) fn clear_for(node: &Node, outputs: &[&Output]) -> Result<()> {
     }
 
     node.commit(AtomicCommitFlags::ALLOW_MODESET, request)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::CStr;
+
+    use super::ColourRange;
+    use crate::node::chosen_from;
+
+    fn range_value<'a>(
+        choices: Option<impl IntoIterator<Item = (&'a CStr, u64)>>,
+        range: ColourRange,
+    ) -> Option<u64> {
+        chosen_from(choices?, range.property_name())
+    }
+
+    #[test]
+    fn a_colour_range_is_chosen_by_name_and_none_where_the_connector_lacks_it() {
+        let usual = [(c"Automatic", 0), (c"Full", 1), (c"Limited 16:235", 2)];
+
+        assert_eq!(range_value(Some(usual), ColourRange::Automatic), Some(0));
+        assert_eq!(range_value(Some(usual), ColourRange::Full), Some(1));
+        assert_eq!(range_value(Some(usual), ColourRange::Limited), Some(2));
+
+        let reordered = [(c"Limited 16:235", 11), (c"Full", 5), (c"Automatic", 9)];
+
+        assert_eq!(
+            range_value(Some(reordered), ColourRange::Automatic),
+            Some(9)
+        );
+        assert_eq!(range_value(Some(reordered), ColourRange::Full), Some(5));
+        assert_eq!(range_value(Some(reordered), ColourRange::Limited), Some(11));
+
+        let incomplete = [(c"Automatic", 0), (c"Full", 1)];
+
+        assert_eq!(range_value(Some(incomplete), ColourRange::Limited), None);
+
+        let absent: Option<[(&CStr, u64); 0]> = None;
+
+        assert_eq!(range_value(absent, ColourRange::Automatic), None);
+        assert_eq!(range_value(absent, ColourRange::Full), None);
+        assert_eq!(range_value(absent, ColourRange::Limited), None);
+    }
 }

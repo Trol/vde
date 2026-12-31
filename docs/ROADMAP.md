@@ -101,7 +101,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
-- [S] The range of colours over HDMI chosen where a television gets it wrong.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
 - [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in

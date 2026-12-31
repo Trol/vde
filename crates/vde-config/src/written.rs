@@ -17,7 +17,7 @@ use crate::{
     DeviceSound, Does, Numbered, Numbers, OwnText, Power, Rule, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
-    screens::{Screen, Varies, turning},
+    screens::{ColourRange, Screen, Varies, turning},
     settings::place,
 };
 
@@ -835,6 +835,7 @@ impl Settings {
             let white = Some(i64::from(screen.white_nits))
                 .filter(|white| *white != i64::from(Screen::USUAL_WHITE_NITS))
                 .map(Value::from);
+            let range = unless_usual(&screen.range, &ColourRange::default());
             let turned = turning::NAMES
                 .iter()
                 .find(|(turn, _)| *turn == screen.turned)
@@ -857,6 +858,7 @@ impl Settings {
                 ("corrected", is_corrected),
                 ("hdr", is_hdr),
                 ("white-nits", white),
+                ("range", range),
             ];
             let is_needed = told.iter().any(|(_, value)| value.is_some());
 
@@ -1023,8 +1025,10 @@ impl Settings {
     fn write_the_sound(&self, file: &mut Table) {
         let sound = &self.sound;
         let is_chosen = |device: &DeviceSound| *device != DeviceSound::default();
+
         let has_devices = sound.devices.values().any(is_chosen);
         let has_programs = !sound.programs.is_empty();
+
         let is_needed = has_devices
             || has_programs
             || !sound.rates.is_empty()
@@ -1296,14 +1300,14 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does,
-        Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, InACorner,
-        Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight, Notifications,
-        Numbered, OfDay, Offered, OnDesktop, Opens, OpensAt, OwnText, Pace, Painted, Panel, Part,
-        PictureFile, Pictures, Pointer, Power, Powers, Preferences, ProgramSound, Resampling, Rest,
-        Rule, Ruled, Screen, ScreenWallpaper, Settings, Sorted, Sound, Start, Strangers, Stroked,
-        SuperAlone, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies,
-        Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        ColourRange, Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail,
+        DeviceSound, Does, Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours,
+        Icons, InACorner, Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight,
+        Notifications, Numbered, OfDay, Offered, OnDesktop, Opens, OpensAt, OwnText, Pace, Painted,
+        Panel, Part, PictureFile, Pictures, Pointer, Power, Powers, Preferences, ProgramSound,
+        Resampling, Rest, Rule, Ruled, Screen, ScreenWallpaper, Settings, Sorted, Sound, Start,
+        Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad,
+        Turns, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1386,6 +1390,7 @@ mod tests {
                     is_corrected: false,
                     is_hdr: true,
                     white_nits: 250,
+                    range: ColourRange::Limited,
                 },
             )]),
             text: Text {
@@ -1834,5 +1839,49 @@ mod tests {
 
         assert!(path.is_symlink());
         assert_eq!(Settings::read(&kept).unwrap(), everything());
+    }
+
+    #[test]
+    fn a_screens_colour_range_is_read_written_left_out_when_usual_and_loaded_from_older_files() {
+        let folder = Folder::new("colour-range");
+        let path = folder.0.join("settings.toml");
+        let older = "version = 1\n\n[screens.HDMI-A-1]\nhdr = true\n";
+
+        fs::write(&path, older).unwrap();
+
+        let loaded = Settings::read(&path).unwrap();
+
+        assert_eq!(loaded.screens["HDMI-A-1"].range, ColourRange::Automatic);
+
+        for (range, written) in [
+            (ColourRange::Full, "range = \"full\""),
+            (ColourRange::Limited, "range = \"limited\""),
+        ] {
+            let mut settings = loaded.clone();
+
+            settings.screens.get_mut("HDMI-A-1").unwrap().range = range;
+            settings.write(&path).unwrap();
+
+            let text = fs::read_to_string(&path).unwrap();
+
+            assert!(text.contains(written), "{text}");
+            assert_eq!(
+                Settings::read(&path).unwrap().screens["HDMI-A-1"].range,
+                range
+            );
+        }
+
+        let mut back = Settings::read(&path).unwrap();
+
+        back.screens.get_mut("HDMI-A-1").unwrap().range = ColourRange::Automatic;
+        back.write(&path).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(!text.contains("range"), "{text}");
+        assert_eq!(
+            Settings::read(&path).unwrap().screens["HDMI-A-1"].range,
+            ColourRange::Automatic
+        );
     }
 }

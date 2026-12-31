@@ -53,7 +53,10 @@ pub use crate::{
     powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     rules::{Allowed, Bar, Kinds, Large, Meets, OnDesktop, OpensAs, OpensAt, Reads, Rule, Ruled},
-    screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by, turning},
+    screens::{
+        ColourRange, NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by,
+        turning,
+    },
     seen::SeenIcon,
     settings::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,
