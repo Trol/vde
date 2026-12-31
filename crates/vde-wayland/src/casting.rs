@@ -337,6 +337,10 @@ impl Cast {
         self.heard.light
     }
 
+    pub const fn awaits_the_light(&self) -> bool {
+        self.heard.awaits_the_light
+    }
+
     pub fn writes(&mut self, writing: Writing) -> Result<()> {
         self.writing = Some(writing);
 

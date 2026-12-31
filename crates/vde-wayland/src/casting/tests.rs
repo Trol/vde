@@ -436,8 +436,16 @@ fn a_session_made_anew_is_told_the_colours_it_had_before_it_is_asked_for_picture
     })
     .unwrap();
     cast.heard.news.clear();
+
+    assert!(!cast.awaits_the_light());
+
     cast.begin_anew();
+
+    assert!(cast.awaits_the_light());
+
     heard_until(&mut cast, |news| matches!(news, CastNews::Sized(_)));
+
+    assert!(!cast.awaits_the_light());
 
     let pq = || Asked::Set(Curve::Pq, Primaries::Bt2020, 203, 1000);
 

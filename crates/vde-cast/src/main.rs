@@ -1,6 +1,7 @@
 mod error;
 mod film;
 mod looks;
+mod negotiation;
 
 use std::{env, process::ExitCode};
 

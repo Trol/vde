@@ -808,8 +808,12 @@ range. All but the last flag curve and corners `MANDATORY`, so that a program th
 never numbers it would misread. What was agreed on is read back from the format and refused where it is none of what was offered,
 and the compositor is told to write those colours before the first picture, again in a session made anew. PipeWire has no field
 for how bright white and the brightest light are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept
-up to date as the light changes. A change of light alone does not offer a running film anew *(open)*; a change of size does, and
-so does the end of an agreement. In half floats alpha is 1.0 in a picture of a screen, and in one of a window it is how much of
+up to date as the light changes. A film goes on in the same node when the light or the size changes (`crates/vde-cast/src/negotiation.rs`).
+A change of size is offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when
+a better look has come, and never to one in PQ or linear half floats, which hold any light: only the nits and what the compositor
+writes follow. The look agreed on stays in every new list at its place in the order, so that who can take nothing else goes on.
+PipeWire reaches an agreement anew for each new list. Until it stands, only a change of size is offered, and the light is looked at
+again afterwards; a format PipeWire chose from a list that was replaced meanwhile is refused and chosen again. In half floats alpha is 1.0 in a picture of a screen, and in one of a window it is how much of
 each point the window covers, multiplied into the colours *(open)*.
 
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has

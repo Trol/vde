@@ -1,4 +1,4 @@
-use vde_stream::{Colours, Corners, Curve, Look, Nits, Offer, Picture, Pixel};
+use vde_stream::{Colours, Corners, Curve, Look, Nits, Pixel};
 use vde_wayland::{Depth, Gamut, Light, Writing};
 
 const MOST_NITS: u32 = 10_000;
@@ -11,7 +11,7 @@ pub fn depth_of(pixel: Pixel) -> Depth {
     }
 }
 
-pub fn wanted(light: Option<&Light>) -> Vec<(Pixel, Colours)> {
+pub fn wanted(light: Option<&Light>, held: Option<(Pixel, Colours)>) -> Vec<(Pixel, Colours)> {
     let is_hdr = light.is_some_and(|light| light.is_hdr);
     let is_wide = light.is_some_and(reaches_past_srgb);
 
@@ -22,7 +22,7 @@ pub fn wanted(light: Option<&Light>) -> Vec<(Pixel, Colours)> {
         (true, (Pixel::Bgrx, Colours::SRGB)),
     ]
     .into_iter()
-    .filter_map(|(is_wanted, look)| is_wanted.then_some(look))
+    .filter_map(|(is_wanted, look)| (is_wanted || held == Some(look)).then_some(look))
     .collect()
 }
 
@@ -43,18 +43,6 @@ pub fn offered(
             })
         })
         .collect()
-}
-
-pub fn is_to_be_offered(agreed: Option<&Picture>, old: &Offer, new: &Offer) -> bool {
-    match agreed {
-        None => old != new,
-
-        Some(picture) => {
-            let of = |offer: &Offer| offer.look(picture.pixel, picture.colours).cloned();
-
-            old.size != new.size || of(new).is_some_and(|look| of(old) != Some(look))
-        }
-    }
 }
 
 pub fn writing(colours: Colours, light: &Light) -> Writing {

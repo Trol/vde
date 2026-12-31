@@ -58,6 +58,7 @@ pub enum News {
     },
     Runs(bool),
     Joined,
+    Refused,
     Dropped,
 }
 
@@ -618,6 +619,9 @@ impl Source {
     }
 
     fn is_agreed_on(&mut self, format: Option<Pod>, news: &mut Vec<News>) -> Result<()> {
+        let format = format.filter(|format| *format != Pod::None);
+        let is_told = format.is_some();
+
         self.buffers.clear();
         self.shown = None;
         self.format = format.filter(|format| {
@@ -654,7 +658,11 @@ impl Source {
             Some(_) => self.tell_of_the_port(),
 
             None => {
-                news.push(News::Dropped);
+                news.push(if is_told {
+                    News::Refused
+                } else {
+                    News::Dropped
+                });
                 self.tell_of_the_port()
             }
         }

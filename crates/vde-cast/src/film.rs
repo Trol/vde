@@ -18,13 +18,14 @@ use vde_wayland::{Cast, CastNews, Depth, Pace, Sheet, ToCast};
 use crate::{
     error::{Error, Result},
     looks,
+    negotiation::Negotiation,
 };
 
 pub struct Film {
     cast: Cast,
     source: Source,
     lender: Option<Lender>,
-    offer: Offer,
+    negotiation: Negotiation,
     sheets: Vec<Sheet>,
     under_way: Option<usize>,
     taken: Option<(usize, Instant)>,
@@ -43,7 +44,7 @@ impl Film {
             .inspect_err(|error| eprintln!("vde-cast: pictures are not shared by a GPU: {error}"))
             .ok();
 
-        let offer = offer_of(&cast, lender.as_ref()).ok_or(Error::NotThere)?;
+        let offer = offer_of(&cast, lender.as_ref(), None).ok_or(Error::NotThere)?;
         let mut source = Source::offered("vde-screen", offer.clone())?;
 
         if let Some(light) = cast.light() {
@@ -54,7 +55,7 @@ impl Film {
             source,
             cast,
             lender,
-            offer,
+            negotiation: Negotiation::of(offer),
             sheets: Vec::new(),
             under_way: None,
             taken: None,
@@ -66,10 +67,16 @@ impl Film {
 
     pub fn runs(mut self) -> Result<()> {
         loop {
+            let mut may_have_changed = false;
+
             for news in self.cast.look()? {
                 match news {
-                    CastNews::Sized(_) => self.may_have_changed()?,
-                    CastNews::Lit(_) => self.follows_the_light()?,
+                    CastNews::Sized(_) => may_have_changed = true,
+
+                    CastNews::Lit(_) => {
+                        self.follows_the_light()?;
+                        may_have_changed = true;
+                    }
 
                     CastNews::Taken { shown } => {
                         self.pace.saw_one(shown);
@@ -79,6 +86,10 @@ impl Film {
                     CastNews::Failed => self.under_way = None,
                     CastNews::Over => return Ok(()),
                 }
+            }
+
+            if may_have_changed {
+                self.may_have_changed()?;
             }
 
             loop {
@@ -105,7 +116,7 @@ impl Film {
     fn hear(&mut self, news: News) -> Result<()> {
         match news {
             News::Named { node, serial } => {
-                let Size { width, height } = self.offer.size;
+                let Size { width, height } = self.negotiation.offered().size;
                 let serial = serial.unwrap_or_default();
                 let mut out = io::stdout().lock();
 
@@ -131,6 +142,7 @@ impl Film {
             }
 
             News::Needs { count, of } => {
+                self.negotiation.forgets_the_renewal();
                 self.forget_the_sheets();
                 self.pace = Pace::of(of.at_most_a_second);
                 self.writes(of.colours)?;
@@ -143,6 +155,8 @@ impl Film {
                         self.does_without_the_gpu()?;
                     }
                 }
+
+                self.may_have_changed()?;
             }
 
             News::Runs(true) => {
@@ -153,7 +167,17 @@ impl Film {
 
             News::Runs(false) => {}
             News::Joined => self.is_wanted_again = true,
-            News::Dropped => self.may_have_changed()?,
+
+            News::Refused => {
+                if !self.negotiation.is_renewing() {
+                    self.may_have_changed()?;
+                }
+            }
+
+            News::Dropped => {
+                self.negotiation.forgets_the_renewal();
+                self.may_have_changed()?;
+            }
         }
 
         Ok(())
@@ -168,25 +192,48 @@ impl Film {
     fn does_without_the_gpu(&mut self) -> Result<()> {
         self.lender = None;
 
-        for look in &mut self.offer.looks {
+        let mut offer = self.negotiation.offered().clone();
+
+        for look in &mut offer.looks {
             look.modifiers.clear();
         }
 
-        self.offer.looks.retain(|look| look.is_in_memory);
-        self.source.offer(self.offer.clone())?;
+        offer.looks.retain(|look| look.is_in_memory);
+
+        let agreed = self.agreed_on();
+
+        self.negotiation.offers_anew(agreed, offer.clone());
+        self.source.offer(offer)?;
         Ok(())
     }
 
     fn may_have_changed(&mut self) -> Result<()> {
-        if let Some(offer) = offer_of(&self.cast, self.lender.as_ref())
-            && looks::is_to_be_offered(self.source.agreed().as_ref(), &self.offer, &offer)
-        {
-            self.forget_the_sheets();
-            self.offer = offer;
-            self.source.offer(self.offer.clone())?;
+        if self.cast.awaits_the_light() {
+            return Ok(());
+        }
+
+        let agreed = self.agreed_on();
+        let held = self.negotiation.held(agreed);
+        let Some(offer) = offer_of(&self.cast, self.lender.as_ref(), held) else {
+            return Ok(());
+        };
+        let is_of_another_size = offer.size != self.negotiation.offered().size;
+
+        if self.negotiation.takes(agreed, offer) {
+            if is_of_another_size {
+                self.forget_the_sheets();
+            }
+
+            self.source.offer(self.negotiation.offered().clone())?;
         }
 
         Ok(())
+    }
+
+    fn agreed_on(&self) -> Option<(Pixel, Colours)> {
+        self.source
+            .agreed()
+            .map(|picture| (picture.pixel, picture.colours))
     }
 
     fn follows_the_light(&mut self) -> Result<()> {
@@ -194,11 +241,11 @@ impl Film {
             self.source.tells_of_the_light(looks::nits_of(&light))?;
         }
 
-        if let Some(agreed) = self.source.agreed() {
-            self.writes(agreed.colours)?;
+        if let Some((_, colours)) = self.negotiation.held(self.agreed_on()) {
+            self.writes(colours)?;
         }
 
-        self.may_have_changed()
+        Ok(())
     }
 
     fn writes(&mut self, colours: Colours) -> Result<()> {
@@ -329,7 +376,7 @@ impl Film {
     }
 }
 
-fn offer_of(cast: &Cast, lender: Option<&Lender>) -> Option<Offer> {
+fn offer_of(cast: &Cast, lender: Option<&Lender>, held: Option<(Pixel, Colours)>) -> Option<Offer> {
     const AT_MOST_A_SECOND: u32 = 240;
 
     let size = cast.size()?;
@@ -344,7 +391,7 @@ fn offer_of(cast: &Cast, lender: Option<&Lender>) -> Option<Offer> {
 
     Some(Offer {
         size,
-        looks: looks::offered(&looks::wanted(cast.light().as_ref()), written_by),
+        looks: looks::offered(&looks::wanted(cast.light().as_ref(), held), written_by),
         at_most_a_second: AT_MOST_A_SECOND,
     })
 }

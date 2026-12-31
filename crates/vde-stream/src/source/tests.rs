@@ -73,6 +73,13 @@ struct Wanted {
 struct Buffer {
     chunk: Region,
     data: Region,
+    header: Option<Region>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Stamp {
+    number: u64,
+    time: u64,
 }
 
 struct Consumer {
@@ -81,6 +88,7 @@ struct Consumer {
     graph: Graph,
     wanted: Vec<Wanted>,
     format: Option<Pod>,
+    formats_told: usize,
     buffers: Vec<Buffer>,
     node: Option<u32>,
     ports: Vec<(u32, u32)>,
@@ -96,6 +104,7 @@ struct Joined {
     source_node: Option<u32>,
     made: Vec<File>,
     given: Option<super::Picture>,
+    refused: usize,
     _daemon: Daemon,
 }
 
@@ -181,6 +190,7 @@ impl Consumer {
             graph: Graph::default(),
             wanted,
             format: None,
+            formats_told: 0,
             buffers: Vec::new(),
             node: None,
             ports: Vec::new(),
@@ -482,6 +492,7 @@ impl Consumer {
                     let _ = said.number();
 
                     self.format = said.pod().filter(|format| !matches!(format, Pod::None));
+                    self.formats_told += usize::from(self.format.is_some());
                     self.buffers.clear();
                     self.tell_of_the_port();
                 }
@@ -534,10 +545,14 @@ impl Consumer {
         self.buffers = (0..count)
             .map(|_| {
                 let beside = self.region(said).unwrap();
-                let mut at = 0;
+                let (mut at, mut header) = (0, None);
 
                 for _ in 0..said.number().unwrap() {
-                    let (_, length) = (said.number().unwrap(), said.number().unwrap());
+                    let (kind, length) = (said.number().unwrap(), said.number().unwrap());
+
+                    if kind == said::HEADER {
+                        header = Some(beside.part(at));
+                    }
 
                     at += u64::from(length.next_multiple_of(8));
                 }
@@ -553,31 +568,52 @@ impl Consumer {
                 Buffer {
                     chunk: beside.part(at),
                     data: Region::new(Rc::clone(&self.memory[&memory]), offset, length),
+                    header,
                 }
             })
             .collect();
     }
 
     fn shown(&mut self) -> Option<usize> {
+        self.handed().first().copied()
+    }
+
+    fn handed(&mut self) -> Vec<usize> {
         const HAS_DATA: u32 = 2;
 
-        let found = self.graph.peers.iter().find_map(|peer| {
-            let exchange = peer.exchange.as_ref()?;
+        let found = self
+            .graph
+            .peers
+            .iter()
+            .filter_map(|peer| peer.exchange.as_ref())
+            .flat_map(|exchange| {
+                [0, 8]
+                    .into_iter()
+                    .filter(|at| *at < exchange.length())
+                    .filter_map(|at| {
+                        let (status, buffer) =
+                            (exchange.word(at).unwrap(), exchange.word(at + 4).unwrap());
 
-            [0, 8]
-                .into_iter()
-                .filter(|at| *at < exchange.length())
-                .find_map(|at| {
-                    let (status, buffer) =
-                        (exchange.word(at).unwrap(), exchange.word(at + 4).unwrap());
-
-                    (status == HAS_DATA && (buffer as usize) < self.buffers.len())
-                        .then_some(buffer as usize)
-                })
-        });
+                        (status == HAS_DATA && (buffer as usize) < self.buffers.len())
+                            .then_some(buffer as usize)
+                    })
+            })
+            .collect();
 
         self.graph.was_woken().unwrap();
         found
+    }
+
+    fn stamp(&self, at: usize) -> Stamp {
+        const TIME: u64 = 8;
+        const NUMBER: u64 = 24;
+
+        let header = self.buffers[at].header.as_ref().unwrap();
+
+        Stamp {
+            number: header.long(NUMBER).unwrap(),
+            time: header.long(TIME).unwrap(),
+        }
     }
 }
 
@@ -628,6 +664,7 @@ impl Joined {
             source_node: None,
             made: Vec::new(),
             given: None,
+            refused: 0,
             _daemon: daemon,
         }
     }
@@ -692,6 +729,7 @@ impl Joined {
             for news in news {
                 match news {
                     News::Named { node, .. } => self.source_node = Some(node),
+                    News::Refused => self.refused += 1,
 
                     News::Needs { count, of } => {
                         let stride = of.size.width.unsigned_abs() * u32::from(of.pixel.bytes());
@@ -720,6 +758,42 @@ impl Joined {
         }
 
         self.consumer.look();
+    }
+
+    fn reaches(&mut self, look: (Pixel, Colours)) {
+        self.until("that agreement", |joined| {
+            let agreed = joined.consumer.agreed();
+            let given = joined.given.as_ref().map(|of| (of.pixel, of.colours));
+
+            agreed.map(|agreed| (agreed.pixel, agreed.colours)) == Some(look)
+                && given == Some(look)
+                && !joined.consumer.buffers.is_empty()
+        });
+    }
+
+    fn shows(&mut self) -> Stamp {
+        let mut shown = None;
+
+        self.until("a picture to be shown", |joined| {
+            joined.consumer.handed();
+
+            if joined.source.runs()
+                && joined.source.can_show().unwrap()
+                && let Some(at) = joined.source.free_one().unwrap()
+            {
+                joined.source.show(at, Instant::now()).unwrap();
+                shown = Some(at);
+            }
+
+            shown.is_some()
+        });
+
+        let at = shown.unwrap();
+
+        self.until("the picture to arrive", |joined| {
+            joined.consumer.handed().contains(&at)
+        });
+        self.consumer.stamp(at)
     }
 
     fn agreement(&mut self) -> (Pixel, Colours) {
@@ -758,23 +832,13 @@ fn a_format_that_is_none_of_the_looks_offered_is_refused() {
     let mut daemon = Connection::over(theirs);
     let mut source = Source::over(Connection::over(ours), "vde-screen", every_look()).unwrap();
 
-    let mut told = |colours| {
-        let look = Look {
-            pixel: Pixel::Bgrx,
-            colours,
-            modifiers: Vec::new(),
-            is_in_memory: true,
-        };
-        let offer = Offer {
-            looks: vec![look],
-            ..every_look()
-        };
+    let mut said_of = |format| {
         let param = vec![
             Pod::Int(said::OUTPUT),
             Pod::Int(said::OUR_PORT),
             Pod::Id(said::FORMAT),
             Pod::Int(0),
-            said::formats(&offer, None).remove(0),
+            format,
         ];
 
         daemon
@@ -785,9 +849,25 @@ fn a_format_that_is_none_of_the_looks_offered_is_refused() {
 
         (news, source.agreed().map(|picture| picture.colours))
     };
+    let of = |colours| {
+        let look = Look {
+            pixel: Pixel::Bgrx,
+            colours,
+            modifiers: Vec::new(),
+            is_in_memory: true,
+        };
+        let offer = Offer {
+            looks: vec![look],
+            ..every_look()
+        };
 
-    assert_eq!(told(Colours::SRGB), (vec![], Some(Colours::SRGB)));
-    assert_eq!(told(Colours::PQ), (vec![News::Dropped], None));
+        said::formats(&offer, None).remove(0)
+    };
+
+    assert_eq!(said_of(of(Colours::SRGB)), (vec![], Some(Colours::SRGB)));
+    assert_eq!(said_of(of(Colours::PQ)), (vec![News::Refused], None));
+    assert_eq!(said_of(of(Colours::SRGB)), (vec![], Some(Colours::SRGB)));
+    assert_eq!(said_of(Pod::None), (vec![News::Dropped], None));
 }
 
 #[test]
@@ -899,4 +979,130 @@ fn the_nits_are_seen_among_the_properties_of_the_node() {
     joined.until("the nits anew", |joined| told(joined, "100", "600"));
 
     assert_eq!(joined.consumer.props["node.name"], "vde-screen");
+}
+
+fn offer_of(wanted: &[(Pixel, Colours)]) -> Offer {
+    let mut offer = every_look();
+
+    offer
+        .looks
+        .retain(|look| wanted.contains(&(look.pixel, look.colours)));
+    offer
+}
+
+const PQ_LOOK: (Pixel, Colours) = (Pixel::Xrgb210, Colours::PQ);
+const PLAIN_LOOK: (Pixel, Colours) = (Pixel::Bgrx, Colours::SRGB);
+
+fn a_film_in_srgb(wanted: &[Wanted]) -> Joined {
+    let mut joined = Joined::linked(wanted);
+
+    joined.source.offer(offer_of(&[PLAIN_LOOK])).unwrap();
+    joined.reaches(PLAIN_LOOK);
+    joined
+}
+
+fn assert_later(before: Stamp, after: Stamp) {
+    assert!(after.number > before.number, "{before:?} {after:?}");
+    assert!(after.time > before.time, "{before:?} {after:?}");
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_film_in_srgb_goes_on_in_pq_in_the_same_node_when_hdr_comes() {
+    let mut joined = a_film_in_srgb(&[PQ, SILENT_BGRX]);
+
+    let node = joined.source_node;
+    let before = joined.shows();
+
+    joined.source.offer(every_look()).unwrap();
+    joined.reaches(PQ_LOOK);
+
+    let after = joined.shows();
+
+    assert_later(before, after);
+
+    assert_eq!(joined.source_node, node);
+    assert!(joined.consumer.link_failure.is_none());
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_takes_bgrx_alone_goes_on_receiving_when_hdr_comes() {
+    let mut joined = a_film_in_srgb(&[SILENT_BGRX]);
+
+    let before = joined.shows();
+    let told = joined.consumer.formats_told;
+
+    joined.source.offer(every_look()).unwrap();
+    joined.until("a format anew", |joined| {
+        joined.consumer.formats_told > told
+    });
+    joined.reaches(PLAIN_LOOK);
+
+    let after = joined.shows();
+
+    assert_later(before, after);
+
+    assert!(joined.consumer.link_failure.is_none());
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_film_in_pq_is_told_the_nits_and_sees_no_new_format_when_hdr_goes() {
+    let mut joined = Joined::linked(&[PQ, SILENT_BGRX]);
+
+    joined.reaches(PQ_LOOK);
+
+    let mut before = joined.shows();
+    let told = joined.consumer.formats_told;
+
+    joined
+        .source
+        .tells_of_the_light(Nits {
+            white: 100,
+            brightest: 100,
+        })
+        .unwrap();
+    joined.consumer.watches(joined.source_node.unwrap());
+    joined.until("the nits", |joined| {
+        joined.consumer.props.get("vde.brightest-nits") == Some(&"100".to_owned())
+    });
+
+    for _ in 0..5 {
+        let after = joined.shows();
+
+        assert_later(before, after);
+        before = after;
+    }
+
+    assert_eq!(joined.consumer.formats_told, told);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn an_offer_that_crosses_a_format_on_its_way_is_agreed_on_after_it() {
+    let mut joined = a_film_in_srgb(&[PQ, SILENT_BGRX]);
+
+    let before = joined.shows();
+    let told = joined.consumer.formats_told;
+
+    joined.source.offer(every_look()).unwrap();
+
+    let asked = Instant::now();
+
+    while joined.consumer.formats_told == told {
+        assert!(asked.elapsed() < PATIENCE, "no format reached who looks");
+
+        thread::sleep(Duration::from_millis(1));
+        joined.consumer.look();
+    }
+
+    joined.source.offer(offer_of(&[PLAIN_LOOK])).unwrap();
+
+    joined.until("the stale format to be refused", |joined| {
+        joined.refused > 0
+    });
+    joined.reaches(PLAIN_LOOK);
+
+    assert_later(before, joined.shows());
 }
