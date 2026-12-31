@@ -134,6 +134,10 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
+- [M] A picker of emoji, by a shortcut where one types (Super+. is free): searched in the person's language, those used lately first, with tones of skin, symbols and special
+  letters. What is picked goes into the field that was typed into, in programs of others and of X11 too, and is copied where that cannot be done. Designs to choose from come first.
+- [M] A first start, shown once to a person who has no settings yet: a few short pages, each of which can be skipped, for the language, the keyboard, light or dark with the accent,
+  the taskbar, and the network where there is none. Each choice is seen at once, and the settings open it again. Designs to choose from come first.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
@@ -271,6 +275,8 @@ the settings say so. For one in a sandbox it is a wall.
   does not mark the decimals.
 - [S] `vde-files`: what was undone done again.
 - [S] `vde-files`: a terminal opened in a folder.
+- [S] vibeterm is the usual terminal wherever one is asked for, by a folder, a program that runs in one, the shortcut or the start menu, if it is installed and nobody chose another.
+  Today `xdg-terminal-exec` is asked before it (`vde-programs`), so that another may open though none was chosen. VDE has no terminal of its own.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.
 - [S] `vde-files`: checksums among what is told of a file.
 - [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.
