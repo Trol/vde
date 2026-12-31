@@ -16,7 +16,24 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-Nothing is known.
+- [S] A picture that is done but waits for its beat or its time (`fifo-v1`, `commit-timing-v1`) keeps the compositor awake: its fence stays
+  among those that are waited for, so a whole core is spent until the picture may pass.
+- [M] A window that is filmed alone stands still in the film once it is put away, on another desktop or behind a window that fills the screen:
+  nothing gives its program a beat, and what it hands over does not count as new.
+- [M] A window across two screens takes its beat from the one it came to first, even while that one is dark or filled by another window, and then
+  stands still on the other. The fastest screen that really shows it should give the beat.
+- [M] A page flip that the kernel never tells of leaves its screen still for good, and nothing is logged. After a few seconds the screen should be lit anew.
+- [M] A game shown as it is still begins its frames as early as the slowest frame drawn before it, since a frame that draws nothing has no cost of its
+  own. What it finishes in that time waits a beat more.
+- [S] A program that changes its own pointer has every screen gone through anew, and breaks the pace of a game with variable refresh, though only the
+  pointer's plane changes.
+- [S] A picture with a time (`commit-timing-v1`) is shown up to half a beat too early, and with variable refresh always, though the protocol says never before
+  its time.
+- [S] A mode without a clock counts as the fastest of its size, and a screen that cannot be set up is neither tried in another mode nor listed in the
+  settings.
+- [S] The last frame callbacks of a screen that goes away carry the time 0, so an animation jumps.
+- [S] `ARCHITECTURE.md` says that a slow frame with variable refresh is shown several times by VDE. Nothing does so but the driver: `times_shown` is
+  unused.
 
 ## 2. What programs may do
 
