@@ -931,14 +931,24 @@ impl<A: App> Face<A> {
 
         *has_moved |= has_begun;
 
-        let now_at = self.page.place_in_the_order(*who, (x, y));
+        let is_away = !self.room.window.holds(x, y)
+            && self
+                .page
+                .of(*who)
+                .and_then(|target| target.among)
+                .is_some_and(|among| among.is_brought);
+        let said = if is_away {
+            Shuffle::Away
+        } else {
+            Shuffle::To(self.page.place_in_the_order(*who, (x, y)))
+        };
 
-        if *has_moved && (*place != now_at || has_begun) {
-            *place = if has_begun { usize::MAX } else { now_at };
+        if *has_moved && (*place != Some(said) || has_begun) {
+            *place = (!has_begun).then_some(said);
 
             let who = *who;
 
-            self.tell_of_the_shuffle(who, Shuffle::To(now_at), now);
+            self.tell_of_the_shuffle(who, said, now);
         }
     }
 
@@ -1146,7 +1156,9 @@ impl<A: App> Face<A> {
             None => return false,
 
             Some(Over::Leaf(_)) => {
-                let is_within = is_on_a_side || self.page.view.holds(x, y);
+                let is_within = is_on_a_side
+                    || self.page.view.holds(x, y)
+                    || self.is_live_below() && self.room.window.holds(x, y);
 
                 if !is_within {
                     self.leave_what_is_raised();
@@ -1416,6 +1428,8 @@ impl<A: App> Face<A> {
 
             (_, Deed::Edit { .. }) => self.press_an_editor(who, button, (x, y), at, now),
 
+            (PointerButton::Right, _) if target.menu.is_none() && self.is_live_below() => {}
+
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
 
@@ -1478,7 +1492,7 @@ impl<A: App> Face<A> {
             }
 
             (PointerButton::Left, _) if target.shuffled.is_some() => {
-                let place = self.page.place_in_the_order(who, (x, y));
+                let place = Some(Shuffle::To(self.page.place_in_the_order(who, (x, y))));
 
                 self.holding = Some(Holding::Shuffled {
                     who,
@@ -1888,11 +1902,14 @@ impl<A: App> Face<A> {
             }
         }
 
+        let is_arranged = self.is_live_below();
+
         self.page.at(x, y).is_some_and(|target| {
-            matches!(
-                target.deed,
-                Deed::Slide { .. } | Deed::Stroke { .. } | Deed::Widen(_)
-            )
+            is_arranged && target.shuffled.is_some()
+                || matches!(
+                    target.deed,
+                    Deed::Slide { .. } | Deed::Stroke { .. } | Deed::Widen(_)
+                )
         })
     }
 }

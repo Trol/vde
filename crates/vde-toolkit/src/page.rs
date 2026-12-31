@@ -38,9 +38,10 @@ use self::{
     framed::{ROOMY, SNUG},
 };
 use crate::{
+    dock::THE_PARTS,
     editor::{Board, Viewports},
     element::{
-        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Item, Many, Menus, Offers,
+        Brought, Button, Cell, Choice, Crumb, Drawn, Drops, Element, Item, Many, Menus, Offers,
         SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tone, Turned, Typing, Way,
         Written, Zoom,
     },
@@ -221,6 +222,7 @@ pub enum Deed<M> {
 pub struct Among {
     pub group: u64,
     pub is_upright: bool,
+    pub is_brought: bool,
 }
 
 #[derive(Clone)]
@@ -236,6 +238,7 @@ pub struct Target<M> {
     pub shuffled: Option<Turned<M, Shuffle>>,
     pub among: Option<Among>,
     pub is_a_link: bool,
+    pub is_passed_by_keys: bool,
     pub region: Option<usize>,
 }
 
@@ -292,6 +295,7 @@ struct Pen<'a, 'b, M> {
     is_in_a_table: bool,
     is_dimmed: bool,
     is_told_beside: bool,
+    is_in_a_block: bool,
     holds: Vec<u64>,
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
@@ -397,6 +401,7 @@ impl<M: Clone> Page<M> {
             is_in_a_table: false,
             is_dimmed: false,
             is_told_beside: false,
+            is_in_a_block: false,
             holds: Vec::new(),
             cards: Vec::new(),
             begins: Vec::new(),
@@ -560,6 +565,7 @@ impl<M: Clone> Page<M> {
             shuffled: None,
             among: None,
             is_a_link: false,
+            is_passed_by_keys: false,
             region: Some(self.regions.len() - 1),
         });
     }
@@ -610,6 +616,37 @@ impl<M: Clone> Page<M> {
         (seen.width > 0.0 && seen.height > 0.0).then_some(target.rect)
     }
 
+    pub fn looked_at_of(&self, who: u64) -> Option<Turned<M, bool>> {
+        self.cards
+            .iter()
+            .find(|(card, _, _)| *card == who)
+            .and_then(|(_, _, looked_at)| looked_at.clone())
+    }
+
+    pub fn lies_over(&mut self, below: Self) {
+        let place = self.regions.len();
+
+        self.regions.push(Region {
+            key: "what lies below".to_owned(),
+            view: below.view,
+            scrolled: 0.0,
+            most: 0.0,
+            bar: None,
+            is_beside_the_page: true,
+            is_sideways: false,
+            within: None,
+        });
+
+        let targets = below.targets.into_iter().map(|target| Target {
+            region: Some(place),
+            ..target
+        });
+
+        self.targets.splice(0..0, targets);
+        self.cards.splice(0..0, below.cards);
+        self.areas.splice(0..0, below.areas);
+    }
+
     pub fn visible_raising(&self, name: &'static str) -> Option<(u64, Rect)> {
         let target = self
             .targets
@@ -621,15 +658,23 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn place_in_the_order(&self, who: u64, (x, y): (f32, f32)) -> usize {
-        let among = self.of(who).and_then(|target| target.among);
-        let others: Vec<(f32, f32)> = self
+        let group = self
+            .of(who)
+            .and_then(|target| target.among)
+            .map(|among| among.group);
+        let beside: Vec<&Target<M>> = self
             .targets
             .iter()
             .filter(|target| {
                 target.who != who
-                    && target.among == among
-                    && (target.shuffled.is_some() || among.is_some())
+                    && target.among.map(|among| among.group) == group
+                    && !target.among.is_some_and(|among| among.is_brought)
+                    && (target.shuffled.is_some() || group.is_some())
             })
+            .collect();
+        let among = beside.first().and_then(|target| target.among);
+        let others: Vec<(f32, f32)> = beside
+            .into_iter()
             .map(|Target { rect, shuffled, .. }| {
                 if shuffled.is_some() {
                     (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
@@ -667,10 +712,11 @@ impl<M: Clone> Page<M> {
             .targets
             .iter()
             .filter(|target| {
-                !matches!(
-                    target.deed,
-                    Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
-                )
+                !target.is_passed_by_keys
+                    && !matches!(
+                        target.deed,
+                        Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
+                    )
             })
             .map(|target| target.who)
             .collect();
@@ -1091,8 +1137,37 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Area(area) => self.draw_an_area(area, rect),
+            Element::Brought(brought, inner) => {
+                self.draw_what_is_brought(brought, inner, rect, who);
+            }
             Element::Spread => {}
         }
+    }
+
+    fn draw_what_is_brought(
+        &mut self,
+        brought: &Brought<M>,
+        inner: &Element<M>,
+        rect: Rect,
+        who: u64,
+    ) {
+        let first = self.targets.len();
+
+        self.draw(inner, rect, who);
+
+        let Some(target) = self.targets.get_mut(first) else {
+            return;
+        };
+
+        target.told = Some(brought.told.clone());
+        target.shuffled = Some(brought.carried.clone());
+        target.among = Some(Among {
+            group: named(THE_PARTS),
+            is_upright: false,
+            is_brought: true,
+        });
+        self.cards
+            .push((target.who, target.rect, Some(brought.looked_at.clone())));
     }
 
     fn draw_what_takes(&mut self, takes: &Takes<M>, who: u64) {
@@ -1157,9 +1232,11 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn is_pointed(&self, rect: Rect) -> bool {
-        self.look
-            .pointed
-            .is_some_and(|(x, y)| self.view.holds(x, y) && rect.holds(x, y))
+        !self.is_in_a_block
+            && self
+                .look
+                .pointed
+                .is_some_and(|(x, y)| self.view.holds(x, y) && rect.holds(x, y))
     }
 
     const fn colour_of(&self, tone: Tone) -> Rgb {
@@ -1194,6 +1271,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             shuffled: None,
             among: None,
             is_a_link: false,
+            is_passed_by_keys: false,
             region: self.region,
         });
     }
@@ -1750,6 +1828,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             shuffled: None,
             among: None,
             is_a_link: false,
+            is_passed_by_keys: false,
             region: self.region,
         });
         self.ring(who, rect);
@@ -2698,6 +2777,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Quick(quick) => quick::wide_of(quick, measure),
         Element::Greeting(greeting) => greeting::wide_of(greeting, measure),
         Element::Area(area) => areas::wide_of_an_area(area, measure),
+        Element::Brought(_, inner) => wide(inner, measure),
     }
 }
 
@@ -2863,6 +2943,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Dock(dock) => docked::tall_of(dock, measure),
         Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
         Element::Area(area) => areas::tall_of_an_area(area, width, measure),
+        Element::Brought(_, inner) => tall(inner, width, measure),
     }
 }
 

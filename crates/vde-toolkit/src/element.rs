@@ -501,7 +501,15 @@ pub enum Stroke {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shuffle {
     To(usize),
+    Away,
     LetGo,
+}
+
+#[derive(Clone)]
+pub struct Brought<M> {
+    pub told: String,
+    pub carried: Turned<M, Shuffle>,
+    pub looked_at: Turned<M, bool>,
 }
 
 #[derive(Clone)]
@@ -662,6 +670,7 @@ pub enum Element<M> {
     },
     Keyed(String, Box<Self>),
     Area(Box<Area<M>>),
+    Brought(Brought<M>, Box<Self>),
     Spread,
     Parting,
     Edge,
@@ -849,6 +858,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(&area.key)
                 .field(&area.inner)
                 .finish(),
+            Self::Brought(_, inner) => formatter.debug_tuple("Brought").field(inner).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
             Self::Edge => formatter.write_str("Edge"),

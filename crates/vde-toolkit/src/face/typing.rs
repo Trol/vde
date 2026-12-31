@@ -460,6 +460,13 @@ impl<A: App> Face<A> {
         };
         self.is_led_by_keys = true;
 
+        if let Some(who) = self.focused
+            && self.is_live_below()
+            && let Some(looked_at) = self.page.looked_at_of(who)
+        {
+            self.say(looked_at(true), now);
+        }
+
         if let Some(who) = self.focused {
             let margin = self.measure_for_the_page().of(MARGIN);
             let scrolled = self.page.scrolled_to_show(who, margin);

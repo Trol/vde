@@ -9,7 +9,7 @@ use vde_toolkit::{
 };
 use vde_words::common;
 
-use crate::{Customised, Message, stacks::Stack, title_of, words};
+use crate::{Customised, Message, arranging, stacks::Stack, title_of, words};
 
 const SIZES: [u32; 4] = [36, 48, 60, 76];
 
@@ -103,7 +103,14 @@ fn shaping(taskbar: &Taskbar) -> Vec<Entry<Message>> {
     let hides = taskbar.hides != Hiding::Never;
     let hiding = if hides { Hiding::Never } else { Hiding::Always };
 
-    vec![
+    let arranges = (!taskbar.is_locked).then(|| {
+        entry(
+            Icon::Edit,
+            words::customise_the_taskbar().to_owned(),
+            Message::Parts(arranging::Asked::Begin),
+        )
+    });
+    let quick = [
         size,
         ticked(hides, words::hide_by_itself(), Customised::Hides(hiding)),
         ticked(
@@ -116,7 +123,9 @@ fn shaping(taskbar: &Taskbar) -> Vec<Entry<Message>> {
             words::lock_the_taskbar(),
             Customised::Locked(!taskbar.is_locked),
         ),
-    ]
+    ];
+
+    arranges.into_iter().chain(quick).collect()
 }
 
 fn sizes(thick: u32) -> Vec<Entry<Message>> {
@@ -409,6 +418,7 @@ mod tests {
                     (Icon::Windows, "Show all windows", "super+w".to_owned()),
                 ],
                 vec![
+                    (Icon::Edit, "Customise the taskbar", String::new()),
                     (Icon::Blank, "Size", "Medium \u{203a}".to_owned()),
                     (Icon::Blank, "Hide by itself", String::new()),
                     (Icon::Check, "Floats", String::new()),

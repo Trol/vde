@@ -3,9 +3,11 @@ use vde_widgets::{
     Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Tint, mixed, named,
 };
 
-use super::{Among, Deed, Pen, shuffled};
+use super::{Among, Deed, Pen, areas::who_of_an_area, shuffled};
 use crate::{
-    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Ordered, Small, Tile, Told},
+    dock::{
+        Block, DeskTile, Dock, Docked, Half, Knob, Music, Ordered, Small, THE_PARTS, Tile, Told,
+    },
     element::{Tone, Turned},
 };
 
@@ -32,6 +34,7 @@ const HOVER: f32 = 0.07;
 const PRESS: f32 = 0.13;
 const CHOSEN: f32 = 0.2;
 const HEEDED: f32 = 0.13;
+const AROUND_A_BLOCK: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
@@ -63,6 +66,7 @@ struct Segment {
 enum InTheHand<'a, M> {
     Program(&'a Tile<M>),
     Small(&'a Small<M>),
+    Block(usize, &'a Block<M>),
 }
 
 impl Fit {
@@ -192,11 +196,6 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         for (place, (part, segment)) in dock.parts.iter().zip(laid).enumerate() {
             match part {
-                Docked::Knob(knob) => self.draw_a_knob(knob, segment, run, &fit),
-                Docked::Desks(all) => self.draw_the_desks(all, segment, run, &fit),
-                Docked::Parting => self.draw_a_parting(segment, run, &fit),
-                Docked::Space => {}
-
                 Docked::Program(tile) => {
                     let who = who_of(tile);
                     let held = self.look.shuffled.filter(|(held, _)| *held == who);
@@ -227,8 +226,19 @@ impl<M: Clone> Pen<'_, '_, M> {
                     }
                 }
 
-                Docked::Music(music) => self.draw_the_music(music, segment, run, &fit),
-                Docked::Halves(halves) => self.draw_the_halves(halves, place, segment, run, &fit),
+                Docked::Block(block) => {
+                    let who = who_of_an_area(&block.key);
+                    let held = self.look.shuffled.filter(|(held, _)| *held == who);
+                    let is_held = held.is_some();
+
+                    self.draw_a_block(block, (place, segment), is_held, dock, run, &fit);
+
+                    if let Some((_, at)) = held {
+                        in_the_hand = Some((InTheHand::Block(place, block), at, segment));
+                    }
+                }
+
+                part => self.draw_a_part(part, place, segment, run, &fit),
             }
         }
 
@@ -247,7 +257,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 rect: mark,
                 tint: Tint::solid(accent),
                 radius: (mark.width.min(mark.height) / 2.0).max(1.0),
-                is_held: self.look.is_adrift,
+                is_held: self.is_held_in_place(),
             });
             self.on.entered();
         }
@@ -257,10 +267,173 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
+    fn draw_a_part(
+        &mut self,
+        part: &Docked<M>,
+        place: usize,
+        segment: Segment,
+        run: Run,
+        fit: &Fit,
+    ) {
+        match part {
+            Docked::Knob(knob) => self.draw_a_knob(knob, segment, run, fit),
+            Docked::Desks(all) => self.draw_the_desks(all, segment, run, fit),
+            Docked::Parting => self.draw_a_parting(segment, run, fit),
+            Docked::Small(small) => self.draw_a_small(small, segment, run, fit),
+            Docked::Music(music) => self.draw_the_music(music, segment, run, fit),
+            Docked::Halves(halves) => self.draw_the_halves(halves, place, segment, run, fit),
+            Docked::Space | Docked::Program(_) | Docked::Block(_) => {}
+        }
+    }
+
+    fn draw_a_block(
+        &mut self,
+        block: &Block<M>,
+        (place, segment): (usize, Segment),
+        is_held: bool,
+        dock: &Dock<M>,
+        run: Run,
+        fit: &Fit,
+    ) {
+        const TINTED: f32 = 0.05;
+
+        let wear = *self.on.wear;
+        let who = who_of_an_area(&block.key);
+        let (slot, radius) = (run.at(segment), self.on.of(fit.round));
+        let is_pointed = self.is_pointed(slot);
+
+        self.come_along(&block.key, slot, run);
+
+        if is_held || block.is_coming {
+            self.draw_the_slot(slot, fit);
+        } else {
+            let ground = mixed(self.behind, wear.text, TINTED);
+            let over = mixed(self.behind, wear.text, PRESS);
+            let thin = self.on.thin();
+
+            self.on.fill(slot, ground, radius);
+            self.on.glow(("block", who), slot, over, radius, is_pointed);
+            self.on.border(slot, wear.line, radius, thin);
+            self.draw_what_is_in(block, (place, segment), dock.edge, run, fit);
+        }
+
+        self.target(who, slot, Deed::Say(block.pressed.clone()), None);
+        self.told(&block.name);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.shuffled = Some(block.carried.clone());
+            target.among = Some(Among {
+                group: named(THE_PARTS),
+                is_upright: run.is_upright,
+                is_brought: false,
+            });
+        }
+
+        self.areas.push((who, block.key.clone()));
+        self.cards.push((who, slot, Some(block.looked_at.clone())));
+        self.ring_in(who, slot, radius);
+
+        if !is_held && !block.is_coming {
+            self.draw_a_cross(block, slot);
+        }
+
+        self.on.entered();
+    }
+
+    fn draw_what_is_in(
+        &mut self,
+        block: &Block<M>,
+        (place, segment): (usize, Segment),
+        edge: Edge,
+        run: Run,
+        fit: &Fit,
+    ) {
+        const PARTS_IN_A_PART: usize = 100;
+
+        let lengths = lengths(&block.inner, fit, run.is_upright, self.on.measure);
+        let gaps = gaps(&block.inner, self.on.measure);
+        let whole = lengths.iter().chain(&gaps).sum::<f32>();
+
+        if block.inner.is_empty() {
+            let slot = run.at(segment);
+            let ink = Ink::of(self.on.wear.faint, self.behind).small();
+            let fits = self.on.measure.width_in(Size::Small, &block.name) <= slot.width;
+
+            if fits && !run.is_upright {
+                self.on.middle(slot, &block.name, ink);
+            }
+
+            return;
+        }
+
+        let (targets, cards, marks) = (self.targets.len(), self.cards.len(), self.marks.len());
+        let areas = self.areas.len();
+        let outer = std::mem::replace(&mut self.is_in_a_block, true);
+        let mut start = (segment.start + (segment.length - whole) / 2.0).round();
+
+        for (at, (part, length)) in block.inner.iter().zip(lengths).enumerate() {
+            let inner = Segment { start, length };
+
+            match part {
+                Docked::Program(tile) => {
+                    self.draw_a_program(tile, inner, edge, run, fit);
+                }
+
+                part => self.draw_a_part(part, place * PARTS_IN_A_PART + at, inner, run, fit),
+            }
+
+            start += length + gaps.get(at).copied().unwrap_or(0.0);
+        }
+
+        self.is_in_a_block = outer;
+        self.targets.truncate(targets);
+        self.cards.truncate(cards);
+        self.marks.truncate(marks);
+        self.areas.truncate(areas);
+    }
+
+    fn draw_a_cross(&mut self, block: &Block<M>, slot: Rect) {
+        const SIDE: f32 = 14.0;
+        const MARK: f32 = 10.0;
+        const AWAY: f32 = 1.0;
+        const REACHES: f32 = 3.0;
+
+        let wear = *self.on.wear;
+        let who = named(("cross", &block.key));
+        let (side, away) = (self.on.of(SIDE), self.on.of(AWAY));
+        let thin = self.on.thin();
+        let circle = Rect::new(slot.right() - away - side, slot.y + away, side, side);
+        let reach = circle.inset(-self.on.of(REACHES));
+
+        let is_pointed = self.is_pointed(reach);
+        let over = mixed(wear.lifted, wear.danger, 0.5);
+        let behind = if is_pointed { over } else { wear.lifted };
+
+        self.on.fill(circle, wear.lifted, side / 2.0);
+        self.on
+            .glow(("cross", who), circle, over, side / 2.0, is_pointed);
+        self.on.border(circle, wear.line, side / 2.0, thin);
+        self.on
+            .icon_within(circle, MARK, Icon::Close, wear.text, behind);
+
+        let (taken_off, told) = &block.cross;
+
+        self.target(who, reach, Deed::Say(taken_off.clone()), None);
+        self.told(told);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.is_passed_by_keys = true;
+        }
+    }
+
     fn reach(&self, segment: Segment, run: Run) -> Rect {
         let half = self.on.of(BETWEEN) / 2.0;
 
         run.within(self.view).at(segment.wider(half))
+    }
+
+    const fn is_held_in_place(&self) -> bool {
+        self.look.is_adrift || self.is_in_a_block
     }
 
     fn come_along(&mut self, key: &str, slot: Rect, run: Run) {
@@ -274,7 +447,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let coming = Coming::from(Entrance::Of(named(("docked", key))), (0.0, from));
 
         self.on.come(Coming {
-            is_held: self.look.is_adrift,
+            is_held: self.is_held_in_place(),
             ..coming.at((slot.x, slot.y))
         });
     }
@@ -290,7 +463,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_held = is_pointed && self.look.held == Some(who);
         let chosen = mixed(wear.raised, wear.accent, CHOSEN);
 
-        self.on.fill(tile, wear.raised, radius);
+        if !self.is_in_a_block {
+            self.on.fill(tile, wear.raised, radius);
+        }
+
         self.on
             .glow(("knob", who), tile, wear.lifted, radius, is_pointed);
         self.on
@@ -333,7 +509,9 @@ impl<M: Clone> Pen<'_, '_, M> {
         let chosen = mixed(wear.raised, wear.accent, CHOSEN);
         let warned = mixed(wear.raised, wear.warning, HEEDED);
 
-        self.on.fill(pill, wear.raised, self.on.of(fit.round));
+        if !self.is_in_a_block {
+            self.on.fill(pill, wear.raised, self.on.of(fit.round));
+        }
 
         for (place, (desk, cell)) in all
             .iter()
@@ -379,7 +557,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     rect: cell,
                     tint: Tint::solid(chosen),
                     radius,
-                    is_held: self.look.is_adrift,
+                    is_held: self.is_held_in_place(),
                 });
             }
 
@@ -420,7 +598,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         run: Run,
         fit: &Fit,
     ) {
-        let half = self.on.of(BETWEEN) / 2.0;
+        let half = match part {
+            InTheHand::Block(..) => 0.0,
+            InTheHand::Program(_) | InTheHand::Small(_) => self.on.of(BETWEEN) / 2.0,
+        };
         let start = if run.is_upright { y } else { x } + half;
         let most = (run.whole().end() - segment.length).max(run.start());
 
@@ -429,7 +610,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..segment
         };
         let slot = match part {
-            InTheHand::Program(_) => run.at(held),
+            InTheHand::Program(_) | InTheHand::Block(..) => run.at(held),
             InTheHand::Small(_) => run.centered(held, self.on.of(fit.small)),
         };
         let radius = self.on.of(fit.round);
@@ -448,6 +629,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             InTheHand::Small(small) => self.draw_what_a_small_is(small, held, run, fit),
+
+            InTheHand::Block(place, block) => {
+                self.draw_what_is_in(block, (place, held), edge, run, fit);
+            }
         }
 
         self.behind = behind;
@@ -814,6 +999,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 target.among = Some(Among {
                     group: named("icons of the bar"),
                     is_upright: run.is_upright,
+                    is_brought: false,
                 });
                 target.shuffled = match order {
                     Ordered::Taken(said) => Some(said.clone()),
@@ -916,18 +1102,20 @@ impl<M: Clone> Pen<'_, '_, M> {
         fit: &Fit,
     ) {
         let wear = *self.on.wear;
-        let is_adrift = self.look.is_adrift;
+        let is_adrift = self.is_held_in_place();
         let whole = run.at(segment);
         let radius = self.on.of(fit.round);
 
-        self.on.moving(Moving::Gliding {
-            who: Glider::Of(named(("halves", place))),
-            along: Along::Both,
-            rect: whole,
-            tint: Tint::solid(wear.raised),
-            radius,
-            is_held: is_adrift,
-        });
+        if !self.is_in_a_block {
+            self.on.moving(Moving::Gliding {
+                who: Glider::Of(named(("halves", place))),
+                along: Along::Both,
+                rect: whole,
+                tint: Tint::solid(wear.raised),
+                radius,
+                is_held: is_adrift,
+            });
+        }
 
         let mut start = segment.start;
 
@@ -1001,7 +1189,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.target(who, reach, Deed::Raise(half.leaf), None);
         self.on.come(Coming {
-            is_held: self.look.is_adrift,
+            is_held: self.is_held_in_place(),
             ..Coming::from(Entrance::Of(who), (0.0, 0.0)).at((slot.x, slot.y))
         });
 
@@ -1164,20 +1352,18 @@ pub fn tall_of<M>(dock: &Dock<M>, measure: &Measure) -> f32 {
         return measure.of(fit.tile);
     }
 
-    lengths(dock, &fit, is_upright, measure).iter().sum::<f32>()
-        + gaps(dock, measure).iter().sum::<f32>()
+    lengths(&dock.parts, &fit, is_upright, measure)
+        .iter()
+        .sum::<f32>()
+        + gaps(&dock.parts, measure).iter().sum::<f32>()
 }
 
 fn laid<M>(dock: &Dock<M>, fit: &Fit, run: Run, measure: &Measure) -> Vec<Segment> {
-    let mut lengths = lengths(dock, fit, run.is_upright, measure);
-    let gaps = gaps(dock, measure);
+    let mut lengths = lengths(&dock.parts, fit, run.is_upright, measure);
+    let gaps = gaps(&dock.parts, measure);
     let room = run.length() - gaps.iter().sum::<f32>();
     let taken: f32 = lengths.iter().sum();
-    let spaces = dock
-        .parts
-        .iter()
-        .filter(|part| matches!(part, Docked::Space))
-        .count();
+    let spaces = dock.parts.iter().filter(|part| is_a_space(part)).count();
 
     if taken > room {
         let programs: Vec<usize> = (0..dock.parts.len())
@@ -1198,8 +1384,8 @@ fn laid<M>(dock: &Dock<M>, fit: &Fit, run: Run, measure: &Measure) -> Vec<Segmen
         let each = (room - taken) / spaces as f32;
 
         for (length, part) in lengths.iter_mut().zip(&dock.parts) {
-            if matches!(part, Docked::Space) {
-                *length = each;
+            if is_a_space(part) {
+                *length += each;
             }
         }
     }
@@ -1225,6 +1411,14 @@ fn laid<M>(dock: &Dock<M>, fit: &Fit, run: Run, measure: &Measure) -> Vec<Segmen
         .collect()
 }
 
+const fn is_a_space<M>(part: &Docked<M>) -> bool {
+    match part {
+        Docked::Space => true,
+        Docked::Block(block) => block.is_a_space,
+        _ => false,
+    }
+}
+
 fn longest_that_fits(mut lengths: Vec<f32>, room: f32) -> f32 {
     lengths.sort_by(f32::total_cmp);
 
@@ -1244,8 +1438,8 @@ fn longest_that_fits(mut lengths: Vec<f32>, room: f32) -> f32 {
     f32::MAX
 }
 
-fn gaps<M>(dock: &Dock<M>, measure: &Measure) -> Vec<f32> {
-    dock.parts
+fn gaps<M>(parts: &[Docked<M>], measure: &Measure) -> Vec<f32> {
+    parts
         .windows(2)
         .map(|pair| {
             measure.of(match pair {
@@ -1257,8 +1451,8 @@ fn gaps<M>(dock: &Dock<M>, measure: &Measure) -> Vec<f32> {
         .collect()
 }
 
-fn lengths<M>(dock: &Dock<M>, fit: &Fit, is_upright: bool, measure: &Measure) -> Vec<f32> {
-    dock.parts
+fn lengths<M>(parts: &[Docked<M>], fit: &Fit, is_upright: bool, measure: &Measure) -> Vec<f32> {
+    parts
         .iter()
         .map(|part| match part {
             Docked::Space => 0.0,
@@ -1271,6 +1465,17 @@ fn lengths<M>(dock: &Dock<M>, fit: &Fit, is_upright: bool, measure: &Measure) ->
             Docked::Music(music) => {
                 measure.of(AROUND_THE_MUSIC + COVER + 2.0 * BETWEEN)
                     + measure.of(BUTTON) * music.buttons.len() as f32
+            }
+
+            Docked::Block(block) => {
+                let inner: f32 = lengths(&block.inner, fit, is_upright, measure)
+                    .into_iter()
+                    .chain(gaps(&block.inner, measure))
+                    .sum();
+
+                (inner + 2.0 * measure.of(AROUND_A_BLOCK))
+                    .round()
+                    .max(measure.of(fit.tile))
             }
 
             Docked::Halves(halves) => {

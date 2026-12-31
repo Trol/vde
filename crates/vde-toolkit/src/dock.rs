@@ -6,6 +6,8 @@ use crate::{
     quick::Square,
 };
 
+pub const THE_PARTS: &str = "parts of the bar";
+
 #[derive(Clone)]
 pub struct Dock<M> {
     pub thick: f32,
@@ -23,6 +25,20 @@ pub enum Docked<M> {
     Small(Box<Small<M>>),
     Music(Box<Music<M>>),
     Halves(Vec<Half<M>>),
+    Block(Box<Block<M>>),
+}
+
+#[derive(Clone)]
+pub struct Block<M> {
+    pub key: String,
+    pub name: String,
+    pub inner: Vec<Docked<M>>,
+    pub is_a_space: bool,
+    pub is_coming: bool,
+    pub pressed: M,
+    pub looked_at: Turned<M, bool>,
+    pub cross: (M, String),
+    pub carried: Turned<M, Shuffle>,
 }
 
 #[derive(Clone, Debug)]

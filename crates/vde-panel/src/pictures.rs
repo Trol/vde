@@ -8,18 +8,18 @@ use vde_picture::write_a_png;
 use vde_status::{Battery, Device, Emblem, Image, Link, Missed, Network, Power, Radios, Sound};
 use vde_toolkit::{
     BESIDE_WHAT_IS_RAISED, Crew, Offscreen,
-    config::{Settings, Shows},
+    config::{Part, Settings, Shows},
     render::Renderer,
     theme::Appearance,
     wayland::{Pointed, PointerButton},
 };
 use vde_words::Language;
 
-use crate::{Message, Panel, missed, status::News, words};
+use crate::{Message, Panel, arranging, missed, status::News, words};
 
 const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/h/pictures");
 const LONG: u32 = 900;
-const TALL: u32 = 440;
+const TALL: u32 = 560;
 const BEHIND: [u8; 4] = [0x6a, 0x58, 0x4c, 0xff];
 const BEHIND_IN_THE_LIGHT: [u8; 4] = [0xd8, 0xc8, 0xb8, 0xff];
 
@@ -29,6 +29,7 @@ struct Look {
     appearance: Appearance,
     language: Language,
     edge: Edge,
+    thickness: u32,
 }
 
 struct Stage<'a> {
@@ -45,6 +46,7 @@ impl Stage<'_> {
         };
 
         settings.panel.edge = self.look.edge;
+        settings.panel.thickness = self.look.thickness;
         settings.panel.pinned = ["files", "editor", "terminal"].map(str::to_owned).into();
         settings
     }
@@ -55,7 +57,7 @@ impl Stage<'_> {
 
     fn screen(&self) -> (u32, u32) {
         if self.is_upright() {
-            (520, 620)
+            (520, 760)
         } else {
             (LONG, TALL)
         }
@@ -106,6 +108,8 @@ impl Stage<'_> {
 
         laid_over(&mut screen, &strip, at);
 
+        let is_a_leaf = name.starts_with("arranging");
+
         if let (Some(card), Some(raised)) =
             (bar.raised(), bar.pictured_raised(self.renderer).unwrap())
         {
@@ -120,14 +124,21 @@ impl Stage<'_> {
             } else {
                 under
             };
-            let at = (
-                held(
-                    at.0 + card.x.round() as i32 - beside,
-                    raised.size.width,
-                    width,
-                ),
-                held(top - beside, raised.size.height, height),
-            );
+            let at = if is_a_leaf {
+                self.beside_the_bar(
+                    (card.width, card.height),
+                    (strip.size.width, strip.size.height),
+                )
+            } else {
+                (
+                    held(
+                        at.0 + card.x.round() as i32 - beside,
+                        raised.size.width,
+                        width,
+                    ),
+                    held(top - beside, raised.size.height, height),
+                )
+            };
 
             laid_over(&mut screen, &raised, at);
         }
@@ -135,6 +146,72 @@ impl Stage<'_> {
         let path = Path::new(INTO).join(format!("{}-{name}.png", self.look.name));
 
         write_a_png(&screen, File::create(path).unwrap()).unwrap();
+    }
+
+    fn beside_the_bar(&self, (wide, tall): (f32, f32), (across, down): (i32, i32)) -> (i32, i32) {
+        const GAP: i32 = 8;
+
+        let (width, height) = self.screen();
+        let (width, height) = (width as i32, height as i32);
+        let (wide, tall) = (wide.ceil() as i32, tall.ceil() as i32);
+        let (x, y) = match self.look.edge {
+            Edge::Bottom => ((width - wide) / 2, height - down - GAP - tall),
+            Edge::Top => ((width - wide) / 2, down + GAP),
+            Edge::Left => (across + GAP, (height - tall) / 2),
+            Edge::Right => (width - across - GAP - wide, (height - tall) / 2),
+        };
+
+        (x - BESIDE_WHAT_IS_RAISED, y - BESIDE_WHAT_IS_RAISED)
+    }
+
+    fn takes_the_arranging(&self) {
+        let mut settings = self.settings();
+
+        settings
+            .panel
+            .parts
+            .retain(|part| *part != Part::Clipboard && *part != Part::Day);
+
+        let mut bar = self.bar(settings.clone());
+
+        bar.says(Message::Parts(arranging::Asked::Begin));
+        self.takes("arranging", &mut bar);
+
+        let middle = |at: vde_toolkit::widgets::Rect| {
+            (
+                f64::from(at.x + at.width / 2.0),
+                f64::from(at.y + at.height / 2.0),
+            )
+        };
+        let points = |bar: &mut Offscreen<Panel>, (x, y)| bar.points(Pointed::Moved { x, y });
+        let clock = bar.lies_at(arranging::name_of(Part::Time)).unwrap();
+        let (x, y) = middle(clock);
+
+        points(&mut bar, (x, y));
+        points(&mut bar, (x + 2.0, y + 2.0));
+        self.takes("arranging-pointed", &mut bar);
+
+        let start = bar.lies_at(arranging::name_of(Part::Start)).unwrap();
+
+        bar.points(Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        });
+        points(&mut bar, (x - 12.0, y - 12.0));
+        points(&mut bar, middle(start));
+        points(&mut bar, middle(start));
+        self.takes("arranging-dragging", &mut bar);
+
+        let mut bar = self.bar(Settings {
+            panel: vde_toolkit::config::Panel {
+                parts: Vec::new(),
+                ..settings.panel
+            },
+            ..settings
+        });
+
+        bar.says(Message::Parts(arranging::Asked::Begin));
+        self.takes("arranging-empty", &mut bar);
     }
 
     fn takes_the_menu(&self) {
@@ -328,10 +405,32 @@ fn the_taskbar_is_drawn_in_every_look() {
                 appearance,
                 language,
                 edge,
+                thickness: 48,
             },
         };
 
         stage.takes_the_menu();
         stage.takes_the_shelf();
+        stage.takes_the_arranging();
+    }
+
+    for (name, edge, thickness) in [
+        ("top", Edge::Top, 48),
+        ("right", Edge::Right, 48),
+        ("slim", Edge::Bottom, 36),
+        ("extra-large", Edge::Bottom, 76),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance: Appearance::Dark,
+                language: Language::English,
+                edge,
+                thickness,
+            },
+        };
+
+        stage.takes_the_arranging();
     }
 }

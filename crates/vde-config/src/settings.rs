@@ -808,7 +808,7 @@ impl Default for Panel {
 }
 
 impl Part {
-    const IN_ORDER: [Self; 8] = [
+    pub const IN_ORDER: [Self; 8] = [
         Self::Start,
         Self::Desks,
         Self::Windows,

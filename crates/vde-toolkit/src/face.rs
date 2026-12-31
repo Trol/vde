@@ -41,7 +41,7 @@ use crate::{
     app::{App, Asking, Command, Heeded, Input, Place, SettingsTab, TabAsked, TitleButton},
     desk::{Desk, Keys, Wish},
     editor::Viewports,
-    element::{Element, ShownField, Turned},
+    element::{Element, ShownField, Shuffle, Turned},
     extent::Extent,
     news::Lies,
     page::{
@@ -117,7 +117,7 @@ enum Holding {
         who: u64,
         from: (f32, f32),
         aside: (f32, f32),
-        place: usize,
+        place: Option<Shuffle>,
         has_moved: bool,
     },
     Tab {
@@ -185,6 +185,7 @@ pub struct Face<A: App> {
     dialog_card: Option<Rect>,
     scrolled_behind: f32,
     pub(crate) page: Page<A::Message>,
+    below: Option<Page<A::Message>>,
     chrome: Option<Chrome>,
     room: Room,
     panel: Option<Panel>,
@@ -315,6 +316,7 @@ impl<A: App> Face<A> {
             composing: Secret::default(),
             desk,
             page: Page::default(),
+            below: None,
             chrome: None,
             room: Room::within(None, window, window),
             panel: None,
@@ -1238,7 +1240,7 @@ impl<A: App> Face<A> {
         self.is_stale = false;
 
         let wear = self.worn(now);
-        let is_covered = self.over.is_some();
+        let is_covered = self.over.is_some() && !self.is_live_below();
         let has_a_dialog = self.dialog.is_some();
 
         let is_behind = is_covered || has_a_dialog;
@@ -1337,6 +1339,8 @@ impl<A: App> Face<A> {
             self.take_the_title_bar(shown.get_or_insert_default());
         }
 
+        self.below = None;
+
         if let Some(page) = shown {
             if self.follow_raised_owner(Some(&page)) {
                 self.sketch(now);
@@ -1357,6 +1361,8 @@ impl<A: App> Face<A> {
                     self.sketch(now);
                     return;
                 }
+            } else if self.is_live_below() {
+                self.below = Some(page);
             }
         } else {
             if self.follow_raised_owner(None) {

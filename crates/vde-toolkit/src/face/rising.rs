@@ -105,6 +105,16 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn follow_raised_owner(&mut self, page: Option<&Page<A::Message>>) -> bool {
+        if self.is_live_below() {
+            let beside = self.beside(self.room.window);
+
+            if let Some(Over::Leaf(open)) = &mut self.over {
+                open.beside = Some(beside);
+            }
+
+            return false;
+        }
+
         if let Some(Over::Leaf(open)) = &mut self.over {
             if open.beside.is_some() {
                 let (who, name) = (open.who, open.name);
@@ -269,6 +279,9 @@ impl<A: App> Face<A> {
 
         match from {
             Some((who, rect)) => self.raise_a_leaf(leaf, who, Some(self.beside(rect))),
+            None if self.app.leaves_below_live(leaf) => {
+                self.raise_a_leaf(leaf, 0, Some(self.beside(self.room.window)));
+            }
             None if self.app.place() == Place::Window => self.raise_a_leaf(leaf, 0, None),
             None => {}
         }
@@ -291,6 +304,10 @@ impl<A: App> Face<A> {
 
     pub(super) const fn has_a_leaf(&self) -> bool {
         matches!(self.over, Some(Over::Leaf(_)))
+    }
+
+    pub(super) fn is_live_below(&self) -> bool {
+        matches!(&self.over, Some(Over::Leaf(open)) if self.app.leaves_below_live(open.name))
     }
 
     pub(super) const fn is_covered(&self) -> bool {
@@ -563,6 +580,10 @@ impl<A: App> Face<A> {
                 self.scrolled = page.scrolled;
                 self.page = page;
                 self.keep_the_regions();
+
+                if let Some(below) = self.below.take() {
+                    self.page.lies_over(below);
+                }
             }
 
             None => {

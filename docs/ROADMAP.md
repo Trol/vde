@@ -193,6 +193,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The language chosen for VDE handed to the other programs of the session too.
 - [S] The first day of the week chosen apart from the region of dates, which Linux has no setting of its own for.
 - [S] A time zone chosen in the settings is shown by the panel, the lock and the other parts at once. They take up to five minutes to see it now.
+- [S] An icon of the panel carried by a finger, to put it behind the arrow, and VDE's own signs carried as programs' icons are.
+- [S] A part of the panel taken off by carrying it off the panel, while it is being arranged.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [S] Settings → People: logging in by oneself, once `vde-dm` can do it.
 - [S] One's own password changed without AccountsService, which would mean driving `passwd` by the words of whatever PAM asks.

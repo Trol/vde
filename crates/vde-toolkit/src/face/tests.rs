@@ -180,6 +180,7 @@ impl App for Sample {
             Message::Slid(level) => self.level = level,
             Message::Sure => self.is_sure = true,
             Message::Shuffled(name, Shuffle::LetGo) => self.let_go.push(name),
+            Message::Shuffled(name, Shuffle::Away) => self.order.retain(|other| *other != name),
 
             Message::Shuffled(name, Shuffle::To(place)) => {
                 self.order.retain(|other| *other != name);

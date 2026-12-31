@@ -110,7 +110,7 @@ impl Panel {
             .map_or(&self.settings.panel, |dragged| &dragged.taskbar)
     }
 
-    fn arrow(&self) -> Arrow<'_> {
+    pub fn arrow(&self) -> Arrow<'_> {
         let taskbar = self.taskbar();
 
         Arrow {
@@ -158,7 +158,7 @@ impl Panel {
         Some(Docked::Music(Box::new(music(playing, self.faces.as_ref()))))
     }
 
-    fn halves(&self, clock: Option<Told<Message>>) -> Vec<Half<Message>> {
+    pub fn halves(&self, clock: Option<Told<Message>>) -> Vec<Half<Message>> {
         let arrow = self.arrow();
         let status = Half {
             leaf: crate::quick::NAME,
@@ -183,7 +183,7 @@ impl Panel {
         [Some(status), clock].into_iter().flatten().collect()
     }
 
-    fn clock(&self, of: &[Part]) -> Option<Told<Message>> {
+    pub fn clock(&self, of: &[Part]) -> Option<Told<Message>> {
         const ROOM_FOR_TWO_LINES: u32 = 46;
 
         let is_upright = is_upright(&self.settings);
@@ -221,7 +221,7 @@ impl Panel {
         )
     }
 
-    fn pager(&self) -> Option<Docked<Message>> {
+    pub fn pager(&self) -> Option<Docked<Message>> {
         let Desks {
             count,
             shown,
@@ -239,7 +239,7 @@ impl Panel {
         (count > 1).then(|| Docked::Desks(desks.collect()))
     }
 
-    fn tiles(&self) -> Vec<Docked<Message>> {
+    pub fn tiles(&self) -> Vec<Docked<Message>> {
         let mut seen: HashMap<String, usize> = HashMap::new();
 
         self.stacks()
@@ -347,7 +347,7 @@ impl Panel {
     }
 }
 
-fn clipboard() -> Docked<Message> {
+pub fn clipboard() -> Docked<Message> {
     Docked::Small(Box::new(Small {
         key: "clipboard".to_owned(),
         sign: Sign {

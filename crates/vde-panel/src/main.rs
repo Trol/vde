@@ -1,3 +1,4 @@
+mod arranging;
 mod bar;
 mod beginning;
 mod calendar;
@@ -45,7 +46,7 @@ use vde_status::{
     Tallies, Tally, Told,
 };
 use vde_toolkit::{
-    App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle, Stretches,
+    App, Crew, Desk, Element, Heeded, Input, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
         self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
         THE_TASK_MANAGER,
@@ -54,11 +55,12 @@ use vde_toolkit::{
     wayland::{
         Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
     },
-    widgets::Entry,
+    widgets::{Entry, Measure},
 };
 use vde_work::OneSetting;
 
 use crate::{
+    arranging::Arranging,
     calendar::Calendar,
     emblems::Shelf,
     error::{Error, Result},
@@ -122,6 +124,7 @@ struct Panel {
     task_managers: Vec<Program>,
     dragged: Option<Dragged>,
     keeping: Keeping,
+    arranging: Option<Arranging>,
 }
 
 struct Dragged {
@@ -193,6 +196,7 @@ enum Message {
     ShowTheDesktop,
     ShowAllWindows,
     Customise(Customised),
+    Parts(arranging::Asked),
     ShowTheSetting(OneSetting),
     RunTyped(Typed),
     Copy(String),
@@ -385,6 +389,7 @@ impl App for Panel {
             }
 
             quick::NAME => Some(self.quick.leaf(&self.seen())),
+            arranging::NAME => self.arranging_leaf(),
             _ => None,
         }
     }
@@ -399,6 +404,23 @@ impl App for Panel {
 
     fn is_of_cards(&self, leaf: &str) -> bool {
         leaf == missed::NAME
+    }
+
+    fn leaves_below_live(&self, leaf: &str) -> bool {
+        leaf == arranging::NAME
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _whole: vde_toolkit::widgets::Rect,
+        _measure: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        match input {
+            Input::Key(event) => self.key_of_arranging(event, desk),
+            _ => Heeded::Not,
+        }
     }
 
     fn backs_out(&self, leaf: &str) -> Option<Message> {
@@ -418,6 +440,11 @@ impl App for Panel {
         }
 
         match name {
+            arranging::NAME => {
+                let is_arranged = is_open && !self.settings.panel.is_locked;
+
+                self.arranging = is_arranged.then(Arranging::default);
+            }
             quick::NAME if is_open => self.open_the_quick_settings(desk),
             quick::NAME => self.close_the_quick_settings(),
 
@@ -452,6 +479,10 @@ impl App for Panel {
     }
 
     fn view(&self) -> Element<Message> {
+        if self.arranging.is_some() {
+            return self.arranged_bar().into();
+        }
+
         self.bar().into()
     }
 
@@ -520,6 +551,7 @@ impl Panel {
             task_managers: Vec::new(),
             dragged: None,
             keeping: Keeping::default(),
+            arranging: None,
         }
     }
 
@@ -1173,6 +1205,8 @@ impl Panel {
             Message::Customise(customised) => {
                 self.change(|settings| customised.make(&mut settings.panel), desk);
             }
+            Message::Parts(asked) => self.asked_of_arranging(asked, desk),
+
             Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
             Message::ShowTheSetting(setting) => {
                 Self::open_the_settings(&setting.page, Some(&setting.id()), desk);
@@ -1294,6 +1328,7 @@ impl Panel {
             }
 
             Message::Shuffled(.., Shuffle::LetGo) => self.keep_the_order(desk),
+            Message::Shuffled(.., Shuffle::Away) | Message::DraggedAnIcon(_, Shuffle::Away) => {}
 
             Message::PinToTheMenu(program, is_pinned) => {
                 self.keep(

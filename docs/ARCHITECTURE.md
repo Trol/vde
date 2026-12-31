@@ -402,6 +402,11 @@ its own in the settings (`put-away`, `never-shown`, `icon-order`). One that is d
 it goes, and written down once it is let go. Only the panel sees which programs have an icon, so it keeps their names and pictures
 in the state folder (`taskbar-icons`), where `vde-settings` reads them while they are not running.
 
+**The panel is arranged on itself.** Its parts are drawn as blocks that are carried along it, and a leaf beside it holds those that
+are off. It is the one leaf under which the surface that raised it stays live (`App::leaves_below_live`): the targets of both are one
+page, so a part can be carried from either onto the other, and Tab goes through them all. What is carried is written down to
+`panel.parts` once it is let go.
+
 **What moves comes from where it belongs.** The panel says where the button of each window lies on it, and a window put away
 shrinks into that and comes back out of it. The place a dragged window would take grows out of the window, glides from one to the
 next and is gone while the window glides there. An overlay covers a whole screen and says where its card lies, so that only the

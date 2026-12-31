@@ -189,6 +189,10 @@ pub trait App {
     ) {
     }
 
+    fn leaves_below_live(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn asked_to_close(&mut self, desk: &mut Desk<Self::Message>) {
         desk.close();
     }
