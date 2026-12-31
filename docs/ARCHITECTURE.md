@@ -259,6 +259,12 @@ for no more pictures until it is back.
 A window that wants to the front and has no token for it, or rings the bell, is marked there until it is looked at. The panel
 also hears which program keeps the screens lit.
 
+**Small pictures of windows are drawn by the compositor, never handed over.** A surface of the shell says where on itself each window
+is to be seen (`vde_miniatures_v1`), taken up with its next commit, and the compositor draws the window there from the buffers it
+holds already: nothing is captured, copied or asked for again, and they come, glide and go with the popup they lie on. They are no
+part of the surface to the pointer or to a capture of the window, and none is drawn while the session is locked. A screen with such
+a surface is drawn anew when a window seen on it draws, and one that is out of sight otherwise is asked for a picture twice a second.
+
 **A window lies in one of four ways**: where it was put, as a `Tile` of half or a quarter of what is free, maximized, or over the
 whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
 let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
@@ -771,6 +777,10 @@ Its look is vibeterm's, and its parts can be taken one by one.
   one of a shell part still does so the compositor gives it the keys. What a window hears from another thread raises
   without a press, unless the application says it is the answer to one (`Desk::answer_a_press`), as the clash question
   and the drop menu of `vde-files` are, which wait for a disk on the way.
+- **A tile of the dock may say which leaf shows its windows** (`Tile::peek`). It is shown where the pointer rests, with no grab and no
+  keys, and glides to the next such tile. A click on a tile of several windows opens it with the keys instead. The application builds
+  it of `Previews`, which only names each window and the place for it: `face/peeking.rs` keeps the times, and the popup tells the
+  compositor where the windows are to be seen.
 - **`Element::editor` is text of many lines**, the whole of what is left of a window, or with `Element::lines` a field of a
   height. The application keeps a `Document` of `vde-document` and is told each `Action` to apply, and the element is handed
   only a snapshot. Where it is scrolled to stays with the toolkit, as that of a page does. Only the rows in sight are read
