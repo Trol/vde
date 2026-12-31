@@ -34,6 +34,7 @@ use crate::{
     pictures::{Pictures, Wanted},
     places::{Place, Places},
     plugged::{self, Plug},
+    previews::Source,
     seen::{Listing, Step},
     shares::{Field, Net, Stage, is_let_go_here},
     sizes,
@@ -1073,16 +1074,15 @@ impl Shown {
     fn picture_of(&self, entry: &Entry, side: u32) -> Option<Picture> {
         const SMALLEST: u32 = 128;
 
-        let has_a_preview = self.by.shows_previews && entry.kind.starts_with("image/");
-        let preview = has_a_preview
-            .then(|| {
-                self.pictures.of(Wanted::Preview {
-                    path: self.listing.folder.path.join(&entry.name),
-                    changed: entry.changed,
-                    side: (side * FINER).max(SMALLEST),
-                })
+        let source = Source::of(&entry.kind).filter(|_| self.by.shows_previews);
+        let preview = source.and_then(|from| {
+            self.pictures.of(Wanted::Preview {
+                path: self.listing.folder.path.join(&entry.name),
+                changed: entry.changed,
+                side: (side * FINER).max(SMALLEST),
+                from,
             })
-            .flatten();
+        });
 
         let of_its_own = entry
             .is_folder

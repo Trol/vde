@@ -19,6 +19,7 @@ mod packing;
 mod pictures;
 mod places;
 mod plugged;
+mod previews;
 mod properties;
 mod renaming;
 mod seen;

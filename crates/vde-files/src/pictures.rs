@@ -14,6 +14,7 @@ use vde_work::{Mounts, is_far_away};
 use crate::{
     apart::{Apart, Next},
     files::Kinds,
+    previews::Source,
 };
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub enum Wanted {
         path: PathBuf,
         changed: i64,
         side: u32,
+        from: Source,
     },
 }
 
@@ -57,12 +59,6 @@ pub struct Pictures {
 }
 
 impl Wanted {
-    const fn side(&self) -> u32 {
-        match self {
-            Self::Icon { side, .. } | Self::Preview { side, .. } => *side,
-        }
-    }
-
     fn subject(&self) -> Subject {
         match self {
             Self::Icon { name, .. } => Subject::Icon(name.clone()),
@@ -104,7 +100,7 @@ impl Pictures {
                 Next::Newest,
                 Mounts::looked_up,
                 move |path, wanted: Wanted| {
-                    let picture = preview_of(path, wanted.side(), is_far_away);
+                    let picture = previewed(path, &wanted);
 
                     previews(wanted, picture)
                 },
@@ -235,10 +231,18 @@ fn names_of(name: &str, mimes: &Mimes) -> Vec<String> {
     }
 }
 
-fn preview_of(path: &Path, side: u32, is_far_away: impl Fn(&Path) -> bool) -> Option<Picture> {
-    vde_picture::preview(path, side, is_far_away(path))
-        .ok()
-        .map(Into::into)
+fn previewed(path: &Path, wanted: &Wanted) -> Option<Picture> {
+    let Wanted::Preview {
+        changed,
+        side,
+        from,
+        ..
+    } = wanted
+    else {
+        return None;
+    };
+
+    from.preview_of(path, *changed, *side, is_far_away)
 }
 
 #[cfg(test)]
@@ -246,7 +250,7 @@ mod tests {
     use std::{
         env,
         fs::{self, File},
-        path::{Path, PathBuf},
+        path::PathBuf,
         process,
         sync::{Arc, mpsc::channel},
         time::Duration,
@@ -255,7 +259,8 @@ mod tests {
     use vde_core::{Pixels, Size};
     use vde_programs::Dress;
 
-    use super::{Pictures, Wanted, preview_of};
+    use super::{Pictures, Wanted};
+    use crate::previews::Source;
 
     fn noise(side: i32) -> Pixels {
         let mut state = 1_u32;
@@ -272,33 +277,12 @@ mod tests {
         pixels
     }
 
-    #[test]
-    fn a_large_picture_that_lies_far_away_is_not_read_for_a_preview() {
-        let folder = env::temp_dir().join(format!("vde-files-far-{}", process::id()));
-        let (small, large) = (folder.join("small.png"), folder.join("large.png"));
-
-        fs::create_dir_all(&folder).unwrap();
-
-        for (path, side) in [(&small, 16), (&large, 1200)] {
-            vde_picture::write_a_png(&noise(side), File::create(path).unwrap()).unwrap();
-        }
-
-        assert!(fs::metadata(&large).unwrap().len() > 4 << 20);
-
-        let (near, far) = (|_: &Path| false, |_: &Path| true);
-
-        assert!(preview_of(&large, 32, near).is_some());
-        assert!(preview_of(&large, 32, far).is_none());
-        assert!(preview_of(&small, 32, far).is_some());
-
-        fs::remove_dir_all(&folder).unwrap();
-    }
-
     fn preview(changed: i64) -> Wanted {
         Wanted::Preview {
             path: PathBuf::from("/a"),
             changed,
             side: 1,
+            from: Source::Itself,
         }
     }
 
@@ -318,6 +302,7 @@ mod tests {
             path: path.clone(),
             changed: 1,
             side: 8,
+            from: Source::Itself,
         };
 
         assert_eq!(pictures.of(wanted.clone()), None);

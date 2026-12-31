@@ -21,6 +21,7 @@ use vde_programs::Mimes;
 
 use crate::{
     copying::is_a_part,
+    documents::{Document, MOST_READ_OF_A_DOCUMENT},
     folder::{Entry, UNKNOWN},
     mounts::Mounts,
     sought::{Sought, folded},
@@ -300,6 +301,14 @@ impl Walk<'_> {
             return false;
         };
 
+        if let Some(document) = Document::called(path) {
+            return about.is_file()
+                && about.len() <= MOST_READ_OF_A_DOCUMENT
+                && document
+                    .text(file, MOST_LOOKED_INSIDE)
+                    .is_some_and(|text| has_all(text, words));
+        }
+
         if !about.is_file() || about.len() == 0 || about.len() > MOST_LOOKED_INSIDE {
             return false;
         }
@@ -328,15 +337,7 @@ impl Walk<'_> {
             }
         }
 
-        let mut text = text_of(bytes, wide.flatten());
-
-        if text.is_ascii() {
-            text.make_ascii_lowercase();
-        } else {
-            text = folded(&text);
-        }
-
-        words.iter().all(|word| text.contains(word))
+        has_all(text_of(bytes, wide.flatten()), words)
     }
 }
 
@@ -439,6 +440,16 @@ fn is_made_up(root: &Path) -> bool {
         && !root.starts_with("/dev/shm")
 }
 
+fn has_all(mut text: String, words: &[&str]) -> bool {
+    if text.is_ascii() {
+        text.make_ascii_lowercase();
+    } else {
+        text = folded(&text);
+    }
+
+    words.iter().all(|word| text.contains(word))
+}
+
 fn wide_mark_of(bytes: &[u8]) -> Option<[u8; 2]> {
     bytes
         .first_chunk::<2>()
@@ -472,6 +483,7 @@ fn text_of(bytes: Vec<u8>, wide: Option<[u8; 2]>) -> String {
 mod tests {
     use std::{
         fs::{self, File},
+        io::Write,
         os::unix::fs::symlink,
         path::Path,
         sync::mpsc::channel,
@@ -481,6 +493,7 @@ mod tests {
 
     use rustix::fs::{CWD, FileType, Mode, mknodat};
     use vde_programs::{FOLDER, Mimes};
+    use zip::{ZipWriter, write::SimpleFileOptions};
 
     use super::{Finding, Found, MOST_FOUND, MOST_LOOKED_INSIDE, Stop, find_with};
     use crate::{mounts::Mounts, scratch::Scratch, sought::Sought};
@@ -547,6 +560,32 @@ mod tests {
 
         names.sort();
         names
+    }
+
+    #[test]
+    fn what_a_document_says_is_found_and_what_only_its_wrapping_says_is_not() {
+        let scratch = Scratch::new("in-documents");
+        let mut zip = ZipWriter::new(File::create(scratch.at("Letter.docx")).unwrap());
+
+        for (name, bytes) in [
+            (
+                "word/document.xml",
+                "<w:p><w:t>Dear M</w:t><w:t>ira</w:t></w:p>",
+            ),
+            ("word/theme/theme1.xml", "<a>wrapping</a>"),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes.as_bytes()).unwrap();
+        }
+
+        zip.finish().unwrap();
+
+        let found = |typed: &str| all(&inside(&scratch.at(""), typed), "").entries.len();
+
+        assert_eq!(found("mira"), 1);
+        assert_eq!(found("dear letter"), 1);
+        assert_eq!(found("wrapping"), 0);
+        assert_eq!(found("document.xml"), 0);
     }
 
     #[test]

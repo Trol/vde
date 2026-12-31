@@ -206,7 +206,7 @@ the settings say so. For one in a sandbox it is a wall.
   cells now, leaves the room of all its parts behind an emoji of several people, and lets ✌ lie over what follows once it has a tone.
 - [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
 - [S] `vde-files`: the bins of other drives in one.
-- [S] `vde-files`: previews of films and documents, and those kept that other programs made.
+- [S] `vde-files`: previews of films and PDF documents that no other program made one of, which needs decoders of our own.
 - [M] `vde-files`: previews of the raw files of cameras, from the picture they carry.
 - [S] `vde-files`: on a drive of the machine too, the small picture a camera wrote shown first, until the whole one is drawn.
 - [S] `vde-keyring`: a saved copy brought back over a file that cannot be read, which the keeper refuses now, and such a file told of
@@ -216,7 +216,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
-- [S] `vde-files`: what is written in documents (ODT, DOCX, PDF) found by the search, which reads plain text only.
+- [S] `vde-files`: what is written in PDF documents found by the search, which reads plain text, office documents and e-books.
 - [S] `vde-work`: archives an administrator unpacks are read by a process without root, and what an administrator puts into a folder of another
   person refuses that person's links on the way there.
 - [L] `vde-archive`: a program that looks into archives by `vde-packing`, as Ark does, with files dragged out without unpacking the rest.

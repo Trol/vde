@@ -2,7 +2,7 @@ use std::{
     env,
     ffi::OsStr,
     fs::{self, File},
-    io::{self, IoSlice, IoSliceMut, Read, Write},
+    io::{self, IoSlice, IoSliceMut, Read, Seek, Write},
     mem::MaybeUninit,
     os::{
         fd::{AsFd, OwnedFd},
@@ -18,6 +18,7 @@ use std::{
 use parking_lot::Mutex;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
+    fs::{MemfdFlags, memfd_create},
     io::Errno,
     net::{
         RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
@@ -377,10 +378,35 @@ pub fn preview(path: &Path, side: u32, is_far_away: bool) -> Result<Pixels> {
     made(path, side, Shape::Whole { is_far_away })
 }
 
+pub fn preview_of(bytes: &[u8], path: &Path, side: u32) -> Result<Pixels> {
+    let not_kept = |source| Error::NoHelper { source };
+    let held =
+        memfd_create("a picture", MemfdFlags::CLOEXEC).map_err(|errno| not_kept(errno.into()))?;
+    let mut held = File::from(held);
+
+    held.write_all(bytes).map_err(not_kept)?;
+
+    made_from(path, side, Shape::Whole { is_far_away: false }, || {
+        let mut held = held.try_clone().map_err(not_kept)?;
+
+        held.rewind().map_err(not_kept)?;
+        Ok((held, bytes.len() as u64))
+    })
+}
+
 fn made(path: &Path, side: u32, shape: Shape) -> Result<Pixels> {
+    made_from(path, side, shape, || opened(path))
+}
+
+fn made_from(
+    path: &Path,
+    side: u32,
+    shape: Shape,
+    opened: impl Fn() -> Result<(File, u64)>,
+) -> Result<Pixels> {
     let side = side.clamp(1, LARGEST_SIDE);
     let given = || {
-        let (file, length) = opened(path)?;
+        let (file, length) = opened()?;
 
         Ok((
             Order {

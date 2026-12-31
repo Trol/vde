@@ -23,6 +23,7 @@ use crate::{
     files::{Files, Message},
     pictures::Wanted,
     plugged,
+    previews::Source,
     telling::dated,
     words,
 };
@@ -333,6 +334,7 @@ impl Told<'_> {
             path: one.path.clone(),
             changed: one.changed,
             side,
+            from: Source::Itself,
         })
     }
 

@@ -34,6 +34,22 @@ pub(crate) fn of_a_png(bytes: &[u8]) -> impl Iterator<Item = Part> {
     })
 }
 
+pub fn said_in_a_png(bytes: &[u8], key: &str) -> Option<String> {
+    if !bytes.starts_with(PNG_SIGNATURE) {
+        return None;
+    }
+
+    of_a_png(bytes)
+        .filter(|part| part.kind == *b"tEXt" && part.is_whole)
+        .find_map(|part| {
+            let said = bytes[part.body]
+                .strip_prefix(key.as_bytes())?
+                .strip_prefix(b"\0")?;
+
+            Some(said.iter().copied().map(char::from).collect())
+        })
+}
+
 pub(crate) fn of_a_riff(bytes: &[u8], from: usize) -> impl Iterator<Item = Part> {
     let mut at = from;
 

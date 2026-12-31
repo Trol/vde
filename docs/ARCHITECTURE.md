@@ -700,6 +700,11 @@ breaks a decoder or asks for all memory ends that process and nobody else, and t
 seconds after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
 A program has to call `makes_pictures_small` first in its `main`; one that does not decodes by itself, as tests do.
 
+**A document is an archive, and Files reads only the parts it needs.** `vde_work::Document` knows which parts of an OpenDocument, Office or EPUB
+file hold its words and which one is the picture of its first page. The search takes the words out of the XML without building a tree, joins those that were
+split by a change of letters, and stops at 8 MiB. Films and PDF documents are shown by the pictures other programs keep in `~/.cache/thumbnails`, as long
+as they say that they are of the file as it is now.
+
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
 anything it is built of has to, and `vde-dm` asks it in the same way. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
 went dark.

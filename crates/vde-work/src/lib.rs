@@ -4,6 +4,7 @@ mod bin;
 mod checksum;
 mod choosing;
 mod copying;
+mod documents;
 mod error;
 mod finding;
 mod folder;
@@ -37,6 +38,7 @@ pub use crate::{
     checksum::{Algorithm, Checksum, checksums_of},
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, checked_name, is_a_name, parted_name},
+    documents::{Document, pictures_kept_by_others},
     error::{Error, Result},
     finding::{Finding, Found, MOST_FOUND, MOST_LOOKED_INSIDE, Stop, find},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
