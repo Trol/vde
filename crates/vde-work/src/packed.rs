@@ -108,7 +108,9 @@ pub fn told(error: &vde_packing::Error) -> String {
     use vde_packing::Error as Packing;
 
     match error {
-        Packing::NotAnArchive { path } => words::no_archive(path.display()),
+        Packing::NotAnArchive { path } | Packing::HoldsFiles { path } => {
+            words::no_archive(path.display())
+        }
         Packing::Rar { path } => words::rar_not_read(path.display()),
         Packing::Damaged { path, .. }
         | Packing::DamagedZip { path, .. }

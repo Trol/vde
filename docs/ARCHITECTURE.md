@@ -946,6 +946,7 @@ vde-document          a text being edited: rope, selection, undo, search and wra
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
 vde-load              what runs and what it uses, from /proc and /sys, as programs
+vde-drives            drives and their parts through UDisks: made, resized, locked, written to and measured
 vde-status            sound and how it is played, network, Bluetooth, battery and missed notifications, as they change
 vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
@@ -1001,6 +1002,23 @@ whether there is anything to show at all, so that a name, a number or a word one
   decimals. Where the comma does, `;` or a comma before a space parts them.
 - A sum with units answers in the first one. Temperatures that are added count as degrees of the second scale, a month is
   a twelfth of a year of 365.2425 days, and a volume over a length (`l/100km`) is refused.
+
+## Drives
+
+`vde-drives` does what `vde-disks` *(open)* shows. UDisks does the work and asks for permission. Nothing in it is run as root by VDE.
+
+- **What the system runs from is never touched.** A part that holds `/`, `/home`, `/boot` and the like, or swap that is used, is refused before UDisks is asked at all.
+- **What UDisks does goes on without a window**, as it is a service. Its jobs are read along with the drives (`job.rs`), whoever began them.
+- **A part is made smaller from the inside out** and larger from the outside in: its files, the lock around them, the part. Before it is made smaller its files are put
+  in order, which their own tools ask for.
+- **Mounted at start** is a line of `/etc/fstab` with `nofail`, so that a drive that is missing holds no start up. Turned off, a line stays and is only told `noauto`,
+  so that what somebody else wrote into it is not lost.
+- **An image is written and read back** before it counts as done, packed ones (`.gz`, `.xz`, `.zst`, `.bz2`) unpacked on the way. Every 32 MiB is written out for good, so what is
+  told of it is true for slow sticks as well. An image that is saved leaves out what is empty, and says how much could not be read.
+- **A disc that starts nothing as it is**, such as that of Windows, is put onto a stick file by file (`starting.rs`): one FAT32 part, from which UEFI starts. What is larger than 4 GiB
+  is split into `install.swm`, `install2.swm` and so on (`wim.rs`), which setup reads by itself. Computers without UEFI do not start from it.
+- **It is tried on drives that are made up.** `cargo xtask drives-test` does all of this in a virtual machine. The tests are not even built without the feature
+  `throwaway-drives`, and refuse to run anywhere else, since they empty drives.
 
 ## What runs
 

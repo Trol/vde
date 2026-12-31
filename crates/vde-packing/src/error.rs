@@ -23,6 +23,8 @@ pub enum Error {
     },
     #[error("{} is no archive", path.display())]
     NotAnArchive { path: PathBuf },
+    #[error("{} holds files, not the picture of a drive", path.display())]
+    HoldsFiles { path: PathBuf },
     #[error("{} is a RAR archive, which cannot be read", path.display())]
     Rar { path: PathBuf },
     #[error("{} is damaged", path.display())]
@@ -106,6 +108,12 @@ impl Error {
         Self::Damaged {
             path: path.to_path_buf(),
             source,
+        }
+    }
+
+    pub(crate) fn holds_files(path: &Path) -> Self {
+        Self::HoldsFiles {
+            path: path.to_path_buf(),
         }
     }
 

@@ -16,6 +16,7 @@ members = [
     "crates/vde-dates",
     "crates/vde-dm",
     "crates/vde-document",
+    "crates/vde-drives",
     "crates/vde-edid",
     "crates/vde-editor",
     "crates/vde-emoji",

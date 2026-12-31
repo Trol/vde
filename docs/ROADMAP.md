@@ -244,9 +244,9 @@ the settings say so. For one in a sandbox it is a wall.
   zstd read where they are locked too, and archives made with a password.
 - [M] `vde-space`: what fills a drive or a folder, as Filelight does: rings or blocks to go down into, counted while they are seen, and what
   is found opened in `vde-files` or put in the bin.
-- [L] `vde-disks`: drives and their partitions, as GNOME Disks does: made, resized, formatted, encrypted and mounted at start through UDisks, the health
-  of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
-  What it starts goes on without its window, as UDisks does it, and is told as all other work is.
+- [L] `vde-disks`: the window for what `vde-drives` does already, in the design that was chosen: drives beside one page for each, their parts as a map, what
+  destroys data says what is lost before it is done. What it starts goes on without its window and is told as all other work is.
+- [S] `vde-drives`: how fast a drive writes, measured in a file on it. A stick for Windows whose setup is packed as one piece larger than 4 GiB (`.esd`).
 - [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
   What it shows is read by `vde-load` already; the network of each program and the window, in the design that is chosen, are left.

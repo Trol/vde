@@ -22,6 +22,6 @@ pub use crate::{
     packing::{Format, pack},
     parts::{Part, parts_of_a_zip},
     tree::{LeftOut, Limits, Top, Unpacked, Why},
-    unpacking::{Listed, Owner, Reading, Sort, list, unpack},
+    unpacking::{Listed, Owner, Reading, Sort, list, poured_from, unpack},
     watching::{Unwatched, Watching},
 };

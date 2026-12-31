@@ -185,6 +185,24 @@ fn unsqueezed<'a>(
     }
 }
 
+pub fn poured_from<'a>(path: &Path, watching: &'a dyn Watching) -> Result<Box<dyn Read + 'a>> {
+    let mut file = opened(path)?;
+
+    let kind = Kind::of_the_file(&mut file).map_err(|source| Error::read(path, source))?;
+    let followed = Followed::counting(file, watching);
+
+    let squeeze = match kind {
+        None => None,
+        Some(kind @ (Kind::Gzip | Kind::Xz | Kind::Zstd | Kind::Bzip2)) => kind.squeeze(),
+        Some(_) => return Err(Error::holds_files(path)),
+    };
+
+    match squeeze {
+        Some(squeeze) => squeezed(squeeze, followed).map_err(|source| Error::damaged(path, source)),
+        None => Ok(Box::new(followed)),
+    }
+}
+
 fn unpack_tar(
     tree: &mut Tree,
     path: &Path,

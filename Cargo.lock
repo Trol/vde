@@ -3086,6 +3086,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-drives"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "rustix",
+ "serde",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-packing",
+ "zbus",
+]
+
+[[package]]
 name = "vde-edid"
 version = "0.1.0"
 dependencies = [

@@ -406,6 +406,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-input", &["vde-core"]),
     ("vde-kin", &[]),
     ("vde-load", &[]),
+    ("vde-drives", &["vde-core", "vde-packing"]),
     ("vde-kms", &["vde-core"]),
     ("vde-nested", &["vde-core", "vde-input", "vde-kms"]),
     ("vde-vk", &["vde-core"]),

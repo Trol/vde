@@ -172,6 +172,8 @@ cargo nextest run -p vde-stream --run-ignored all
 part in turn, opens windows and kills their programs, types and clicks in one, switches the console and
 leaves by the keyboard. It is no part of the gate either.
 
+`cargo xtask drives-test` does the same for what changes drives, on drives that are made up. No drive of this machine is touched.
+
 ## Licence
 
 AGPL-3.0-or-later. The signs are those of [Phosphor](https://phosphoricons.com), under the MIT licence that lies
