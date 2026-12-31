@@ -1,4 +1,8 @@
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use vde_programs::{FOLDER, Openers};
 use vde_shares::Joined;
@@ -93,6 +97,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
             words::menu_open_in_new_tab(),
             Message::GoInATab(folder.clone()),
         ));
+        opened.push(terminal_in(folder.clone()));
     }
 
     if let Some(first) = paths.first() {
@@ -201,17 +206,23 @@ pub fn of_the_folder(files: &Around) -> Menu {
         ]
     };
 
+    let has_a_terminal =
+        !files.listing.folder.is_a_bin() && path != Path::new(plugged::THIS_COMPUTER);
+    let mut about_the_folder = vec![entry(Icon::Plus, words::menu_new_tab(), Message::NewTab)];
+
+    about_the_folder.extend(has_a_terminal.then(|| terminal_in(path.clone())));
+    about_the_folder.extend([
+        entry(
+            Icon::Copy,
+            words::menu_copy_folder_path(),
+            Message::CopyThePaths(vec![path.clone()]),
+        ),
+        favourite(files, path.clone()),
+    ]);
+
     vec![
         made,
-        vec![
-            entry(Icon::Plus, words::menu_new_tab(), Message::NewTab),
-            entry(
-                Icon::Copy,
-                words::menu_copy_folder_path(),
-                Message::CopyThePaths(vec![path.clone()]),
-            ),
-            favourite(files, path.clone()),
-        ],
+        about_the_folder,
         vec![
             entry(
                 Icon::Right,
@@ -381,6 +392,14 @@ fn properties_of(subject: Subject) -> Entry<Message> {
     )
 }
 
+fn terminal_in(folder: PathBuf) -> Entry<Message> {
+    entry(
+        Icon::Terminal,
+        words::menu_open_a_terminal(),
+        Message::OpenATerminal(folder),
+    )
+}
+
 fn favourite(files: &Around, folder: PathBuf) -> Entry<Message> {
     let is_kept = files.places.is_a_favourite(&folder);
     let (icon, text) = if is_kept {
@@ -405,12 +424,29 @@ fn entry(icon: Icon, text: &str, means: Message) -> Entry<Message> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{path::PathBuf, sync::Arc};
 
     use vde_toolkit::{config::Detail, widgets::Icon};
 
     use super::{Around, Menu, of_sorting, of_the_columns, of_the_folder, of_this_computer};
     use crate::files::Files;
+
+    #[test]
+    fn a_folder_offers_a_terminal_and_the_computer_itself_does_not() {
+        let offers_a_terminal = |path: &str| {
+            let mut around = Around::of(&Files::new(PathBuf::from(path)));
+
+            Arc::make_mut(&mut around.listing.folder).path = PathBuf::from(path);
+
+            of_the_folder(&around)
+                .iter()
+                .flatten()
+                .any(|entry| entry.icon == Icon::Terminal)
+        };
+
+        assert!(offers_a_terminal("/tmp"));
+        assert!(!offers_a_terminal(crate::plugged::THIS_COMPUTER));
+    }
 
     fn told(menu: &Menu) -> Vec<(&str, bool)> {
         menu.iter()

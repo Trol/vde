@@ -9,6 +9,7 @@ mod monitors;
 mod openers;
 pub mod own_icons;
 mod programs;
+mod terminals;
 mod used;
 mod words;
 
@@ -16,7 +17,7 @@ pub use vde_kin::{APP_IMAGE, FLATPAK, SCRIPT, is_the_portal, of_a_process};
 
 pub use crate::{
     beginning::{Beginner, Beginners, Sandboxed, is_an_app_id},
-    command::{begin, can_run, found, open, run, start, visit},
+    command::{begin, can_run, found, open, open_a_terminal, run, start, visit},
     entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
     folders::{of_data, own_folder, own_folder_said_in, own_folders},
@@ -25,5 +26,6 @@ pub use crate::{
     monitors::{task_manager, task_managers},
     openers::Openers,
     programs::{all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own},
+    terminals::{choose_the_terminal, terminals},
     used::Used,
 };

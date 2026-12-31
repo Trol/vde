@@ -324,6 +324,11 @@ are set to, follow no place that lies outside the file, and leave out what they 
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.
 
+**The chosen terminal is kept in `vde-xdg-terminals.list`**, the list `xdg-terminal-exec` reads for this desktop alone, so that the choice of another
+desktop stays as it is. `terminal` in `vde-programs` takes the first in that list that is installed, then the first in the person's `xdg-terminals.list`.
+If nobody chose, it is vibeterm, and only then `xdg-terminal-exec` and the terminals it knows. The entry of a terminal says with `X-TerminalArgExec`
+what comes before a command, and a folder is given to it as the folder it is started in.
+
 **What the machine is made of is read from `/proc`, `/sys` and `/etc` on another thread**, never by starting programs, with the
 graphics card's name taken from the Vulkan adapter `vde-render` already opened; copying those details leaves out the machine's name
 and anything private.

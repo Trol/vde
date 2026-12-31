@@ -277,8 +277,6 @@ the settings say so. For one in a sandbox it is a wall.
   does not mark the decimals.
 - [S] `vde-files`: what was undone done again.
 - [S] `vde-files`: a terminal opened in a folder.
-- [S] vibeterm is the usual terminal wherever one is asked for, by a folder, a program that runs in one, the shortcut or the start menu, if it is installed and nobody chose another.
-  Today `xdg-terminal-exec` is asked before it (`vde-programs`), so that another may open though none was chosen. VDE has no terminal of its own.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.
 - [S] `vde-files`: checksums among what is told of a file.
 - [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.

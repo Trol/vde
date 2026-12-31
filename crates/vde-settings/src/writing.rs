@@ -23,6 +23,7 @@ pub enum Write {
     Change(Change),
     ReadAgain,
     Usual(Kind, String),
+    Terminal(String),
     Beginning(Beginners, beginning::Asked),
 }
 
@@ -41,7 +42,11 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
             match write {
                 Write::Change(change) => changes.push(change),
                 Write::ReadAgain => reads_again = true,
-                Write::Usual(kind, id) => self.make_usual(kind, &id),
+                Write::Usual(kind, id) => self
+                    .tell_of_the_defaults(Openers::default().make_usual_for(kind.written(), &id)),
+                Write::Terminal(id) => {
+                    self.tell_of_the_defaults(vde_programs::choose_the_terminal(&id));
+                }
                 Write::Beginning(kept, asked) => self.begin_with(&kept, asked),
             }
         }
@@ -106,8 +111,8 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
         Ok(())
     }
 
-    fn make_usual(&self, kind: Kind, id: &str) {
-        if let Err(error) = Openers::default().make_usual_for(kind.written(), id) {
+    fn tell_of_the_defaults(&self, kept: vde_programs::Result<()>) {
+        if let Err(error) = kept {
             self.post.send(Message::Failed(words::not_saved(error)));
             self.post
                 .send(Message::Defaults(defaults::Defaults::loaded()));

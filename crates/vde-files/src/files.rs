@@ -87,6 +87,7 @@ pub enum Message {
     Open(Vec<PathBuf>),
     ChooseAProgram(Vec<PathBuf>),
     OpenWith(String, Vec<PathBuf>),
+    OpenATerminal(PathBuf),
     MakeItUsual(bool),
     Arrange(Arranging),
     TypeAPath,
@@ -1166,6 +1167,7 @@ impl App for Files {
             Message::Open(paths) => self.open_now(paths, desk),
             Message::ChooseAProgram(files) => self.choose_a_program(files, desk),
             Message::OpenWith(id, files) => self.open_with(&id, &files, desk),
+            Message::OpenATerminal(folder) => open_a_terminal(folder, desk),
             Message::MakeItUsual(is_usual) => self.opening.is_usual = is_usual,
             Message::Arrange(arranging) => self.arrange(arranging, desk),
             Message::Typed(typed) => self.typed = Some(typed),
@@ -1437,6 +1439,18 @@ fn kept_by(orders: Option<PathBuf>, desk: &Desk<Message>) -> Keeper {
     Keeper::writing(orders, move |error: Error| {
         troubled.send(Message::Say(told(&error)));
     })
+}
+
+fn open_a_terminal(folder: PathBuf, desk: &Desk<Message>) {
+    let post = desk.post();
+
+    thread::spawn(move || {
+        let environment = vde_toolkit::said_to_a_new_program();
+
+        if let Err(error) = vde_programs::open_a_terminal(Some(&folder), &environment) {
+            post.send(Message::Say(told(&error)));
+        }
+    });
 }
 
 fn tab_of(path: &Path) -> Tab {

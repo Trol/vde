@@ -155,6 +155,7 @@ defaults-music = Musik
 defaults-pdf = PDF-Dokumente
 defaults-folders = Ordner
 defaults-archives = Archive
+defaults-terminal = Terminal
 defaults-task-manager = Task-Manager
 
 keyboard-not-by-keys = Nicht über Tasten

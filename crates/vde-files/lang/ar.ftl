@@ -55,6 +55,7 @@ share-let-go = تم فصل { $name }
 share-password = كلمة المرور
 
 menu-open-in-new-tab = فتح في لسان جديد
+menu-open-a-terminal = فتح الطرفية هنا
 menu-open-with = فتح باستخدام { $program }
 menu-open-with-other = فتح باستخدام برنامج آخر…
 menu-put-back = استعادة

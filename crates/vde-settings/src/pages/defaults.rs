@@ -48,15 +48,22 @@ pub enum Kind {
 
 #[derive(Clone, Debug)]
 pub enum Asked {
-    Loaded(Arc<Openers>, Arc<Mimes>, Vec<Program>),
+    Loaded(Arc<Openers>, Arc<Mimes>, Own),
     Choose(Kind, String),
+    ChooseTheTerminal(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Own {
+    terminals: Vec<Program>,
+    task_managers: Vec<Program>,
 }
 
 #[derive(Default)]
 pub struct Defaults {
     openers: Openers,
     mimes: Arc<Mimes>,
-    task_managers: Vec<Program>,
+    own: Own,
     is_loaded: bool,
 }
 
@@ -118,17 +125,20 @@ impl Defaults {
 
     pub fn loaded() -> Asked {
         let openers = Openers::load();
-        let task_managers = vde_programs::task_managers(openers.programs());
+        let own = Own {
+            terminals: vde_programs::terminals(openers.programs()),
+            task_managers: vde_programs::task_managers(openers.programs()),
+        };
 
-        Asked::Loaded(Arc::new(openers), Arc::new(Mimes::load()), task_managers)
+        Asked::Loaded(Arc::new(openers), Arc::new(Mimes::load()), own)
     }
 
     pub fn take(&mut self, asked: Asked, keeper: Option<&Resting<Write>>) {
         match asked {
-            Asked::Loaded(openers, mimes, task_managers) => {
+            Asked::Loaded(openers, mimes, own) => {
                 self.openers = Arc::unwrap_or_clone(openers);
                 self.mimes = mimes;
-                self.task_managers = task_managers;
+                self.own = own;
                 self.is_loaded = true;
             }
 
@@ -137,6 +147,14 @@ impl Defaults {
 
                 if let Some(keeper) = keeper {
                     keeper.keep(Write::Usual(kind, id));
+                }
+            }
+
+            Asked::ChooseTheTerminal(id) => {
+                self.own.terminals.sort_by_key(|terminal| terminal.id != id);
+
+                if let Some(keeper) = keeper {
+                    keeper.keep(Write::Terminal(id));
                 }
             }
         }
@@ -153,14 +171,27 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let rows = Kind::ALL
         .into_iter()
         .map(|kind| row_of(kind, &app.defaults, &app.faces))
-        .chain([row_of_the_task_manager(chosen, &app.defaults, &app.faces)])
+        .chain([
+            row_of_the_terminal(&app.defaults, &app.faces),
+            row_of_the_task_manager(chosen, &app.defaults, &app.faces),
+        ])
         .collect();
 
     sheet.group("", rows);
 }
 
+fn row_of_the_terminal(defaults: &Defaults, faces: &Faces) -> Row {
+    row_of_the_programs(
+        words::defaults_terminal(),
+        (defaults.own.terminals.iter().collect(), 0),
+        defaults.is_loaded,
+        faces,
+        |program| Message::Defaults(Asked::ChooseTheTerminal(program.id.clone())),
+    )
+}
+
 fn row_of_the_task_manager(chosen: Option<&str>, defaults: &Defaults, faces: &Faces) -> Row {
-    let managers: Vec<&Program> = defaults.task_managers.iter().collect();
+    let managers: Vec<&Program> = defaults.own.task_managers.iter().collect();
     let at = chosen
         .and_then(|id| managers.iter().position(|manager| manager.id == id))
         .unwrap_or(0);
@@ -262,10 +293,11 @@ mod tests {
             Body::Free(_) => panic!("default programs must be searchable rows"),
         };
 
-        assert_eq!(rows.len(), Kind::ALL.len() + 1);
+        assert_eq!(rows.len(), Kind::ALL.len() + 2);
 
         for word in [
             "web", "mail", "text", "pictures", "films", "music", "pdf", "folders", "archives",
+            "terminal",
         ] {
             let sought = [word.to_owned()];
 
@@ -314,7 +346,7 @@ mod tests {
         let defaults = Defaults {
             openers,
             mimes: Arc::new(Mimes::default()),
-            task_managers: Vec::new(),
+            own: super::Own::default(),
             is_loaded: true,
         };
 

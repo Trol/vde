@@ -14,6 +14,7 @@ use crate::{
     entry::Entry,
     error::{Error, Result},
     programs,
+    terminals::terminal,
     used::Used,
 };
 
@@ -24,14 +25,26 @@ pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
 }
 
 pub fn run(command: &str, environment: &[(&str, String)]) -> Result<()> {
-    let words = if command.trim().is_empty() {
-        a_terminal().ok_or(Error::NoTerminalFound)?
-    } else {
-        command.to_owned()
-    };
-    let name = words.split(' ').next().unwrap_or(&words).to_owned();
+    if command.trim().is_empty() {
+        return open_a_terminal(None, environment);
+    }
 
-    begin(&Entry::of_a_command(name, words), environment)
+    let name = command.split(' ').next().unwrap_or(command).to_owned();
+
+    begin(&Entry::of_a_command(name, command.to_owned()), environment)
+}
+
+pub fn open_a_terminal(folder: Option<&Path>, environment: &[(&str, String)]) -> Result<()> {
+    let words = terminal().ok_or(Error::NoTerminalFound)?.alone;
+    let name = words[0].to_string_lossy().into_owned();
+    let entry = Entry {
+        folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
+        ..Entry::of_a_command(name.clone(), name)
+    };
+    let mut child = spawned(&entry, words, environment)?;
+
+    thread::spawn(move || child.wait());
+    Ok(())
 }
 
 pub fn begin(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
@@ -101,7 +114,7 @@ fn spawned(
     if entry.is_in_a_terminal {
         let terminal = terminal().ok_or_else(|| Error::NoTerminal { name: name() })?;
 
-        words.splice(0..0, terminal.into_iter().map(OsString::from));
+        words.splice(0..0, terminal.running());
     }
 
     let folder = folder_for(entry);
@@ -188,33 +201,6 @@ fn can_be_run(program: &OsStr, folder: Option<&Path>) -> io::Result<()> {
 
 pub(crate) fn has_a_terminal() -> bool {
     terminal().is_some()
-}
-
-fn a_terminal() -> Option<String> {
-    let words = terminal()?;
-    let command: Vec<&str> = words
-        .iter()
-        .map(String::as_str)
-        .filter(|word| *word != "-e")
-        .collect();
-
-    Some(command.join(" "))
-}
-
-fn terminal() -> Option<Vec<String>> {
-    const TERMINALS: [&[&str]; 6] = [
-        &["xdg-terminal-exec"],
-        &["vibeterm", "-e"],
-        &["alacritty", "-e"],
-        &["foot"],
-        &["kitty"],
-        &["konsole", "-e"],
-    ];
-
-    TERMINALS
-        .into_iter()
-        .find(|words| found(words[0]).is_some())
-        .map(|words| words.iter().copied().map(str::to_owned).collect())
 }
 
 fn folder_for(entry: &Entry) -> Option<PathBuf> {

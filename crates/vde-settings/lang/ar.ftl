@@ -159,6 +159,7 @@ defaults-music = الموسيقى
 defaults-pdf = مستندات PDF
 defaults-folders = المجلدات
 defaults-archives = الأرشيفات
+defaults-terminal = الطرفية
 defaults-task-manager = مدير المهام
 
 keyboard-not-by-keys = ليس بالمفاتيح

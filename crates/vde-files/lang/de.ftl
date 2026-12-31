@@ -55,6 +55,7 @@ share-let-go = { $name } wurde getrennt
 share-password = Passwort
 
 menu-open-in-new-tab = In neuem Tab öffnen
+menu-open-a-terminal = Terminal hier öffnen
 menu-open-with = Öffnen mit { $program }
 menu-open-with-other = Mit anderem Programm öffnen …
 menu-put-back = Zurücklegen

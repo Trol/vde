@@ -55,6 +55,7 @@ share-let-go = { $name } is let go
 share-password = Password
 
 menu-open-in-new-tab = Open in a new tab
+menu-open-a-terminal = Open a terminal here
 menu-open-with = Open with { $program }
 menu-open-with-other = Open with another program…
 menu-put-back = Put back

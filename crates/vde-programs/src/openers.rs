@@ -182,7 +182,7 @@ impl Openers {
     }
 }
 
-fn kept(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn kept(path: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -196,7 +196,7 @@ fn kept(path: &Path, text: &str) -> io::Result<()> {
         })
 }
 
-fn own_folder() -> Option<PathBuf> {
+pub(crate) fn own_folder() -> Option<PathBuf> {
     said("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(env::home_dir()?.join(".config")))
