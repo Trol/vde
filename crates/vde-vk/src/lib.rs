@@ -10,6 +10,7 @@ mod memory;
 mod pages;
 mod painter;
 mod pipelines;
+mod priority;
 mod texture;
 mod version;
 
@@ -27,6 +28,7 @@ pub use crate::{
         Alpha, Colours, Correction, Curve, Cut, ENCODING_POINTS, Glass, Paint, Parametric,
         Pipelines, Quad, Round, Signal, Stored, Yuv,
     },
+    priority::{Priority, Standing},
     texture::Texture,
     version::{BASELINE, Version},
 };

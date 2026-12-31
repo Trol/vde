@@ -1494,7 +1494,8 @@ mod tests {
 
     use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Paper, Stroke};
     use crate::{
-        Correction, Curve, Cut, Depth, Device, Error, Instance, Kind, Pipelines, Quad, Texture,
+        Correction, Curve, Cut, Depth, Device, Error, Instance, Kind, Pipelines, Priority, Quad,
+        Texture,
     };
 
     const SIZE: Size = Size {
@@ -1532,7 +1533,7 @@ mod tests {
             .min_by_key(|adapter| woken_last(adapter.kind))
             .unwrap();
 
-        instance.device(able).unwrap()
+        instance.device(able, Priority::Ordinary).unwrap()
     }
 
     fn device_to_draw() -> Device {
@@ -1709,7 +1710,7 @@ mod tests {
         };
         use crate::{
             Adapter, Content, Correction, Cut, Depth, Error, Glass, Half, Instance, Onto, Paint,
-            Painter, Paper, Pipelines, Quad, Round, Stored, Stroke, Texture, Yuv,
+            Painter, Paper, Pipelines, Priority, Quad, Round, Stored, Stroke, Texture, Yuv,
         };
 
         fn made(area: [f32; 4], corner: f32, paint: Paint) -> Stroke<'static> {
@@ -1746,7 +1747,7 @@ mod tests {
             for adapter in &adapters {
                 if !adapter.can_draw_the_desktop() && adapter.can_draw() {
                     assert!(matches!(
-                        instance.device(adapter),
+                        instance.device(adapter, Priority::Ordinary),
                         Err(Error::CannotShare { name }) if name == adapter.name
                     ));
                 }
@@ -2151,7 +2152,7 @@ mod tests {
             };
 
             assert!(matches!(
-                instance.device(&gone),
+                instance.device(&gone, Priority::Ordinary),
                 Err(Error::DeviceGone { name }) if name == gone.name
             ));
             assert!(matches!(

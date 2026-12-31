@@ -1,5 +1,5 @@
 use vde_core::{DeviceNumber, DmaBuf, Size};
-use vde_vk::{Depth, Device, Instance, Parted, Parting};
+use vde_vk::{Depth, Device, Instance, Parted, Parting, Priority};
 
 use crate::{
     error::{Error, Result},
@@ -19,7 +19,7 @@ impl Lender {
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
 
         Ok(Self {
-            device: instance.device(&adapter)?,
+            device: instance.device(&adapter, Priority::Ordinary)?,
         })
     }
 

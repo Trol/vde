@@ -3,7 +3,7 @@ use vde_input::openable;
 use vde_kms::{Card, Connector, cards};
 use vde_pace::Refresh;
 use vde_seat::Seat;
-use vde_vk::{Adapter, Instance};
+use vde_vk::{Adapter, Instance, Priority, Standing};
 
 use crate::{
     error::{Error, Result},
@@ -14,6 +14,7 @@ pub fn report() -> Result<()> {
     let checks = [seat(), adapters(), screens()];
 
     input();
+    priority();
 
     match checks.iter().filter(|passed| !**passed).count() {
         0 => Ok(()),
@@ -36,8 +37,9 @@ fn seat() -> bool {
 }
 
 fn adapters() -> bool {
-    let found = match Instance::open().and_then(|instance| instance.adapters()) {
-        Ok(found) => found,
+    let opened = Instance::open().and_then(|instance| Ok((instance.adapters()?, instance)));
+    let (found, instance) = match opened {
+        Ok(opened) => opened,
 
         Err(error) => {
             println!("adapter   {error}");
@@ -54,9 +56,37 @@ fn adapters() -> bool {
         for missing in &adapter.missing {
             println!("          lacks {missing}");
         }
+
+        if adapter.can_draw_the_desktop() {
+            queue_of(&instance, adapter);
+        }
     }
 
     found.iter().any(Adapter::can_draw_the_desktop)
+}
+
+fn queue_of(instance: &Instance, adapter: &Adapter) {
+    match instance.device(adapter, Priority::High) {
+        Ok(device) => println!("          {}", told_of(device.standing())),
+        Err(error) => println!("          {error}"),
+    }
+}
+
+const fn told_of(standing: Standing) -> &'static str {
+    match standing {
+        Standing::High => "screens are drawn before the work of other programs",
+        Standing::Ordinary => "screens are drawn in turn with other programs",
+        Standing::NotPermitted => "screens are drawn in turn: a high priority is not permitted",
+        Standing::Refused => "screens are drawn in turn: the driver refuses a high priority",
+        Standing::NotOffered => "screens are drawn in turn: the driver offers no priority",
+    }
+}
+
+fn priority() {
+    match vde_seat::nicest_offered() {
+        Ok(nicest) => println!("priority  RealtimeKit answers, down to nice {nicest}"),
+        Err(error) => println!("priority  {error}"),
+    }
 }
 
 fn screens() -> bool {

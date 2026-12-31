@@ -31,6 +31,12 @@ pub enum Error {
     },
     #[error("logind is no longer there")]
     Gone,
+    #[error("RealtimeKit failed while {step}")]
+    RealtimeKit {
+        step: Raising,
+        #[source]
+        source: Box<zbus::Error>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +67,32 @@ impl fmt::Display for Op {
             Self::GivingUpADevice => "taking a device back",
             Self::LettingADeviceGo => "letting a device go",
             Self::SwitchingTheConsole => "switching the console",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Raising {
+    Connecting,
+    AskingHowFar,
+    Asking,
+}
+
+impl Raising {
+    pub(crate) fn failed(self) -> impl FnOnce(zbus::Error) -> Error {
+        move |source| Error::RealtimeKit {
+            step: self,
+            source: Box::new(source),
+        }
+    }
+}
+
+impl fmt::Display for Raising {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Connecting => "being connected to",
+            Self::AskingHowFar => "being asked how far it goes",
+            Self::Asking => "being asked for a higher priority",
         })
     }
 }

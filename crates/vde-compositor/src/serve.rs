@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
+    thread,
     time::Duration,
 };
 
@@ -119,10 +120,35 @@ pub fn served() -> Result<()> {
         .map_err(|source| Error::Clients { source })?;
     let mut server = Server::over(Seat::current()?.controlled()?, door)?;
 
+    go_before_other_programs();
+
     while server.turn()? == Course::Stay {}
 
     server.wayland.shell.keep_the_sessions_now();
     Ok(())
+}
+
+fn go_before_other_programs() {
+    if cfg!(feature = "nested") {
+        return;
+    }
+
+    let asking = thread::Builder::new()
+        .name("priority".to_owned())
+        .spawn(|| match vde_seat::go_first() {
+            Ok(nice) => tracing::info!(nice, "the compositor goes before other programs"),
+            Err(error) => tracing::info!(
+                error = &error as &dyn std::error::Error,
+                "the compositor takes its turn with other programs"
+            ),
+        });
+
+    if let Err(error) = asking {
+        tracing::info!(
+            error = &error as &dyn std::error::Error,
+            "the compositor takes its turn with other programs"
+        );
+    }
 }
 
 impl Source {

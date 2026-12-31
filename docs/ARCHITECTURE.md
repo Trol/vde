@@ -968,7 +968,7 @@ vde-compositor        bin
   ├── vde-kms             cards, connectors, modes, and what is shown on them
   ├── vde-nested          windows of another desktop in place of screens, for trying VDE; never in a usual build
   ├── vde-input           input devices
-  ├── vde-seat            the session's right to the devices, from logind
+  ├── vde-seat            the session's right to the devices, from logind, and to go before others, from RealtimeKit
   └── vde-protocol        VDE's own Wayland protocols, both ends, and one that no library has code for yet
 vde-session           bin
   └── vde-supervisor      keeps processes running
@@ -1537,6 +1537,14 @@ keys from the keyboard.
   front of that line. The margin is 0.5 ms at first. A frame drawn in time and shown more than half a period late widens
   it by 0.5 ms, up to a quarter of the shortest period, and every ten seconds without one narrows it by 0.1 ms. A
   new mode starts over. A nested window has no blank.
+- **The compositor goes before other programs**, so that a compile or a game that fills the machine does not make the desktop miss beats.
+  Once it runs, a thread of its own asks RealtimeKit to raise the main thread's nice to -11, or as far as the service goes (`vde-seat`),
+  and the loop waits for none of it. It is a high priority and not a realtime one, under which a thread that runs for 200 ms in one
+  turn is killed. RealtimeKit marks the thread reset-on-fork first, so what it starts later has the ordinary priority. The device that
+  draws the screens asks for a queue of high global priority (`Priority::High`), never a realtime one, and is made without where that
+  is not permitted, as to a process without `CAP_SYS_NICE` by the AMD driver. Toolkit programs, films and captures made in programs
+  ask for nothing, and neither does the nested build. Without RealtimeKit or permission all goes on in turn, and `doctor` says which
+  it is.
 - **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
   is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over

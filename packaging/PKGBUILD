@@ -8,6 +8,7 @@ depends=('gcc-libs' 'glibc' 'pam' 'papirus-icon-theme' 'systemd' 'util-linux' 'v
 makedepends=('cargo' 'shader-slang')
 optdepends=(
   'pipewire: sound and the sharing of screens'
+  'rtkit: the compositor goes before other programs on a busy machine'
   'sound-theme-freedesktop: sounds of notifications'
   'networkmanager: networks'
   'bluez: Bluetooth'

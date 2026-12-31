@@ -12,6 +12,7 @@ use vde_color::{Filter, looks_otherwise};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Rgba, Scale, Seen, Size};
 use vde_edid::Edid;
 use vde_render::{Content, Framed, Image, Meter, Picture, Quad, Renderer, Scene};
+use vde_vk::Priority;
 use vde_widgets::Measure;
 
 use crate::{
@@ -38,6 +39,11 @@ use crate::{
 };
 
 const MOST_TRIES: usize = 4;
+const SCREENS_ARE_DRAWN_AT: Priority = if cfg!(feature = "nested") {
+    Priority::Ordinary
+} else {
+    Priority::High
+};
 
 struct Kept {
     number: u64,
@@ -1356,12 +1362,13 @@ impl Graphics {
     fn over(taken: Taken, path: &Path, wishes: &Wishes) -> Result<Self> {
         let card = Card::given(path, taken.fd);
         let Found { outputs, dark } = found_on(&card, wishes, &HashMap::new())?;
-        let renderer = Renderer::open(Some(card.number()?))?;
+        let renderer = Renderer::open_at(Some(card.number()?), SCREENS_ARE_DRAWN_AT)?;
         let mut monitors = Vec::new();
 
         tracing::info!(
             card = %path.display(),
             adapter = renderer.adapter().name,
+            queue = ?renderer.standing(),
             "a graphics card is taken"
         );
 
