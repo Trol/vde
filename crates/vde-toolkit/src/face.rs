@@ -2,6 +2,7 @@ mod afloat;
 mod dialog;
 mod editor;
 mod hanging;
+mod peeking;
 mod picking;
 mod pointing;
 mod rising;
@@ -33,6 +34,7 @@ use self::{
     dialog::Front,
     editor::{Clicked, Unit, is_for_an_editor},
     hanging::HeldOver,
+    peeking::Peeking,
     picking::Laid,
     rising::{Hint, Open},
     stretching::Stretching,
@@ -185,6 +187,9 @@ pub struct Face<A: App> {
     pub shapes: Vec<Shape>,
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
+    pub shows_live_windows: bool,
+    pub risen_miniatures: Vec<(String, Rect)>,
+    peeking: Peeking,
     pub typed_at: Option<Rect>,
     pub risen_typed_at: Option<Rect>,
     pub composing: Secret,
@@ -328,6 +333,9 @@ impl<A: App> Face<A> {
             shapes: Vec::new(),
             risen: Vec::new(),
             raises_menus: false,
+            shows_live_windows: false,
+            risen_miniatures: Vec::new(),
+            peeking: Peeking::default(),
             typed_at: None,
             risen_typed_at: None,
             composing: Secret::default(),
@@ -611,6 +619,7 @@ impl<A: App> Face<A> {
             self.hint_due(),
             self.rests_at,
             self.held_due(),
+            self.peeking.due(),
         ]
         .into_iter()
         .flatten()
@@ -636,6 +645,7 @@ impl<A: App> Face<A> {
 
         self.drift(now);
         self.show_the_hint(now);
+        self.peek_when_due(now);
         self.tell_of_the_rest(now);
         self.lets_go_of_what_is_rested_on(now);
         self.coast(now);
@@ -1296,7 +1306,7 @@ impl<A: App> Face<A> {
         self.is_stale = false;
 
         let wear = self.worn(now);
-        let is_covered = self.over.is_some() && !self.is_live_below();
+        let is_covered = self.over.is_some() && !self.keeps_what_is_below();
         let has_a_dialog = self.dialog.is_some();
 
         let is_behind = is_covered || has_a_dialog;
@@ -1374,6 +1384,8 @@ impl<A: App> Face<A> {
                     swiped: self.swiped(),
                     slides: self.slides(),
                     is_adrift: self.afloat.is_gliding(),
+                    shows_live_windows: false,
+                    peeked: self.peeked_tile(),
                     widened: self.widened(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
@@ -1417,7 +1429,7 @@ impl<A: App> Face<A> {
                     self.sketch(now);
                     return;
                 }
-            } else if self.is_live_below() {
+            } else if self.keeps_what_is_below() {
                 self.below = Some(page);
             }
         } else {
@@ -1502,6 +1514,7 @@ impl<A: App> Face<A> {
             self.is_risen_unseen |= on.shapes != self.risen;
             self.risen = on.shapes;
             self.composing = composing;
+            self.keep_where_windows_are_seen();
         } else {
             self.risen_typed_at = None;
         }

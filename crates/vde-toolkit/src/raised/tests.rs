@@ -1723,6 +1723,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
             face.extent.factor(),
             face.risen_factor(),
             &Mirror::default(),
+            false,
         );
     }
 
@@ -1743,6 +1744,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
             face.extent.factor(),
             face.risen_factor(),
             &Mirror::default(),
+            false,
         );
     }
 
@@ -1817,6 +1819,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
         old_face.extent.factor(),
         old_face.risen_factor(),
         &Mirror::default(),
+        false,
     );
 
     let _ = pump(&mut old_below, &mut old_raised);

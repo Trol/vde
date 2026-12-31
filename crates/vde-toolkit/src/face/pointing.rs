@@ -500,7 +500,10 @@ impl<A: App> Face<A> {
             return (x, y);
         };
 
-        if self.is_using_risen_scale()
+        let is_under_a_leaf = self.is_using_risen_scale()
+            && (!self.is_showing_windows() || self.is_on_the_leaf_of_windows((x, y)));
+
+        if is_under_a_leaf
             || self.holding.is_some()
             || self.page.at(x, y).is_some()
             || self.page.targets.is_empty()
@@ -546,6 +549,8 @@ impl<A: App> Face<A> {
         }
 
         self.rests_on_what_is_pointed(now);
+        self.settle(now);
+        self.follow_the_peek(now);
         self.settle(now);
 
         self.is_stale |= self.bar_below() != bar_before;
@@ -1115,6 +1120,8 @@ impl<A: App> Face<A> {
             return;
         }
 
+        self.is_pressed_with_the_windows_shown((x, y));
+
         if self.press_what_is_over((x, y), button, now) {
             return;
         }
@@ -1155,6 +1162,10 @@ impl<A: App> Face<A> {
         {
             self.say(means, now);
             return true;
+        }
+
+        if self.is_showing_windows() {
+            return self.press_beside_the_windows((x, y), button, now);
         }
 
         let picked = match &mut self.over {
@@ -1434,7 +1445,7 @@ impl<A: App> Face<A> {
         let who = target.who;
         let opens = matches!(
             target.deed,
-            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_)
+            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_) | Deed::Peek
         );
 
         if button == PointerButton::Left && opens && self.has_just_closed(who, now) {
@@ -1458,6 +1469,12 @@ impl<A: App> Face<A> {
             (_, Deed::Edit { .. }) => self.press_an_editor(who, button, (x, y), at, now),
 
             (PointerButton::Right, _) if target.menu.is_none() && self.is_live_below() => {}
+
+            (PointerButton::Middle, Deed::Preview { closed, .. }) => {
+                let closed = closed.clone();
+
+                self.say(closed, now);
+            }
 
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
@@ -1757,11 +1774,14 @@ impl<A: App> Face<A> {
         match self.deed(who) {
             Some(
                 Deed::Say(means)
+                | Deed::Preview { brought: means, .. }
                 | Deed::Card {
                     pressed: Some(means),
                     ..
                 },
             ) => self.say(means, now),
+
+            Some(Deed::Peek) => self.show_the_windows_of(who, true, now),
 
             Some(Deed::OpenTheMenu) => self.open_the_menu_beside(who, self.is_led_by_keys),
             Some(Deed::Zoom { key, notches }) => self.zoom_a_canvas(&key, notches),

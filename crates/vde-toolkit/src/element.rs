@@ -10,6 +10,7 @@ use crate::{
     greeting::Greeting,
     news::{Caption, Level, Lies, News},
     picking::Picks,
+    previews::Previews,
     quick::Quick,
 };
 
@@ -656,6 +657,7 @@ pub enum Element<M> {
     Editor(Editor<M>),
     Quick(Box<Quick<M>>),
     Dock(Box<Dock<M>>),
+    Previews(Box<Previews<M>>),
     Greeting(Box<Greeting<M>>),
     Progress(f32),
     Facts(Vec<(String, String)>),
@@ -835,6 +837,10 @@ impl<M> fmt::Debug for Element<M> {
             Self::Dock(dock) => formatter
                 .debug_tuple("Dock")
                 .field(&dock.parts.len())
+                .finish(),
+            Self::Previews(previews) => formatter
+                .debug_tuple("Previews")
+                .field(&previews.windows.len())
                 .finish(),
             Self::Greeting(greeting) => named("Greeting", greeting.name()),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),

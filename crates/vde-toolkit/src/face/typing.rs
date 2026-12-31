@@ -108,6 +108,11 @@ impl<A: App> Face<A> {
 
         let asked_before = self.what_is_asked_for().map(str::to_owned);
 
+        if self.is_showing_windows() {
+            self.walk_the_windows(event, now);
+            return true;
+        }
+
         let picked = match &mut self.over {
             None => return false,
 

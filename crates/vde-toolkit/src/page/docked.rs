@@ -669,9 +669,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         let who = who_of(tile);
         let (slot, radius) = (run.at(segment), self.on.of(fit.round));
         let reach = self.reach(segment, run);
-        let deed = self.deed_of(tile.means.as_ref(), tile.menu.as_ref());
+        let deed = match (&tile.peek, &tile.means) {
+            (Some(_), None) => Deed::Peek,
+            _ => self.deed_of(tile.means.as_ref(), tile.menu.as_ref()),
+        };
 
-        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(reach);
+        let is_pointed = !matches!(deed, Deed::Nothing)
+            && (self.is_pointed(reach) || self.look.peeked == Some(who));
         let is_held = is_pointed && self.look.held == Some(who);
         let is_lit = tile.is_chosen && !tile.asks_to_be_seen;
 
@@ -722,6 +726,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         if let Some(target) = self.targets.last_mut() {
             target.shuffled.clone_from(&tile.shuffled);
+            target.peek.clone_from(&tile.peek);
         }
 
         self.ring_in(who, slot, radius);
@@ -1322,13 +1327,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn told(&mut self, text: &str) {
+    pub(super) fn told(&mut self, text: &str) {
         if let Some(target) = self.targets.last_mut() {
             target.told = Some(text.to_owned());
         }
     }
 
-    fn ring_in(&mut self, who: u64, rect: Rect, radius: f32) {
+    pub(super) fn ring_in(&mut self, who: u64, rect: Rect, radius: f32) {
         if self.look.is_led_by_keys && self.look.focused == Some(who) {
             self.on
                 .ring(Glider::Ring, rect.inset(self.on.of(3.0)), radius);
@@ -1711,6 +1716,7 @@ mod tests {
             means: None,
             menu: None,
             shuffled: None,
+            peek: None,
         }))
     }
 

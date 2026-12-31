@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vde_color::Display;
 use vde_config::Settings;
@@ -64,6 +64,11 @@ impl<A: App> Offscreen<A> {
             .iter()
             .find(|target| target.told.as_deref() == Some(told))
             .map(|target| target.rect)
+    }
+
+    pub fn waits(&mut self, time: Duration) {
+        self.face.go_on(Instant::now() + time);
+        self.face.settle(Instant::now());
     }
 
     pub const fn raises_what_opens(&mut self) {

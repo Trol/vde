@@ -3,6 +3,7 @@ use vde_widgets::Icon;
 
 use crate::{
     element::{Element, Menus, Shuffle, Sign, Tone, Turned},
+    previews::Peek,
     quick::Square,
 };
 
@@ -73,6 +74,7 @@ pub struct Tile<M> {
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
     pub shuffled: Option<Turned<M, Shuffle>>,
+    pub peek: Option<Peek<M>>,
 }
 
 #[derive(Clone)]

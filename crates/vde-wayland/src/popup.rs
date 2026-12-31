@@ -76,13 +76,17 @@ impl Spot {
         }
     }
 
-    pub(crate) fn taken_anew(self, raised: &Raised, queue: &QueueHandle<State>) {
-        if raised.popup.version() >= xdg_popup::REQ_REPOSITION_SINCE {
+    pub(crate) fn taken_anew(self, raised: &Raised, queue: &QueueHandle<State>) -> bool {
+        let can_be_moved = raised.popup.version() >= xdg_popup::REQ_REPOSITION_SINCE;
+
+        if can_be_moved {
             let positioner = self.positioner(&raised.base, queue);
 
             raised.popup.reposition(&positioner, 0);
             positioner.destroy();
         }
+
+        can_be_moved
     }
 
     fn positioner(self, base: &XdgWmBase, queue: &QueueHandle<State>) -> XdgPositioner {

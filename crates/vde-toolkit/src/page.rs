@@ -10,6 +10,7 @@ mod greeting;
 mod news;
 mod offers;
 mod plates;
+mod previews;
 mod quick;
 mod railed;
 mod sights;
@@ -32,6 +33,7 @@ pub use self::{
     docked::{AROUND as AROUND_A_DOCK, round_of_a_bar},
     news::ground_of_cards,
     offers::TALL_DROP_DOWN,
+    previews::who_of_a_preview,
 };
 use self::{
     bars::{LANE, leaves_room_for_a_bar},
@@ -47,6 +49,7 @@ use crate::{
     },
     face::Band,
     picking::Listed,
+    previews::Peek,
 };
 
 pub const AROUND: f32 = 16.0;
@@ -133,6 +136,8 @@ pub struct Look<'a> {
     pub swiped: Option<(u64, f32)>,
     pub slides: f32,
     pub is_adrift: bool,
+    pub shows_live_windows: bool,
+    pub peeked: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +169,11 @@ pub enum Typed<M> {
 #[derive(Clone)]
 pub enum Deed<M> {
     Say(M),
+    Peek,
+    Preview {
+        brought: M,
+        closed: M,
+    },
     Choose {
         means: Vec<M>,
         chosen: Option<usize>,
@@ -239,6 +249,7 @@ pub struct Target<M> {
     pub among: Option<Among>,
     pub is_a_link: bool,
     pub is_passed_by_keys: bool,
+    pub peek: Option<Peek<M>>,
     pub region: Option<usize>,
 }
 
@@ -264,6 +275,7 @@ pub struct Page<M> {
     pub regions: Vec<Region>,
     pub easels: Vec<(u64, Easel)>,
     pub marks: Vec<(String, Rect)>,
+    pub miniatures: Vec<(String, Rect)>,
     pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
     pub holds: Vec<u64>,
     pub areas: Vec<(u64, String)>,
@@ -290,6 +302,7 @@ struct Pen<'a, 'b, M> {
     regions: Vec<Region>,
     easels: Vec<(u64, Easel)>,
     marks: Vec<(String, Rect)>,
+    miniatures: Vec<(String, Rect)>,
     zooms: Vec<(Rect, Turned<M, Zoom>)>,
     areas: Vec<(u64, String)>,
     is_in_a_table: bool,
@@ -312,6 +325,7 @@ impl<M> Default for Page<M> {
             regions: Vec::new(),
             easels: Vec::new(),
             marks: Vec::new(),
+            miniatures: Vec::new(),
             zooms: Vec::new(),
             holds: Vec::new(),
             areas: Vec::new(),
@@ -396,6 +410,7 @@ impl<M: Clone> Page<M> {
             regions: Vec::new(),
             easels: Vec::new(),
             marks: Vec::new(),
+            miniatures: Vec::new(),
             zooms: Vec::new(),
             areas: Vec::new(),
             is_in_a_table: false,
@@ -413,7 +428,7 @@ impl<M: Clone> Page<M> {
         let (targets, regions) = (pen.targets, pen.regions);
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
         let (cards, begins) = (pen.cards, pen.begins);
-        let areas = pen.areas;
+        let (areas, miniatures) = (pen.areas, pen.miniatures);
 
         on.clip_to(outer);
 
@@ -433,6 +448,7 @@ impl<M: Clone> Page<M> {
             regions,
             easels,
             marks,
+            miniatures,
             zooms,
             holds,
             areas,
@@ -566,6 +582,7 @@ impl<M: Clone> Page<M> {
             among: None,
             is_a_link: false,
             is_passed_by_keys: false,
+            peek: None,
             region: Some(self.regions.len() - 1),
         });
     }
@@ -1026,6 +1043,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Editor(editor) => self.draw_editor(editor, rect),
             Element::Quick(quick) => self.draw_quick(quick, rect, who),
             Element::Dock(dock) => self.draw_a_dock(dock, rect),
+            Element::Previews(previews) => self.draw_the_previews(previews, rect),
             Element::Greeting(greeting) => self.draw_a_greeting(greeting, rect, who),
 
             Element::Lettered(lettered, inner) => {
@@ -1272,6 +1290,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             among: None,
             is_a_link: false,
             is_passed_by_keys: false,
+            peek: None,
             region: self.region,
         });
     }
@@ -1829,6 +1848,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             among: None,
             is_a_link: false,
             is_passed_by_keys: false,
+            peek: None,
             region: self.region,
         });
         self.ring(who, rect);
@@ -2517,6 +2537,7 @@ pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
     if matches!(
         root,
         Element::Framed(_)
+            | Element::Previews(_)
             | Element::Railed(_)
             | Element::Greeting(_)
             | Element::Several(Way::Flush | Way::Joined, _)
@@ -2775,6 +2796,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Parting => f32::MAX,
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
+        Element::Previews(previews) => previews::wide_of(previews, measure),
         Element::Greeting(greeting) => greeting::wide_of(greeting, measure),
         Element::Area(area) => areas::wide_of_an_area(area, measure),
         Element::Brought(_, inner) => wide(inner, measure),
@@ -2941,6 +2963,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
         Element::Quick(quick) => quick::tall_of(quick, width, measure),
         Element::Dock(dock) => docked::tall_of(dock, measure),
+        Element::Previews(previews) => previews::tall_of(previews, measure),
         Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
         Element::Area(area) => areas::tall_of_an_area(area, width, measure),
         Element::Brought(_, inner) => tall(inner, width, measure),
@@ -3266,6 +3289,8 @@ mod tests {
                 swiped: None,
                 slides: 0.0,
                 is_adrift: false,
+                shows_live_windows: false,
+                peeked: None,
             },
             &mut sketch,
         )

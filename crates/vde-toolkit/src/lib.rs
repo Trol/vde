@@ -21,6 +21,7 @@ mod own;
 mod page;
 mod picking;
 mod plea;
+mod previews;
 mod quick;
 mod raised;
 mod resting;
@@ -67,6 +68,7 @@ pub use crate::{
     own::{Neighbour, OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},
+    previews::{Peek, Preview, Previews, Spread},
     quick::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
         Switch, Title, Unlock,

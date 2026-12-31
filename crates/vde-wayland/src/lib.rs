@@ -20,6 +20,7 @@ mod keeping;
 mod keyboard;
 mod knobs;
 mod main_device;
+mod miniatures;
 mod open_windows;
 mod pointer;
 mod popup;

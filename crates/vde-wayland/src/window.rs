@@ -11,6 +11,7 @@ use rustix::{
     io::Errno,
 };
 use vde_core::{DmaBuf, Pixels, Rect, Secret};
+use vde_protocol::client::vde_shell_v1::VdeShellV1;
 use wayland_client::{
     Connection,
     backend::WaylandError,
@@ -60,6 +61,7 @@ use crate::{
     given::Given,
     hearing::{Globals, Queue},
     keyboard::SetTo,
+    miniatures::Miniatures,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
     state::{Pressed, State},
@@ -216,6 +218,7 @@ pub struct Window {
     chief: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     takes_all: Option<ZwpKeyboardShortcutsInhibitorV1>,
     farewell: Vec<Box<dyn FnOnce()>>,
+    miniatures: Miniatures,
 }
 
 impl Window {
@@ -261,10 +264,20 @@ impl Window {
         self.canvas.frame.stays(wanted);
     }
 
-    pub fn put_anew(&self, spot: Spot) {
-        if let Frame::Popup(raised) = &self.canvas.frame {
-            spot.taken_anew(raised, &self.queue.handle());
+    pub fn put_anew(&self, spot: Spot) -> bool {
+        match &self.canvas.frame {
+            Frame::Popup(raised) => spot.taken_anew(raised, &self.queue.handle()),
+            _ => false,
         }
+    }
+
+    pub const fn can_show_windows(&self) -> bool {
+        self.miniatures.are_offered()
+    }
+
+    pub fn shows_windows(&mut self, windows: &[(String, Rect)]) {
+        self.miniatures
+            .show(windows, &self.canvas.surface, &self.queue.handle());
     }
 
     pub fn takes_all_keys(&mut self, does: bool) {
@@ -452,6 +465,7 @@ impl Window {
             .ok();
 
         let shm = globals.bind::<WlShm, _, _>(&handle, 1..=1, ()).ok();
+        let miniatures = Miniatures::of(globals.bind::<VdeShellV1, _, _>(&handle, 1..=1, ()).ok());
         let chief = globals
             .bind::<ZwpKeyboardShortcutsInhibitManagerV1, _, _>(&handle, 1..=1, ())
             .ok();
@@ -530,6 +544,7 @@ impl Window {
             chief,
             takes_all: None,
             farewell,
+            miniatures,
         })
     }
 

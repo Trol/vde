@@ -101,6 +101,7 @@ impl<A: App> Window<A> {
 
         face.fits(extent, None);
         face.raises_menus = true;
+        face.shows_live_windows = wire.can_show_windows();
 
         let is_leftward = mirror::is_leftward_now();
         let mut window = Self {
@@ -464,6 +465,7 @@ impl<A: App> Window<A> {
                     self.face.extent.factor(),
                     self.face.risen_factor(),
                     &self.mirror,
+                    self.face.shows_windows_on_what_is_raised(),
                 );
             }
 

@@ -51,6 +51,23 @@ impl<M> Open<M> {
     pub const fn scrolled_below(&self) -> f32 {
         self.scrolled
     }
+
+    pub(super) const fn is_of_windows(&self) -> bool {
+        matches!(self.leaf.view, Element::Previews(_))
+    }
+
+    pub(super) const fn who(&self) -> u64 {
+        self.who
+    }
+
+    pub(super) const fn takes_the_keys(&self) -> bool {
+        self.takes_the_keys
+    }
+
+    pub(super) const fn turns_to(&mut self, who: u64, beside: Rect) {
+        self.who = who;
+        self.beside = Some(beside);
+    }
 }
 
 impl<A: App> Face<A> {
@@ -193,6 +210,11 @@ impl<A: App> Face<A> {
 
         self.has_closed = was_of.map(|who| (who, now));
         self.hint = None;
+
+        if self.is_showing_windows() {
+            self.peeking.has_closed(now);
+        }
+
         self.leave_what_is_raised();
     }
 
@@ -236,6 +258,16 @@ impl<A: App> Face<A> {
     pub(super) fn raise_a_leaf(&mut self, name: &'static str, who: u64, beside: Option<Rect>) {
         let takes_the_keys = self.takes_the_keys_now();
 
+        self.raise_a_leaf_with(name, who, beside, takes_the_keys);
+    }
+
+    pub(super) fn raise_a_leaf_with(
+        &mut self,
+        name: &'static str,
+        who: u64,
+        beside: Option<Rect>,
+        takes_the_keys: bool,
+    ) {
         self.leave_what_is_raised();
 
         self.app.leaf_turned(name, true, &mut self.desk);
@@ -340,7 +372,7 @@ impl<A: App> Face<A> {
             .pointed
             .filter(|_| self.over.is_none() && self.holding.is_none())
             .and_then(|(x, y)| {
-                let target = self.page.at(x, y)?;
+                let target = self.page.at(x, y).filter(|target| target.peek.is_none())?;
 
                 Some((target.who, target.told.clone()?, target.rect))
             });
@@ -572,6 +604,8 @@ impl<A: App> Face<A> {
                         swiped: self.swiped(),
                         slides: 0.0,
                         is_adrift: false,
+                        shows_live_windows: self.shows_live_windows,
+                        peeked: None,
                     },
                     on,
                 );

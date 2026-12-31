@@ -1740,6 +1740,7 @@ impl App for Shelf {
             means: None,
             menu: Some(Rc::new(menu)),
             shuffled: None,
+            peek: None,
         };
         let knob = Knob {
             icon: Icon::Start,

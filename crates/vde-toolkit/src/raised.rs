@@ -27,6 +27,7 @@ pub struct Raised {
     mirror: Mirror,
     last_at: Option<(f64, f64)>,
     drawn_at: Option<vde_core::Rect>,
+    awaits_its_place: bool,
 }
 
 impl Raised {
@@ -56,6 +57,7 @@ impl Raised {
             mirror: Mirror::for_window(is_leftward, 0.0),
             last_at: None,
             drawn_at: None,
+            awaits_its_place: false,
         })
     }
 
@@ -75,13 +77,22 @@ impl Raised {
         mirror_put_at(self.at, extent.width, self.mirror.is_leftward)
     }
 
-    pub fn follow(&mut self, rise: Rise, window_factor: f32, risen_factor: f32, beneath: &Mirror) {
+    pub fn follow(
+        &mut self,
+        rise: Rise,
+        window_factor: f32,
+        risen_factor: f32,
+        beneath: &Mirror,
+        shows_windows: bool,
+    ) {
         self.mirror.is_leftward = beneath.is_leftward;
 
         let spot = spot_of(&rise, window_factor, risen_factor, beneath);
 
         if spot != self.spot {
-            self.wire.put_anew(spot);
+            let is_moved = self.wire.put_anew(spot);
+
+            self.awaits_its_place |= is_moved && shows_windows;
             self.spot = spot;
         }
 
@@ -109,6 +120,10 @@ impl Raised {
         now: Instant,
         is_leftward: bool,
     ) -> Result<bool> {
+        if self.awaits_its_place {
+            return Ok(false);
+        }
+
         let (width, height) = (
             self.at.size.width.unsigned_abs(),
             self.at.size.height.unsigned_abs(),
@@ -159,6 +174,20 @@ impl Raised {
 
         if is_drawn {
             self.drawn_at = Some(self.at);
+
+            if face.shows_windows_on_what_is_raised() {
+                let seen: Vec<(String, vde_core::Rect)> = face
+                    .risen_miniatures
+                    .iter()
+                    .map(|(window, at)| {
+                        let (x, y, width, height) = self.composing_rect(*at, face.extent);
+
+                        (window.clone(), vde_core::Rect::new(x, y, width, height))
+                    })
+                    .collect();
+
+                self.wire.shows_windows(&seen);
+            }
         }
 
         Ok(is_drawn)
@@ -186,6 +215,7 @@ impl Raised {
 
             Event::Configured(configured) => {
                 self.at = self.wire.put_at();
+                self.awaits_its_place = false;
                 self.stage.serial = Some(configured.serial);
                 face.is_put(within(self.face_at(face.extent), self.factor(face.extent)));
                 face.what_is_raised_needs_a_frame();
