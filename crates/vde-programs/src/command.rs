@@ -11,6 +11,7 @@ use std::{
 use vde_core::address_of;
 
 use crate::{
+    chromium::is_told_of_the_keyring,
     entry::Entry,
     error::{Error, Result},
     programs,
@@ -110,6 +111,8 @@ fn spawned(
     if words.is_empty() {
         return Err(Error::NothingToStart { name: name() });
     }
+
+    is_told_of_the_keyring(&mut words);
 
     if entry.is_in_a_terminal {
         let terminal = terminal().ok_or_else(|| Error::NoTerminal { name: name() })?;

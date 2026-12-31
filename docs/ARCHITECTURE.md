@@ -1044,6 +1044,8 @@ those in a sandbox. No keyring of another desktop is started or asked.
   former one is asked for a single time.
 - **A program reads what it kept itself.** Another one is locked out of it, as the interface has it, until the person was asked: once, always or
   not. A program can be allowed all or nothing for good, and who read what is kept.
+- **Programs built on Chromium are told of the keyring** when VDE begins them, as they take one only on desktops they know by name and otherwise keep
+  passwords under a key everybody has. They are known by the files that lie beside them (`chromium.rs` in `vde-programs`), and what the person set instead stays.
 - **This holds back the curious and not the wicked.** A program is known by the file the kernel says it runs from, or by its sandbox. Outside a sandbox,
   one that runs as the person can start another's program and borrow its name. Only a sandbox is a wall.
 - **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring,

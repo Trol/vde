@@ -8,42 +8,10 @@ use crate::attributes::{Known, Told};
 const SCHEMA: &str = "xdg:schema";
 const FOR_ALL_PROGRAMS: &str = "Secret Service";
 
-struct Browser {
-    folder: &'static str,
-    key: &'static str,
-    calls_itself: &'static str,
-}
-
 struct Plain {
     value: Bytes,
     kind: &'static str,
     content: &'static str,
-}
-
-const BROWSERS: [Browser; 2] = [
-    Browser {
-        folder: "Chrome Keys",
-        key: "Chrome Safe Storage",
-        calls_itself: "chrome",
-    },
-    Browser {
-        folder: "Chromium Keys",
-        key: "Chromium Safe Storage",
-        calls_itself: "chromium",
-    },
-];
-
-impl Browser {
-    fn finds_it_by(&self) -> Attributes {
-        const SCHEMA_OF_BROWSERS: &str = "chrome_libsecret_os_crypt_password_v2";
-
-        [
-            (SCHEMA, SCHEMA_OF_BROWSERS),
-            ("application", self.calls_itself),
-        ]
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .into()
-    }
 }
 
 pub fn item_of(folder: &str, key: &str, entry: &Entry, told: &Told) -> Option<Item> {
@@ -57,11 +25,8 @@ pub fn item_of(folder: &str, key: &str, entry: &Entry, told: &Told) -> Option<It
         content: said,
     } = told.of(folder, key);
 
-    let of_a_browser = BROWSERS
-        .iter()
-        .find(|browser| (browser.folder, browser.key) == (folder, key));
-    let attributes = match of_a_browser {
-        Some(browser) => browser.finds_it_by(),
+    let attributes = match built_on_chromium(folder, key) {
+        Some(program) => found_by_chromium(&program),
 
         None if attributes.is_empty() => [("server", folder), ("user", key), ("type", kind)]
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
@@ -108,6 +73,29 @@ fn plain(entry: &Entry) -> Option<Plain> {
     }
 }
 
+fn built_on_chromium(folder: &str, key: &str) -> Option<String> {
+    const BROWSERS: [&str; 3] = ["Brave", "Chrome", "Chromium"];
+
+    let name = folder.strip_suffix(" Keys")?;
+    let is_its_key = key.strip_suffix(" Safe Storage") == Some(name);
+
+    is_its_key.then(|| {
+        if BROWSERS.contains(&name) {
+            name.to_lowercase()
+        } else {
+            name.to_owned()
+        }
+    })
+}
+
+fn found_by_chromium(program: &str) -> Attributes {
+    const SCHEMA_OF_CHROMIUM: &str = "chrome_libsecret_os_crypt_password_v2";
+
+    [(SCHEMA, SCHEMA_OF_CHROMIUM), ("application", program)]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into()
+}
+
 fn label_of(folder: &str, key: &str) -> String {
     let key = without_its_number(key);
 
@@ -129,7 +117,7 @@ fn without_its_number(key: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{BROWSERS, label_of};
+    use super::{built_on_chromium, found_by_chromium, label_of};
 
     #[test]
     fn a_label_is_freed_of_the_number_that_told_it_from_its_like() {
@@ -146,8 +134,18 @@ mod tests {
     }
 
     #[test]
-    fn a_browser_finds_its_key_by_what_it_asks_a_secret_service_for() {
-        let found = BROWSERS[0].finds_it_by();
+    fn what_is_built_on_chromium_finds_its_key_by_the_name_it_asks_with() {
+        for (folder, key, program) in [
+            ("Chrome Keys", "Chrome Safe Storage", Some("chrome")),
+            ("Chromium Keys", "Chromium Safe Storage", Some("chromium")),
+            ("Code Keys", "Code Safe Storage", Some("Code")),
+            ("Code Keys", "Other Safe Storage", None),
+            ("Passwords", "Code Safe Storage", None),
+        ] {
+            assert_eq!(built_on_chromium(folder, key).as_deref(), program);
+        }
+
+        let found = found_by_chromium("chrome");
 
         assert_eq!(found["application"], "chrome");
         assert_eq!(found["xdg:schema"], "chrome_libsecret_os_crypt_password_v2");

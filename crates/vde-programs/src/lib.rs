@@ -1,4 +1,5 @@
 mod beginning;
+mod chromium;
 mod command;
 mod entry;
 mod error;

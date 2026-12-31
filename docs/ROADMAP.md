@@ -171,7 +171,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] What GNOME's keyring holds brought into VDE's, as `vde-wallets` does it with KDE's.
 - [S] A wallet of KDE that is sealed with a key of GnuPG cannot be opened, only told of.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now.
-- [S] Chromium and programs built on it take the keyring only of desktops they know by name: what they need to be told, and whether VDE says it for them.
+- [S] Programs built on Chromium that are begun from a terminal, or that live in a sandbox, are not told of the keyring.
 - [M] An agent for SSH, and the key phrases of its keys in the keyring.
 - [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and
   the site. By `credentialsd` and `libwebauthn` of Credentials for Linux if they hold, whose portal is still a proposal: to be decided.
