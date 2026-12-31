@@ -957,7 +957,7 @@ impl App for Files {
         }
 
         self.chooser.as_ref().map_or_else(
-            || self.shown().path().display().to_string(),
+            || self.shown().title(),
             |chooser| chooser.title().to_owned(),
         )
     }
@@ -1646,7 +1646,7 @@ mod tests {
 
         heard_until(&mut files, &mut desk, |files| files.shown().asked.is_none());
 
-        assert_eq!(files.title(), "/etc");
+        assert_eq!(files.shown().path(), Path::new("/etc"));
         assert_eq!(
             files.shown().listing.chosen_paths(),
             [PathBuf::from("/etc/passwd")]
@@ -1723,7 +1723,7 @@ mod tests {
 
         files.update(message, &mut desk);
         settle(files, &mut desk);
-        files.title()
+        files.shown().path().display().to_string()
     }
 
     fn files() -> Files {
@@ -1769,11 +1769,11 @@ mod tests {
 
         files.update(Message::Read(tab, late.number, read, None), &mut desk);
 
-        assert_eq!(files.title(), "/");
+        assert_eq!(files.shown().path(), Path::new("/"));
 
         settle(&mut files, &mut desk);
 
-        assert_eq!(files.title(), "/etc");
+        assert_eq!(files.shown().path(), Path::new("/etc"));
     }
 
     #[test]
@@ -1790,11 +1790,11 @@ mod tests {
 
         files.tab_asked(TabAsked::Focus(first), &mut desk);
 
-        assert_eq!(files.title(), "/");
+        assert_eq!(files.shown().path(), Path::new("/"));
 
         files.tab_asked(TabAsked::Close(first), &mut desk);
 
-        assert_eq!(files.title(), "/usr");
+        assert_eq!(files.shown().path(), Path::new("/usr"));
         assert_eq!(files.seen.len(), 1);
     }
 
@@ -1900,5 +1900,15 @@ mod tests {
         after(&mut files, Message::Arrange(by));
 
         assert!(files.by.is_falling);
+    }
+
+    #[test]
+    fn the_window_is_called_as_the_tab_in_front_is() {
+        let mut files = files();
+
+        after(&mut files, Message::Go(PathBuf::from("/etc")));
+
+        assert_eq!(files.title(), "etc");
+        assert_eq!(files.title(), files.tabs.focused().title());
     }
 }
