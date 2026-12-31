@@ -41,6 +41,7 @@ the settings say so. For one in a sandbox it is a wall.
   any time is offered to nobody.
 - [S] A program that sends requests without a pause holds the compositor for as long as it does, since `wayland-backend` hears one program out before the next. Each
   heard for a share of a turn instead.
+- [M] The keyring reviewed for its security by somebody who did not write it, before anyone relies on it: the file, the keys, who is let in and what is asked.
 - [S] The notifications, the agent of polkit and the keyring read once more as an attacker would who is on the bus: how large what they take may be and what a path may point to.
 - [M] Pictures, icons and documents of others are decoded in a process of their own that may open nothing and reach no network, by Landlock and seccomp, so that a file made to break
   a decoder gets nowhere.
@@ -161,7 +162,12 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Which parts the session starts, from the settings.
 - [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
 - [S] Settings → Notifications: the sound theme chosen from those installed. Now only `sound-theme` in the settings file names one.
-- [M] The keyring: what a program kept in KWallet or the keyring of GNOME brought over, once and when the person asks for it.
+- [M] `vde-keyring`: what KDE's keyring holds brought into VDE's, once and when the person asks for it, beside "bring one back". Only a copy of the wallet is read and nothing
+  of KDE's is ever changed. It says what was found and what would come over, asks for the password of the wallet, which may be another than that of the login, and keeps what is
+  in VDE's keyring already, as `Content::takes_in` does. `kwallet-parser` (MIT, pure Rust, no `unsafe`) may be the reader once its code has been read. To find out first: whether what
+  programs find their entries by lies in `kdewallet_attributes.json` alone, and whether that crate reads it. What comes over has no known owner, so no program reads it unasked.
+  Tested with wallets made for it, never with a real one.
+- [S] The same for the keyring of GNOME.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now.
 - [S] Chromium and programs built on it take the keyring only of desktops they know by name: what they need to be told, and whether VDE says it for them.
 - [M] An agent for SSH, and the key phrases of its keys in the keyring.
