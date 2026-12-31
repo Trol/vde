@@ -237,7 +237,7 @@ fn in_digits(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, sync::Arc, time::Instant};
+    use std::{fs, sync::Arc};
 
     use rustix::fs::{CWD, FileType, Mode, mknodat};
     use sha2::{Digest, Sha256};
@@ -325,18 +325,5 @@ mod tests {
         going.stop();
 
         assert!(matches!(checksums_of(&file, &going), Err(Error::Stopped)));
-    }
-
-    #[test]
-    #[ignore = "measures"]
-    fn how_long_a_gigabyte_takes() {
-        let scratch = Scratch::new("checksums-speed");
-
-        fs::write(scratch.at("large"), vec![7; 1 << 30]).unwrap();
-
-        let started = Instant::now();
-
-        checksums_of(&scratch.at("large"), &quiet()).unwrap();
-        println!("{:?}", started.elapsed());
     }
 }
