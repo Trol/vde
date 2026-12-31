@@ -112,8 +112,8 @@ the settings say so. For one in a sandbox it is a wall.
   loses none by it.
 - [S] Films in NV12 and P010 for encoders seen on real cards, both planes and their modifiers, and taken by a real encoder. OBS, GStreamer and
   WebRTC name no matrix or range in what they ask for, so they get RGB until they do: ask them to, rather than let them misread the colours.
-- [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
-  tried, and written down what each of them takes.
+- [S] HDR in films tried with OBS and a browser, and written down what each of them takes. What `vde-cast` hands over is measured by a viewer of
+  our own (`crates/vde-cast/tests/cast`).
 
 ## 6. A shell
 
