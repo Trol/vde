@@ -47,6 +47,7 @@ pub enum Command {
     OpenTheSettings,
     OpenATerminal,
     OpenTheTaskManager,
+    ChooseWhatTheScreensShow,
     BeginAProgram {
         place: usize,
     },

@@ -520,7 +520,9 @@ so no window, bar or `wl_output` is on it. Each `Monitor` has a `Stage` that say
 it, and what is laid on that desktop is drawn a second time for it, in its own pixels, rate, colours and turn. So nothing is copied,
 letters stay sharp on a larger screen, the pointer keeps its plane, and a game that fills a screen of the same size is shown there as
 it is. What does not fit its shape is black. When the other screen is unplugged it is a screen of its own again, and a session counts
-as locked only once such a screen shows the lock too.
+as locked only once such a screen shows the lock too. Super+P asks what a second screen shows (`vde-settings --second-screen`): the
+compositor tells the panel, which starts it, and pressed again it goes on by one. The first screen is the built-in one or else the
+main one, and turning it off is taken back like any change that may leave nothing to see.
 
 **A window fits the screen it is on.** One that reaches past its screen, because that was made smaller, is scaled more or gave way to
 another, lies on it whole again and shrinks where it has to. `Away` remembers where it was and how large, so it goes back with the

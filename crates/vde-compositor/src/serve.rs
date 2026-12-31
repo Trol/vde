@@ -18,8 +18,8 @@ use rustix::{
 use vde_color::{Filter, Sight};
 use vde_config::{
     Bindings, Clicks, Colours, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
-    Settings, Stands, SuperAlone, THE_TASK_MANAGER, Text, TitleBars, TitleButtons, Trial, Varies,
-    Watch, When, WishedMode, X11Scale, repeated_by,
+    Settings, Stands, SuperAlone, THE_SECOND_SCREEN, THE_TASK_MANAGER, Text, TitleBars,
+    TitleButtons, Trial, Varies, Watch, When, WishedMode, X11Scale, repeated_by,
 };
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, ZoneWatch, warmth_changes_after};
@@ -1416,6 +1416,10 @@ impl Server {
                     self.wayland.shell.begin_a_program(THE_TASK_MANAGER);
                 }
 
+                Some(Command::ChooseWhatTheScreensShow) => {
+                    self.wayland.shell.begin_a_program(THE_SECOND_SCREEN);
+                }
+
                 Some(Command::OpenTheSettings) => {
                     self.wayland.shell.begin_a_program("vde-settings");
                 }
@@ -1754,6 +1758,7 @@ const fn command_of(does: Does) -> Command {
         Does::Settings => Command::OpenTheSettings,
         Does::Terminal => Command::OpenATerminal,
         Does::TaskManager => Command::OpenTheTaskManager,
+        Does::SecondScreen => Command::ChooseWhatTheScreensShow,
         Does::SwitchWindows => Command::SwitchWindows {
             is_backwards: false,
         },

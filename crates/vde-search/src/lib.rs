@@ -11,7 +11,7 @@ pub use crate::{
     ending::Ending,
     error::{Error, Result},
     files::{OwnFile, open},
-    opening::settings_at,
+    opening::{second_screen, settings_at},
     search::{Does, Finding, Learned, Search},
     sought::{away_from, words_of},
     typed::Typed,

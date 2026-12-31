@@ -99,7 +99,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A measure of latency and missed beats on real hardware.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
-- [S] Super+P: a strip over the screens that says what a second one shows: the same, more room, only this one or only that one.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.

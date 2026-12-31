@@ -50,7 +50,7 @@ use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
         self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
-        THE_TASK_MANAGER,
+        THE_SECOND_SCREEN, THE_TASK_MANAGER,
     },
     theme::Appearance,
     wayland::{
@@ -1270,6 +1270,12 @@ impl Panel {
             Message::Knob(knob) => self.turn(knob),
             Message::Run(command) if command == THE_TASK_MANAGER => {
                 self.open_the_task_manager(desk);
+            }
+
+            Message::Run(command) if command == THE_SECOND_SCREEN => {
+                if let Some(second_screen) = vde_search::second_screen() {
+                    begin_the(second_screen, desk);
+                }
             }
 
             Message::Run(command) => Self::run(command, desk),

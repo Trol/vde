@@ -14,6 +14,15 @@ pub fn settings_at(page: &str, setting: Option<&str>) -> Option<Entry> {
     Some(settings)
 }
 
+pub fn second_screen() -> Option<Entry> {
+    let settings = vde_programs::own("vde-settings")?;
+
+    Some(Entry {
+        command: format!("{} --second-screen", settings.command),
+        ..settings
+    })
+}
+
 pub(crate) fn quoted(word: &str) -> String {
     format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
 }

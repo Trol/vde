@@ -529,6 +529,7 @@ fn told(does: Does) -> (Group, &'static str) {
         Does::Settings => (Group::Programs, common::settings()),
         Does::Terminal => (Group::Programs, words::does_terminal()),
         Does::TaskManager => (Group::Programs, words::does_task_manager()),
+        Does::SecondScreen => (Group::Programs, words::second_screen()),
         Does::Picture => (Group::Pictures, words::does_picture()),
         Does::PictureOfTheScreen => (Group::Pictures, words::does_picture_screen()),
         Does::PictureOfTheWindow => (Group::Pictures, words::does_picture_window()),

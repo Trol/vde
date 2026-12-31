@@ -10,6 +10,7 @@ mod password;
 #[cfg(test)]
 mod pictures;
 mod places;
+mod second_screen;
 mod sheet;
 mod words;
 mod writing;
@@ -1119,6 +1120,7 @@ fn done() -> Result<()> {
     match first.as_deref() {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
+        Some(second_screen::ASKED_BY) => return second_screen::choose(),
         Some(first_start::ASKED_BY) => return first_start::show(),
         Some(OneSetting::LISTED_BY) => return list(),
         _ => {}
