@@ -1,5 +1,6 @@
 use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
+    rc::Rc,
     time::Instant,
 };
 
@@ -24,9 +25,9 @@ pub enum Sheets {
 
 pub struct Parts {
     parting: Parting,
-    onto: Vec<Parted>,
+    onto: Vec<Rc<Parted>>,
     written: Sheet,
-    seen: vde_render::Sheet,
+    seen: Rc<vde_render::Sheet>,
     under_way: Option<UnderWay>,
 }
 
@@ -101,10 +102,13 @@ impl Parts {
 
         let seen = parting.sheet(&lent).map_err(vde_render::Error::from)?;
 
-        let onto: Vec<Parted> = (0..count)
+        let onto: Vec<Rc<Parted>> = (0..count)
             .map(|_| lender.lend_in_yuv(of.size, format, &[modifier]))
             .collect::<vde_render::Result<_>>()?;
-        let memory = onto.iter().map(memory_of).collect::<Result<_>>()?;
+        let memory = onto
+            .iter()
+            .map(|parted| memory_of(parted))
+            .collect::<Result<_>>()?;
 
         Ok((
             Self {

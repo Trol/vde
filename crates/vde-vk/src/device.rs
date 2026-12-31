@@ -560,7 +560,7 @@ impl Device {
         Ok(modifiers)
     }
 
-    pub fn lent_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Parted> {
+    pub fn lent_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Rc<Parted>> {
         let offered = self.modifiers_in_yuv(size, format)?;
         let modifiers: Vec<u64> = modifiers
             .iter()
@@ -568,7 +568,7 @@ impl Device {
             .filter(|modifier| offered.contains(modifier))
             .collect();
 
-        Parted::to_lend(&self.opened, size, format, &modifiers)
+        Parted::to_lend(&self.opened, size, format, &modifiers).map(Rc::new)
     }
 
     pub fn layouts(&self) -> Vec<Layout> {

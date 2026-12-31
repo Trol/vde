@@ -1,4 +1,6 @@
 mod drawn {
+    use std::rc::Rc;
+
     use vde_color::{Coefficients, Range, Yuv};
     use vde_core::{DmaBuf, Size};
     use vde_vk::{Depth, Device, Error, Instance, Parted, Parting, Sheet};
@@ -76,7 +78,12 @@ mod drawn {
         instance.device_to_draw(able).unwrap()
     }
 
-    fn sheet_of(device: &Device, film: Film, size: Size, at: &impl Fn(i32, i32) -> Rgb) -> Sheet {
+    fn sheet_of(
+        device: &Device,
+        film: Film,
+        size: Size,
+        at: &impl Fn(i32, i32) -> Rgb,
+    ) -> Rc<Sheet> {
         let bytes: Vec<u8> = (0..size.height)
             .flat_map(|y| (0..size.width).flat_map(move |x| film.packed(at(x, y))))
             .collect();
@@ -250,6 +257,29 @@ mod drawn {
                 assert!(colour.iter().all(|found| *found == 128.0 * steps));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn what_is_parted_is_held_until_the_gpu_is_done_with_it() {
+        const SIZE: Size = Size {
+            width: 16,
+            height: 8,
+        };
+
+        let device = device();
+
+        let mut parting = Parting::new(&device, SIZE, DmaBuf::NV12).unwrap();
+        let sheet = sheet_of(&device, FILMS[0], SIZE, &|_, _| [0; 3]);
+        let onto = Parted::in_memory(&device, SIZE, DmaBuf::NV12).unwrap();
+
+        let _ = parting.parts(&sheet, &onto).unwrap();
+
+        assert_eq!((Rc::strong_count(&sheet), Rc::strong_count(&onto)), (2, 2));
+
+        parting.wait().unwrap();
+
+        assert_eq!((Rc::strong_count(&sheet), Rc::strong_count(&onto)), (1, 1));
     }
 
     #[test]

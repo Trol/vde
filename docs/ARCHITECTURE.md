@@ -1155,7 +1155,8 @@ conversion is not used, as no test could hold it to `vde-color`. Offered are the
 one plane each, so those with a compression plane beside them are not. NVIDIA's VA-API driver hands over each plane in a file
 of its own, so `DmaBuf` may hold a second one (`memory_of_colour`), both count for the program, and a commit waits for both. lavapipe
 has no modifiers, so tests fill such pictures from memory, behind the feature `stand-ins` that only tests turn on.
-Films the GPU writes and lends (`filming/parted.rs`) are two such pictures over one memory as well. The colour begins with a whole
+Films the GPU writes and lends (`filming/parted.rs`) are two such pictures over one memory as well, and `Parting` holds
+them, and the picture they are made of, until the GPU is done. The colour begins with a whole
 row, as Intel's media driver counts its place in rows. Modifiers that ask for a memory of their own for each picture are left out.
 
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a

@@ -12,22 +12,22 @@ use crate::{
 };
 
 impl Sheet {
-    pub fn in_memory(device: &Device, size: Size, depth: Depth, bytes: &[u8]) -> Result<Self> {
+    pub fn in_memory(device: &Device, size: Size, depth: Depth, bytes: &[u8]) -> Result<Rc<Self>> {
         let opened = &device.opened;
         let image = Image::of_a_picture(opened, extent_of(size)?, depth, false)?;
         let mut sent = Mapped::of(opened, bytes.len(), For::Sending)?;
 
         sent.write(bytes);
         fill(opened, &image, sent.raw).map_err(Op::SendingAPicture.failed())?;
-        Ok(Self {
+        Ok(Rc::new(Self {
             image,
             lent_to: opened.family,
-        })
+        }))
     }
 }
 
 impl Parted {
-    pub fn in_memory(device: &Device, size: Size, format: u32) -> Result<Self> {
+    pub fn in_memory(device: &Device, size: Size, format: u32) -> Result<Rc<Self>> {
         let written = InTwoPlanes::of_code(format).ok_or(Error::Format { format })?;
         let extent = extent_of(size)?;
         let plane = |extent, format| {
@@ -46,14 +46,14 @@ impl Parted {
         };
         let [of_light, of_colour] = written.planes;
 
-        Ok(Self::apart(
+        Ok(Rc::new(Self::apart(
             [
                 plane(extent, of_light)?,
                 plane(extent_of_the_colour(extent)?, of_colour)?,
             ],
             written,
             size,
-        ))
+        )))
     }
 
     pub fn read(&self, device: &Device) -> Result<[Vec<u8>; 2]> {
