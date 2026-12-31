@@ -735,7 +735,7 @@ impl<A: App> Face<A> {
 
         self.holding = None;
         self.is_stale = true;
-        self.wish(Wish::CarryACard(lift.told.clone()));
+        self.wish(Wish::CarryACard(lift.told.clone(), lift.toward));
 
         let lifted = (lift.said)(Lifting::Off);
 

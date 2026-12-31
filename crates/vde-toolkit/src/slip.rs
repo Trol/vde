@@ -1,4 +1,4 @@
-use vde_core::{Pixels, Size};
+use vde_core::{Edge, Pixels, Size};
 use vde_render::Renderer;
 use vde_widgets::{Ink, Measure, Rect, Shape, Size as Letters, Sketch, Tiles, Wear};
 
@@ -10,6 +10,7 @@ use crate::{
 
 const FINER: f32 = 2.0;
 const AROUND: f32 = 12.0;
+const BESIDE_THE_POINTER: (i32, i32) = (12, 14);
 
 pub struct Slip {
     line: String,
@@ -75,8 +76,38 @@ impl Slip {
         wear: &Wear,
         is_leftward: bool,
     ) -> Result<(Pixels, (i32, i32))> {
-        const BESIDE_THE_POINTER: (i32, i32) = (12, 14);
+        let pixels = self.drawn_out(renderer, wear, is_leftward)?;
+        let across = beside(BESIDE_THE_POINTER.0, pixels.size.width, is_leftward);
 
+        Ok((pixels, (across, BESIDE_THE_POINTER.1 - AROUND as i32)))
+    }
+
+    pub fn pictured_before(
+        &self,
+        edge: Edge,
+        renderer: &Renderer,
+        wear: &Wear,
+        is_leftward: bool,
+    ) -> Result<(Pixels, (i32, i32))> {
+        const ABOVE_THE_POINTER: i32 = 6;
+
+        let pixels = self.drawn_out(renderer, wear, is_leftward)?;
+        let Size { width, height } = pixels.size;
+        let grows_leftward = match edge {
+            Edge::Left => false,
+            Edge::Right => true,
+            Edge::Top | Edge::Bottom => !is_leftward,
+        };
+        let down = if edge == Edge::Top {
+            BESIDE_THE_POINTER.1 - AROUND as i32
+        } else {
+            AROUND as i32 - ABOVE_THE_POINTER - height / FINER as i32
+        };
+
+        Ok((pixels, (beside(0, width, grows_leftward), down)))
+    }
+
+    fn drawn_out(&self, renderer: &Renderer, wear: &Wear, is_leftward: bool) -> Result<Pixels> {
         let measure = renderer.letters().measure(FINER);
         let (width, height) = self.size(&measure);
         let around = measure.of(AROUND) * 2.0;
@@ -98,15 +129,18 @@ impl Slip {
             (size.width, size.height),
             FINER,
         )?;
-        let (across, down) = BESIDE_THE_POINTER;
-        let around = AROUND as i32;
-        let from = if is_leftward {
-            around - across - size.width / FINER as i32
-        } else {
-            across - around
-        };
 
-        Ok((unmixed(pixels), (from, down - around)))
+        Ok(unmixed(pixels))
+    }
+}
+
+const fn beside(across: i32, width: i32, is_leftward: bool) -> i32 {
+    let around = AROUND as i32;
+
+    if is_leftward {
+        around - across - width / FINER as i32
+    } else {
+        across - around
     }
 }
 

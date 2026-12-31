@@ -4314,7 +4314,7 @@ fn a_card_dragged_toward_the_bell_is_carried_off_and_told_where_it_ends_up() {
 
         assert!(
             face.wishes()
-                .contains(&Wish::CarryACard("Alone".to_owned()))
+                .contains(&Wish::CarryACard("Alone".to_owned(), Edge::Bottom))
         );
         assert_eq!(face.lifted(), Some(vde_widgets::named(("news", 1_u64))));
 
@@ -4345,7 +4345,7 @@ fn a_card_is_not_carried_off_away_from_the_bell_or_by_a_drag_aside() {
     assert!(
         face.wishes()
             .iter()
-            .all(|wish| !matches!(wish, Wish::CarryACard(_)))
+            .all(|wish| !matches!(wish, Wish::CarryACard(..)))
     );
 
     face.point(
@@ -4363,7 +4363,7 @@ fn a_card_is_not_carried_off_away_from_the_bell_or_by_a_drag_aside() {
     assert!(
         face.wishes()
             .iter()
-            .all(|wish| !matches!(wish, Wish::CarryACard(_)))
+            .all(|wish| !matches!(wish, Wish::CarryACard(..)))
     );
 }
 
@@ -4387,7 +4387,7 @@ fn an_upright_panel_takes_a_card_that_is_dragged_to_its_side_or_down() {
 
         assert!(
             face.wishes()
-                .contains(&Wish::CarryACard("Alone".to_owned())),
+                .contains(&Wish::CarryACard("Alone".to_owned(), toward)),
             "{toward:?} {by:?}"
         );
     }

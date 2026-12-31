@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use vde_core::Secret;
+use vde_core::{Edge, Secret};
 use vde_wayland::{Files, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
@@ -17,7 +17,7 @@ pub enum Wish {
     ForgetTheCut,
     LeaveCut(Vec<PathBuf>),
     Carry(Carried),
-    CarryACard(String),
+    CarryACard(String, Edge),
     CarryText(String),
     Paste,
     CopySecret(Secret),

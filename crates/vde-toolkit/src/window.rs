@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{DeviceNumber, Modifiers, Secret};
+use vde_core::{DeviceNumber, Edge, Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Carried, Carrier, Clipboard, Configured, Dragged, Event, Files, Hung, Margins, Opening,
@@ -1055,7 +1055,7 @@ impl<A: App> Window<A> {
                 Wish::Minimize => self.wire.minimize(),
                 Wish::ComeForward(token) => self.wire.come_forward(token),
                 Wish::CarryATab(lifted) => self.carry_a_tab(lifted),
-                Wish::CarryACard(told) => self.carry_a_card(&told),
+                Wish::CarryACard(told, toward) => self.carry_a_card(&told, toward),
                 Wish::RaiseAnother(window) => self.raise_another(window),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
@@ -1149,9 +1149,14 @@ impl<A: App> Window<A> {
         }
     }
 
-    fn carry_a_card(&mut self, told: &str) {
+    fn carry_a_card(&mut self, told: &str, toward: Edge) {
         let pictured = Slip::of(told)
-            .pictured(&self.renderer, &self.face.wears(), self.mirror.is_leftward)
+            .pictured_before(
+                toward,
+                &self.renderer,
+                &self.face.wears(),
+                self.mirror.is_leftward,
+            )
             .inspect_err(|error| {
                 eprintln!("{}: the card is carried unseen: {error}", own_name());
             })
