@@ -15,6 +15,7 @@ static const uint STEPS = 512;
 static const uint OPTICAL = 1;
 static const uint STRAIGHT = 2;
 static const uint IN_YUV = 3;
+static const uint IN_LINEAR_LIGHT = 4;
 
 [[vk::push_constant]]
 ConstantBuffer<Asked> asked;
@@ -44,7 +45,8 @@ float2 colour_at(float2 at)
 
 float brightest_at(float2 at)
 {
-    uint kind = uint(asked.into_light[0].w);
+    uint asked_as = uint(asked.into_light[0].w);
+    uint kind = asked_as % IN_LINEAR_LIGHT;
     float4 texel = picture.SampleLevel(at, 0.0);
     float alpha = kind == IN_YUV ? 1.0 : texel.a;
 
@@ -58,8 +60,9 @@ float brightest_at(float2 at)
         dot(asked.into_rgb[1].xyz, sample),
         dot(asked.into_rgb[2].xyz, sample));
     bool is_multiplied_before = kind != OPTICAL && kind != STRAIGHT;
-    float3 light = pq_decoded(is_multiplied_before ? signal / alpha : signal)
-        / (kind == OPTICAL ? alpha : 1.0);
+    float3 unmultiplied = is_multiplied_before ? signal / alpha : signal;
+    float3 decoded = asked_as < IN_LINEAR_LIGHT ? pq_decoded(unmultiplied) : unmultiplied;
+    float3 light = decoded / (kind == OPTICAL ? alpha : 1.0);
 
     return max(
         dot(asked.into_light[0].xyz, light),

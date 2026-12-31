@@ -1,7 +1,7 @@
 use std::{thread, time::Duration};
 
 use vde_color::{
-    Alpha, Chroma, Coefficients, Described, Display, FollowedLight, LIGHT_STEPS, LightCounts,
+    Alpha, Chroma, Coefficients, Described, Display, FollowedLight, LIGHT_STEPS, LightCounts, Nits,
     Primaries, Range, RollOff, Signal, Stored, Transfer, Yuv,
 };
 use vde_core::{DmaBuf, Rect, Seen, Size};
@@ -19,6 +19,17 @@ const PQ: Described = Described {
     primaries: Primaries::BT2020,
     signal: Signal::Pq,
     nits: Signal::Pq.usual_nits(),
+    brightest: None,
+    target: None,
+};
+
+const SCRGB: Described = Described {
+    primaries: Primaries::BT709,
+    signal: Signal::Linear,
+    nits: Nits {
+        white: WHITE,
+        ..Signal::Linear.usual_nits()
+    },
     brightest: None,
     target: None,
 };
@@ -198,6 +209,38 @@ fn a_colour_is_as_bright_as_its_greatest_channel_in_working_light() {
 
         measuring
             .begin(&picture, Seen::WHOLE, &colours, Stored::AS_USUAL)
+            .unwrap();
+
+        is_told(&counts_of(measuring), brightest * WHITE);
+    }
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn linear_light_in_half_floats_is_counted_as_it_is_past_1_and_below_0() {
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    for signal in [
+        [0.5; 3],
+        [2.5375; 3],
+        [12.5; 3],
+        [125.0; 3],
+        [-0.5, 10.0, -0.2],
+        [-1.0; 3],
+    ] {
+        let picture = filled(&renderer, BOARD, Depth::Half, |_, _| {
+            pack_half(signal).to_vec()
+        });
+        let mut measuring = renderer.meter().unwrap().measuring().unwrap();
+        let brightest = SCRGB
+            .into_light()
+            .unwrap()
+            .applied_to(signal)
+            .into_iter()
+            .fold(0.0, f64::max);
+
+        measuring
+            .begin(&picture, Seen::WHOLE, &SCRGB, Stored::AS_USUAL)
             .unwrap();
 
         is_told(&counts_of(measuring), brightest * WHITE);

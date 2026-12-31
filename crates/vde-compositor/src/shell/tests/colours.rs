@@ -333,6 +333,9 @@ fn a_windows_game_says_its_colours_in_one_go() {
 
     assert_eq!(described.signal, Signal::Linear);
     assert_eq!((described.nits.most, described.nits.white), (80.0, 203.0));
+    assert_eq!(described.brightest, None);
+    assert_eq!(described.most_light(), 1000.0 / 203.0);
+    assert!(desk.shell.leaves_light_unsaid());
     assert!(
         program
             .heard

@@ -354,7 +354,7 @@ impl Dispatch<WpColorManagerV1, ()> for Shell {
                         white: NITS_OF_A_WINDOWS_WHITE,
                         ..Signal::Linear.usual_nits()
                     },
-                    brightest: Some(1000.0),
+                    brightest: None,
                     target: None,
                 };
 

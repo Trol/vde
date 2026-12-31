@@ -1479,9 +1479,11 @@ keys from the keyboard.
 - **A light of 0 is a light not said.** CTA-861, and the HDR metadata of Vulkan after it, write 0 where the brightest light
   of a picture or of a frame on average is not known. Said over `color-management-v1` it is taken as left out, so the light
   of the mastering display or the measurement decides.
-- **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
-  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
-  there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
+- **PQ and linear light that do not say how bright they get are measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
+  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured; linear light
+  has no greatest value, so it could be for any screen. Until there is an answer 1000 nits holds for PQ, as 10,000 would turn its white grey, and
+  for linear light whose white lies past 1, as in the scRGB of Windows. Where white is at 1 or below, as in VDE's own windows, the light
+  the description ends at holds, so that white is not dimmed while it waits. A compute pass counts the greatest channel in working light,
   the very number `rolled_off` is given, into 512 even steps of PQ, from what is seen of the picture. It takes at most 512 by 288 looks, each at one
   texel, so a lamp smaller than 8 pixels of a 4K picture may be missed or counted for more than it is.
   - The brightest light is what all but one look in 5000 stay under. The greatest value would let one bright speck dim the whole picture, and a
@@ -1494,8 +1496,8 @@ keys from the keyboard.
     It hears of it while another console is shown too, as a fence that nobody answers would keep it awake.
   - A picture is measured once. The answer has it drawn again only if a screen that shows it would look otherwise, by more than a twentieth.
     A still picture darker than the one before it settles on its own light after a second, with one frame. Then all is at rest.
-  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at 1000 nits.
-  - A card that cannot do the pass, or fails at it once, goes on at 1000 nits.
+  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at that guess.
+  - A card that cannot do the pass, or fails at it once, goes on at that guess.
 - **How deep the colours go over the cable is said with every lighting.** Where a connector offers `max bpc`, it is set to ten
   bits for HDR and to eight without, within what the connector takes, so that a screen another desktop left at six does not stay
   there. It is not raised further without HDR, which would cost bandwidth.
