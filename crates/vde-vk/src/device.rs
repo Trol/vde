@@ -129,6 +129,24 @@ impl Opened {
         self.sharing.as_ref().ok_or(Error::NotOpenedToShare)
     }
 
+    pub const fn family_of_the_others(&self) -> u32 {
+        if self.sharing.is_some() {
+            vk::QUEUE_FAMILY_FOREIGN_EXT
+        } else {
+            self.family
+        }
+    }
+
+    pub fn stages_that_read_pictures(&self) -> vk::PipelineStageFlags2 {
+        let drawing = vk::PipelineStageFlags2::FRAGMENT_SHADER;
+
+        if self.computes {
+            drawing | vk::PipelineStageFlags2::COMPUTE_SHADER
+        } else {
+            drawing
+        }
+    }
+
     pub fn allocated(
         &self,
         needs: vk::MemoryRequirements,
@@ -550,7 +568,7 @@ impl Device {
         Ok(modifiers)
     }
 
-    pub fn lent_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Parted> {
+    pub fn lent_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Rc<Parted>> {
         let offered = self.modifiers_in_yuv(size, format)?;
         let modifiers: Vec<u64> = modifiers
             .iter()
@@ -558,7 +576,7 @@ impl Device {
             .filter(|modifier| offered.contains(modifier))
             .collect();
 
-        Parted::to_lend(&self.opened, size, format, &modifiers)
+        Parted::to_lend(&self.opened, size, format, &modifiers).map(Rc::new)
     }
 
     pub fn layouts(&self) -> Vec<Layout> {

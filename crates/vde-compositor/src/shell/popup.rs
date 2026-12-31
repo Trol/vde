@@ -327,7 +327,7 @@ impl Shell {
             .lowest_first()
             .find(|open| open.id == window)
             .map(|open| {
-                let Point { x, y } = self.area_of_window(open).origin;
+                let Point { x, y } = self.area_of_window(&self.as_it_is_shown(open)).origin;
                 let bar = self.toplevels.get(&window).map_or(0, Toplevel::bar);
 
                 Point {

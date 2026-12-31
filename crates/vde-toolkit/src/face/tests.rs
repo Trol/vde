@@ -3034,6 +3034,69 @@ fn a_button_of_a_panel_is_met_at_the_very_edge_and_corner_of_the_screen() {
     assert!(panel.page.at(x, y).is_some(), "nothing is met at {x}, {y}");
 }
 
+struct Floating {
+    makes_way: bool,
+}
+
+impl App for Floating {
+    type Message = bool;
+
+    fn title(&self) -> String {
+        "Floating".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Panel {
+            edge: Edge::Bottom,
+            thickness: 36,
+            bearing: Bearing {
+                floats: 8,
+                shades: 12,
+                ..Bearing::default()
+            },
+            yields: self.makes_way,
+        }
+    }
+
+    fn view(&self) -> Element<bool> {
+        Element::text("Now")
+    }
+
+    fn update(&mut self, makes_way: bool, _: &mut Desk<bool>) {
+        self.makes_way = makes_way;
+    }
+}
+
+#[test]
+fn a_bar_that_is_told_to_make_way_or_not_does_so_at_once() {
+    const LONG_ENOUGH: Duration = Duration::from_secs(1);
+
+    let mut bar = face(Floating { makes_way: true });
+    let mut now = Instant::now();
+
+    let mut stands_off = |bar: &mut Face<Floating>| {
+        now += LONG_ENOUGH;
+        bar.go_on(now);
+        now += LONG_ENOUGH;
+        bar.go_on(now);
+        bar.settle(now);
+        bar.room.window.x > 0.0
+    };
+
+    assert!(stands_off(&mut bar));
+
+    bar.is_crowded(true);
+
+    assert!(!stands_off(&mut bar));
+
+    for makes_way in [false, true] {
+        bar.desk.post().send(makes_way);
+        bar.take_what_is_posted(Instant::now());
+
+        assert_eq!(stands_off(&mut bar), !makes_way);
+    }
+}
+
 #[derive(Default)]
 struct Drawing {
     strokes: Vec<Stroke>,

@@ -477,6 +477,46 @@ fn a_window_that_fills_the_screen_covers_the_panel() {
 }
 
 #[test]
+fn a_panel_comes_over_a_window_that_fills_the_screen_while_its_menu_is_open() {
+    const BAR: Rect = Rect::new(0, 0, 1000, 32);
+    const WHOLE: Rect = Rect::new(0, 0, 1000, 800);
+
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _keys = (shell.seat(), program.seat());
+    let panel = shell.shown_part(&mut desk, panel);
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_fullscreen(None);
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+    desk.shell.was_stale(Duration::ZERO);
+
+    assert_eq!(desk.areas(), [WHOLE]);
+
+    let positioner = shell.positioner(BUTTON, MENU);
+    let menu = shell.menu_of_a_part(&panel.raw, &positioner);
+
+    desk.talk(&mut shell);
+    shell.show_the_menu(&menu);
+    desk.talk(&mut shell);
+    desk.shell.was_stale(Duration::ZERO);
+
+    assert_eq!(desk.areas()[..2], [WHOLE, BAR]);
+    assert_eq!(desk.areas().len(), 3);
+
+    menu.popup.destroy();
+    desk.talk(&mut shell);
+    desk.shell.was_stale(Duration::ZERO);
+
+    assert_eq!(desk.areas(), [WHOLE]);
+}
+
+#[test]
 fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
     let mut desk = Desk::new();
 

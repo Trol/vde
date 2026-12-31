@@ -44,6 +44,12 @@ pub enum Layer {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    BelowTheWindows,
+    AboveTheWindows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Station {
     Wallpaper,
     Panel { edge: Edge, thickness: i32 },
@@ -191,7 +197,11 @@ impl ShellPart {
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
             Station::Panel { .. } if self.bearing.takes_no_place() => free,
-            Station::Panel { edge, thickness } => free.without(edge, thickness),
+
+            Station::Panel { edge, thickness } => {
+                free.without(edge, thickness.saturating_add(self.bearing.clears))
+            }
+
             Station::Wallpaper
             | Station::Notices
             | Station::Overlay
@@ -245,11 +255,37 @@ impl Shell {
             .map_or_else(Rect::default, |screen| self.free_on(screen))
     }
 
-    pub(super) fn covers_the_panels(&self) -> bool {
+    pub(super) fn are_panels_covered_on(&self, screen: &str) -> bool {
+        self.is_filled_on(screen) && !self.is_something_of_the_edge_used_on(screen)
+    }
+
+    fn is_filled_on(&self, screen: &str) -> bool {
         self.desktop
-            .focused()
-            .and_then(|window| self.desktop.window(self.desktop.head_of(window.id)))
-            .is_some_and(|window| window.placement == Placement::Fullscreen)
+            .lowest_first()
+            .rev()
+            .filter_map(|window| self.desktop.window(self.desktop.head_of(window.id)))
+            .filter(|head| {
+                self.screen_below(head.floating)
+                    .is_some_and(|on| on.shown.name == screen)
+            })
+            .map(|head| self.as_it_is_shown(head))
+            .find(|head| head.placement == Placement::Fullscreen || !head.stays_on_top)
+            .is_some_and(|head| head.placement == Placement::Fullscreen)
+    }
+
+    fn is_something_of_the_edge_used_on(&self, screen: &str) -> bool {
+        self.parts
+            .iter()
+            .filter(|part| {
+                part.is_shown && part.screen == screen && part.station.layer() == Layer::Edge
+            })
+            .any(|part| self.gets_the_keys(part) || self.has_a_menu(part))
+    }
+
+    pub(super) fn has_a_menu(&self, part: &ShellPart) -> bool {
+        self.popups
+            .iter()
+            .any(|popup| popup.is_shown && self.root_of(popup.surface) == part.surface)
     }
 
     pub(super) fn overlay(&self) -> Option<SurfaceId> {
@@ -418,8 +454,22 @@ impl Shell {
     }
 
     pub(super) fn cast_parts(&self, layer: Layer, cast: &mut Cast) {
+        self.cast_those(layer, |_| true, cast);
+    }
+
+    pub(super) fn cast_the_edge(&self, depth: Depth, cast: &mut Cast) {
+        self.cast_those(
+            Layer::Edge,
+            |part| self.are_panels_covered_on(&part.screen) == (depth == Depth::BelowTheWindows),
+            cast,
+        );
+    }
+
+    fn cast_those(&self, layer: Layer, is_meant: impl Fn(&ShellPart) -> bool, cast: &mut Cast) {
         for part in &self.parts {
-            if !part.is_shown || part.bearing.is_away || part.station.layer() != layer {
+            let is_cast = part.is_shown && !part.bearing.is_away && part.station.layer() == layer;
+
+            if !is_cast || !is_meant(part) {
                 continue;
             }
 
@@ -1297,6 +1347,12 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
                 shell.bears_itself(id, |bearing| {
                     bearing.floats = length(by);
                     bearing.shades = length(shade);
+                });
+            }
+
+            vde_shell_surface_v1::Request::Clear { by } => {
+                shell.bears_itself(id, |bearing| {
+                    bearing.clears = i32::try_from(by).unwrap_or(i32::MAX);
                 });
             }
 

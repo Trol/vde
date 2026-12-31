@@ -318,6 +318,22 @@ impl Change {
     }
 }
 
+pub(crate) fn waits(
+    raw: &ash::Device,
+    commands: vk::CommandBuffer,
+    (from, written): (vk::PipelineStageFlags2, vk::AccessFlags2),
+    (to, read): (vk::PipelineStageFlags2, vk::AccessFlags2),
+) {
+    let barriers = [vk::MemoryBarrier2::default()
+        .src_stage_mask(from)
+        .src_access_mask(written)
+        .dst_stage_mask(to)
+        .dst_access_mask(read)];
+    let asked = vk::DependencyInfo::default().memory_barriers(&barriers);
+
+    unsafe { raw.cmd_pipeline_barrier2(commands, &asked) };
+}
+
 pub struct Paper {
     image: Image,
     depth: Depth,
@@ -990,6 +1006,12 @@ impl Painter {
             vk::AccessFlags2::NONE,
             vk::QUEUE_FAMILY_FOREIGN_EXT,
         );
+        let lent = (
+            vk::ImageLayout::GENERAL,
+            self.opened().stages_that_read_pictures(),
+            vk::AccessFlags2::NONE,
+            vk::QUEUE_FAMILY_FOREIGN_EXT,
+        );
         let sent = (
             vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
             vk::PipelineStageFlags2::COPY,
@@ -1041,13 +1063,13 @@ impl Painter {
 
         begins.extend(borrowed.iter().map(|image| Change {
             image: *image,
-            from: handed_over,
+            from: lent,
             to: read,
         }));
         ends.extend(borrowed.iter().map(|image| Change {
             image: *image,
             from: read,
-            to: handed_over,
+            to: lent,
         }));
 
         self.begin()?;
@@ -1408,6 +1430,16 @@ impl Painter {
                 &[whole],
             );
         }
+
+        waits(
+            &self.opened().raw,
+            self.commands,
+            (
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_WRITE,
+            ),
+            (vk::PipelineStageFlags2::HOST, vk::AccessFlags2::HOST_READ),
+        );
     }
 
     fn copy(&mut self, half: Half, into: &Mapped) -> VkResult<()> {
@@ -2255,7 +2287,7 @@ mod tests {
             let shares: Vec<u8> = (0..8).map(|x| pixel(pixels, x, 4)[0]).collect();
 
             assert!(
-                shares.iter().all(|share| (3..=5).contains(share)),
+                shares.iter().all(|share| share.abs_diff(32) <= 1),
                 "{shares:?}"
             );
             assert!((16..24).all(|x| pixel(pixels, x, 4)[0] > 0));

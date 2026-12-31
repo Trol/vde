@@ -19,6 +19,7 @@ pub struct Parting {
     finished: vk::Fence,
     done: vk::Semaphore,
     is_under_way: bool,
+    held: Option<(Rc<Sheet>, Rc<Parted>)>,
     written: &'static InTwoPlanes,
     of: Size,
     opened: Rc<Opened>,
@@ -48,21 +49,22 @@ impl Parting {
             finished,
             done: vk::Semaphore::null(),
             is_under_way: false,
+            held: None,
             written,
             of,
             opened: Rc::clone(opened),
         })
     }
 
-    pub fn sheet(&self, picture: &DmaBuf) -> Result<Sheet> {
+    pub fn sheet(&self, picture: &DmaBuf) -> Result<Rc<Sheet>> {
         if picture.size != self.of {
             return Err(Error::OtherSize);
         }
 
-        Sheet::lent(&self.opened, picture)
+        Sheet::lent(&self.opened, picture).map(Rc::new)
     }
 
-    pub fn parts(&mut self, sheet: &Sheet, onto: &Parted) -> Result<Option<OwnedFd>> {
+    pub fn parts(&mut self, sheet: &Rc<Sheet>, onto: &Rc<Parted>) -> Result<Option<OwnedFd>> {
         if onto.size() != self.of.even() {
             return Err(Error::OtherSize);
         }
@@ -72,6 +74,7 @@ impl Parting {
         }
 
         self.wait()?;
+        self.held = Some((Rc::clone(sheet), Rc::clone(onto)));
         self.write(sheet, onto).map_err(Op::Filming.failed())
     }
 
@@ -85,6 +88,8 @@ impl Parting {
             .map_err(Op::WaitingForTheGpu.failed())?;
         }
 
+        self.held = None;
+
         Ok(())
     }
 
@@ -92,12 +97,7 @@ impl Parting {
         let raw = &self.opened.raw;
         let commands = self.pass.commands;
         let picture = &sheet.image;
-        let others = if self.opened.sharing.is_some() {
-            vk::QUEUE_FAMILY_FOREIGN_EXT
-        } else {
-            self.opened.family
-        };
-        let handed_over = left_to(others);
+        let handed_over = left_to(self.opened.family_of_the_others());
         let borrows = Change {
             image: picture.raw,
             range: WHOLE,

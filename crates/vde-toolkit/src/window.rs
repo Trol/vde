@@ -312,7 +312,7 @@ impl<A: App> Window<A> {
 
         let now = Instant::now();
 
-        self.face.is_crowded(self.wire.is_crowded(), now);
+        self.face.is_crowded(self.wire.is_crowded());
         self.rest_the_finger(now);
 
         if self.desktop.has_news() {

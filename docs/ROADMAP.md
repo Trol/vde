@@ -19,11 +19,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] A page flip that the kernel never tells of leaves its screen still for good, and nothing is logged. After a few seconds the screen should be lit anew.
 - [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
   pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
-- [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
-  down.
 - [S] A film made smaller for its viewer (`film.slang`) mixes its texels before they are decoded, so fine detail comes out too dark in it.
-- [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
-  before the processor reads a picture back.
 
 ## 2. What programs may do
 
@@ -122,6 +118,8 @@ the settings say so. For one in a sandbox it is a wall.
   pointer's plane moves, and what they say written down.
 - [M] SDR drawn in ten bits where the screen and the card take it, so the night light and a measured profile, which lie in a table behind the picture,
   leave no bands. It has eight now.
+- [S] The overview measured on integrated graphics with large windows: pictures made smaller are mixed in light, which takes about three times as long
+  as before (six windows of 4K: 1.6 ms on an RX 9070 XT, 0.6 before).
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.

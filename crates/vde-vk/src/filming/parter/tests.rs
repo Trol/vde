@@ -4,9 +4,8 @@ mod drawn {
 
     use super::super::{PLANES, Parter};
     use crate::{
-        Depth, Device, Instance, Pipelines, Texture,
-        device::extent_of,
-        filming::{part_of, stand_in::read_back},
+        Depth, Device, Instance,
+        filming::{Sheet, part_of, stand_in::read_back},
         memory::described,
     };
 
@@ -74,16 +73,9 @@ mod drawn {
     fn filmed(part: Rect) -> [Vec<u8>; 2] {
         let device = device();
         let opened = &device.opened;
-        let pipelines = Pipelines::new(&device).unwrap();
-        let picture = Texture::in_depth(&pipelines, SCREEN, Depth::Eight, false).unwrap();
-        let stride = extent_of(SCREEN).unwrap().width * 4;
+        let length = 4 * (SCREEN.width * SCREEN.height).unsigned_abs() as usize;
 
-        picture
-            .fill(stride, |bytes| {
-                bytes.copy_from_slice(&noise(bytes.len()));
-                Ok(())
-            })
-            .unwrap();
+        let sheet = Sheet::in_memory(&device, SCREEN, Depth::Eight, &noise(length)).unwrap();
 
         let coded = described(FILM)
             .format(vk::Format::G8_B8R8_2PLANE_420_UNORM)
@@ -103,7 +95,7 @@ mod drawn {
 
         let mut parter = Parter::new(opened, FILM, part_of(SCREEN, part, FILM)).unwrap();
 
-        parter.parts(picture.image(), coded).unwrap();
+        parter.parts(&sheet.image, coded).unwrap();
 
         let planes = [0, 1].map(|at| read_back(opened, &parter.planes[at], PLANES[at].2).unwrap());
 

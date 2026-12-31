@@ -79,6 +79,30 @@ fn a_panel_that_floats_is_larger_but_keeps_windows_off_no_more_than_its_thicknes
 }
 
 #[test]
+fn a_panel_that_floats_and_makes_no_way_keeps_windows_off_where_it_floats() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let panel = shell.shown_part(&mut desk, floating);
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+
+    for (clears, high) in [(16, 744), (0, 760)] {
+        panel.raw.clear(clears);
+        desk.talk(&mut shell);
+        desk.talk(&mut program);
+
+        let (width, height, _) = *program.heard.configured.last().unwrap();
+
+        assert_eq!((width, height), (1000, high));
+    }
+}
+
+#[test]
 fn a_panel_that_hides_takes_no_place_and_is_there_while_the_pointer_is_at_its_edge() {
     let mut desk = Desk::new();
 

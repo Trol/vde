@@ -458,7 +458,7 @@ fn a_film_that_is_turned_is_the_same_film_turned() {
 
 #[test]
 #[ignore = "needs a Vulkan driver"]
-fn a_film_shrunk_far_is_the_mean_of_all_it_covers() {
+fn a_film_shrunk_far_is_the_mean_of_the_light_of_all_it_covers() {
     let renderer = Renderer::open_to_draw().unwrap();
     let film = Film {
         size: Size {
@@ -474,28 +474,54 @@ fn a_film_shrunk_far_is_the_mean_of_all_it_covers() {
         .unwrap();
     let mut scene = Scene::default();
 
+    let stored = said(Coefficients::Bt709, Range::Limited, Chroma::Middle);
+
     scene.image(Image {
         area: Rect::new(0, 0, 8, 6),
         ..image(
             film.picture(&renderer),
             Seen::WHOLE,
             Described::SRGB,
-            said(Coefficients::Bt709, Range::Limited, Chroma::Middle),
+            stored,
         )
     });
     canvas.draw_to_read(&scene).unwrap();
 
     let bytes = canvas.read().unwrap().unwrap();
-    let grey = ((120.0 - 16.0) / 219.0 * 255.0_f64).round() as u8;
 
     for (x, y) in [(1, 1), (4, 3), (6, 4)] {
         let found = unpack_eight(bytes, SHOWN.width as usize, x, y);
+        let wanted = mean_light_of(&film, Rect::new(8 * x as i32, 8 * y as i32, 8, 8), stored)
+            .map(|light| (Transfer::Srgb.encoded(light) * 255.0).round() as u8);
 
         assert!(
-            found.into_iter().all(|found| found.abs_diff(grey) <= 2),
-            "{found:?} is not {grey}"
+            found
+                .iter()
+                .zip(wanted)
+                .all(|(found, wanted)| found.abs_diff(wanted) <= 2),
+            "{found:?} is not {wanted:?}"
         );
     }
+}
+
+fn mean_light_of(film: &Film, covered: Rect, stored: Stored) -> [f64; 3] {
+    let lights: Vec<[f64; 3]> = (covered.origin.y..covered.bottom())
+        .step_by(2)
+        .flat_map(|y| {
+            (covered.origin.x..covered.right())
+                .step_by(2)
+                .map(move |x| (x, y))
+        })
+        .map(|(x, y)| {
+            let middle = [f64::from(x) + 1.0, f64::from(y) + 1.0];
+
+            film.signal_at(middle, whole(film.size), stored)
+                .map(|signal| Transfer::Srgb.decoded(signal.clamp(0.0, 1.0)))
+        })
+        .collect();
+
+    [0, 1, 2]
+        .map(|channel| lights.iter().map(|light| light[channel]).sum::<f64>() / lights.len() as f64)
 }
 
 #[test]

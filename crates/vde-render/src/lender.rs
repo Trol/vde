@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use vde_core::{DeviceNumber, DmaBuf, Size};
 use vde_vk::{Depth, Device, Instance, Parted, Parting, Priority};
 
@@ -65,7 +67,7 @@ impl Lender {
         Ok(self.device.modifiers_in_yuv(size, format)?)
     }
 
-    pub fn lend_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Parted> {
+    pub fn lend_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Rc<Parted>> {
         Ok(self.device.lent_in_yuv(size, format, modifiers)?)
     }
 

@@ -27,6 +27,7 @@ pub enum Hides {
 pub struct Bearing {
     pub floats: u32,
     pub shades: u32,
+    pub clears: u32,
     pub hides: Hides,
 }
 
@@ -95,6 +96,7 @@ impl Frame {
         if let Self::Part(part) = self {
             part.thicken(thickness);
             part.float(bearing.floats, bearing.shades);
+            part.clear(bearing.clears);
             part.hide(bearing.hides.into());
         }
     }
@@ -182,6 +184,10 @@ impl Station {
 
                 if bearing.floats > 0 {
                     panel.float(bearing.floats, bearing.shades);
+                }
+
+                if bearing.clears > 0 {
+                    panel.clear(bearing.clears);
                 }
 
                 if bearing.hides != Hides::Never {

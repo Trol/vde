@@ -1876,6 +1876,11 @@ fn place_for(settings: &Settings) -> Place {
 
     let floats = if settings.panel.floats { FLOATS_BY } else { 0 };
     let shades = if settings.panel.floats { SHADE } else { 0 };
+    let clears = if settings.panel.makes_way {
+        0
+    } else {
+        2 * floats
+    };
 
     Place::Panel {
         edge: settings.panel.edge,
@@ -1883,6 +1888,7 @@ fn place_for(settings: &Settings) -> Place {
         bearing: Bearing {
             floats,
             shades,
+            clears,
             hides: match settings.panel.hides {
                 Hiding::Never => Hides::Never,
                 Hiding::WhenTouched => Hides::WhenTouched,

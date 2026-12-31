@@ -13,7 +13,7 @@ use crate::{
     device::Opened,
     error::{Error, Op, Result},
     memory::{For, Mapped},
-    painter::{Change, Use},
+    painter::{Change, Use, waits},
     pipelines::{Alpha, Pipelines, Stored, Yuv},
     texture::Texture,
 };
@@ -355,7 +355,9 @@ impl Gauging {
             raw.cmd_fill_buffer(self.commands, self.counts.raw, 0, vk::WHOLE_SIZE, 0);
         }
 
-        self.waits(
+        waits(
+            raw,
+            self.commands,
             (
                 vk::PipelineStageFlags2::ALL_TRANSFER,
                 vk::AccessFlags2::TRANSFER_WRITE,
@@ -397,7 +399,9 @@ impl Gauging {
         }
 
         Change::record(&gives_back, raw, self.commands);
-        self.waits(
+        waits(
+            raw,
+            self.commands,
             (
                 vk::PipelineStageFlags2::COMPUTE_SHADER,
                 vk::AccessFlags2::SHADER_STORAGE_WRITE,
@@ -412,7 +416,9 @@ impl Gauging {
             raw.cmd_copy_buffer(self.commands, self.counts.raw, self.read.raw, &[whole]);
         }
 
-        self.waits(
+        waits(
+            raw,
+            self.commands,
             (
                 vk::PipelineStageFlags2::COPY,
                 vk::AccessFlags2::TRANSFER_WRITE,
@@ -437,7 +443,7 @@ impl Gauging {
         let drawn = read_by(vk::PipelineStageFlags2::FRAGMENT_SHADER);
         let of_a_program: Use = (
             vk::ImageLayout::GENERAL,
-            vk::PipelineStageFlags2::NONE,
+            self.opened().stages_that_read_pictures(),
             vk::AccessFlags2::NONE,
             vk::QUEUE_FAMILY_FOREIGN_EXT,
         );
@@ -462,25 +468,6 @@ impl Gauging {
         };
 
         (turns(true), turns(false))
-    }
-
-    fn waits(
-        &self,
-        (from, written): (vk::PipelineStageFlags2, vk::AccessFlags2),
-        (to, read): (vk::PipelineStageFlags2, vk::AccessFlags2),
-    ) {
-        let barriers = [vk::MemoryBarrier2::default()
-            .src_stage_mask(from)
-            .src_access_mask(written)
-            .dst_stage_mask(to)
-            .dst_access_mask(read)];
-        let asked = vk::DependencyInfo::default().memory_barriers(&barriers);
-
-        unsafe {
-            self.opened()
-                .raw
-                .cmd_pipeline_barrier2(self.commands, &asked);
-        }
     }
 
     fn submit(&mut self, texture: &Rc<Texture>) -> VkResult<()> {
