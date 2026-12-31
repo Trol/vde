@@ -175,7 +175,12 @@ fn asked_to_tell(talk: &UnixStream, order: Order, file: &File, until: Instant) -
     read_back(&written).ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
-fn followed_by(talk: &UnixStream, said: Said, most: u64, until: Instant) -> io::Result<Vec<u8>> {
+pub(super) fn followed_by(
+    talk: &UnixStream,
+    said: Said,
+    most: u64,
+    until: Instant,
+) -> io::Result<Vec<u8>> {
     const AT_ONCE: u64 = 1 << 20;
 
     if said.length > most {

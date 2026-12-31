@@ -445,7 +445,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-supervisor", &[]),
     ("vde-words", &["vde-words-build"]),
     ("vde-words-build", &[]),
-    ("vde-core", &[]),
+    ("vde-core", &["vde-color"]),
     ("vde-emoji", &["vde-config", "vde-words"]),
     ("xtask", &["vde-emoji", "vde-words", "vde-words-build"]),
 ];

@@ -7,6 +7,7 @@ use std::{
     time::Instant,
 };
 
+use vde_color::Colours;
 use vde_core::{Bytes, Maps, Picture, Pixels, Size};
 
 use crate::{
@@ -15,8 +16,11 @@ use crate::{
     levels::Layout,
     look::{Found, looked_into},
     outside::{
-        Call, LARGEST_SIDE, OUTSIDE, Order, Outside, Purpose, Said, Shape, hand_over, hears_said,
+        Call, LARGEST_SIDE, OUTSIDE, Order, Outside, Purpose, Said, Shape,
+        colours::{MOST_BYTES_OF_COLOURS, read_back, written},
+        hand_over, hears_said,
         room::{Held, Room},
+        telling::followed_by,
     },
     read::{MOST_BYTES, decoded_into, length_of, opened, sized, whole},
     turn::Turn,
@@ -27,6 +31,13 @@ pub struct Wanted {
     pub side: u32,
     pub apart: i32,
     pub with_the_large: bool,
+    pub with_colours: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Looking {
+    pub(super) apart: i32,
+    pub(super) with_colours: bool,
 }
 
 #[derive(Debug)]
@@ -50,10 +61,10 @@ impl Laid {
         Some(Seen {
             size: self.size,
             large: match large {
-                Some(large) => self.layout.large_in(large)?,
+                Some(large) => self.layout.large_in(large, self.found.colours)?,
                 None => Vec::new(),
             },
-            kept: self.layout.kept_in(kept)?,
+            kept: self.layout.kept_in(kept, self.found.colours)?,
             is_moving: self.found.is_moving,
             grid: self.found.grid,
             is_only_looked_at: self.found.is_only_looked_at,
@@ -68,6 +79,7 @@ impl Outside {
             let order = Order {
                 shape: Shape::Looked {
                     apart: wanted.apart,
+                    with_colours: wanted.with_colours,
                 },
                 side: wanted.side.clamp(1, LARGEST_SIDE),
                 length,
@@ -126,6 +138,11 @@ impl Outside {
             return Ok(None);
         };
 
+        let told = followed_by(talk, said, MOST_BYTES_OF_COLOURS, until)?;
+        let colours = read_back(&told)
+            .filter(Colours::are_plausible)
+            .filter(|_| wanted.with_colours);
+
         let layout = Layout::of(size, wanted.apart, said.is_moving);
         let kept = kept.lent(layout.kept_length(), self.maps)?;
         let large = match large {
@@ -138,6 +155,7 @@ impl Outside {
         let laid = Laid {
             layout,
             found: Found {
+                colours,
                 is_moving: said.is_moving,
                 grid,
                 is_only_looked_at: said.is_only_looked_at,
@@ -194,7 +212,7 @@ pub fn read_outside(path: &Path, side: u32) -> Result<Pixels<Bytes>> {
 pub(super) fn looked(
     talk: &mut File,
     order: Order,
-    apart: i32,
+    looking: Looking,
     mut picture: File,
     kept_room: File,
     large_room: Option<File>,
@@ -208,15 +226,20 @@ pub(super) fn looked(
         &mut picture,
         order.length,
         order.side,
-        apart,
+        looking,
         |large, kept| Ok((room(large_room, large)?, room(Some(kept_room), kept)?)),
     );
+    let mut told = Vec::new();
+
     let said = made.map_or_else(
         |_| Said::default(),
         |(Laid { found, size, .. }, large, kept)| {
             drop((large, kept));
 
+            told = found.colours.as_ref().map(written).unwrap_or_default();
+
             Said {
+                length: told.len() as u64,
                 is_moving: found.is_moving,
                 is_only_looked_at: found.is_only_looked_at,
                 grid: found.grid.map(|grid| {
@@ -229,7 +252,8 @@ pub(super) fn looked(
         },
     );
 
-    talk.write_all(&said.written())
+    talk.write_all(&said.written())?;
+    talk.write_all(&told)
 }
 
 pub(super) fn read(
@@ -240,11 +264,11 @@ pub(super) fn read(
     maps: &dyn Maps,
 ) -> io::Result<()> {
     let decoded = whole(picture, Path::new(""), order.length, MOST_BYTES).and_then(|bytes| {
-        decoded_into(&bytes, order.side, |size| {
+        decoded_into(&bytes, order.side, false, |size| {
             Held::in_room(room, length_of(size), maps)
         })
     });
-    let said = decoded.map_or_else(|_| Said::default(), |pixels| Said::made(pixels.size));
+    let said = decoded.map_or_else(|_| Said::default(), |(pixels, _)| Said::made(pixels.size));
 
     talk.write_all(&said.written())
 }
@@ -283,25 +307,30 @@ fn laid_out<Held: DerefMut<Target = [u8]>>(
     file: &mut File,
     length: u64,
     side: u32,
-    apart: i32,
+    looking: Looking,
     rooms: impl FnOnce(usize, usize) -> Result<(Held, Held)>,
 ) -> Result<(Laid, Held, Held)> {
+    let Looking {
+        apart,
+        with_colours,
+    } = looking;
     let path = Path::new("");
     let mut other = None;
 
-    let (pixels, found) = looked_into(file, path, length, side, |size, is_moving| {
-        let layout = Layout::of(size, apart, is_moving);
-        let (large, kept) = rooms(layout.large_length(), layout.kept_length())?;
+    let (pixels, found) =
+        looked_into(file, path, length, side, with_colours, |size, is_moving| {
+            let layout = Layout::of(size, apart, is_moving);
+            let (large, kept) = rooms(layout.large_length(), layout.kept_length())?;
 
-        let (first, second) = if layout.left_out > 0 {
-            (large, kept)
-        } else {
-            (kept, large)
-        };
+            let (first, second) = if layout.left_out > 0 {
+                (large, kept)
+            } else {
+                (kept, large)
+            };
 
-        other = Some((second, layout));
-        Ok(first)
-    })?;
+            other = Some((second, layout));
+            Ok(first)
+        })?;
     let (other, layout) = other.ok_or(Error::NoFrame)?;
 
     let (mut large, mut kept) = if layout.left_out > 0 {
@@ -328,7 +357,10 @@ fn seen_here(path: &Path, wanted: Wanted) -> Result<Seen> {
         &mut file,
         length,
         wanted.side.clamp(1, LARGEST_SIDE),
-        wanted.apart,
+        Looking {
+            apart: wanted.apart,
+            with_colours: wanted.with_colours,
+        },
         |large, kept| Ok((vec![0; large], vec![0; kept])),
     )?;
 

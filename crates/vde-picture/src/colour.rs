@@ -1,8 +1,9 @@
 use std::{array, iter};
 
 use vde_color::{
-    Matrix, Primaries, Transfer,
+    Colours, Matrix, Primaries, Signal, Transfer,
     icc::{Profile, Space},
+    is_past_srgb,
 };
 
 const STEPS_OF_LIGHT: usize = 1 << 14;
@@ -21,6 +22,7 @@ enum Suits {
 
 pub(crate) struct Correction {
     suits: Suits,
+    wider: Option<Colours>,
     light: Box<[[f32; 256]; 3]>,
     matrix: [[f32; 3]; 3],
     signal: Box<[u8; STEPS_OF_LIGHT]>,
@@ -29,8 +31,12 @@ pub(crate) struct Correction {
 impl Correction {
     pub(crate) fn of_a_profile(profile: &[u8]) -> Option<Self> {
         let profile = Profile::from_bytes(profile).ok()?;
+        let said = profile.described().ok().map(|described| Colours {
+            primaries: described.primaries,
+            signal: described.signal,
+        });
 
-        match profile.space {
+        let correction = match profile.space {
             Space::Grey(curve) => {
                 let light = lit(|signal| curve.light(signal));
 
@@ -48,7 +54,9 @@ impl Correction {
                     Suits::Colour,
                 )
             }
-        }
+        };
+
+        correction.map(|correction| correction.said_to_be_in(said))
     }
 
     pub(crate) fn of_code_points(primaries: u8, transfer: u8) -> Option<Self> {
@@ -98,8 +106,20 @@ impl Correction {
     fn of_primaries(curve: Transfer, primaries: Primaries) -> Option<Self> {
         let matrix = primaries.conversion_to(&Primaries::BT709)?;
         let light = lit(|signal| curve.decoded(signal));
+        let said = signal_of(&curve).map(|signal| Colours { primaries, signal });
 
-        Self::new([light; 3], matrix, Suits::Both)
+        Self::new([light; 3], matrix, Suits::Both).map(|correction| correction.said_to_be_in(said))
+    }
+
+    fn said_to_be_in(self, colours: Option<Colours>) -> Self {
+        let wider = colours
+            .filter(|colours| colours.are_plausible() && colours.primaries.reaches_past_srgb());
+
+        Self { wider, ..self }
+    }
+
+    pub(crate) const fn wider_colours(&self) -> Option<Colours> {
+        self.wider
     }
 
     fn new(light: [[f32; 256]; 3], matrix: Matrix, suits: Suits) -> Option<Self> {
@@ -112,6 +132,7 @@ impl Correction {
             .collect();
         let correction = Self {
             suits,
+            wider: None,
             light: Box::new(light),
             matrix: matrix.0.map(|row| row.map(|part| part as f32)),
             signal: signal.try_into().ok()?,
@@ -145,21 +166,40 @@ impl Correction {
     }
 
     #[inline]
-    pub(crate) fn corrected(&self, [red, green, blue]: [u8; 3]) -> [u8; 3] {
-        const LAST: f32 = (STEPS_OF_LIGHT - 1) as f32;
-
+    fn in_srgb_light(&self, [red, green, blue]: [u8; 3]) -> [f32; 3] {
         let [red, green, blue] = [
             self.light[0][usize::from(red)],
             self.light[1][usize::from(green)],
             self.light[2][usize::from(blue)],
         ];
 
-        self.matrix.map(|[a, b, c]| {
-            let light = a * red + b * green + c * blue;
+        self.matrix.map(|[a, b, c]| a * red + b * green + c * blue)
+    }
+
+    #[inline]
+    pub(crate) fn is_past_srgb(&self, colour: [u8; 3]) -> bool {
+        is_past_srgb(self.in_srgb_light(colour).map(f64::from))
+    }
+
+    #[inline]
+    pub(crate) fn corrected(&self, [red, green, blue]: [u8; 3]) -> [u8; 3] {
+        const LAST: f32 = (STEPS_OF_LIGHT - 1) as f32;
+
+        self.in_srgb_light([red, green, blue]).map(|light| {
             let step = (light * LAST + 0.5).clamp(0.0, LAST) as usize;
 
             self.signal[step % STEPS_OF_LIGHT]
         })
+    }
+}
+
+fn signal_of(curve: &Transfer) -> Option<Signal> {
+    match curve {
+        Transfer::Srgb => Some(Signal::Srgb),
+        Transfer::Linear => Some(Signal::Linear),
+        Transfer::Gamma(gamma) if *gamma == 1.0 => Some(Signal::Linear),
+        Transfer::Gamma(gamma) => Some(Signal::Gamma(*gamma)),
+        Transfer::Pq { .. } | Transfer::Table(_) => None,
     }
 }
 
@@ -169,7 +209,7 @@ fn lit(light: impl Fn(f64) -> f64) -> [f32; 256] {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use vde_color::Primaries;
+    use vde_color::{Primaries, Transfer};
 
     use super::Correction;
 
@@ -251,6 +291,34 @@ pub(crate) mod tests {
         )
     }
 
+    pub(crate) fn p3_profile_that_says_what_it_is() -> Vec<u8> {
+        let white = [
+            &b"XYZ \0\0\0\0"[..],
+            &[0.950_5, 1.0, 1.089_1].map(fixed).concat(),
+        ]
+        .concat();
+        let [red, green, blue] = DISPLAY_P3_UNDER_D50
+            .map(|colorant| [&b"XYZ \0\0\0\0"[..], &colorant.map(fixed).concat()].concat());
+        let curve = srgb_curve();
+
+        let mut profile = profile_of(
+            b"RGB ",
+            &[
+                (b"wtpt", white),
+                (b"rXYZ", red),
+                (b"gXYZ", green),
+                (b"bXYZ", blue),
+                (b"rTRC", curve.clone()),
+                (b"gTRC", curve.clone()),
+                (b"bTRC", curve),
+            ],
+        );
+
+        profile[8] = 4;
+        profile[12..16].copy_from_slice(b"mntr");
+        profile
+    }
+
     pub(crate) fn grey_profile(curve: Vec<u8>) -> Vec<u8> {
         profile_of(b"GRAY", &[(b"kTRC", curve)])
     }
@@ -277,6 +345,48 @@ pub(crate) mod tests {
         assert!(
             Correction::of_gamma_and_primaries(Some(0.454_55), Some(Primaries::BT709)).is_none()
         );
+    }
+
+    #[test]
+    fn colours_are_kept_beside_only_where_the_corners_reach_past_srgb() {
+        let said = Correction::of_a_profile(&p3_profile_that_says_what_it_is()).unwrap();
+        let by_points = Correction::of_code_points(12, 13).unwrap();
+        let narrow = Correction::of_code_points(6, 13).unwrap();
+        let curved = Correction::of_gamma_and_primaries(Some(1.0 / 1.8), None).unwrap();
+
+        for correction in [&said, &by_points] {
+            let colours = correction.wider_colours().unwrap();
+
+            assert!(colours.are_plausible() && colours.primaries.reaches_past_srgb());
+        }
+
+        assert!(said.is_past_srgb([0, 0, 255]) && said.is_past_srgb([0, 255, 0]));
+        assert!(!said.is_past_srgb([50, 100, 200]) && !said.is_past_srgb([255; 3]));
+        assert!(narrow.wider_colours().is_none());
+        assert!(curved.wider_colours().is_none());
+    }
+
+    #[test]
+    fn no_colour_of_srgb_written_in_wider_corners_is_past_it() {
+        let p3 = Correction::of_code_points(12, 13).unwrap();
+        let into_p3 = Primaries::BT709
+            .conversion_to(&Primaries::DISPLAY_P3)
+            .unwrap();
+        let levels = (0..=255_u8).step_by(15);
+
+        for red in levels.clone() {
+            for green in levels.clone() {
+                for blue in levels.clone() {
+                    let light = [red, green, blue]
+                        .map(|level| Transfer::Srgb.decoded(f64::from(level) / 255.0));
+                    let [red, green, blue] = into_p3.applied_to(light).map(|light| {
+                        (Transfer::Srgb.encoded(light.clamp(0.0, 1.0)) * 255.0).round() as u8
+                    });
+
+                    assert!(!p3.is_past_srgb([red, green, blue]), "{red} {green} {blue}");
+                }
+            }
+        }
     }
 
     #[test]

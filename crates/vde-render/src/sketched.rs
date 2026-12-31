@@ -4,7 +4,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use vde_color::Matrix;
 use vde_core::{Point, Rgb, Rgba, Seen, columns};
 use vde_text::{Family, Fonts, Line, Voice};
-use vde_vk::{Paint, Quad, Stroke};
+use vde_vk::{Colours, Paint, Quad, Stroke};
 use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word};
 
 use crate::{
@@ -45,6 +45,7 @@ pub(crate) struct Drawing<'s, 'a> {
     pub fonts: &'s mut Fonts,
     pub into_light: &'s Matrix,
     pub pictures: &'a HashMap<Sent, Picture>,
+    pub coloured: &'a HashMap<usize, Colours>,
 }
 
 impl Stretch {
@@ -131,6 +132,7 @@ impl<'a> Drawing<'_, 'a> {
                     opacity,
                 } => {
                     let sent = Sent::of(picture, rect);
+                    let colours = self.coloured.get(&picture.number());
                     let rect = placed(rect);
 
                     if let Some(picture) = self.pictures.get(&sent) {
@@ -139,7 +141,7 @@ impl<'a> Drawing<'_, 'a> {
                             seen: Seen::WHOLE,
                             opacity: *opacity,
                             stored: vde_vk::Stored::AS_USUAL,
-                            colours: None,
+                            colours,
                             texture: &picture.texture,
                             content: None,
                         }));

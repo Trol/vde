@@ -8,6 +8,7 @@ use vde_vk::{
     Colours, Correction, Curve, Cut, Glass, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke,
     Texture,
 };
+use vde_widgets::Shape;
 
 use crate::{
     error::{Error, Result},
@@ -168,8 +169,9 @@ impl Canvas {
                 _ => None,
             })
             .collect();
+        let coloured = self.coloured_pictures_of(scene);
 
-        let steps = self.steps_of(scene, &pictures, &colours);
+        let steps = self.steps_of(scene, &pictures, &colours, &coloured);
         let marks: Vec<Mark> = steps
             .iter()
             .filter_map(|step| match step {
@@ -235,6 +237,7 @@ impl Canvas {
         scene: &'a Scene,
         pictures: &'a HashMap<Sent, Picture>,
         colours: &'a [Option<Colours>],
+        coloured: &'a HashMap<usize, Colours>,
     ) -> Vec<Step<'a>> {
         let mut round = None;
         let mut steps: Vec<Step<'_>> = scene
@@ -263,6 +266,7 @@ impl Canvas {
                     fonts: &mut self.letters.fonts().lock(),
                     into_light: &self.into_light,
                     pictures,
+                    coloured,
                 }
                 .draw(sketched),
 
@@ -285,6 +289,27 @@ impl Canvas {
         }
 
         steps
+    }
+
+    fn coloured_pictures_of(&self, scene: &Scene) -> HashMap<usize, Colours> {
+        scene
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                Item::Sketched(sketched) => Some(&sketched.shapes),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|shape| match shape {
+                Shape::Picture { picture, .. } => {
+                    let colours = self.colours_of(&picture.colours()?.described())?;
+
+                    Some((picture.number(), colours))
+                }
+
+                _ => None,
+            })
+            .collect()
     }
 
     fn colours_of(&self, described: &Described) -> Option<Colours> {

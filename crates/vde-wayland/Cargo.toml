@@ -12,6 +12,7 @@ kbvm = { workspace = true, features = ["compose"] }
 parking_lot.workspace = true
 rustix = { workspace = true, features = ["fs", "pipe"] }
 thiserror.workspace = true
+vde-color.workspace = true
 vde-core.workspace = true
 vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true

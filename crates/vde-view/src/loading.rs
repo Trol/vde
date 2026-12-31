@@ -6,7 +6,7 @@ use std::{
 };
 
 use parking_lot::{Condvar, Mutex};
-use vde_core::{Picture, Rect, Size};
+use vde_core::{Bytes, Picture, Pixels, Rect, Size};
 use vde_picture::{Call, Grid, Seen, Side, Wanted};
 use vde_toolkit::Piece;
 
@@ -76,7 +76,7 @@ impl Shown {
         let halvings: Arc<[Picture]> = self
             .halvings
             .iter()
-            .map(|level| side.applied(level).into())
+            .map(|level| in_the_colours_of(level, side.applied(level)))
             .collect();
 
         Self {
@@ -269,6 +269,7 @@ fn do_the(
         side: SIDE_OF_A_DRAWING,
         apart: 2 * LEAST_LONG,
         with_the_large: matches!(job, Job::Whole(_)),
+        with_colours: true,
     };
     let Ok(Seen {
         size,
@@ -345,12 +346,23 @@ fn cut_up(levels: &[Picture]) -> Vec<Piece> {
             let halvings = levels
                 .iter()
                 .enumerate()
-                .map(|(halved, level)| level.cut(halved_so_often(at, halved, level.size)).into())
+                .map(|(halved, level)| {
+                    in_the_colours_of(level, level.cut(halved_so_often(at, halved, level.size)))
+                })
                 .collect();
 
             Piece { at, halvings }
         })
         .collect()
+}
+
+fn in_the_colours_of(level: &Picture, Pixels { size, bytes }: Pixels) -> Picture {
+    let pixels = Pixels {
+        size,
+        bytes: Bytes::from(bytes),
+    };
+
+    Picture::written_in(pixels, level.colours())
 }
 
 fn halved_so_often(at: Rect, halved: usize, within: Size) -> Rect {
@@ -456,6 +468,45 @@ mod tests {
         assert!(all[..2].iter().all(|path| loader.held(path).is_none()));
         assert!(loader.held(&all[2]).is_some());
         assert!(loader.closer(&all[2]).is_none());
+    }
+
+    #[test]
+    fn a_picture_keeps_its_colours_when_it_is_cut_into_pieces_and_turned() {
+        let scratch = Scratch::new("wider");
+        let path = scratch.wider_picture("wider.png", (2 * LEAST_LONG + 100, 300));
+
+        let (loader, heard) = loader();
+
+        loader.want(vec![path.clone()]);
+        next(&heard);
+        next(&heard);
+
+        let Some(Held::Shown(shown)) = loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+        let colours = shown.halvings[0].colours();
+        let pieces = loader.closer(&path).unwrap();
+
+        assert!(colours.is_some());
+        assert!(
+            pieces
+                .iter()
+                .flat_map(|piece| piece.halvings.iter())
+                .all(|level| level.colours() == colours)
+        );
+
+        loader.is_being_turned(&path, Side::Right);
+
+        let Some(Held::Shown(turned)) = loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+
+        assert!(
+            turned
+                .halvings
+                .iter()
+                .all(|level| level.colours() == colours)
+        );
     }
 
     #[test]
@@ -583,6 +634,7 @@ mod tests {
             side: 2048,
             apart: 2 * LEAST_LONG,
             with_the_large,
+            with_colours: false,
         };
 
         let here: Vec<_> = [&large, &small, &moving]

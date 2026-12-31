@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use vde_core::Rect;
 use wayland_client::{
     Connection, Proxy, QueueHandle,
@@ -12,7 +14,7 @@ use wayland_protocols::{
     },
 };
 
-use crate::{buffer::Buffer, state::State, station::Frame, window::SCALE_ONE};
+use crate::{buffer::Buffer, colouring::Painted, state::State, station::Frame, window::SCALE_ONE};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
@@ -67,6 +69,7 @@ pub struct Canvas {
     pub(crate) presentation: Option<WpPresentation>,
     pub(crate) veil: Option<WpAlphaModifierSurfaceV1>,
     pub(crate) background_effect: Option<ExtBackgroundEffectSurfaceV1>,
+    pub(crate) painted: Option<Arc<Painted>>,
     pub(crate) compositor: wayland_client::protocol::wl_compositor::WlCompositor,
     pub(crate) queue: QueueHandle<State>,
     pub(crate) acknowledged: Option<u32>,
@@ -195,7 +198,7 @@ impl Canvas {
     pub fn show(&self, buffer: &Buffer) {
         const DAMAGED_IN_PIXELS_SINCE: u32 = 4;
 
-        self.surface.attach(Some(&buffer.raw), 0, 0);
+        self.attach(buffer);
 
         if self.surface.version() >= DAMAGED_IN_PIXELS_SINCE {
             self.surface
@@ -215,7 +218,7 @@ impl Canvas {
             return;
         }
 
-        self.surface.attach(Some(&buffer.raw), 0, 0);
+        self.attach(buffer);
 
         if changed.is_empty() {
             self.surface.damage_buffer(0, 0, 0, 0);
@@ -227,6 +230,14 @@ impl Canvas {
         }
 
         self.surface.commit();
+    }
+
+    fn attach(&self, buffer: &Buffer) {
+        if let Some(painted) = &self.painted {
+            painted.describes(buffer.is_linear_light);
+        }
+
+        self.surface.attach(Some(&buffer.raw), 0, 0);
     }
 
     pub fn show_through(&self, presence: f32) {

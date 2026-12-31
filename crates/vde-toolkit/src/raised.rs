@@ -216,6 +216,7 @@ impl Raised {
             }
 
             Event::Freed { buffer } => self.stage.was_freed(buffer),
+            Event::Recoloured => face.what_is_raised_needs_a_frame(),
 
             Event::Configured(configured) => {
                 self.at = self.wire.put_at();

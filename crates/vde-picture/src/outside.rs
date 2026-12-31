@@ -1,4 +1,5 @@
 mod call;
+mod colours;
 mod playing;
 mod room;
 mod showing;
@@ -80,7 +81,7 @@ enum Shape {
     Whole { is_far_away: bool },
     Cut(Cut),
     First,
-    Looked { apart: i32 },
+    Looked { apart: i32, with_colours: bool },
     Read,
     Told,
     Cropped { part: Rect, coding: Coding },
@@ -229,9 +230,12 @@ impl Order {
             Shape::Cut(cut) => (1, u8::from(cut == Cut::Square)),
             Shape::First => (2, 0),
 
-            Shape::Looked { apart } => {
+            Shape::Looked {
+                apart,
+                with_colours,
+            } => {
                 numbers[0] = apart;
-                (3, 0)
+                (3, u8::from(with_colours))
             }
 
             Shape::Read => (4, 0),
@@ -281,7 +285,10 @@ impl Order {
             },
             1 => Shape::Cut(if detail { Cut::Square } else { Cut::Round }),
             2 => Shape::First,
-            3 => Shape::Looked { apart: x },
+            3 => Shape::Looked {
+                apart: x,
+                with_colours: detail,
+            },
             4 => Shape::Read,
             5 => Shape::Told,
             6 => Shape::Cropped {
@@ -663,10 +670,17 @@ fn serve(talk: &mut File, rests_for: Option<&Timespec>, maps: &dyn Maps) -> io::
                 }
             }
 
-            Shape::Looked { apart } => {
+            Shape::Looked {
+                apart,
+                with_colours,
+            } => {
                 let (picture, kept) = (next_file()?, next_file()?);
+                let looking = showing::Looking {
+                    apart,
+                    with_colours,
+                };
 
-                showing::looked(talk, order, apart, picture, kept, files.next(), maps)?;
+                showing::looked(talk, order, looking, picture, kept, files.next(), maps)?;
             }
 
             Shape::Read => showing::read(talk, order, next_file()?, next_file()?, maps)?,
@@ -916,14 +930,22 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use vde_color::{Chromaticity, Colours, Primaries, Signal};
     use vde_core::{Maps, Pixels, Rect, Size};
 
-    use super::{Call, Cut, Order, Outside, Purpose, Shape, Small, Wanted, asked, opened, serve};
+    use super::{
+        Call, Cut, Order, Outside, Purpose, Seen, Shape, Small, Wanted, asked, colours, opened,
+        serve,
+    };
     use crate::{
         bounds::may_only_reckon,
+        colour::tests::p3_profile_that_says_what_it_is,
         cutting::Coding,
         error::Error,
-        made::{GifFrame, gif_of},
+        made::{
+            GifFrame, coloured, extended_header, gif_of, lossless_chunk, profile_segments,
+            small_png, webp_of, zlib,
+        },
         raw::tests::a_raw_file,
         turn::Side,
         written::{Format, write_a_png},
@@ -1074,7 +1096,10 @@ mod tests {
             Shape::Cut(Cut::Round),
             Shape::Cut(Cut::Square),
             Shape::First,
-            Shape::Looked { apart: 4096 },
+            Shape::Looked {
+                apart: 4096,
+                with_colours: true,
+            },
             Shape::Read,
             Shape::Told,
             Shape::Cropped {
@@ -1188,11 +1213,19 @@ mod tests {
             side: 64,
             apart: 600,
             with_the_large,
+            with_colours: false,
         };
 
         let looked = |path: &Path, with_the_large| {
             let (file, length) = opened(path).unwrap();
-            let order = order(Shape::Looked { apart: 600 }, 64, length);
+            let order = order(
+                Shape::Looked {
+                    apart: 600,
+                    with_colours: false,
+                },
+                64,
+                length,
+            );
 
             outside
                 .asked_to_look(
@@ -1317,6 +1350,176 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_that_reaches_past_srgb_is_handed_over_as_written_with_its_colours_beside() {
+        const P3_RED: [u8; 3] = [255, 0, 0];
+        const WITHIN_SRGB: [u8; 3] = [200, 100, 50];
+        const WITHIN_SRGB_BROUGHT_IN: [u8; 4] = [31, 93, 215, 255];
+
+        let folder = folder("wider");
+        let profile = p3_profile_that_says_what_it_is();
+        let iccp = (*b"iCCP", [&b"p3\0\0"[..], &zlib(&profile)].concat());
+        let wider_png = small_png(std::slice::from_ref(&iccp), P3_RED);
+        let wider_jpeg = coloured(16, 8, &profile_segments(&profile, 2), [76, 85, 255]);
+        let narrow_png = small_png(&[iccp], WITHIN_SRGB);
+        let plain_png = small_png(&[], P3_RED);
+        let webp = webp_of(&[
+            extended_header(0x20, 2, 1),
+            (*b"ICCP", profile.clone()),
+            (
+                *b"VP8L",
+                lossless_chunk(2, 1, &[[255, 0, 0, 255]; 2].concat())[8..].to_vec(),
+            ),
+        ]);
+
+        let outside = outside(|_| well_behaved());
+        let looked = |bytes: &[u8], with_colours| {
+            let path = folder.join("picture");
+            let wanted = Wanted {
+                side: 64,
+                apart: 4096,
+                with_the_large: false,
+                with_colours,
+            };
+
+            fs::write(&path, bytes).unwrap();
+
+            let apart = outside.seen(&path, wanted, &Call::default()).unwrap();
+            let here = super::seen(&path, wanted, &Call::default()).unwrap();
+            let first = apart.kept[0].clone();
+
+            assert_eq!(first.bytes, here.kept[0].bytes);
+            assert_eq!(first.colours(), here.kept[0].colours());
+            assert!(
+                apart
+                    .kept
+                    .iter()
+                    .all(|level| level.colours() == first.colours())
+            );
+            first
+        };
+
+        for bytes in [&wider_png, &wider_jpeg, &webp] {
+            let kept = looked(bytes, true);
+            let brought_in = looked(bytes, false);
+
+            let colours = kept.colours().unwrap();
+            let [blue, green, red, _] = *kept.bytes.first_chunk().unwrap();
+
+            assert!(colours.are_plausible() && colours.primaries.reaches_past_srgb());
+            assert!(
+                red >= 253 && green <= 2 && blue <= 2,
+                "{red} {green} {blue}"
+            );
+            assert_eq!(brought_in.colours(), None);
+        }
+
+        let narrow = looked(&narrow_png, true);
+        let plain = looked(&plain_png, true);
+
+        assert_eq!(narrow.colours(), None);
+        assert_eq!(narrow.bytes[..4], WITHIN_SRGB_BROUGHT_IN);
+        assert_eq!(plain.colours(), None);
+        assert_eq!(plain.bytes[..4], [0, 0, 255, 255]);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn colours_no_picture_can_have_are_not_believed_of_who_read_it() {
+        let size = Size {
+            width: 40,
+            height: 20,
+        };
+        let honest = Colours {
+            primaries: Primaries::DISPLAY_P3,
+            signal: Signal::Srgb,
+        };
+        let without_corners = Colours {
+            primaries: Primaries {
+                red: Chromaticity {
+                    x: f64::NAN,
+                    y: 0.0,
+                },
+                ..Primaries::DISPLAY_P3
+            },
+            ..honest
+        };
+        let too_bright = Colours {
+            signal: Signal::Pq,
+            ..honest
+        };
+        let falling = Colours {
+            signal: Signal::Gamma(-1.0),
+            ..honest
+        };
+
+        for (told, believed) in [
+            (colours::written(&honest), Some(honest)),
+            (colours::written(&without_corners), None),
+            (colours::written(&too_bright), None),
+            (colours::written(&falling), None),
+            (vec![0xff; 65], None),
+        ] {
+            let answered = looked_at_by_who_says(size, told, true).unwrap();
+
+            assert_eq!(answered.unwrap().kept[0].colours(), believed);
+        }
+
+        let unasked = looked_at_by_who_says(size, colours::written(&honest), false).unwrap();
+        let too_long = looked_at_by_who_says(size, vec![0; 4096], true);
+
+        assert_eq!(unasked.unwrap().kept[0].colours(), None);
+        assert_eq!(too_long.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    fn looked_at_by_who_says(
+        size: Size,
+        told: Vec<u8>,
+        with_colours: bool,
+    ) -> io::Result<Option<Seen>> {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let answer = super::Said {
+            length: told.len() as u64,
+            ..super::Said::made(size)
+        };
+        let wanted = Wanted {
+            side: 64,
+            apart: 4096,
+            with_the_large: false,
+            with_colours,
+        };
+        let order = order(
+            Shape::Looked {
+                apart: wanted.apart,
+                with_colours,
+            },
+            wanted.side,
+            0,
+        );
+
+        let held = thread::spawn(move || {
+            let mut talk = File::from(std::os::fd::OwnedFd::from(theirs));
+
+            let (_, files) = super::taken(&talk).unwrap().unwrap();
+
+            files[1].write_all_at(&[0; 1 << 16], 0).unwrap();
+
+            let _ = talk.write_all(&[answer.written().to_vec(), told].concat());
+        });
+        let answered = outside(|_| well_behaved()).asked_to_look(
+            &ours,
+            order,
+            &file,
+            wanted,
+            Instant::now() + PATIENCE,
+        );
+
+        held.join().unwrap();
+        answered
+    }
+
+    #[test]
     fn one_that_crashes_hangs_or_lies_is_an_error_and_the_next_picture_is_read() {
         let folder = folder("badly");
         let (good, lie) = (folder.join("good"), folder.join("lie"));
@@ -1329,6 +1532,7 @@ mod tests {
             side: 64,
             apart: 4096,
             with_the_large: true,
+            with_colours: false,
         };
 
         let lies = [
@@ -1425,6 +1629,7 @@ mod tests {
             side: 64,
             apart: 4096,
             with_the_large: false,
+            with_colours: false,
         };
 
         let began = Instant::now();

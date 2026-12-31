@@ -130,7 +130,7 @@ impl Apart {
         let layout = Layout::of(self.size, i32::MAX, true);
         let bytes = room.lent(layout.kept_length(), self.outside.maps)?;
 
-        layout.kept_in(&bytes).ok_or_else(lies)
+        layout.kept_in(&bytes, None).ok_or_else(lies)
     }
 
     fn failed(&self) -> Error {

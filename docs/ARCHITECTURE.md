@@ -446,6 +446,14 @@ is lost; a PNG has its pixels turned and keeps depth, colour type and what else 
 for the size of its screen and the place and pixels of each frame, which are turned and packed again, so that timing, loops,
 palettes and comments stay. The new file is written beside the old, synced and renamed over it.
 
+**A still picture that reaches past sRGB keeps its colours for who asks** (`Wanted::with_colours`, which `vde-view` alone sets).
+Its corners have to reach past sRGB and at least one of its pixels too, which the reading process looks for; then its eight bits
+are handed over as they are in the file, with corners and curve beside them (`Colours` of `vde-color`, carried by
+`vde_core::Picture`). What the reading process says of them is checked again by who asked (`are_plausible`) and dropped if no
+picture could have them. Who does not ask, and every other picture, gets sRGB as above. So do, even where asked, moving
+pictures and GIF, films, raw files and a profile that `Profile::described` does not take (not of a screen or a colour space, no
+white, or curves it cannot hold).
+
 **A picture is there before it is whole** (`vde-view`). Two threads have what is shown decoded, and then the two before and after it, so
 that a step shows what is ready. A large one is first shown from a halving of at most 4096 pixels, and what is closer comes in
 pieces of 512, each with its own halvings, of which the smallest that is large enough is drawn. Its small picture in the strip is
@@ -958,6 +966,7 @@ vde-programs          desktop entries, icon themes, starting programs
       └── vde-color           the curves and primaries their colours are brought into sRGB by
 vde-stream            PipeWire's own protocol: pictures handed to other programs, and the sound graph heard and tuned
 vde-core              geometry, scale, colour, shared memory, secrets, how a program ends
+  └── vde-color           the colours a picture says it is written in
 xtask                 the checks
 ```
 
@@ -1376,6 +1385,14 @@ keys from the keyboard.
   which clients wait in the order they came. At most 64 profiles of a client wait, as each holds a file open, and only
   one past that is told `failed(operating_system)`; a description destroyed, or whose client is gone, leaves the queue
   unread. The next is started on the compositor's thread as a result is delivered, never by a worker.
+- **A window of VDE's own goes into half floats for a wide picture, and only then.** While a picture with colours of its own
+  is in what a window draws, and the compositor says over `color-management-v1` that the surface prefers corners past sRGB,
+  its sheets are half floats in linear BT.2020 with white at 1 (`vde-wayland/src/colouring.rs`, `depth_of` in
+  `vde-toolkit/src/stage.rs`). That takes parametric descriptions, the curve `ext_linear` or a power of 1, BT.2020 by name or
+  by numbers, and a half-float layout that both the GPU draws and the compositor takes. Otherwise the GPU brings the picture
+  to sRGB as it draws, clipped. A buffer says that it is in linear light (`Buffer::in_linear_light`), and the surface is
+  described or no longer described in the commit that attaches it, so no frame has the wrong colours. The same shapes drawn
+  either way look alike within an eight-bit step, which a drawn test holds.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it

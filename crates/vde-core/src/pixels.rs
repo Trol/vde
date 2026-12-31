@@ -4,6 +4,8 @@ use std::{
     sync::Arc,
 };
 
+use vde_color::Colours;
+
 use crate::{Rect, Size};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -24,6 +26,7 @@ pub struct Picture(Arc<Shown>);
 struct Shown {
     pixels: Pixels<Bytes>,
     drawing: Option<Drawing>,
+    colours: Option<Colours>,
 }
 
 pub struct Drawing {
@@ -241,10 +244,19 @@ impl fmt::Debug for Picture {
 
 impl Picture {
     pub fn of_bytes(pixels: Pixels<Bytes>) -> Self {
+        Self::written_in(pixels, None)
+    }
+
+    pub fn written_in(pixels: Pixels<Bytes>, colours: Option<Colours>) -> Self {
         Self(Arc::new(Shown {
             pixels,
             drawing: None,
+            colours,
         }))
+    }
+
+    pub fn colours(&self) -> Option<Colours> {
+        self.0.colours
     }
 
     pub fn of_a_drawing(side: i32, drawing: Drawing) -> Option<Self> {
@@ -256,6 +268,7 @@ impl Picture {
                 bytes: Bytes::from(drawn.bytes),
             },
             drawing: Some(drawing),
+            colours: None,
         })))
     }
 
@@ -294,7 +307,9 @@ impl Picture {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drawing, Picture, Pixels};
+    use vde_color::{Colours, Primaries, Signal};
+
+    use super::{Bytes, Drawing, Picture, Pixels};
     use crate::Size;
 
     #[test]
@@ -321,6 +336,29 @@ mod tests {
         assert_eq!(drawn.drawn_at(24), Some(square(24)));
         assert_eq!(plain.fitted_side_near(23.0), 23.0);
         assert_eq!(plain.drawn_at(24), None);
+    }
+
+    #[test]
+    fn a_picture_says_the_colours_it_is_written_in_and_is_srgb_where_it_says_none() {
+        let size = Size {
+            width: 1,
+            height: 1,
+        };
+        let wide = Colours {
+            primaries: Primaries::DISPLAY_P3,
+            signal: Signal::Srgb,
+        };
+        let pixels = Pixels {
+            size,
+            bytes: Bytes::from(vec![0; 4]),
+        };
+
+        let plain = Picture::of_bytes(pixels.clone());
+        let written = Picture::written_in(pixels, Some(wide));
+
+        assert_eq!(plain.colours(), None);
+        assert_eq!(written.colours(), Some(wide));
+        assert_eq!(written.clone().colours(), Some(wide));
     }
 
     #[test]

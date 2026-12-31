@@ -34,6 +34,26 @@ impl Scratch {
         path
     }
 
+    pub fn wider_picture(&self, name: &str, size: (i32, i32)) -> PathBuf {
+        const AFTER_THE_HEADER: usize = 33;
+        const IN_DISPLAY_P3: [u8; 4] = [12, 13, 0, 1];
+
+        let path = self.at(name);
+        let png = Format::Png.encoded(&shaded(size)).unwrap();
+
+        let (header, rest) = png.split_at(AFTER_THE_HEADER);
+        let code_points = [
+            &4_u32.to_be_bytes()[..],
+            b"cICP",
+            &IN_DISPLAY_P3,
+            &0x6e03_e3ef_u32.to_be_bytes(),
+        ]
+        .concat();
+
+        fs::write(&path, [header, &code_points, rest].concat()).unwrap();
+        path
+    }
+
     pub fn raw(&self, name: &str, (width, height): (i32, i32)) -> PathBuf {
         const HEADER: u32 = 8;
         const LONG: u16 = 4;

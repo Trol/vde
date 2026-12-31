@@ -1,5 +1,6 @@
 use std::iter;
 
+use vde_color::Colours;
 use vde_core::{Bytes, Picture, Pixels, Size};
 
 use crate::read::length_of;
@@ -73,12 +74,12 @@ impl Layout {
         }
     }
 
-    pub(crate) fn large_in(&self, room: &Bytes) -> Option<Vec<Picture>> {
-        cut_into(&self.sizes[..self.left_out], room)
+    pub(crate) fn large_in(&self, room: &Bytes, colours: Option<Colours>) -> Option<Vec<Picture>> {
+        cut_into(&self.sizes[..self.left_out], room, colours)
     }
 
-    pub(crate) fn kept_in(&self, room: &Bytes) -> Option<Vec<Picture>> {
-        cut_into(&self.sizes[self.left_out..], room)
+    pub(crate) fn kept_in(&self, room: &Bytes, colours: Option<Colours>) -> Option<Vec<Picture>> {
+        cut_into(&self.sizes[self.left_out..], room, colours)
     }
 }
 
@@ -89,10 +90,10 @@ pub fn halvings(pixels: Pixels) -> Vec<Picture> {
     room.resize(layout.kept_length(), 0);
     layout.halve_through(&mut [], &mut room);
 
-    layout.kept_in(&Bytes::from(room)).unwrap_or_default()
+    layout.kept_in(&Bytes::from(room), None).unwrap_or_default()
 }
 
-fn cut_into(sizes: &[Size], room: &Bytes) -> Option<Vec<Picture>> {
+fn cut_into(sizes: &[Size], room: &Bytes, colours: Option<Colours>) -> Option<Vec<Picture>> {
     let mut start = 0;
 
     sizes
@@ -102,10 +103,12 @@ fn cut_into(sizes: &[Size], room: &Bytes) -> Option<Vec<Picture>> {
 
             start = part.end;
 
-            Some(Picture::of_bytes(Pixels {
+            let pixels = Pixels {
                 size: *size,
                 bytes: room.part(part)?,
-            }))
+            };
+
+            Some(Picture::written_in(pixels, colours))
         })
         .collect()
 }

@@ -1,3 +1,5 @@
+mod colours;
+
 use std::{
     collections::HashMap,
     os::{
@@ -24,6 +26,7 @@ use vde_protocol::server::{
 };
 use wayland_protocols::{
     wp::{
+        color_management::v1::server::wp_color_manager_v1::WpColorManagerV1,
         cursor_shape::v1::server::{
             wp_cursor_shape_device_v1::{self, Shape, WpCursorShapeDeviceV1},
             wp_cursor_shape_manager_v1::{self, WpCursorShapeManagerV1},
@@ -32,6 +35,7 @@ use wayland_protocols::{
             wp_fractional_scale_manager_v1::{self, WpFractionalScaleManagerV1},
             wp_fractional_scale_v1::{self, WpFractionalScaleV1},
         },
+        linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         primary_selection::zv1::server::{
             zwp_primary_selection_device_manager_v1::{self, ZwpPrimarySelectionDeviceManagerV1},
             zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
@@ -127,6 +131,7 @@ struct Server {
     cursor_rects: Vec<(i32, i32, i32, i32)>,
     enables: usize,
     purposes: Vec<ContentPurpose>,
+    painting: colours::Painting,
 }
 
 impl Server {
@@ -290,12 +295,17 @@ fn run_server(stream: UnixStream, wake: OwnedFd, incoming: Receiver<Command>, xd
     handle.create_global::<Server, VdeShellV1, _>(1, ());
     handle.create_global::<Server, ZwlrLayerShellV1, _>(4, ());
     handle.create_global::<Server, ZxdgExporterV2, _>(1, ());
+    handle.create_global::<Server, WpColorManagerV1, _>(3, ());
+    handle.create_global::<Server, ZwpLinuxDmabufV1, _>(4, ());
     handle.insert_client(stream, Arc::new(Guest)).unwrap();
 
     let mut server = Server::default();
 
     loop {
         let _ = display.dispatch_clients(&mut server);
+
+        server.painting.answers();
+
         let _ = display.flush_clients();
 
         let mut drained = false;
@@ -305,6 +315,7 @@ fn run_server(stream: UnixStream, wake: OwnedFd, incoming: Receiver<Command>, xd
                 Ok(command) => {
                     let _ = display.dispatch_clients(&mut server);
 
+                    server.painting.answers();
                     command(&mut server);
 
                     let _ = display.flush_clients();
@@ -456,6 +467,8 @@ impl Dispatch<WlSurface, ()> for Server {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        server.painting.hears(&request);
+
         if !matches!(request, wl_surface::Request::Commit) {
             return;
         }

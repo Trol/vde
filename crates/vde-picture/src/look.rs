@@ -6,6 +6,7 @@ use std::{
     sync::Arc,
 };
 
+use vde_color::Colours;
 use vde_core::{Pixels, Size};
 
 use crate::{
@@ -28,8 +29,9 @@ pub struct Looked {
     pub is_only_looked_at: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Found {
+    pub(crate) colours: Option<Colours>,
     pub(crate) is_moving: bool,
     pub(crate) grid: Option<Grid>,
     pub(crate) is_only_looked_at: bool,
@@ -38,7 +40,7 @@ pub(crate) struct Found {
 pub fn look(path: &Path, side: u32) -> Result<Looked> {
     let (mut file, length) = opened(path)?;
 
-    let (pixels, found) = looked_into(&mut file, path, length, side, |size, _| owned(size))?;
+    let (pixels, found) = looked_into(&mut file, path, length, side, false, |size, _| owned(size))?;
 
     Ok(Looked {
         pixels,
@@ -53,6 +55,7 @@ pub(crate) fn looked_into<Held: DerefMut<Target = [u8]>>(
     path: &Path,
     length: u64,
     side: u32,
+    with_colours: bool,
     room: impl FnOnce(Size, bool) -> Result<Held>,
 ) -> Result<(Pixels<Held>, Found)> {
     let failed = |source| Error::Read {
@@ -68,7 +71,7 @@ pub(crate) fn looked_into<Held: DerefMut<Target = [u8]>>(
 
     let bytes = whole(file, path, length, MOST_BYTES)?;
 
-    looked_at_into(&bytes, side, room)
+    looked_at_into(&bytes, side, with_colours, room)
 }
 
 fn looked_at_the_carried<Held: DerefMut<Target = [u8]>>(
@@ -100,7 +103,7 @@ fn looked_at_the_carried<Held: DerefMut<Target = [u8]>>(
     file.read_exact(&mut bytes).map_err(failed)?;
 
     let pixels = if place.turn == Turn::default() {
-        of_a_jpeg_into(&bytes, room)?
+        of_a_jpeg_into(&bytes, false, room)?.0
     } else {
         turned_into(place.turn, &of_a_jpeg(&bytes)?, room)?
     };
@@ -115,14 +118,16 @@ fn looked_at_the_carried<Held: DerefMut<Target = [u8]>>(
 fn looked_at_into<Held: DerefMut<Target = [u8]>>(
     bytes: &[u8],
     side: u32,
+    with_colours: bool,
     room: impl FnOnce(Size, bool) -> Result<Held>,
 ) -> Result<(Pixels<Held>, Found)> {
     if !moving::moves(bytes) {
+        let (pixels, colours) = decoded_into(bytes, side, with_colours, |size| room(size, false))?;
         let found = Found {
+            colours,
             grid: grid_of_a_jpeg(bytes),
             ..Found::default()
         };
-        let pixels = decoded_into(bytes, side, |size| room(size, false))?;
 
         return Ok((pixels, found));
     }
@@ -167,7 +172,7 @@ mod tests {
     const AS_STORED: [u8; 4] = [50, 100, 200, 255];
 
     fn looked_at(bytes: &[u8], side: u32) -> crate::Result<Looked> {
-        let (pixels, found) = looked_at_into(bytes, side, |size, _| owned(size))?;
+        let (pixels, found) = looked_at_into(bytes, side, false, |size, _| owned(size))?;
 
         Ok(Looked {
             pixels,

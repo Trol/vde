@@ -58,6 +58,7 @@ use crate::{
     buffer::Maker,
     carrying::{OfACard, OfATab, Seen, kind_of_a_card, kind_of_a_tab},
     clerk::{Addressee, Clerk, Writes},
+    colouring::Colouring,
     given::Given,
     hearing::{Globals, Queue},
     keyboard::SetTo,
@@ -472,6 +473,8 @@ impl Window {
                 effect
             });
 
+        state.colouring = Colouring::of(&globals, &surface, &handle);
+
         let primary = globals
             .bind::<ZwpPrimarySelectionDeviceManagerV1, _, _>(&handle, 1..=1, ())
             .ok();
@@ -505,6 +508,7 @@ impl Window {
                 .ok(),
             veil,
             background_effect,
+            painted: state.colouring.as_ref().map(Colouring::painted),
             compositor,
             queue: handle,
             acknowledged: None,
@@ -609,6 +613,13 @@ impl Window {
         let maker = self.maker.as_mut()?;
 
         Some(maker.made(drawn, &self.canvas.queue))
+    }
+
+    pub fn shows_more_than_srgb(&self) -> bool {
+        self.state
+            .colouring
+            .as_ref()
+            .is_some_and(Colouring::shows_more_than_srgb)
     }
 
     pub const fn is_told_of_its_card_anew(&mut self) -> bool {
@@ -1249,6 +1260,10 @@ impl Drop for Window {
 
         if let Some(maker) = &self.maker {
             maker.from.destroy();
+        }
+
+        if let Some(colouring) = &self.state.colouring {
+            colouring.farewell();
         }
 
         for last in self.farewell.drain(..) {

@@ -92,6 +92,11 @@ impl Thumbs {
     }
 
     pub fn see(&self, path: &Path, halvings: &[Picture]) {
+        if halvings.iter().any(|level| level.colours().is_some()) {
+            self.read_next(path);
+            return;
+        }
+
         let enough = SIDE as i32 * FINER as i32;
         let small = halvings
             .iter()
@@ -104,6 +109,19 @@ impl Thumbs {
             self.known
                 .borrow_mut()
                 .insert(path.to_path_buf(), Some(picture));
+        }
+    }
+
+    fn read_next(&self, path: &Path) {
+        let mut asked = self.asked.0.lock();
+
+        let is_asked =
+            asked.in_hand.contains(path) || asked.wanted.iter().any(|wanted| wanted == path);
+
+        if !is_asked {
+            asked.wanted.insert(0, path.to_path_buf());
+            drop(asked);
+            self.asked.1.notify_all();
         }
     }
 
@@ -257,6 +275,8 @@ fn rounded(mut square: Pixels) -> Pixels {
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
+    use vde_picture::{Call, Wanted};
+
     use super::{Side, Thumbs};
     use crate::scratch::Scratch;
 
@@ -289,5 +309,35 @@ mod tests {
         thumbs.learn(next());
 
         assert!(thumbs.of(&path).is_some());
+    }
+
+    #[test]
+    fn a_small_picture_of_one_with_colours_of_its_own_is_read_in_srgb() {
+        let scratch = Scratch::new("wider-thumbs");
+        let path = scratch.wider_picture("wider.png", (400, 200));
+        let shown = vde_picture::seen(
+            &path,
+            Wanted {
+                side: 2048,
+                apart: 4096,
+                with_the_large: false,
+                with_colours: true,
+            },
+            &Call::default(),
+        )
+        .unwrap();
+
+        let (says, heard) = channel();
+        let thumbs = Thumbs::default();
+
+        thumbs.begin(move |read| says.send(read).is_ok());
+        thumbs.see(&path, &shown.kept);
+
+        assert!(shown.kept[0].colours().is_some());
+        assert!(!thumbs.knows(&path));
+
+        thumbs.learn(heard.recv_timeout(Duration::from_secs(20)).unwrap());
+
+        assert_eq!(thumbs.of(&path).unwrap().colours(), None);
     }
 }

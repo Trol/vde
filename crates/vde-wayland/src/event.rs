@@ -110,6 +110,7 @@ pub enum Event {
     Carried(Carried),
     Dragged(Dragged),
     Offered { at: Option<(f64, f64)> },
+    Recoloured,
 }
 
 impl Event {

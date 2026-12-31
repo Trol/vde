@@ -3046,6 +3046,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.27",
  "unicode-width",
+ "vde-color",
  "zeroize",
 ]
 
@@ -3816,6 +3817,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
+ "vde-color",
  "vde-core",
  "vde-protocol",
  "wayland-client",

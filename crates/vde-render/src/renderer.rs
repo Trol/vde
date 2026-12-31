@@ -90,7 +90,11 @@ impl Renderer {
     }
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
-        Ok(self.device.modifiers(size, Depth::Eight)?)
+        self.modifiers_in(size, Depth::Eight)
+    }
+
+    pub fn modifiers_in(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
+        Ok(self.device.modifiers(size, depth)?)
     }
 
     pub fn letters(&self) -> &Letters {

@@ -13,12 +13,23 @@ pub struct Buffer {
     pub number: u64,
     pub(crate) raw: WlBuffer,
     pub(crate) size: Size,
+    pub(crate) is_linear_light: bool,
 }
 
 #[derive(Debug)]
 pub(crate) struct Maker {
     pub from: ZwpLinuxDmabufV1,
     pub last: u64,
+}
+
+impl Buffer {
+    #[must_use]
+    pub fn in_linear_light(self) -> Self {
+        let mut buffer = self;
+
+        buffer.is_linear_light = true;
+        buffer
+    }
 }
 
 impl Drop for Buffer {
@@ -59,6 +70,7 @@ impl Maker {
             number: self.last,
             raw,
             size: drawn.size,
+            is_linear_light: false,
         }
     }
 }

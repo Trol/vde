@@ -5,6 +5,7 @@ mod canvas;
 mod carrying;
 mod casting;
 mod clerk;
+mod colouring;
 mod coming;
 mod compositor;
 mod copied;
@@ -53,6 +54,7 @@ pub use crate::{
         windows_here,
     },
     clerk::Writes,
+    colouring::LINEAR_LIGHT,
     coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},
     copied::{Copied, Copies, Giver, News, Pasting},
