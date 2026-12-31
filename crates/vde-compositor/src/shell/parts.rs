@@ -435,6 +435,7 @@ impl Shell {
                     screen,
                     |placed| {
                         self.place(part.surface, origin, placed);
+                        self.place_the_miniatures(part.surface, origin, placed);
 
                         if part.station == Station::List {
                             self.place_the_listed(origin, placed);
@@ -475,6 +476,7 @@ impl Shell {
             (_, Layer::Ground | Layer::Below) => Kind::Ground,
             (Station::Layered(_), _) if area == screen => Kind::Cover,
             _ => Kind::Menu {
+                shows_windows: false,
                 grows_from: part.card.map(|card| {
                     let card = Rect {
                         origin: Point {
@@ -1048,6 +1050,20 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
                 take(made, &surface, output.as_ref(), Station::List);
+            }
+
+            vde_shell_v1::Request::GetMiniatures { id, surface } => {
+                let Some(&surface) = surface.data::<SurfaceId>() else {
+                    return;
+                };
+                let made = data.init(id, surface);
+
+                if !shell.draw_windows_small_on(made, surface) {
+                    raw.post_error(
+                        vde_shell_v1::Error::Miniatures,
+                        "windows are drawn small on the surface already",
+                    );
+                }
             }
 
             vde_shell_v1::Request::GetSwitching { id } => {

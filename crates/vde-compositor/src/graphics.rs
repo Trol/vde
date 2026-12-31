@@ -688,6 +688,7 @@ impl Graphics {
                 stored,
                 piece,
                 round,
+                ..
             } = placed;
             let is_a_shadow_from_another_screen =
                 piece == Piece::Shadow && round.is_some_and(|round| !round.area.meets(&screen));

@@ -18,6 +18,7 @@ mod layer;
 mod leaves;
 mod locking;
 mod manners;
+mod miniatures;
 mod moving;
 mod offering;
 mod overview;

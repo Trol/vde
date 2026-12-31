@@ -168,7 +168,7 @@ impl Shell {
     }
 }
 
-fn as_large_as_fits(size: Size, within: Rect) -> Rect {
+pub(super) fn as_large_as_fits(size: Size, within: Rect) -> Rect {
     let share = |most: i32, length: i32| f64::from(most) / f64::from(length.max(1));
     let share = share(within.size.width, size.width).min(share(within.size.height, size.height));
     let long = |length: i32| ((f64::from(length) * share).round() as i32).max(1);

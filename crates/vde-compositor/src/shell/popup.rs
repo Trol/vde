@@ -236,6 +236,7 @@ impl Shell {
         self.popups.remove(at);
         self.is_stale = true;
         self.focus();
+        self.look_at_the_miniatures();
     }
 
     pub(super) fn dismiss_those_of(&mut self, id: SurfaceId) {
@@ -394,6 +395,7 @@ impl Shell {
         }
 
         self.is_stale = true;
+        self.look_at_the_miniatures();
     }
 
     fn area_for(&self, popup: &Popup) -> Option<Rect> {

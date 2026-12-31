@@ -58,6 +58,7 @@ impl Shell {
         self.forget_what_was_withdrawn();
         self.grow_idle();
         self.look_once_covered_long_enough();
+        self.pace_what_is_out_of_sight();
         self.forget_who_left();
         self.count_the_films();
         self.give_up_on_the_silent();
@@ -102,6 +103,7 @@ impl Shell {
             .chain(self.offering.forgets_next())
             .chain(self.captures.older_films_end_at())
             .chain(self.looks_again_who_is_seen_at())
+            .chain(self.paces_what_is_out_of_sight_next())
             .chain(self.looks_below_the_pointer_again_at())
             .chain(self.brings_what_is_held_over_at())
             .chain(self.what_stays_goes_at())

@@ -257,6 +257,8 @@ impl Shell {
             shown.extend(self.listed.iter().map(|(window, _)| *window));
         }
 
+        shown.extend(self.miniatures.seen());
+
         shown
     }
 }

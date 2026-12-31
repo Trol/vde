@@ -27,6 +27,7 @@ mod leaves;
 mod locking;
 mod manners;
 mod methods;
+mod miniatures;
 mod moving;
 mod offering;
 mod overview;
@@ -192,6 +193,7 @@ use self::{
     locking::Locking,
     manners::Tokens,
     methods::Methods,
+    miniatures::Miniatures,
     moving::{Cast, Kind, Moving, Who},
     offering::{Audience, Offering},
     overview::Overview,
@@ -312,6 +314,7 @@ pub struct Placed {
     pub stored: Stored,
     pub piece: Piece,
     pub round: Option<Round>,
+    pub is_a_miniature: bool,
 }
 
 pub struct Shell {
@@ -345,6 +348,7 @@ pub struct Shell {
     buttons: HashMap<(WindowId, String), Rect>,
     switching: Option<Switching>,
     listed: Vec<(WindowId, Rect)>,
+    miniatures: Miniatures,
     overview: Option<Overview>,
     moving: Moving,
     frames: Frames,
@@ -522,6 +526,7 @@ impl Shell {
             buttons: HashMap::new(),
             switching: None,
             listed: Vec::new(),
+            miniatures: Miniatures::default(),
             overview: None,
             moving: Moving::default(),
             frames: Frames::default(),
@@ -691,7 +696,10 @@ impl Shell {
     }
 
     fn placed(&self) -> Vec<Placed> {
-        self.cast().placed
+        let mut placed = self.cast().placed;
+
+        placed.retain(|placed| !placed.is_a_miniature);
+        placed
     }
 
     fn cast(&self) -> Cast {
@@ -793,11 +801,21 @@ impl Shell {
         let area = Rect { origin: at, size };
         let grows_from = Some(self.where_it_grows_from(area, screen));
 
+        let kind = Kind::Menu {
+            grows_from,
+            shows_windows: self.has_miniatures(popup.surface),
+        };
+
         cast.enters(
-            (Who::Of(popup.surface), Kind::Menu { grows_from }),
+            (Who::Of(popup.surface), kind),
             (area, area),
             screen,
-            |placed| self.place(popup.surface, shifted(at, popup.geometry), placed),
+            |placed| {
+                let origin = shifted(at, popup.geometry);
+
+                self.place(popup.surface, origin, placed);
+                self.place_the_miniatures(popup.surface, origin, placed);
+            },
         );
     }
 
@@ -879,6 +897,7 @@ impl Shell {
                     stored: surface.stored,
                     piece: Piece::Picture,
                     round: None,
+                    is_a_miniature: false,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {
@@ -1146,6 +1165,10 @@ impl Shell {
         if covered.is_some_and(|(window, before)| self.cover_of(window) != before) {
             self.look_who_is_seen();
         }
+
+        if self.has_miniatures(id) {
+            self.look_at_the_miniatures();
+        }
     }
 
     fn above(&self, id: SurfaceId) -> Vec<SurfaceId> {
@@ -1245,6 +1268,7 @@ impl Shell {
         self.holds_without(id);
         self.forgotten.push(id);
         self.is_stale = true;
+        self.look_at_the_miniatures();
     }
 }
 

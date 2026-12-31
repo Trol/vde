@@ -76,8 +76,18 @@ impl Shell {
             Some(Role::Pointer | Role::Tool(_) | Role::Dragged)
         );
 
-        if self.is_put_away(id) || self.is_locked() && !self.is_a_lock(self.root_of(id)) {
+        if self.is_locked() && !self.is_a_lock(self.root_of(id)) {
             return Stale::Nowhere;
+        }
+
+        let small = self.screens_that_show_small(id);
+
+        if self.is_put_away(id) {
+            return if small.is_empty() {
+                Stale::Nowhere
+            } else {
+                Stale::On(small)
+            };
         }
 
         if is_a_look || surface.on.is_empty() || !surface.only_its_picture_changes(change) {
@@ -89,6 +99,7 @@ impl Shell {
             .iter()
             .filter(|screen| self.what_fills(screen).is_none_or(|filling| filling == id))
             .cloned()
+            .chain(small)
             .collect();
 
         Stale::On(screens)
@@ -122,6 +133,7 @@ impl Surface {
             && change.colours.is_none_or(|colours| colours == self.colours)
             && change.stored_over(self.stored) == self.stored
             && change.moved == Point::default()
+            && change.miniatures.is_none()
     }
 
     pub(super) fn is_opaque(&self) -> bool {

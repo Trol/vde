@@ -31,6 +31,7 @@ pub enum Kind {
     },
     Menu {
         grows_from: Option<Point>,
+        shows_windows: bool,
     },
     At(Edge),
     Ground,
@@ -182,6 +183,7 @@ impl Actor {
         match self.kind {
             Kind::Menu {
                 grows_from: Some(from),
+                ..
             } => Some((self.goes, from)),
             _ => None,
         }
@@ -203,6 +205,24 @@ impl Actor {
         self.goes != before.goes && (placement != former || is_put && !is_led)
     }
 
+    const fn shows_windows(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Menu {
+                shows_windows: true,
+                ..
+            }
+        )
+    }
+
+    fn glides_from(&self, before: &Self) -> bool {
+        self.shows_windows() && before.shows_windows() && self.goes != before.goes
+    }
+
+    fn takes_the_place_of(&self, before: &Self) -> bool {
+        self.shows_windows() && before.shows_windows() && self.goes == before.goes
+    }
+
     fn keeps_its_placement(&self, before: &Self) -> bool {
         self.kind.placement() == before.kind.placement()
             && self.kind.placement() != Some(Placement::Floating)
@@ -221,6 +241,7 @@ impl Actor {
                 let from = match self.kind {
                     Kind::Menu {
                         grows_from: Some(from),
+                        ..
                     } => from,
                     _ => Point {
                         x: origin.x + size.width / 2,
@@ -288,6 +309,7 @@ impl Cast {
         for actor in &mut self.actors {
             let Kind::Menu {
                 grows_from: Some(from),
+                ..
             } = &mut actor.kind
             else {
                 continue;
@@ -567,6 +589,22 @@ impl Moving {
                 {
                     self.courses
                         .retain(|who, course| *who != actor.who || !course.is_over(stage.now));
+                } else if wished.sizes_move && lasts > Duration::ZERO && actor.glides_from(before) {
+                    let seen = self.look_of(before, stage.now);
+
+                    self.courses.insert(
+                        actor.who,
+                        Course {
+                            from: Look {
+                                area: centred_on(actor.goes, seen.area),
+                                ..seen
+                            },
+                            began,
+                            lasts,
+                            curve: Curve::Settles,
+                            within: None,
+                        },
+                    );
                 } else if wished.sizes_move
                     && lasts > Duration::ZERO
                     && actor.moves_by_itself(before)
@@ -614,7 +652,9 @@ impl Moving {
             let leaving = self
                 .gone
                 .iter()
-                .position(|gone| gone.actor.who == actor.who)
+                .position(|gone| {
+                    gone.actor.who == actor.who || actor.takes_the_place_of(&gone.actor)
+                })
                 .map(|at| self.gone.remove(at));
 
             if actor.kind == Kind::Lock {
@@ -953,6 +993,15 @@ impl Stage<'_> {
             },
         }
     }
+}
+
+const fn centred_on(area: Rect, on: Rect) -> Rect {
+    Rect::new(
+        on.origin.x + (on.size.width - area.size.width) / 2,
+        on.origin.y + (on.size.height - area.size.height) / 2,
+        area.size.width,
+        area.size.height,
+    )
 }
 
 fn within_the_button(button: Rect, window: Size) -> Rect {

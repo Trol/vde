@@ -99,6 +99,7 @@ impl Placed {
             colours: Described::SRGB,
             stored: Stored::AS_USUAL,
             round: Some(round),
+            is_a_miniature: false,
         }
     }
 }
@@ -232,10 +233,8 @@ impl Shell {
         };
     }
 
-    pub(super) fn place_a_window(&self, window: &Window, placed: &mut Vec<Placed>) {
-        let Some(toplevel) = self.toplevels.get(&window.id) else {
-            return;
-        };
+    pub(super) fn where_a_window_lies(&self, window: &Window) -> Option<Rect> {
+        let toplevel = self.toplevels.get(&window.id)?;
         let area = self.area_of_window(window);
 
         let size = toplevel
@@ -243,9 +242,19 @@ impl Shell {
             .map(|geometry| geometry.size)
             .or_else(|| self.size_of(toplevel.surface))
             .unwrap_or(area.size);
-        let lies = Rect {
+
+        Some(Rect {
             origin: self.pinned_while_shared(window, area, size),
             size,
+        })
+    }
+
+    pub(super) fn place_a_window(&self, window: &Window, placed: &mut Vec<Placed>) {
+        let Some(toplevel) = self.toplevels.get(&window.id) else {
+            return;
+        };
+        let Some(lies) = self.where_a_window_lies(window) else {
+            return;
         };
         let bar = toplevel.bar();
         let has_an_edge = matches!(window.placement, Placement::Floating | Placement::Tiled(_));

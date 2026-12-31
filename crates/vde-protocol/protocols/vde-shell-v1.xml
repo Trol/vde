@@ -8,6 +8,7 @@
     <enum name="error">
       <entry name="role" value="0" summary="the surface already has a role"/>
       <entry name="edge" value="1" summary="the edge is none of those listed"/>
+      <entry name="miniatures" value="2" summary="windows are drawn small on the surface already"/>
     </enum>
     <enum name="edge">
       <entry name="top" value="0"/>
@@ -156,6 +157,13 @@
     </request>
     <request name="show_all_windows">
       <description summary="lays every window side by side to be chosen from, or goes back from that"/>
+    </request>
+    <request name="get_miniatures">
+      <description summary="draws windows small on a surface of the shell">
+        A popup that has them glides to where it is put next, rather than jumping there.
+      </description>
+      <arg name="id" type="new_id" interface="vde_miniatures_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
     </request>
   </interface>
   <interface name="vde_switching_v1" version="1">
@@ -651,5 +659,28 @@
     <event name="closed">
       <description summary="says that the window is gone"/>
     </event>
+  </interface>
+  <interface name="vde_miniatures_v1" version="1">
+    <description summary="windows that are drawn small on a surface">
+      Each window is drawn as it is at that moment, above the picture of the surface and wherever the surface lies, as large
+      as fits its place and in the middle of it, never larger than it is. What is said of them holds from the next commit of
+      the surface on. Nothing of them is seen while the session is locked, and they take neither keys nor clicks.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="draws them no more"/>
+    </request>
+    <request name="clear">
+      <description summary="says that none of those said before is drawn"/>
+    </request>
+    <request name="show">
+      <description summary="says where one window is seen">
+        A window that is not there, or goes, leaves its place empty.
+      </description>
+      <arg name="window" type="string" summary="its identifier, as vde_window_v1 tells it"/>
+      <arg name="x" type="int" summary="on the surface"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
   </interface>
 </protocol>

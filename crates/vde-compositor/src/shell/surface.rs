@@ -26,6 +26,7 @@ use super::{
     buffer::{Attached, Fence},
     density::Density,
     icons::WindowIcon,
+    miniatures::{Miniature, Miniatured},
     pacing::{Haste, Paced},
     presented::discard,
     tally::Counted,
@@ -179,6 +180,7 @@ pub struct Change {
     pub range: Option<vde_color::Range>,
     pub icon: Option<Option<WindowIcon>>,
     pub serial: Option<u64>,
+    pub miniatures: Option<Vec<Miniature>>,
 }
 
 impl Change {
@@ -218,6 +220,7 @@ impl Change {
         self.range = later.range.or(self.range);
         self.icon = later.icon.or(self.icon.take());
         self.serial = later.serial.or(self.serial);
+        self.miniatures = later.miniatures.or(self.miniatures.take());
     }
 }
 
@@ -234,6 +237,7 @@ pub struct Surface {
     pub role: Option<Role>,
     pub shell: Option<XdgSurface>,
     pub pending: Change,
+    pub miniatured: Option<Miniatured>,
     pub queued: VecDeque<Queued>,
     pub waiting: Change,
     pub timed: Option<WpLinuxDrmSyncobjSurfaceV1>,
@@ -277,6 +281,7 @@ impl Surface {
             role: None,
             shell: None,
             pending: Change::default(),
+            miniatured: None,
             queued: VecDeque::new(),
             waiting: Change::default(),
             timed: None,
@@ -420,6 +425,10 @@ impl Surface {
         self.opacity = change.opacity.unwrap_or(self.opacity);
         self.colours = change.colours.unwrap_or(self.colours);
         self.stored = change.stored_over(self.stored);
+
+        if let (Some(miniatured), Some(shown)) = (&mut self.miniatured, change.miniatures) {
+            miniatured.shown = shown;
+        }
 
         if let Some(attached) = change.attached {
             let mut rows = self.damaged(&change.damage);

@@ -401,9 +401,8 @@ impl Shell {
         else {
             return match subject {
                 Subject::AllAsItMoves => self.laid_as_it_moves(),
-                Subject::AllAtRest | Subject::Window(_) => {
-                    self.placed_of(subject).into_iter().map(Laid::of).collect()
-                }
+                Subject::AllAtRest => self.cast().placed.into_iter().map(Laid::of).collect(),
+                Subject::Window(_) => self.placed_of(subject).into_iter().map(Laid::of).collect(),
             };
         };
         let share = overview.share(self.now);
