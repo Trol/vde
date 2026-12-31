@@ -16,8 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] A frame that cannot be drawn for want of the card's memory, or any other fault of Vulkan but a lost device, ends the session with all that runs
-  in it. It should be a missed frame, tried again after a while and without blur.
 - [S] A picture that is done but waits for its beat or its time (`fifo-v1`, `commit-timing-v1`) keeps the compositor awake: its fence stays
   among those that are waited for, so a whole core is spent until the picture may pass.
 - [M] A window that is filmed alone stands still in the film once it is put away, on another desktop or behind a window that fills the screen:
@@ -41,9 +39,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] HDR that says its brightest light is 0, which means that it is not known, is cut off hard or its program thrown out.
 - [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
   down.
-- [S] Each step of the brightness of an HDR screen lights it anew, though what the screen is told stays the same.
-- [S] A change of a screen's colours that fails half way leaves it with parts of both.
-- [S] A screen that another desktop left at six bits a colour stays there without HDR.
 - [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
   before the processor reads a picture back.
 - [S] The light of Windows games in scRGB is held to be 1000 nits, never measured as that of PQ is.
