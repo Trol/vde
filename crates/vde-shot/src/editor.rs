@@ -16,7 +16,7 @@ use vde_toolkit::{
     widgets::{self, Icon, Measure, Question},
 };
 use vde_words::common;
-use vde_work::{Asked, name_of};
+use vde_work::{Asked, Choosing, name_of};
 
 use crate::{
     asking,
@@ -214,9 +214,12 @@ impl Editor {
             return;
         }
 
-        let choosing = asking::beside(&self.path);
         let asked = self.asked.clone();
         let post = desk.post();
+        let choosing = Choosing {
+            parent: post.name_of_the_window(),
+            ..asking::beside(&self.path)
+        };
 
         self.is_asking_where = true;
 

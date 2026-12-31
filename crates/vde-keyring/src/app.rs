@@ -427,17 +427,20 @@ impl Keyring {
         };
 
         thread::spawn(move || {
+            let parent = post.name_of_the_window();
             let choosing = if to_save_with.is_some() {
                 Choosing {
                     title: words::choose_where_to_save().to_owned(),
                     wanted: Wanted::ANewFile {
                         name: words::copy_file_name().to_owned(),
                     },
+                    parent,
                     ..Choosing::default()
                 }
             } else {
                 Choosing {
                     title: words::choose_the_copy().to_owned(),
+                    parent,
                     ..Choosing::default()
                 }
             };

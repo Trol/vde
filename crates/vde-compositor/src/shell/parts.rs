@@ -539,6 +539,12 @@ impl Shell {
         })
     }
 
+    pub(super) fn is_our_wallpaper(&self, surface: SurfaceId) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.surface == surface && part.station == Station::Wallpaper)
+    }
+
     pub(super) fn panel_for(&self, screen: &str) -> Option<(Point, String)> {
         let panels = || {
             self.parts

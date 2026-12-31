@@ -580,12 +580,12 @@ impl SettingsApp {
         desk: &Desk<Message>,
         failed: fn(std::io::Error) -> String,
         means: impl FnOnce(PathBuf) -> Message + Send + 'static,
-        chosen: impl FnOnce() -> std::io::Result<Option<PathBuf>> + Send + 'static,
+        chosen: impl FnOnce(Option<String>) -> std::io::Result<Option<PathBuf>> + Send + 'static,
     ) {
         let post = desk.post();
 
         thread::spawn(move || {
-            let message = match chosen() {
+            let message = match chosen(post.name_of_the_window()) {
                 Ok(Some(path)) => means(path),
                 Ok(None) => return,
                 Err(error) => Message::Failed(failed(error)),
@@ -864,9 +864,12 @@ impl App for SettingsApp {
             Message::ShowTheNumbers => self.show_the_numbers(desk),
 
             Message::ChooseAWallpaper => {
-                Self::choose(desk, words::no_picture_chosen, Message::Wallpaper, || {
-                    a_picture_chosen(words::choose_wallpaper())
-                });
+                Self::choose(
+                    desk,
+                    words::no_picture_chosen,
+                    Message::Wallpaper,
+                    |asker| a_picture_chosen(words::choose_wallpaper(), asker),
+                );
             }
 
             Message::ChooseAFolderForPictures => {
@@ -876,7 +879,7 @@ impl App for SettingsApp {
                     desk,
                     words::no_folder_chosen,
                     Message::FolderForPictures,
-                    || a_folder_chosen(folder),
+                    |asker| a_folder_chosen(folder, asker),
                 );
             }
 
@@ -1047,17 +1050,21 @@ fn large(text: &str) -> Element<Message> {
     })
 }
 
-fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> {
+fn a_folder_chosen(
+    folder: Option<PathBuf>,
+    asker: Option<String>,
+) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
         title: words::choose_pictures_folder().to_owned(),
         accept: Some(words::use_it().to_owned()),
         wanted: vde_work::Wanted::Folders { several: false },
         folder: folder.or_else(|| env::home_dir().map(|home| home.join("Pictures"))),
+        parent: asker,
         ..Choosing::default()
     })
 }
 
-fn a_picture_chosen(title: &str) -> std::io::Result<Option<PathBuf>> {
+fn a_picture_chosen(title: &str, asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
         title: title.to_owned(),
         accept: Some(words::use_it().to_owned()),
@@ -1068,11 +1075,12 @@ fn a_picture_chosen(title: &str) -> std::io::Result<Option<PathBuf>> {
             name: words::pictures_filter().to_owned(),
             rules: vec![Rule::OfAKind("image/*".to_owned())],
         }],
+        parent: asker,
         ..Choosing::default()
     })
 }
 
-fn a_certificate_chosen() -> std::io::Result<Option<PathBuf>> {
+fn a_certificate_chosen(asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
         title: words::choose_a_certificate().to_owned(),
         accept: Some(words::use_it().to_owned()),
@@ -1085,6 +1093,7 @@ fn a_certificate_chosen() -> std::io::Result<Option<PathBuf>> {
             .map(|pattern| Rule::Named(pattern.to_owned()))
             .into(),
         }],
+        parent: asker,
         ..Choosing::default()
     })
 }

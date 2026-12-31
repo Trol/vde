@@ -21,6 +21,7 @@ mod keyboard;
 mod knobs;
 mod main_device;
 mod miniatures;
+mod nameplate;
 mod open_windows;
 mod places;
 mod pointer;
@@ -59,6 +60,7 @@ pub use crate::{
     idle::Idle,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
+    nameplate::Nameplate,
     open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
     places::KnownPlace,
     popup::{Along, Spot},

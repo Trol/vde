@@ -17,7 +17,7 @@ use wayland_server::{
     protocol::wl_surface::WlSurface,
 };
 
-use super::{Shell, surface::SurfaceId, toplevels::identifier_of};
+use super::{Shell, screens::Screen, surface::SurfaceId, toplevels::identifier_of};
 use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -314,21 +314,45 @@ impl Shell {
             y: at.y.saturating_add(within.y),
         };
         let screen = self.screen_below(self.area_of_window(known));
-        let Some((panel, screen)) = screen.and_then(|screen| self.panel_for(&screen.shown.name))
+        let Some((screen, at)) = screen.and_then(|screen| self.seen_from_its_panel(screen, at))
         else {
             return;
         };
 
         for watcher in &self.watchers {
             if let Some(known) = watcher.known.iter().find(|known| known.window == window) {
-                known.raw.menu(
-                    screen.clone(),
-                    at.x.saturating_sub(panel.x),
-                    at.y.saturating_sub(panel.y),
-                );
+                known.raw.menu(screen.clone(), at.x, at.y);
                 watcher.raw.done();
             }
         }
+    }
+
+    pub(super) fn show_the_menu_of_the_desktop(&self) {
+        let Some(at) = self.pointer().map(|pointer| pointer.at) else {
+            return;
+        };
+        let screen = self.screens.iter().find(|screen| screen.area.holds(at));
+        let Some((screen, at)) = screen.and_then(|screen| self.seen_from_its_panel(screen, at))
+        else {
+            return;
+        };
+
+        for watcher in &self.watchers {
+            watcher.raw.menu(screen.clone(), at.x, at.y);
+            watcher.raw.done();
+        }
+    }
+
+    fn seen_from_its_panel(&self, screen: &Screen, at: Point) -> Option<(String, Point)> {
+        let (panel, name) = self.panel_for(&screen.shown.name)?;
+
+        Some((
+            name,
+            Point {
+                x: at.x.saturating_sub(panel.x),
+                y: at.y.saturating_sub(panel.y),
+            },
+        ))
     }
 
     fn desks_told(&self) -> Vec<Desks> {

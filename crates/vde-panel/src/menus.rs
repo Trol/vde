@@ -26,21 +26,84 @@ pub const fn entry(icon: Icon, text: String, means: Message) -> Entry<Message> {
     }
 }
 
-pub fn menu_of_the_panel(settings: &Settings, task_manager: Option<&Program>) -> Menu {
-    let with_a_key = |does, entry: Entry<Message>| Entry {
-        chords: settings
-            .keys
+fn with_a_key(keys: &Bindings, does: Does, entry: Entry<Message>) -> Entry<Message> {
+    Entry {
+        chords: keys
             .of(does)
             .iter()
             .take(1)
             .map(ToString::to_string)
             .collect(),
         ..entry
-    };
+    }
+}
 
+fn all_windows(keys: &Bindings) -> Entry<Message> {
+    with_a_key(
+        keys,
+        Does::ShowAllWindows,
+        entry(
+            Icon::Windows,
+            words::show_all_windows().to_owned(),
+            Message::ShowAllWindows,
+        ),
+    )
+}
+
+pub fn menu_of_the_desktop(settings: &Settings, files: Option<&Program>) -> Menu {
+    let files = files.map(|files| {
+        with_a_key(
+            &settings.keys,
+            Does::Files,
+            entry(
+                Icon::Folder,
+                common::files().to_owned(),
+                Message::Begin(Box::new(files.clone())),
+            ),
+        )
+    });
+    let terminal = with_a_key(
+        &settings.keys,
+        Does::Terminal,
+        entry(
+            Icon::Terminal,
+            words::open_a_terminal().to_owned(),
+            Message::OpenATerminal,
+        ),
+    );
+
+    let opens = files.into_iter().chain([terminal]).collect();
+    let shows = vec![all_windows(&settings.keys)];
+    let changes = vec![
+        entry(
+            Icon::Image,
+            words::change_the_wallpaper().to_owned(),
+            Message::OpenTheSettings("Appearance"),
+        ),
+        entry(
+            Icon::Screen,
+            words::set_up_the_screens().to_owned(),
+            Message::OpenTheSettings("Screens"),
+        ),
+        with_a_key(
+            &settings.keys,
+            Does::Settings,
+            entry(
+                Icon::Settings,
+                common::settings().to_owned(),
+                Message::OpenTheSettings(""),
+            ),
+        ),
+    ];
+
+    [opens, shows, changes].into()
+}
+
+pub fn menu_of_the_panel(settings: &Settings, task_manager: Option<&Program>) -> Menu {
     let watches = task_manager
         .map(|program| {
             with_a_key(
+                &settings.keys,
                 Does::TaskManager,
                 entry(
                     Icon::Gauge,
@@ -53,6 +116,7 @@ pub fn menu_of_the_panel(settings: &Settings, task_manager: Option<&Program>) ->
         .collect();
     let shows = vec![
         with_a_key(
+            &settings.keys,
             Does::ShowTheDesktop,
             entry(
                 Icon::Screen,
@@ -60,14 +124,7 @@ pub fn menu_of_the_panel(settings: &Settings, task_manager: Option<&Program>) ->
                 Message::ShowTheDesktop,
             ),
         ),
-        with_a_key(
-            Does::ShowAllWindows,
-            entry(
-                Icon::Windows,
-                words::show_all_windows().to_owned(),
-                Message::ShowAllWindows,
-            ),
-        ),
+        all_windows(&settings.keys),
     ];
     let shapes = shaping(&settings.panel);
     let opens = vec![settings_of_the_taskbar()];
@@ -388,7 +445,7 @@ mod tests {
         widgets::{Entry, Icon},
     };
 
-    use super::menu_of_the_panel;
+    use super::{menu_of_the_desktop, menu_of_the_panel};
     use crate::{Customised, Message};
 
     fn shown(groups: &[Vec<Entry<Message>>]) -> Vec<Vec<(Icon, &str, String)>> {
@@ -425,6 +482,25 @@ mod tests {
                     (Icon::Blank, "Lock the taskbar", String::new()),
                 ],
                 vec![(Icon::Settings, "Taskbar settings", String::new())],
+            ]
+        );
+    }
+
+    #[test]
+    fn the_desktop_offers_files_a_terminal_all_windows_and_how_it_looks() {
+        let files = Program::of_a_command("vde-files".to_owned(), "vde-files".to_owned());
+        let menu = menu_of_the_desktop(&Settings::default(), Some(&files));
+        let texts: Vec<Vec<&str>> = shown(&menu)
+            .into_iter()
+            .map(|group| group.into_iter().map(|(_, text, _)| text).collect())
+            .collect();
+
+        assert_eq!(
+            texts,
+            [
+                vec!["Files", "Open a terminal"],
+                vec!["Show all windows"],
+                vec!["Change the wallpaper", "Set up the screens", "Settings"],
             ]
         );
     }

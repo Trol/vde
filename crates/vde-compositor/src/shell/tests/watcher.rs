@@ -19,7 +19,7 @@ use wayland_protocols::xdg::{
 
 use super::{
     Desk, Heard, LEFT, LETTER, Pane, Program, Typed,
-    parts::{PART, bottom_panel},
+    parts::{PART, bottom_panel, wallpaper},
     screen,
 };
 use crate::shell::Haste;
@@ -99,6 +99,9 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
             } => {
                 heard.desks = [count, shown, asking];
                 heard.desks_of.insert(screen, [count, shown, asking]);
+            }
+            vde_windows_v1::Event::Menu { output, x, y } => {
+                heard.menus_of_the_desktop.push((output, x, y));
             }
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
@@ -256,6 +259,40 @@ fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
     desk.talk(&mut panel);
 
     assert_eq!(panel.told(), [("Second", State::Active)]);
+}
+
+#[test]
+fn a_right_click_beside_all_windows_asks_the_panel_for_the_menu_of_the_desktop() {
+    const RIGHT: u16 = 0x111;
+
+    let mut desk = Desk::new();
+    let mut panel = watching(&mut desk);
+
+    panel.shown_part(&mut desk, bottom_panel);
+    panel.shown_part(&mut desk, wallpaper);
+
+    let mut program = desk.enter();
+    let _pane = program.named(&mut desk, "First");
+    let Rect { origin, .. } = desk.areas()[1];
+
+    desk.point_at(5, 5);
+    desk.press(LEFT);
+    desk.release(LEFT);
+    desk.press(RIGHT);
+    desk.release(RIGHT);
+    desk.talk(&mut panel);
+
+    assert_eq!(
+        panel.heard.menus_of_the_desktop,
+        [("DP-1".to_owned(), 5, 5 - 768)]
+    );
+
+    desk.point_at(origin.x + 20, origin.y + 20);
+    desk.press(RIGHT);
+    desk.release(RIGHT);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.menus_of_the_desktop.len(), 1);
 }
 
 #[test]

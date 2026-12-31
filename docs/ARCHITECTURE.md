@@ -93,6 +93,7 @@ no other is there. `wlr-output-management-v1` tells programs of all this and let
 **A dialog belongs to its window**, that of another program too, over `xdg-foreign-v2`. It opens over it, stays above it,
 goes with it when it is put away, and the panel shows one button for both. Which window is used last and which lies above
 are kept apart, so a window can be written in below its own dialog, unless the dialog has to be answered first.
+Every window of the toolkit has a name for that (`Post::name_of_the_window`), which it hands to the chooser of files it opens.
 
 **`vde-portal` answers what other programs ask of a desktop**: files to choose, a program to open one with, pictures of
 the screen, the wallpaper, what a program may do, and how the desktop looks. It stands behind
@@ -529,6 +530,8 @@ names a theme after what is in it, as GTK reads one of the same name only once.
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.
+So is the menu of the bare desktop, which a right click beside all windows asks for: it stands above them, and is there whatever
+program draws the wallpaper. A wallpaper of another kind (`wlr-layer-shell`) hears the click itself.
 
 **The task manager is another program for now.** It is an installed one that names itself `Monitor` and `System`, else
 `btop`, `htop` or `top` in the person's terminal, or the one chosen among the default programs (`task-manager` in the settings).

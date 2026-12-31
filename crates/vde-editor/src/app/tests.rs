@@ -100,7 +100,7 @@ impl Trial {
                 return;
             }
 
-            if let Some(message) = job.done() {
+            if let Some(message) = job.done(None) {
                 self.editor.handle(message, &mut self.desk);
             }
         }

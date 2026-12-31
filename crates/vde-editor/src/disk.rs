@@ -212,20 +212,26 @@ fn chosen(choosing: &Choosing) -> io::Result<Vec<PathBuf>> {
     Ok(chosen.map(|chosen| chosen.paths).unwrap_or_default())
 }
 
-pub fn files_to_open(folder: Option<PathBuf>) -> io::Result<Vec<PathBuf>> {
+pub fn files_to_open(folder: Option<PathBuf>, asker: Option<String>) -> io::Result<Vec<PathBuf>> {
     chosen(&Choosing {
         title: words::open_a_text().to_owned(),
         wanted: Wanted::Files { several: true },
         folder,
+        parent: asker,
         ..Choosing::default()
     })
 }
 
-pub fn place_to_save(folder: Option<PathBuf>, name: String) -> io::Result<Option<PathBuf>> {
+pub fn place_to_save(
+    folder: Option<PathBuf>,
+    name: String,
+    asker: Option<String>,
+) -> io::Result<Option<PathBuf>> {
     let paths = chosen(&Choosing {
         title: words::save_the_text().to_owned(),
         wanted: Wanted::ANewFile { name },
         folder,
+        parent: asker,
         ..Choosing::default()
     })?;
 

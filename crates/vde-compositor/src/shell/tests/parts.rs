@@ -96,7 +96,7 @@ fn dock(
     shell.get_panel(surface, Some(output), Edge::Left, 50, handle, ())
 }
 
-fn wallpaper(
+pub fn wallpaper(
     shell: &VdeShellV1,
     surface: &WlSurface,
     output: &WlOutput,

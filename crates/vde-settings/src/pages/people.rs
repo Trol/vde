@@ -1069,7 +1069,10 @@ fn faces_of(names: Vec<String>) -> HashMap<String, Picture> {
 
 fn choose_a_picture(post: Post<Message>) {
     thread::spawn(move || {
-        let asked = match crate::a_picture_chosen(words::people_choose_picture_title()) {
+        let asked = match crate::a_picture_chosen(
+            words::people_choose_picture_title(),
+            post.name_of_the_window(),
+        ) {
             Ok(Some(chosen)) => {
                 let folder = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
 

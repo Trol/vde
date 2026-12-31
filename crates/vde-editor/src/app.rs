@@ -297,7 +297,7 @@ pub struct Editor {
 }
 
 impl Job {
-    pub fn done(self) -> Option<Message> {
+    pub fn done(self, asker: Option<String>) -> Option<Message> {
         match self {
             Self::Read {
                 tab,
@@ -374,13 +374,13 @@ impl Job {
                 Some(Message::Checked { tab, was, is, real })
             }
 
-            Self::ChooseToOpen(folder) => Some(match disk::files_to_open(folder) {
+            Self::ChooseToOpen(folder) => Some(match disk::files_to_open(folder, asker) {
                 Ok(paths) => Message::ToOpen(paths),
                 Err(error) => Message::NotChosen(Arc::new(error)),
             }),
 
             Self::ChooseToSave { tab, folder, name } => {
-                Some(match disk::place_to_save(folder, name) {
+                Some(match disk::place_to_save(folder, name, asker) {
                     Ok(path) => Message::ToSaveAs(tab, path),
                     Err(error) => Message::NotChosen(Arc::new(error)),
                 })
@@ -1830,7 +1830,7 @@ impl Editor {
                     let post = desk.post();
 
                     thread::spawn(move || {
-                        if let Some(message) = job.done() {
+                        if let Some(message) = job.done(post.name_of_the_window()) {
                             post.send(message);
                         }
                     });

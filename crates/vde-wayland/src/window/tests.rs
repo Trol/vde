@@ -46,12 +46,18 @@ use wayland_protocols::{
             wp_viewporter::{self, WpViewporter},
         },
     },
-    xdg::shell::server::{
-        xdg_popup::{self, XdgPopup},
-        xdg_positioner::{self, XdgPositioner},
-        xdg_surface::{self, XdgSurface},
-        xdg_toplevel::{self, XdgToplevel},
-        xdg_wm_base::{self, XdgWmBase},
+    xdg::{
+        foreign::zv2::server::{
+            zxdg_exported_v2::{self, ZxdgExportedV2},
+            zxdg_exporter_v2::{self, ZxdgExporterV2},
+        },
+        shell::server::{
+            xdg_popup::{self, XdgPopup},
+            xdg_positioner::{self, XdgPositioner},
+            xdg_surface::{self, XdgSurface},
+            xdg_toplevel::{self, XdgToplevel},
+            xdg_wm_base::{self, XdgWmBase},
+        },
     },
 };
 use wayland_protocols_wlr::layer_shell::v1::server::{
@@ -283,6 +289,7 @@ fn run_server(stream: UnixStream, wake: OwnedFd, incoming: Receiver<Command>, xd
     handle.create_global::<Server, ZwpTextInputManagerV3, _>(1, ());
     handle.create_global::<Server, VdeShellV1, _>(1, ());
     handle.create_global::<Server, ZwlrLayerShellV1, _>(4, ());
+    handle.create_global::<Server, ZxdgExporterV2, _>(1, ());
     handle.insert_client(stream, Arc::new(Guest)).unwrap();
 
     let mut server = Server::default();
@@ -355,6 +362,49 @@ fn sync_pair(window: &mut Window, popup: &mut Window) {
     popup.queue.catch_up(&mut popup.state).unwrap();
 
     let _ = window.wait_with(popup, Some(std::time::Instant::now()), &[]);
+}
+
+impl GlobalDispatch<ZxdgExporterV2, ()> for Server {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<ZxdgExporterV2>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<ZxdgExporterV2, ()> for Server {
+    fn request(
+        server: &mut Self,
+        _: &Client,
+        _: &ZxdgExporterV2,
+        request: zxdg_exporter_v2::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let zxdg_exporter_v2::Request::ExportToplevel { id, surface } = request {
+            data.init(id, ())
+                .handle(format!("window {}", server.surface_index(&surface)));
+        }
+    }
+}
+
+impl Dispatch<ZxdgExportedV2, ()> for Server {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZxdgExportedV2,
+        _: zxdg_exported_v2::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
 }
 
 impl GlobalDispatch<WlCompositor, ()> for Server {
@@ -1554,4 +1604,16 @@ fn a_field_for_a_password_beside_one_for_words_says_that_it_is_one() {
             ContentPurpose::Normal
         ]
     );
+}
+
+#[test]
+fn a_window_knows_the_name_by_which_another_program_can_belong_to_it() {
+    let (_desk, wire) = Desk::new();
+    let mut window = Window::open(&wire, Opening::default()).unwrap();
+    let mut popup = window.popup(spot(10, 20, false)).unwrap();
+
+    sync_pair(&mut window, &mut popup);
+
+    assert_eq!(window.nameplate().name().as_deref(), Some("window 0"));
+    assert_eq!(popup.nameplate().name(), None);
 }

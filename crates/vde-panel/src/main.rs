@@ -70,7 +70,7 @@ use crate::{
     hung::Hung,
     keeping::Keeping,
     knobs::Turning,
-    menus::{menu_of_a_window, menu_of_the_panel},
+    menus::{menu_of_a_window, menu_of_the_desktop, menu_of_the_panel},
     missed::Basket,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
@@ -199,6 +199,7 @@ enum Message {
     Quiet(bool),
     TurnTheCalendar(i32),
     OpenTheSettings(&'static str),
+    OpenATerminal,
     ShowTheDesktop,
     ShowAllWindows,
     Customise(Customised),
@@ -1117,10 +1118,14 @@ impl Panel {
                 if let Some(menu) = open.menu
                     && self.on.as_ref().is_none_or(|on| *on == menu.screen)
                 {
-                    desk.offer_at(
-                        menu_of_a_window(&menu.of, self.desks.count, &self.settings.keys),
-                        menu.at,
-                    );
+                    let offered = match &menu.of {
+                        Some(window) => {
+                            menu_of_a_window(window, self.desks.count, &self.settings.keys)
+                        }
+                        None => menu_of_the_desktop(&self.settings, self.start.own("vde-files")),
+                    };
+
+                    desk.offer_at(offered, menu.at);
                 }
 
                 self.look_for_faces();
@@ -1266,6 +1271,10 @@ impl Panel {
                 self.change(|settings| customised.make(&mut settings.panel), desk);
             }
             Message::Parts(asked) => self.asked_of_arranging(asked, desk),
+
+            Message::OpenATerminal => begin_apart(desk, |environment| {
+                vde_programs::open_a_terminal(None, environment)
+            }),
 
             Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
             Message::ShowTheSetting(setting) => {

@@ -758,6 +758,19 @@ impl Shell {
         true
     }
 
+    fn press_the_desktop(&self, code: u16) {
+        const RIGHT: u16 = 0x111;
+
+        let is_bare = self
+            .seat
+            .pointed_at
+            .is_none_or(|surface| self.is_our_wallpaper(surface));
+
+        if code == RIGHT && is_bare {
+            self.show_the_menu_of_the_desktop();
+        }
+    }
+
     pub(super) fn begin_to_move(&mut self, window: WindowId) {
         let Some((started, known)) = self.grabbed(window) else {
             return;
@@ -1042,6 +1055,8 @@ impl Shell {
             if self.take_hold_of_the_window(code) || self.press_the_frame(code) {
                 return;
             }
+
+            self.press_the_desktop(code);
         } else {
             self.seat.buttons.retain(|button| *button != code);
             self.release_the_frame();

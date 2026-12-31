@@ -62,6 +62,7 @@ use crate::{
     hearing::{Globals, Queue},
     keyboard::SetTo,
     miniatures::Miniatures,
+    nameplate::Nameplate,
     places::KnownPlace,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
@@ -220,6 +221,7 @@ pub struct Window {
     takes_all: Option<ZwpKeyboardShortcutsInhibitorV1>,
     farewell: Vec<Box<dyn FnOnce()>>,
     miniatures: Miniatures,
+    nameplate: Nameplate,
 }
 
 impl Window {
@@ -530,6 +532,12 @@ impl Window {
             inputs.destroy();
         }
 
+        let nameplate = if top.is_some() {
+            Nameplate::on(&surface, &globals, &queue.handle())
+        } else {
+            Nameplate::default()
+        };
+
         surface.commit();
         state.surface = Some(surface);
 
@@ -563,6 +571,7 @@ impl Window {
             takes_all: None,
             farewell,
             miniatures,
+            nameplate,
         })
     }
 
@@ -577,6 +586,10 @@ impl Window {
             clerk: self.state.clerk.clone(),
             themes: self.themes.clone(),
         }
+    }
+
+    pub fn nameplate(&self) -> Nameplate {
+        self.nameplate.clone()
     }
 
     pub fn waker(&self) -> Waker {

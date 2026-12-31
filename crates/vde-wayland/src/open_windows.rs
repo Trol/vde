@@ -64,7 +64,7 @@ pub struct Open {
 
 #[derive(Clone, Debug)]
 pub struct WantedMenu {
-    pub of: OpenWindow,
+    pub of: Option<OpenWindow>,
     pub screen: String,
     pub at: (i32, i32),
 }
@@ -333,6 +333,14 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 heard.open.kept_lit_by = Some(program).filter(|program| !program.is_empty());
             }
 
+            vde_windows_v1::Event::Menu { output, x, y } => {
+                heard.open.menu = Some(WantedMenu {
+                    of: None,
+                    screen: output,
+                    at: (x, y),
+                });
+            }
+
             vde_windows_v1::Event::Done => heard.is_all_said = true,
             _ => {}
         }
@@ -412,7 +420,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 
             vde_window_v1::Event::Menu { output, x, y } => {
                 heard.open.menu = Some(WantedMenu {
-                    of: window.clone(),
+                    of: Some(window.clone()),
                     screen: output,
                     at: (x, y),
                 });

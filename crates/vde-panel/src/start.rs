@@ -215,7 +215,7 @@ impl Start {
         self.programs[place].entry.as_ref().map(|entry| entry.group)
     }
 
-    fn own(&self, id: &str) -> Option<&Program> {
+    pub fn own(&self, id: &str) -> Option<&Program> {
         self.programs
             .iter()
             .filter_map(|known| known.entry.as_ref())

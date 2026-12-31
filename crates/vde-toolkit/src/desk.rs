@@ -5,7 +5,7 @@ use std::{
 };
 
 use vde_core::{Edge, Secret};
-use vde_wayland::{Files, Sides, Waker};
+use vde_wayland::{Files, Nameplate, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
 use crate::{element::Look, face::Lifted, house::RoomKey, picking::Carried};
@@ -52,6 +52,7 @@ pub enum Keys {
 pub struct Post<M> {
     sender: Sender<M>,
     waker: Option<Waker>,
+    nameplate: Nameplate,
 }
 
 #[derive(Debug)]
@@ -94,6 +95,7 @@ impl<M> Clone for Post<M> {
         Self {
             sender: self.sender.clone(),
             waker: self.waker.clone(),
+            nameplate: self.nameplate.clone(),
         }
     }
 }
@@ -107,6 +109,10 @@ impl<M> Post<M> {
         }
 
         is_heard
+    }
+
+    pub fn name_of_the_window(&self) -> Option<String> {
+        self.nameplate.name()
     }
 }
 
@@ -137,7 +143,11 @@ impl<M> Desk<M> {
             looks: Vec::new(),
             keys: Keys::Nowhere,
             posted,
-            post: Post { sender, waker },
+            post: Post {
+                sender,
+                waker,
+                nameplate: Nameplate::default(),
+            },
             adapter: None,
             driver: None,
         }
@@ -146,6 +156,11 @@ impl<M> Desk<M> {
     pub(crate) fn with_adapter(mut self, adapter: String, driver: String) -> Self {
         self.adapter = Some(adapter);
         self.driver = Some(driver);
+        self
+    }
+
+    pub(crate) fn with_nameplate(mut self, nameplate: Nameplate) -> Self {
+        self.post.nameplate = nameplate;
         self
     }
 

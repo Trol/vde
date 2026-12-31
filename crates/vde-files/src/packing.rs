@@ -245,6 +245,7 @@ impl Files {
             accept: Some(words::unpack_done().to_owned()),
             wanted: Wanted::Folders { several: false },
             folder: Some(self.shown().path().to_path_buf()),
+            parent: desk.post().name_of_the_window(),
             ..Choosing::default()
         };
         let post = desk.post();

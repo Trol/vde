@@ -551,6 +551,12 @@
       <description summary="says which program keeps the screens lit, when that is another than before"/>
       <arg name="program" type="string" summary="its app id or name, empty while none does"/>
     </event>
+    <event name="menu">
+      <description summary="asks a panel to open the menu of the desktop, as a place without a window was pressed"/>
+      <arg name="output" type="string" summary="the one with the panel that is asked"/>
+      <arg name="x" type="int" summary="where, from the left of that panel"/>
+      <arg name="y" type="int" summary="where, from the top of that panel"/>
+    </event>
     <event name="done">
       <description summary="says that all there is to say for now was said"/>
     </event>

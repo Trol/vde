@@ -192,6 +192,7 @@ struct Heard {
     windows: Vec<watcher::Told>,
     desks: [u32; 3],
     desks_of: std::collections::BTreeMap<String, [u32; 3]>,
+    menus_of_the_desktop: Vec<(String, i32, i32)>,
     groups: Vec<desks::Group>,
     pages: Vec<desks::Page>,
     switched: Vec<String>,
