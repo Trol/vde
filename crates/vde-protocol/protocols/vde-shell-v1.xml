@@ -811,6 +811,12 @@
       <description summary="says once under which name the window is found in ext_foreign_toplevel_list_v1"/>
       <arg name="identifier" type="string"/>
     </event>
+    <event name="process">
+      <description summary="says once which process the window is of, where that is known">
+        A window of X11 is of the X server as far as the compositor sees, so nothing is said of it.
+      </description>
+      <arg name="number" type="uint"/>
+    </event>
     <event name="menu">
       <description summary="asks a panel to open the menu of the window"/>
       <arg name="output" type="string" summary="the one with the panel that is asked"/>

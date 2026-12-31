@@ -1537,7 +1537,7 @@ mod tests {
 
         let lies = [
             "exit 3".to_owned(),
-            "kill -SEGV $$".to_owned(),
+            "kill -KILL $$".to_owned(),
             format!("cat {} >&0; exec sleep 30", lie.display()),
         ];
         let answers = [

@@ -68,7 +68,9 @@ pub use crate::{
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     nameplate::Nameplate,
-    open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
+    open_windows::{
+        Desks, Open, OpenWindow, OpenWindows, open_windows_now, tell_of_the_open_windows,
+    },
     pace::Pace,
     places::KnownPlace,
     popup::{Along, Spot},

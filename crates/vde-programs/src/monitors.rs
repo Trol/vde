@@ -20,7 +20,8 @@ fn ranked(
     has_a_terminal: bool,
     is_installed: impl Fn(&str) -> bool,
 ) -> Vec<Entry> {
-    const PREFERRED: [&str; 6] = [
+    const PREFERRED: [&str; 7] = [
+        "vde-tasks",
         "org.kde.plasma-systemmonitor",
         "org.gnome.SystemMonitor",
         "io.missioncenter.MissionCenter",

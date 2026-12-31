@@ -1,0 +1,249 @@
+use std::{collections::HashMap, thread};
+
+use vde_toolkit::Post;
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, block_on};
+
+use crate::app::Message;
+
+const SYSTEMD: &str = "org.freedesktop.systemd1";
+const SYSTEMD_AT: &str = "/org/freedesktop/systemd1";
+const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const ENDING: &str = ".service";
+
+type Unit = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    OwnedObjectPath,
+    u32,
+    String,
+    OwnedObjectPath,
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Standing {
+    HasFailed,
+    Runs,
+    Rests,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Service {
+    pub unit: String,
+    pub name: String,
+    pub standing: Standing,
+    pub since: Option<u64>,
+    pub begins_with_the_session: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Start,
+    Stop,
+    Restart,
+    BeginWithTheSession(bool),
+}
+
+impl Service {
+    pub fn short(&self) -> &str {
+        self.unit.strip_suffix(ENDING).unwrap_or(&self.unit)
+    }
+
+    pub fn can_be_turned(&self) -> bool {
+        const NEEDED: [&str; 3] = ["dbus.service", "dbus-broker.service", "init.service"];
+
+        !NEEDED.contains(&self.unit.as_str())
+    }
+}
+
+pub fn are_asked_for(post: Post<Message>) {
+    thread::spawn(move || match block_on(all()) {
+        Ok(services) => post.send(Message::Services(services.into())),
+
+        Err(error) => post.send(Message::NoServices(error.to_string())),
+    });
+}
+
+pub fn is_ordered(unit: String, order: Order, post: Post<Message>) {
+    thread::spawn(move || {
+        if let Err(error) = block_on(ordered(&unit, order)) {
+            post.send(Message::Failed(error.to_string()));
+        }
+
+        are_asked_for(post);
+    });
+}
+
+async fn all() -> zbus::Result<Vec<Service>> {
+    const PATTERNS: [&str; 1] = ["*.service"];
+    const ANY: [&str; 0] = [];
+
+    let bus = Connection::session().await?;
+    let manager = manager_on(&bus).await?;
+    let units: Vec<Unit> = manager
+        .call("ListUnitsByPatterns", &(&ANY[..], &PATTERNS[..]))
+        .await?;
+    let files: Vec<(String, String)> = manager
+        .call("ListUnitFilesByPatterns", &(&ANY[..], &PATTERNS[..]))
+        .await?;
+    let begin = beginning(&files);
+
+    let mut services: Vec<(Service, OwnedObjectPath)> = units
+        .into_iter()
+        .filter_map(|unit| told(unit, &begin))
+        .collect();
+
+    for (service, path) in &mut services {
+        if service.standing == Standing::Runs {
+            service.since = since(&bus, path).await;
+        }
+    }
+
+    let mut services: Vec<Service> = services.into_iter().map(|(service, _)| service).collect();
+
+    services.sort_by_cached_key(|service| (service.standing, service.name.to_lowercase()));
+    Ok(services)
+}
+
+fn beginning(files: &[(String, String)]) -> HashMap<&str, bool> {
+    files
+        .iter()
+        .filter_map(|(path, state)| {
+            let begins = match state.as_str() {
+                "enabled" => true,
+                "disabled" => false,
+                _ => return None,
+            };
+
+            Some((path.rsplit('/').next()?, begins))
+        })
+        .collect()
+}
+
+fn told(unit: Unit, begin: &HashMap<&str, bool>) -> Option<(Service, OwnedObjectPath)> {
+    const OF_PROGRAMS: &str = "app-";
+
+    let (unit, name, loaded, active, sub, _, path, ..) = unit;
+    let begins = begin.get(unit.as_str()).copied();
+
+    let standing = match (active.as_str(), sub.as_str()) {
+        ("failed", _) => Standing::HasFailed,
+        ("active", "running") | ("activating" | "reloading", _) => Standing::Runs,
+        _ if begins == Some(true) => Standing::Rests,
+        _ => return None,
+    };
+
+    let is_worth_telling = loaded == "loaded" && !unit.starts_with(OF_PROGRAMS);
+
+    is_worth_telling.then(|| {
+        (
+            Service {
+                name: if name.trim().is_empty() || name == unit {
+                    named_by_its_unit(&unit).to_owned()
+                } else {
+                    name
+                },
+                unit,
+                standing,
+                since: None,
+                begins_with_the_session: begins,
+            },
+            path,
+        )
+    })
+}
+
+fn named_by_its_unit(unit: &str) -> &str {
+    const BEGUN_BY_THE_BUS: &str = "dbus-";
+
+    let short = unit.strip_suffix(ENDING).unwrap_or(unit);
+
+    let of_the_bus = short
+        .strip_prefix(BEGUN_BY_THE_BUS)
+        .and_then(|told| told.split_once('-'))
+        .filter(|(connection, _)| connection.starts_with(':'))
+        .map(|(_, name)| name.split_once('@').map_or(name, |(name, _)| name));
+
+    of_the_bus.unwrap_or(short)
+}
+
+async fn since(bus: &Connection, unit: &OwnedObjectPath) -> Option<u64> {
+    let value: OwnedVariant = bus
+        .call_method(
+            Some(SYSTEMD),
+            unit,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.systemd1.Unit", "ActiveEnterTimestamp"),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+
+    u64::try_from(value).ok().filter(|since| *since > 0)
+}
+
+async fn ordered(unit: &str, order: Order) -> zbus::Result<()> {
+    const INSTEAD: &str = "replace";
+
+    let bus = Connection::session().await?;
+    let manager = manager_on(&bus).await?;
+    let units = [unit];
+
+    let turns = match order {
+        Order::Start => "StartUnit",
+        Order::Stop => "StopUnit",
+        Order::Restart => "RestartUnit",
+
+        Order::BeginWithTheSession(begins) => {
+            if begins {
+                manager
+                    .call_method("EnableUnitFiles", &(&units[..], false, false))
+                    .await?;
+            } else {
+                manager
+                    .call_method("DisableUnitFiles", &(&units[..], false))
+                    .await?;
+            }
+
+            return manager.call_method("Reload", &()).await.map(drop);
+        }
+    };
+
+    manager.call_method(turns, &(unit, INSTEAD)).await.map(drop)
+}
+
+async fn manager_on(bus: &Connection) -> zbus::Result<Proxy<'static>> {
+    Proxy::new(bus, SYSTEMD, SYSTEMD_AT, MANAGER).await
+}
+
+#[cfg(test)]
+mod tests {
+    use zbus::block_on;
+
+    use super::{all, named_by_its_unit};
+
+    #[test]
+    fn a_service_without_a_name_is_called_as_its_unit_and_one_of_the_bus_as_it_is_called_there() {
+        for (unit, name) in [
+            ("dbus-:1.2-org.kde.kwalletd6@0.service", "org.kde.kwalletd6"),
+            ("dbus-broker.service", "dbus-broker"),
+            ("gamemoded.service", "gamemoded"),
+        ] {
+            assert_eq!(named_by_its_unit(unit), name);
+        }
+    }
+
+    #[test]
+    #[ignore = "reads what runs for whoever looks at it, and changes nothing"]
+    fn the_services_of_this_session_are_listed() {
+        for service in block_on(all()).unwrap() {
+            println!("{service:?}");
+        }
+    }
+}

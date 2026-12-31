@@ -44,6 +44,7 @@ pub struct Reader {
     before: Option<Before>,
     known: HashMap<Who, Known>,
     of_the_kernel: HashSet<u32>,
+    is_swapped: bool,
     disks: HashMap<String, bool>,
     cards: HashMap<String, bool>,
 }
@@ -93,6 +94,7 @@ impl Reader {
             before: None,
             known: HashMap::new(),
             of_the_kernel: HashSet::new(),
+            is_swapped: false,
             disks: HashMap::new(),
             cards: HashMap::new(),
         }
@@ -116,6 +118,9 @@ impl Reader {
     fn read_the_machine(&mut self, now: Instant) -> (Machine, Since) {
         let (whole, cores) = ticks_in(&self.told("stat"));
         let memory = memory_in(&self.told("meminfo"));
+
+        self.is_swapped = memory.swapped > 0;
+
         let (disks, networks) = (self.told("diskstats"), self.told("net/dev"));
 
         let sys = &self.sys;
@@ -275,13 +280,22 @@ impl Reader {
             is_real_time: stat.is_real_time,
             threads: stat.threads,
             processor: share(stat.ticks.saturating_sub(ticks), since.ticks),
-            memory: short_text_of(&folder.join("statm"), &mut self.text)
-                .and_then(|told| own_pages_in(&told))
-                .unwrap_or_default()
-                .saturating_mul(self.page),
+            memory: self.memory_of(&folder).unwrap_or_default(),
             disk,
             graphics,
         })
+    }
+
+    fn memory_of(&mut self, folder: &Path) -> Option<u64> {
+        if self.is_swapped {
+            let told = short_text_of(&folder.join("status"), &mut self.text)?;
+
+            return own_and_swapped_in(&told);
+        }
+
+        let told = short_text_of(&folder.join("statm"), &mut self.text)?;
+
+        Some(own_pages_in(&told)?.saturating_mul(self.page))
     }
 
     fn told(&mut self, name: &str) -> String {
@@ -393,6 +407,17 @@ fn own_pages_in(statm: &str) -> Option<u64> {
     let shared: u64 = pages.next()?.parse().ok()?;
 
     Some(resident.saturating_sub(shared))
+}
+
+fn own_and_swapped_in(status: &str) -> Option<u64> {
+    let bytes = |sought: &str| -> Option<u64> {
+        let told = status.lines().find_map(|line| line.strip_prefix(sought))?;
+        let kibibytes: u64 = told.split_ascii_whitespace().next()?.parse().ok()?;
+
+        Some(kibibytes << 10)
+    };
+
+    Some(bytes("RssAnon:")?.saturating_add(bytes("VmSwap:").unwrap_or_default()))
 }
 
 fn bytes_of<'a>(path: &Path, text: &'a mut Vec<u8>) -> Option<&'a [u8]> {

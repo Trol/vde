@@ -1,0 +1,757 @@
+use std::{
+    collections::{HashMap, HashSet},
+    process, slice,
+    sync::{
+        Arc,
+        mpsc::{Sender, channel},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use vde_core::{Chord, Key as Pressed, KeyEvent, Modifiers, Picture};
+use vde_dates::Dates;
+use vde_load::{Error, Past, Process, State, Who};
+use vde_programs::{Dress, own_icons};
+use vde_toolkit::{
+    About, Alone, App, AskedAgain, Command, Desk, Element, Heeded, Input,
+    config::Settings,
+    own_name,
+    theme::Appearance,
+    wayland::{OpenWindow, tell_of_the_open_windows},
+    widgets::{Icon, Measure, Question, Rect},
+};
+use vde_words::{common, sized};
+
+use crate::{
+    acting::{self, Deed, Ended, Victim},
+    naming::{Resource, called},
+    roster::{Key, Pane, Seen, Task},
+    services::{self, Order, Service, Standing},
+    view,
+    watch::{self, Nudge},
+    words,
+};
+
+pub const SEARCH: &str = "search";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Machine,
+    Task(Key),
+    Services,
+    Processes,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    By,
+    Named,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Span {
+    #[default]
+    Minute,
+    FiveMinutes,
+    Hour,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Icons(Option<Picture>, Option<Picture>),
+    Seen(Box<Seen>),
+    Windows(Vec<OpenWindow>),
+    Services(Arc<[Service]>),
+    Goes(Page),
+    SortsBy(Resource),
+    SortsByName,
+    Grows(Option<Resource>),
+    Lasts(Span),
+    Folds(Who),
+    LaysOpen(Who),
+    Searches(String),
+    Shows(String),
+    Closes(Key),
+    AsksToEnd(Victim),
+    Ends(Victim),
+    Does(Who, Deed),
+    Ended(Ended),
+    Waits(Key),
+    Orders(String, Order),
+    ShowsTheLog(String),
+    Copies(String),
+    NoServices(String),
+    AskedAgain(AskedAgain),
+    Failed(String),
+    EndsWhatIsChosen,
+    ClosesWhatIsChosen,
+    BeginsToSearch,
+}
+
+#[derive(Default)]
+pub struct Tasks {
+    alone: Option<Alone>,
+    pub seen: Seen,
+    pub page: Page,
+    pub services: Arc<[Service]>,
+    pub has_no_services: bool,
+    pub sort: Sort,
+    pub resource: Resource,
+    pub grown: Option<Resource>,
+    pub span: Span,
+    pub order: Vec<Key>,
+    pub ranks: HashMap<Who, usize>,
+    pub folded: HashSet<Who>,
+    pub laid_open: Option<Who>,
+    pub sought: String,
+    pub pointed: Option<(f32, f32)>,
+    pub dates: Dates,
+    pub past: Past,
+    pub pasts: HashMap<Key, Past>,
+    windows: Vec<OpenWindow>,
+    waits_for: HashSet<Key>,
+    sorted_at: Option<Instant>,
+    asked_at: Option<Instant>,
+    is_over_the_list: bool,
+    text_share: f32,
+    nudges: Option<Sender<Nudge>>,
+    dress: Dress,
+    icons: (Option<Picture>, Option<Picture>),
+}
+
+impl Span {
+    pub const ALL: [Self; 3] = [Self::Minute, Self::FiveMinutes, Self::Hour];
+
+    pub const fn long(self) -> Duration {
+        match self {
+            Self::Minute => Duration::from_secs(60),
+            Self::FiveMinutes => Duration::from_secs(300),
+            Self::Hour => Duration::from_secs(3600),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Minute => words::one_minute(),
+            Self::FiveMinutes => words::five_minutes(),
+            Self::Hour => words::one_hour(),
+        }
+    }
+}
+
+impl Tasks {
+    pub fn the_only(alone: Option<Alone>) -> Self {
+        Self {
+            alone,
+            ..Self::default()
+        }
+    }
+
+    pub fn grown_by_the_text(&self, wide: f32) -> f32 {
+        const GROWS_BY: f32 = 0.5;
+
+        (wide * (1.0 + (self.text_share - 1.0).max(0.0) * GROWS_BY)).round()
+    }
+
+    pub fn in_front(&self) -> impl Iterator<Item = &Task> {
+        self.listed().filter(|task| task.is_in_front())
+    }
+
+    pub fn in_the_background(&self) -> impl Iterator<Item = &Task> {
+        self.listed().filter(|task| !task.is_in_front())
+    }
+
+    fn listed(&self) -> impl Iterator<Item = &Task> {
+        self.order.iter().filter_map(|key| self.seen.task(key))
+    }
+
+    pub fn is_waited_for(&self, key: &Key) -> bool {
+        self.waits_for.contains(key)
+    }
+
+    pub fn using_most(&self, resource: Resource, most: usize) -> Vec<&Task> {
+        let mut using: Vec<&Task> = self
+            .seen
+            .tasks
+            .iter()
+            .filter(|task| !resource.told_if_any(resource.of(&task.numbers)).is_empty())
+            .collect();
+
+        using.sort_by(|one, other| {
+            resource
+                .of(&other.numbers)
+                .total_cmp(&resource.of(&one.numbers))
+        });
+        using.truncate(most);
+        using
+    }
+
+    pub fn stopped(&self) -> usize {
+        self.services
+            .iter()
+            .filter(|service| service.standing == Standing::HasFailed)
+            .count()
+    }
+
+    fn sees(&mut self, seen: Seen, desk: &mut Desk<Message>) {
+        self.keeps_the_past(&seen);
+        self.seen = seen;
+        self.sorts_now_and_then();
+
+        let is_gone = matches!(&self.page, Page::Task(key) if self.seen.task(key).is_none());
+
+        if is_gone {
+            self.goes(Page::Machine, desk);
+        }
+
+        let still_hung: HashSet<Key> = self
+            .seen
+            .tasks
+            .iter()
+            .filter(|task| task.is_hung())
+            .map(|task| task.key.clone())
+            .collect();
+
+        self.waits_for.retain(|key| still_hung.contains(key));
+        self.asks_for_the_services(desk);
+    }
+
+    fn keeps_the_past(&mut self, seen: &Seen) {
+        if !seen.is_measured || seen.at == self.seen.at {
+            return;
+        }
+
+        self.past.gains(seen.at, seen.numbers());
+        self.pasts.retain(|key, _| seen.task(key).is_some());
+
+        for task in &seen.tasks {
+            self.pasts
+                .entry(task.key.clone())
+                .or_default()
+                .gains(seen.at, task.numbers);
+        }
+    }
+
+    fn sorts_now_and_then(&mut self) {
+        const EVERY: Duration = Duration::from_secs(5);
+
+        let there: HashSet<&Key> = self.seen.tasks.iter().map(|task| &task.key).collect();
+
+        self.order.retain(|key| there.contains(key));
+
+        let new: Vec<Key> = self
+            .seen
+            .tasks
+            .iter()
+            .map(|task| &task.key)
+            .filter(|key| !self.order.contains(key))
+            .cloned()
+            .collect();
+
+        self.order.extend(new);
+
+        let is_due = self
+            .sorted_at
+            .is_none_or(|at| self.seen.at.saturating_duration_since(at) >= EVERY);
+
+        if is_due && !self.is_over_the_list {
+            self.sorts();
+            self.sorted_at = self.seen.is_measured.then_some(self.seen.at);
+        }
+    }
+
+    fn sorts(&mut self) {
+        let resource = self.resource;
+        let amount =
+            |process: &Process| resource.of(&crate::roster::numbers_of(slice::from_ref(process)));
+        let mut tasks: Vec<&Task> = self.seen.tasks.iter().collect();
+        let mut processes: Vec<&Process> = self.seen.processes().collect();
+        let named = |task: &Task| task.name.to_lowercase();
+
+        match self.sort {
+            Sort::Named => {
+                tasks.sort_by_cached_key(|task| named(task));
+                processes.sort_by_cached_key(|process| called(process).to_lowercase());
+            }
+
+            Sort::By => {
+                tasks.sort_by_cached_key(|task| named(task));
+                tasks.sort_by(|one, other| {
+                    resource
+                        .of(&other.numbers)
+                        .total_cmp(&resource.of(&one.numbers))
+                });
+                processes.sort_by(|one, other| amount(other).total_cmp(&amount(one)));
+            }
+        }
+
+        tasks.sort_by_key(|task| !task.is_hung());
+
+        let order = tasks.into_iter().map(|task| task.key.clone()).collect();
+        let ranks = processes
+            .into_iter()
+            .enumerate()
+            .map(|(rank, process)| (process.who, rank))
+            .collect();
+
+        (self.order, self.ranks) = (order, ranks);
+    }
+
+    fn asks_for_the_services(&mut self, desk: &Desk<Message>) {
+        const WHILE_SHOWN: Duration = Duration::from_secs(3);
+        const OTHERWISE: Duration = Duration::from_secs(30);
+
+        let every = if self.page == Page::Services {
+            WHILE_SHOWN
+        } else {
+            OTHERWISE
+        };
+
+        let is_worth_asking = self.page == Page::Services || !self.has_no_services;
+
+        if is_worth_asking && self.asked_at.is_none_or(|at| at.elapsed() >= every) {
+            self.asked_at = Some(Instant::now());
+            services::are_asked_for(desk.post());
+        }
+    }
+
+    fn goes(&mut self, page: Page, desk: &mut Desk<Message>) {
+        if self.page != page {
+            self.page = page;
+            self.laid_open = None;
+            self.grown = None;
+            desk.renew_the_commands();
+
+            if self.page == Page::Services {
+                self.asked_at = None;
+                self.asks_for_the_services(desk);
+            }
+        }
+    }
+
+    fn stops_on_the_way(&self) -> Vec<Page> {
+        [Page::Machine]
+            .into_iter()
+            .chain(
+                self.in_front()
+                    .chain(self.in_the_background())
+                    .map(|task| Page::Task(task.key.clone())),
+            )
+            .chain([Page::Services, Page::Processes])
+            .collect()
+    }
+
+    fn steps(&mut self, by: isize, desk: &mut Desk<Message>) -> Heeded {
+        let stops = self.stops_on_the_way();
+        let at = stops
+            .iter()
+            .position(|page| *page == self.page)
+            .unwrap_or_default();
+
+        let next = at.saturating_add_signed(by).min(stops.len() - 1);
+
+        self.goes(stops[next].clone(), desk);
+        Heeded::Anew
+    }
+
+    fn hears_a_key(&mut self, event: &KeyEvent, desk: &mut Desk<Message>) -> Heeded {
+        let held = event.modifiers.without_locks();
+
+        if held == Modifiers::CONTROL
+            && let Pressed::Letter(number @ '1'..='5') = event.key
+        {
+            let at = number as usize - '1' as usize;
+
+            self.goes(Page::Machine, desk);
+            self.grown = Some(Resource::ALL[at]);
+            return Heeded::Anew;
+        }
+
+        if !held.is_empty() {
+            return Heeded::Not;
+        }
+
+        match event.key {
+            Pressed::Up => self.steps(-1, desk),
+            Pressed::Down => self.steps(1, desk),
+            Pressed::Escape => self.steps_back(desk),
+            _ => Heeded::Not,
+        }
+    }
+
+    fn steps_back(&mut self, desk: &mut Desk<Message>) -> Heeded {
+        if !self.sought.is_empty() {
+            self.sought.clear();
+        } else if self.laid_open.is_some() {
+            self.laid_open = None;
+        } else if self.grown.is_some() {
+            self.grown = None;
+        } else if self.page != Page::Machine {
+            self.goes(Page::Machine, desk);
+        } else {
+            return Heeded::Not;
+        }
+
+        Heeded::Anew
+    }
+
+    fn victim_among_the_chosen(&self) -> Option<Victim> {
+        if let Some(process) = self.laid_open.and_then(|who| self.seen.process(who)) {
+            return Some(victim_of_a_process(process));
+        }
+
+        let Page::Task(key) = &self.page else {
+            return None;
+        };
+
+        self.seen
+            .task(key)
+            .filter(|task| task.can_be_ended())
+            .map(victim_of_a_task)
+    }
+
+    fn closes(&self, key: &Key, desk: &Desk<Message>) {
+        let Some(task) = self.seen.task(key) else {
+            return;
+        };
+
+        if task.panes.is_empty() {
+            for process in &task.processes {
+                self.does(process.who, Deed::AsksToEnd, desk);
+            }
+
+            return;
+        }
+
+        for window in &self.windows {
+            if task
+                .panes
+                .iter()
+                .any(|pane| pane.identifier == window.identifier)
+            {
+                window.close();
+            }
+        }
+    }
+
+    fn does(&self, who: Who, deed: Deed, desk: &Desk<Message>) {
+        let name = self.seen.process(who).map(called).unwrap_or_default();
+
+        match acting::does(who, deed) {
+            Ok(()) | Err(Error::Gone { .. }) => {}
+
+            Err(error) => {
+                desk.post().send(Message::Failed(match error {
+                    Error::NotAllowed { .. } => words::not_allowed(name),
+                    error => error.to_string(),
+                }));
+            }
+        }
+    }
+
+    fn nudge(&self, nudge: Nudge) {
+        if let Some(nudges) = &self.nudges {
+            let _ = nudges.send(nudge);
+        }
+    }
+
+    fn hears_of_the_windows(&mut self, windows: Vec<OpenWindow>) {
+        let own = process::id();
+        let is_hidden = windows
+            .iter()
+            .any(|window| window.process == Some(own) && window.is_minimized);
+
+        self.nudge(Nudge::Windows {
+            panes: windows.iter().map(Pane::from).collect(),
+            is_hidden,
+        });
+        self.windows = windows;
+    }
+}
+
+impl App for Tasks {
+    type Message = Message;
+
+    fn is_found_where_it_was(&self) -> bool {
+        true
+    }
+
+    fn title(&self) -> String {
+        words::tasks().to_owned()
+    }
+
+    fn icon(&self) -> Option<Picture> {
+        self.icons.0.clone()
+    }
+
+    fn about(&self) -> Option<About> {
+        Some(About {
+            name: words::tasks(),
+            sentence: words::tasks_about(),
+            picture: self.icons.1.clone(),
+        })
+    }
+
+    fn size(&self) -> vde_core::Size {
+        vde_core::Size {
+            width: 960,
+            height: 640,
+        }
+    }
+
+    fn least_size(&self) -> vde_core::Size {
+        vde_core::Size {
+            width: 720,
+            height: 480,
+        }
+    }
+
+    fn page(&self) -> String {
+        format!("{:?}:{:?}", self.page, self.grown)
+    }
+
+    fn view(&self) -> Element<Message> {
+        view::window(self)
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        if let Some(alone) = self.alone.take() {
+            let again = desk.post();
+
+            alone.hears(move |asked| again.send(Message::AskedAgain(asked)));
+        }
+
+        let post = desk.post();
+        let (nudges, heard) = channel();
+
+        self.nudges = Some(nudges);
+        self.nudge(Nudge::Dressed(self.dress.clone()));
+        watch::begins(desk.post(), heard);
+        services::are_asked_for(desk.post());
+        self.asked_at = Some(Instant::now());
+
+        let windows = desk.post();
+        let is_told =
+            tell_of_the_open_windows(move |open| windows.send(Message::Windows(open.windows)));
+
+        if let Err(error) = is_told {
+            eprintln!("vde-tasks: the windows are not told: {error}");
+        }
+
+        thread::spawn(move || {
+            const SMALL: u32 = 20;
+            const LARGE: u32 = 96;
+
+            let drawn = |side| vde_programs::icon_of(own_icons::TASKS, &Dress::default(), side);
+
+            post.send(Message::Icons(drawn(SMALL), drawn(LARGE)))
+        });
+    }
+
+    fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+        self.text_share = settings.text_of(&own_name()).share() as f32;
+        self.dates = Dates::of_the_person(settings.time.hours);
+        self.dress = Dress {
+            theme: settings.icons.theme.clone(),
+            folders: settings.folders(),
+            is_on_dark: settings.appearance == Appearance::Dark,
+            accent: Some(settings.accent_on_dark()),
+        };
+        self.nudge(Nudge::Dressed(self.dress.clone()));
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        measure: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        match input {
+            Input::Key(event) => self.hears_a_key(event, desk),
+
+            Input::Pointed(at) => {
+                let edge = measure.of(self.grown_by_the_text(view::SIDEBAR));
+
+                self.is_over_the_list = at.is_some_and(|(x, _)| x < edge);
+                self.pointed = at.filter(|_| !self.is_over_the_list);
+
+                if self.grown.is_some() {
+                    Heeded::Anew
+                } else {
+                    Heeded::Not
+                }
+            }
+
+            _ => Heeded::Not,
+        }
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        let victim = self.victim_among_the_chosen();
+        let can_be_closed = matches!(&self.page, Page::Task(Key::Program(_)));
+        let closes = can_be_closed.then(|| {
+            Command::new(Icon::Close, common::close(), Message::ClosesWhatIsChosen)
+                .on(Chord::new(Modifiers::NONE, Pressed::Delete))
+        });
+        let ends = victim.map(|_| {
+            Command::new(Icon::Prohibited, words::end(), Message::EndsWhatIsChosen)
+                .on(Chord::new(Modifiers::SHIFT, Pressed::Delete))
+        });
+
+        [Command::new(
+            Icon::Search,
+            words::search_processes(),
+            Message::BeginsToSearch,
+        )
+        .on(Chord::new(Modifiers::CONTROL, Pressed::Letter('f')))]
+        .into_iter()
+        .chain(closes)
+        .chain(ends)
+        .collect()
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Icons(small, large) => self.icons = (small, large),
+            Message::Seen(seen) => self.sees(*seen, desk),
+            Message::Windows(windows) => self.hears_of_the_windows(windows),
+
+            Message::Services(services) => {
+                self.services = services;
+                self.has_no_services = false;
+            }
+
+            Message::AskedAgain(AskedAgain { token, .. }) => {
+                desk.come_forward(token.unwrap_or_default());
+            }
+
+            Message::NoServices(why) => {
+                if !std::mem::replace(&mut self.has_no_services, true) {
+                    eprintln!("vde-tasks: the services could not be listed: {why}");
+                }
+            }
+
+            Message::Goes(page) => self.goes(page, desk),
+
+            Message::SortsBy(resource) => {
+                (self.sort, self.resource) = (Sort::By, resource);
+                self.sorts();
+            }
+
+            Message::SortsByName => {
+                self.sort = Sort::Named;
+                self.sorts();
+            }
+
+            Message::Grows(resource) => self.grown = resource,
+            Message::Lasts(span) => self.span = span,
+
+            Message::Folds(who) => {
+                if !self.folded.remove(&who) {
+                    self.folded.insert(who);
+                }
+            }
+
+            Message::LaysOpen(who) => {
+                self.laid_open = Some(who).filter(|who| self.laid_open != Some(*who));
+                desk.renew_the_commands();
+            }
+
+            Message::Searches(sought) => self.sought = sought,
+
+            Message::BeginsToSearch => {
+                self.goes(Page::Processes, desk);
+                desk.give_the_keys_to_a_field(SEARCH);
+            }
+
+            Message::Shows(identifier) => {
+                if let Some(window) = self
+                    .windows
+                    .iter()
+                    .find(|window| window.identifier == identifier)
+                {
+                    window.activate();
+                }
+            }
+
+            Message::Closes(key) => self.closes(&key, desk),
+
+            Message::ClosesWhatIsChosen => {
+                if let Page::Task(key) = &self.page {
+                    self.closes(key, desk);
+                }
+            }
+
+            Message::EndsWhatIsChosen => {
+                if let Some(victim) = self.victim_among_the_chosen() {
+                    asks_to_end(victim, desk);
+                }
+            }
+
+            Message::AsksToEnd(victim) => asks_to_end(victim, desk),
+            Message::Ends(victim) => acting::ends(victim, desk.post()),
+            Message::Does(who, deed) => self.does(who, deed, desk),
+
+            Message::Ended(ended) => desk.say(match ended {
+                Ended::Wholly { name, memory } => words::has_ended(name, sized(memory)),
+                Ended::NotAllowed { name } => words::not_allowed(name),
+                Ended::NotYet { name } => words::not_yet_ended(name),
+            }),
+
+            Message::Waits(key) => {
+                self.waits_for.insert(key);
+            }
+
+            Message::Orders(unit, order) => services::is_ordered(unit, order, desk.post()),
+
+            Message::ShowsTheLog(unit) => {
+                if let Err(error) = acting::shows_the_log_of(&unit) {
+                    desk.say(error.to_string());
+                }
+            }
+
+            Message::Copies(text) => {
+                desk.copy(text);
+                desk.say(words::is_copied());
+            }
+
+            Message::Failed(why) => desk.say(why),
+        }
+    }
+}
+
+pub fn victim_of_a_task(task: &Task) -> Victim {
+    Victim {
+        name: task.name.clone(),
+        processes: task.processes.iter().map(|process| process.who).collect(),
+        memory: task.numbers.memory as u64,
+    }
+}
+
+pub fn victim_of_a_process(process: &Process) -> Victim {
+    Victim {
+        name: called(process),
+        processes: vec![process.who],
+        memory: process.memory,
+    }
+}
+
+pub fn is_paused(process: &Process) -> bool {
+    process.state == State::IsPaused
+}
+
+fn asks_to_end(victim: Victim, desk: &mut Desk<Message>) {
+    desk.ask(
+        Question::new(
+            words::end_title(victim.name.clone()),
+            words::end_body().to_owned(),
+            words::end(),
+            Message::Ends(victim),
+        )
+        .or(common::cancel()),
+    );
+}

@@ -221,6 +221,29 @@ fn what_a_program_draws_is_found_a_moment_after_it_is_first_seen() {
 }
 
 #[test]
+fn what_was_swapped_out_belongs_to_the_program_that_holds_it() {
+    let mut made = Made::new("swapped");
+
+    made.has_a_process(7, "held", 0);
+    made.puts(
+        "proc/7/status",
+        "Name:\theld\nVmRSS:\t     90 kB\nRssAnon:\t      40 kB\nVmSwap:\t     300 kB\n",
+    );
+
+    let page = made.reader.page;
+    let memory = |load: &Load| load.processes[0].memory;
+
+    assert_eq!(memory(&made.read_after(0)), 10 * page);
+
+    made.puts(
+        "proc/meminfo",
+        "MemTotal: 100 kB\nMemAvailable: 40 kB\nSwapTotal: 800 kB\nSwapFree: 500 kB\n",
+    );
+
+    assert_eq!(memory(&made.read_after(1)), 340 << 10);
+}
+
+#[test]
 fn a_process_that_ended_is_forgotten_and_its_number_begins_anew() {
     let mut made = Made::new("anew");
 

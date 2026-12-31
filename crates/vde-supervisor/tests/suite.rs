@@ -56,7 +56,7 @@ fn a_part_that_crashes_is_started_again_and_the_others_never_notice() {
         "panel",
         Importance::Replaceable,
         &folder,
-        r#"echo $$ >> "$FOLDER/panel"; kill -SEGV $$"#,
+        r#"echo $$ >> "$FOLDER/panel"; kill -KILL $$"#,
     );
     let wallpaper = part(
         "wallpaper",
@@ -184,7 +184,7 @@ fn serves_one_client_when_started_as_a_compositor() {
 
     if !crashed.exists() {
         fs::write(&crashed, "").expect("a file");
-        std::process::abort();
+        std::process::exit(1);
     }
 
     let inherited = std::io::stdin()

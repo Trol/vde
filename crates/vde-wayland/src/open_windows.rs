@@ -27,6 +27,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct OpenWindow {
     pub identifier: String,
+    pub process: Option<u32>,
     pub title: String,
     pub app_id: String,
     pub icon_name: Option<String>,
@@ -245,36 +246,40 @@ impl OpenWindows {
         }
     }
 
-    pub fn tell(mut self, told: impl Fn(Open) -> bool + Send + 'static) {
-        thread::spawn(move || {
-            while self.queue.hear(&mut self.heard).is_ok() {
-                if std::mem::take(&mut self.heard.is_all_said) {
-                    let open = self.heard.open.clone();
+    pub fn tell(self, told: impl Fn(Open) -> bool + Send + 'static) {
+        let Self {
+            mut queue, heard, ..
+        } = self;
 
-                    self.heard.open.menu = None;
-
-                    if !told(open) {
-                        return;
-                    }
-                }
-            }
-        });
+        thread::spawn(move || heard.goes_on(&mut queue, told));
     }
 }
 
-pub fn open_windows_now() -> Result<Vec<OpenWindow>> {
-    let Looking {
-        connection,
-        mut queue,
-        lookout,
-    } = Looking::out()?;
-    let mut heard = Heard {
-        connection,
-        open: Open::default(),
-        is_all_said: false,
-    };
+impl Heard {
+    fn goes_on(mut self, queue: &mut Queue<Self>, told: impl Fn(Open) -> bool) {
+        while queue.hear(&mut self).is_ok() {
+            if std::mem::take(&mut self.is_all_said) {
+                let open = self.open.clone();
 
-    lookout.get_windows(&queue.handle());
+                self.open.menu = None;
+
+                if !told(open) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+pub fn tell_of_the_open_windows(told: impl Fn(Open) -> bool + Send + 'static) -> Result<()> {
+    let (heard, mut queue) = looking_out()?;
+
+    thread::spawn(move || heard.goes_on(&mut queue, told));
+    Ok(())
+}
+
+pub fn open_windows_now() -> Result<Vec<OpenWindow>> {
+    let (mut heard, mut queue) = looking_out()?;
 
     while !heard.is_all_said {
         queue
@@ -314,6 +319,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
         match event {
             vde_windows_v1::Event::Window { id } => heard.open.windows.push(OpenWindow {
                 identifier: String::new(),
+                process: None,
                 title: String::new(),
                 app_id: String::new(),
                 icon_name: None,
@@ -443,6 +449,8 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 
             vde_window_v1::Event::Identifier { identifier } => window.identifier = identifier,
 
+            vde_window_v1::Event::Process { number } => window.process = Some(number),
+
             vde_window_v1::Event::Menu { output, x, y } => {
                 heard.open.menu = Some(WantedMenu {
                     of: Some(window.clone()),
@@ -459,6 +467,24 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             _ => {}
         }
     }
+}
+
+fn looking_out() -> Result<(Heard, Queue<Heard>)> {
+    let Looking {
+        connection,
+        queue,
+        lookout,
+    } = Looking::out()?;
+
+    lookout.get_windows(&queue.handle());
+
+    let heard = Heard {
+        connection,
+        open: Open::default(),
+        is_all_said: false,
+    };
+
+    Ok((heard, queue))
 }
 
 fn read_icon(memory: OwnedFd, size: Size) -> io::Result<Option<Picture>> {

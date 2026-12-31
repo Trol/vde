@@ -1,0 +1,110 @@
+tasks = Tasks
+tasks-about = Shows what your computer is busy with, and ends what hangs.
+
+this-computer = This computer
+programs = Programs
+in-the-background = In the background
+desktop = Desktop
+system = System
+a-program = A program
+services = Services
+all-processes = All processes
+sorted-by = Sorted by
+does-not-answer = Does not answer
+
+processor = Processor
+memory = Memory
+graphics = Graphics
+disk = Disk
+percent = { $share } %
+a-second = { $amount }/s
+cores-count =
+    { $count ->
+        [one] { $count } core
+       *[other] { $count } cores
+    }
+of-the-whole = of { $whole }
+of-the-whole-and-swapped = of { $whole }, { $swapped } in swap
+used-of = { $used } of { $whole }
+free = { $size } free
+received = Received
+sent = Sent
+used = Used
+on-for = On for { $time }
+days-and-hours = { $days } d { $hours } h
+hours-and-minutes = { $hours } h { $minutes } min
+only-minutes = { $minutes } min
+one-minute = 1 min
+five-minutes = 5 min
+one-hour = 1 hour
+ago = { $time } ago
+now = Now
+smaller = Make it smaller
+using-the-most-now = Using the most now
+memory-nearly-full = Memory is nearly full
+uses-the-most = { $program } uses the most. Close it to make room.
+show = Show
+
+windows = Windows
+processes = Processes
+windows-count =
+    { $count ->
+        [one] { $count } window
+       *[other] { $count } windows
+    }
+processes-count =
+    { $count ->
+        [one] { $count } process
+       *[other] { $count } processes
+    }
+threads-count =
+    { $count ->
+        [one] { $count } thread
+       *[other] { $count } threads
+    }
+since = since { $time }
+on-desktop = Desktop { $number }
+on-all-desktops = All desktops
+hung-title = { $program } does not answer
+hung-body = Work that is not saved is lost if you end it.
+wait = Wait
+end-it = End it
+end = End
+end-title = End { $program }?
+end-body = It stops at once. Work that is not saved is lost.
+has-ended = { $program } ended · { $size } free again
+not-allowed = { $program } belongs to the system and may not be changed
+not-yet-ended = { $program } has not ended yet. It waits for a drive or the system.
+
+process = Process
+number = PID
+person = User
+threads = Threads
+priority = Priority
+real-time = Real time
+high = High
+normal = Normal
+low = Low
+lowest = Lowest
+you = you
+paused = paused
+pause = Pause
+go-on = Go on
+is-copied = Copied
+search-processes = Search processes
+name-number-or-command = Name, PID or command
+
+services-about = What works for you without a window
+no-services = systemd does not run for you here, so there are no services to show.
+stopped-count =
+    { $count ->
+        [one] { $count } stopped
+       *[other] { $count } stopped
+    }
+has-stopped = { $service } stopped unexpectedly
+starts-with-the-session = starts with the session
+start-with-the-session = Start with the session
+start = Start
+restart = Restart
+show-log = Show log
+more = More

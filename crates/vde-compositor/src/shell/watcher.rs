@@ -25,6 +25,7 @@ use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
+    process: Option<u32>,
     title: String,
     app_id: String,
     icon_name: Option<String>,
@@ -230,6 +231,11 @@ impl Watcher {
 
         self.raw.window(&made);
         made.identifier(identifier_of(window));
+
+        if let Some(process) = now.process {
+            made.process(process);
+        }
+
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
 
@@ -467,6 +473,12 @@ impl Shell {
                 Some((
                     *id,
                     Said {
+                        process: toplevel
+                            .of_x11()
+                            .is_none()
+                            .then(|| self.process_of(toplevel.surface))
+                            .flatten()
+                            .and_then(|process| process.try_into().ok()),
                         title: toplevel.title.clone(),
                         app_id: toplevel.app_id.clone(),
                         icon_name: toplevel.icon.as_ref().and_then(|icon| icon.name.clone()),

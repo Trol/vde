@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks and vde-view
+vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks, vde-tasks and vde-view
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
@@ -643,7 +643,7 @@ the window, which `vde-shot` takes of the window alone, whatever lies over it.
 So is the menu of the bare desktop, which a right click beside all windows asks for: it stands above them, and is there whatever
 program draws the wallpaper. A wallpaper of another kind (`wlr-layer-shell`) hears the click itself.
 
-**The task manager is another program for now.** It is an installed one that names itself `Monitor` and `System`, else
+**The task manager is `vde-tasks` unless another is chosen.** Where it is missing it is an installed one that names itself `Monitor` and `System`, else
 `btop`, `htop` or `top` in the person's terminal, or the one chosen among the default programs (`task-manager` in the settings).
 The panel looks for them where it looks for icons, never where it draws. Ctrl+Shift+Esc reaches the panel as the keys of any
 program do, by the knobs, under the name `vde:task-manager`.
@@ -1123,17 +1123,26 @@ whether there is anything to show at all, so that a name, a number or a word one
 
 ## What runs
 
-`vde-load` reads what each process uses, for `vde-tasks` *(open)*. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
+`vde-load` reads what each process uses, for `vde-tasks`. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
 
 - **A program is where it was begun**: the scope or service of systemd its processes are in, which `vde-begin`, Flatpak and other desktops name after it. What is in none
   goes with the first program above it, or stands for itself.
-- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others, and **disk** is told for the person's
+- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others and with
+  what of it was swapped out, and **disk** is told for the person's
   own processes alone, as the kernel keeps the rest to itself.
 - **Graphics** come from the `drm-` lines of `fdinfo`: the busiest engine of a card counts. Which files of a process are a card is looked up a moment after it is first
   seen and every 16th time after, as that is the slow part. NVIDIA's own driver tells nothing there.
 - **A process is a number and when it began.** It is ended, paused and given a priority through a pidfd that was opened and then compared with that, so a number
   that was given to another process is never hit.
 - **The past** is kept by the second for five minutes and by twelve seconds for an hour.
+- **The window never reads.** A thread looks (`watch.rs` of `vde-tasks`) and hands over what it saw, services are asked for on one of their own, and icons are
+  looked for on another, so that it opens and is moved at once on a machine that hardly answers. Nothing is read while the window is put away.
+- **A program is known by its windows too.** The compositor says which process a window is of (`process` of `vde_window_v1`, never for one of X11, whose
+  process would be Xwayland), and `vde-tasks` hears of windows as a program of the shell does (`vde_lookout_v1`). What has a window is a program, the rest works in the background,
+  and the parts of VDE and of the system are one row each.
+- **"Close" asks the windows to close, "End" stops every process of a program** at once and says first that work is lost. Neither is offered for the desktop itself
+  or for what belongs to somebody else.
+- **Services** are those of the person's own systemd. One that failed is said first.
 
 ## Drawing
 
