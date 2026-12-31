@@ -14,6 +14,7 @@ use crate::shell::{Frame, Piece, Placed, Round, Shell, SurfaceId};
 pub struct Letterhead {
     pub wear: Wear,
     pub writing: Writing,
+    pub are_buttons_first: bool,
 }
 
 struct Titled {
@@ -156,7 +157,12 @@ impl Titles {
             ..Rect::default()
         }));
 
-        let chrome = Chrome::titled(window, measure, frame.look);
+        let titled = Chrome::titled(window, measure, frame.look);
+        let chrome = if self.head.are_buttons_first {
+            titled.with_its_buttons_first()
+        } else {
+            titled
+        };
         let mut on = Sketch::new(&self.head.wear, measure);
 
         on.fill(

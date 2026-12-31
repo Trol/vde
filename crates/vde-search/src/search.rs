@@ -10,7 +10,7 @@ use vde_work::OneSetting;
 use crate::{
     ending::{Ending, is_called},
     files::{OwnFile, Seeker},
-    sought::{away_from, words_of},
+    sought::{away_from, begins_a_word, words_of},
     typed::Typed,
     words,
 };
@@ -20,6 +20,7 @@ pub enum Does {
     Copies(String),
     Locks,
     Ends(Ending),
+    Begins(Box<Entry>),
     OpensAPage(Page),
     ShowsASetting(OneSetting),
     OpensAFile(PathBuf),
@@ -135,6 +136,7 @@ impl Search {
 
         let mut found = self.found_ends();
 
+        found.extend(self.asked_of_programs(programs));
         found.extend(self.found_settings());
         found.extend(self.files_called_so());
         found.extend(self.commands(programs));
@@ -164,6 +166,36 @@ impl Search {
                 }),
             )
             .collect()
+    }
+
+    fn asked_of_programs(&self, programs: &[Entry]) -> impl Iterator<Item = Finding> {
+        const MOST: usize = 4;
+
+        let mut found: Vec<(u32, Finding)> = programs
+            .iter()
+            .flat_map(|program| program.actions.iter().map(move |action| (program, action)))
+            .filter_map(|(program, action)| {
+                let away = away_from((&action.name, &program.name, ""), &self.sought)?;
+                let is_meant = self
+                    .sought
+                    .iter()
+                    .any(|word| begins_a_word(&action.name.to_lowercase(), word));
+
+                is_meant.then(|| {
+                    let finding = Finding {
+                        icon: Icon::Plus,
+                        text: action.name.clone(),
+                        about: program.name.clone(),
+                        does: Does::Begins(Box::new(program.doing(action))),
+                    };
+
+                    (away, finding)
+                })
+            })
+            .collect();
+
+        found.sort_by_key(|(away, _)| *away);
+        found.into_iter().take(MOST).map(|(_, finding)| finding)
     }
 
     fn found_settings(&self) -> Vec<Finding> {
@@ -258,6 +290,7 @@ fn answer_to(typed: &str) -> Option<Answer> {
 mod tests {
     use std::sync::Arc;
 
+    use vde_programs::{Action, Entry};
     use vde_status::Leaving;
     use vde_toolkit::config::Page;
     use vde_work::OneSetting;
@@ -341,6 +374,39 @@ mod tests {
 
         assert!(matches!(&found[..], [Does::ShowsASetting(setting)] if setting.page == "Panel"));
         assert!(done_by("bluetooth").contains(&Does::OpensAPage(Page::Bluetooth)));
+    }
+
+    #[test]
+    fn what_a_program_can_be_asked_for_is_found_by_its_own_words_and_not_by_the_program_alone() {
+        let browser = Entry {
+            name: "Firefox".to_owned(),
+            actions: vec![
+                Action {
+                    name: "New Window".to_owned(),
+                    command: "firefox --new-window".to_owned(),
+                },
+                Action {
+                    name: "New Private Window".to_owned(),
+                    command: "firefox --private-window".to_owned(),
+                },
+            ],
+            ..Entry::of_a_command("firefox".to_owned(), "firefox".to_owned())
+        };
+        let asked = |typed: &str| -> Vec<String> {
+            search(typed)
+                .found(std::slice::from_ref(&browser))
+                .into_iter()
+                .filter_map(|finding| match finding.does {
+                    Does::Begins(entry) => Some(entry.command),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        assert_eq!(asked("private"), ["firefox --private-window"]);
+        assert_eq!(asked("firefox priv"), ["firefox --private-window"]);
+        assert_eq!(asked("new win").len(), 2);
+        assert!(asked("firefox").is_empty());
     }
 
     #[test]

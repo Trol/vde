@@ -122,6 +122,38 @@ mod tests {
     }
 
     #[test]
+    fn a_window_with_its_buttons_first_is_closed_at_its_beginning_and_nothing_lies_on_them() {
+        let look = ChromeLook {
+            can_maximize: true,
+            can_minimize: true,
+            has_an_icon: true,
+            own_buttons: 2,
+            ..ChromeLook::default()
+        };
+        let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+        let usual = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
+        let turned = usual.clone().with_its_buttons_first();
+        let left_of = |part| turned.part_rect(part).unwrap().x;
+
+        let in_order = [
+            Part::Close,
+            Part::Minimize,
+            Part::Maximize,
+            Part::Icon,
+            Part::Own(0),
+            Part::Own(1),
+        ]
+        .map(left_of);
+
+        assert!(in_order.is_sorted());
+        assert_eq!(left_of(Part::Close), 6.0);
+        assert_eq!(turned.strip.width, usual.strip.width);
+        assert!(turned.strip.x >= turned.part_rect(Part::Icon).unwrap().right());
+        assert!(turned.strip.right() <= left_of(Part::Own(0)));
+        assert!(turned.part_rect(Part::Own(1)).unwrap().right() <= window.right());
+    }
+
+    #[test]
     fn a_title_bar_is_as_thick_as_is_wanted_and_begins_with_the_icon() {
         let window = Rect::new(0.0, 0.0, 400.0, 300.0);
         let height = |thickness| {

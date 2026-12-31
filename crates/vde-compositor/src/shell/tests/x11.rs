@@ -136,6 +136,7 @@ impl Old {
             measure: Measure::like(1.0, 8.0, 17.0),
             thickness: Thickness::Usual,
             shows_icons: true,
+            are_buttons_first: false,
         });
         Self::on(desk)
     }

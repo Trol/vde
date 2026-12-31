@@ -41,6 +41,7 @@ pub struct Bars {
     pub measure: Measure,
     pub thickness: Thickness,
     pub shows_icons: bool,
+    pub are_buttons_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,11 +109,17 @@ impl Bars {
     fn chrome(&self, frame: &Frame) -> Chrome {
         let Size { width, height } = frame.size;
 
-        Chrome::titled(
+        let chrome = Chrome::titled(
             vde_widgets::Rect::new(0.0, 0.0, width as f32, height as f32),
             &self.measure,
             frame.look,
-        )
+        );
+
+        if self.are_buttons_first {
+            chrome.with_its_buttons_first()
+        } else {
+            chrome
+        }
     }
 
     pub fn height(&self) -> i32 {

@@ -111,6 +111,15 @@ impl Launcher {
                 .or(common::not_now()),
             ),
 
+            Does::Begins(program) => self.begin_by(
+                move || {
+                    vde_programs::begin(&program, &vde_toolkit::said_to_a_new_program())
+                        .err()
+                        .map(|error| error.to_string())
+                },
+                desk,
+            ),
+
             Does::OpensAPage(page) => {
                 self.start(move || vde_search::settings_at(page.id(), None), desk);
             }
@@ -291,7 +300,7 @@ impl App for Launcher {
                 }
                 Does::OpensAFile(_) => command.sorted_as(words::sort_file()),
                 Does::Runs(_) => command.sorted_as(words::sort_command()),
-                Does::Copies(_) | Does::Locks | Does::Ends(_) => command,
+                Does::Copies(_) | Does::Locks | Does::Ends(_) | Does::Begins(_) => command,
             }
         });
 

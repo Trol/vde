@@ -508,6 +508,8 @@ windows-how-many-desktops-about = ينقلك Super وCtrl وأحد الأسهم 
 windows-desktops-apart = كل شاشة على حدة
 windows-desktops-apart-about = تنتقل شاشة إلى سطح مكتب آخر وتبقى الأخرى كما هي
 windows-title-bar-height = ارتفاع شريط العنوان
+windows-buttons = أزرار النافذة
+windows-buttons-about = الإغلاق والتصغير والتكبير
 windows-icon-in-title-bar = أيقونة البرنامج في شريط العنوان
 windows-icon-in-title-bar-about = نقرة عليها تفتح قائمة، ونقرتان تغلقان النافذة
 

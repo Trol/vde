@@ -502,6 +502,8 @@ windows-how-many-desktops-about = Super, Ctrl i strzałka przenoszą z jednego n
 windows-desktops-apart = Każdy ekran osobno
 windows-desktops-apart-about = Jeden ekran przechodzi na inny pulpit, a pozostałe zostają
 windows-title-bar-height = Wysokość paska tytułu
+windows-buttons = Przyciski okna
+windows-buttons-about = Zamknij, minimalizuj i maksymalizuj
 windows-icon-in-title-bar = Ikona programu na pasku tytułu
 windows-icon-in-title-bar-about = Kliknięcie otwiera menu, dwa zamykają okno
 

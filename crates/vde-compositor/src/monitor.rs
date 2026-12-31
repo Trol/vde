@@ -913,6 +913,7 @@ mod tests {
                             fixed_font: None,
                             share: 1.0,
                         },
+                        are_buttons_first: false,
                     },
                     ground: Rgba::opaque(0, 0, 0),
                     accent: Rgba::opaque(0, 0, 0),

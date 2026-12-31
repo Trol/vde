@@ -194,6 +194,63 @@ impl Chrome {
         self
     }
 
+    #[must_use]
+    pub fn with_its_buttons_first(mut self) -> Self {
+        const LEFTMOST_FIRST: [Part; 3] = [Part::Close, Part::Minimize, Part::Maximize];
+
+        let slots: Vec<Rect> = self
+            .parts
+            .iter()
+            .filter(|(part, _)| LEFTMOST_FIRST.contains(part))
+            .map(|(_, rect)| *rect)
+            .collect();
+        let Some(farthest) = slots.iter().map(|rect| rect.x).min_by(f32::total_cmp) else {
+            return self;
+        };
+
+        let taken = self.whole.right() - farthest;
+        let from_the_left = |rect: Rect| Rect {
+            x: self.whole.x + self.whole.right() - rect.right(),
+            ..rect
+        };
+        let mut free = slots.into_iter().map(from_the_left);
+
+        for wanted in LEFTMOST_FIRST {
+            if let Some((_, rect)) = self.parts.iter_mut().find(|(part, _)| *part == wanted)
+                && let Some(slot) = free.next()
+            {
+                *rect = slot;
+            }
+        }
+
+        let others = self
+            .parts
+            .iter_mut()
+            .filter(|(part, _)| !LEFTMOST_FIRST.contains(part))
+            .map(|(_, rect)| rect);
+        let tabs = self
+            .tabs
+            .iter_mut()
+            .flat_map(|tab| [Some(&mut tab.rect), tab.closing.as_mut()])
+            .flatten();
+        let settings = self
+            .settings
+            .iter_mut()
+            .flat_map(|settings| [Some(&mut settings.rect), settings.closing.as_mut()])
+            .flatten();
+
+        for rect in others
+            .chain(tabs)
+            .chain(settings)
+            .chain(self.divider.as_mut())
+            .chain([&mut self.strip])
+        {
+            rect.x += taken;
+        }
+
+        self
+    }
+
     pub fn height(measure: &Measure) -> f32 {
         beside::height(measure, Thickness::Usual)
     }

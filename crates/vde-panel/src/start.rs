@@ -763,6 +763,7 @@ fn meant_by(does: Does) -> Message {
         Does::Copies(text) => Message::Copy(text),
         Does::Locks => Message::Lock,
         Does::Ends(ending) => Message::Start(Asked::End(Some(ending))),
+        Does::Begins(program) => Message::Begin(program),
         Does::OpensAPage(page) => Message::OpenTheSettings(page.id()),
         Does::ShowsASetting(setting) => Message::ShowTheSetting(setting),
         Does::OpensAFile(path) => Message::OpenTheFile(path),

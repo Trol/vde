@@ -500,6 +500,8 @@ windows-how-many-desktops-about = Super, Ctrl and an arrow go from one to the ne
 windows-desktops-apart = Each screen on its own
 windows-desktops-apart-about = One screen goes to another desktop while the others stay
 windows-title-bar-height = Title bar height
+windows-buttons = Window buttons
+windows-buttons-about = Close, minimize and maximize
 windows-icon-in-title-bar = Program icon in the title bar
 windows-icon-in-title-bar-about = A click on it opens a menu, two close the window
 

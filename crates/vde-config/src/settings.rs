@@ -186,10 +186,19 @@ pub struct Windows {
     pub title_bars: TitleBars,
     #[serde(rename = "icons")]
     pub shows_icons: bool,
+    pub buttons: TitleButtons,
     pub switcher: Switcher,
     pub x11_scale: X11Scale,
     pub typing: Typing,
     pub comes_forward: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TitleButtons {
+    #[default]
+    Right,
+    Left,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -652,6 +661,7 @@ impl Default for Windows {
         Self {
             title_bars: TitleBars::Small,
             shows_icons: true,
+            buttons: TitleButtons::Right,
             x11_scale: X11Scale::Sharp,
             switcher: Switcher::Pictures,
             typing: Typing::Click,

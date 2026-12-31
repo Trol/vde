@@ -1,4 +1,4 @@
-use vde_config::{Desks, Switcher, TitleBars, Typing};
+use vde_config::{Desks, Switcher, TitleBars, TitleButtons, Typing};
 
 use crate::{
     SettingsApp,
@@ -76,6 +76,15 @@ pub fn title_bars(sheet: &mut Sheet) -> Vec<Row> {
             "",
             &heights,
             |settings| &mut settings.windows.title_bars,
+        ),
+        sheet.choice(
+            words::windows_buttons(),
+            words::windows_buttons_about(),
+            &[
+                (words::edge_left(), TitleButtons::Left),
+                (words::edge_right(), TitleButtons::Right),
+            ],
+            |settings| &mut settings.windows.buttons,
         ),
         sheet.switch(
             words::windows_icon_in_title_bar(),

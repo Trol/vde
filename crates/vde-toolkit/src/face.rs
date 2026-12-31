@@ -18,7 +18,7 @@ use std::{
 
 use parking_lot::Once;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
-use vde_config::{Settings, TitleBars, Windows};
+use vde_config::{Settings, TitleBars, TitleButtons, Windows};
 use vde_core::{Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
@@ -1161,6 +1161,10 @@ impl<A: App> Face<A> {
 
             _ => None,
         };
+
+        if self.windows.buttons == TitleButtons::Left {
+            chrome = chrome.map(Chrome::with_its_buttons_first);
+        }
 
         if let Some(chrome) = &mut chrome {
             self.mark_the_gap(chrome);

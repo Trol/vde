@@ -97,6 +97,10 @@ impl Settings {
                 unless_usual(&self.windows.shows_icons, &usual.windows.shows_icons),
             ),
             (
+                ["windows", "buttons"],
+                unless_usual(&self.windows.buttons, &usual.windows.buttons),
+            ),
+            (
                 ["windows", "switcher"],
                 unless_usual(&self.windows.switcher, &usual.windows.switcher),
             ),
@@ -1116,8 +1120,8 @@ mod tests {
         Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight,
         Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures,
         Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted,
-        Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Typing,
-        Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, TitleButtons,
+        Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1233,6 +1237,7 @@ mod tests {
             windows: Windows {
                 title_bars: TitleBars::Large,
                 shows_icons: false,
+                buttons: TitleButtons::Left,
                 x11_scale: X11Scale::Stretched,
                 switcher: Switcher::Icons,
                 typing: Typing::Follows,

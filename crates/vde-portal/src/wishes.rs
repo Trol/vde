@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use vde_config::{Settings, gtk};
+use vde_config::{Settings, TitleButtons, gtk};
 use vde_theme::Appearance;
 use zbus::Variant;
 
@@ -106,11 +106,14 @@ pub fn of(settings: &Settings) -> Wishes {
             OF_WINDOWS,
             BTreeMap::from([(
                 "button-layout",
-                text(if settings.windows.shows_icons {
-                    "icon:minimize,maximize,close"
-                } else {
-                    ":minimize,maximize,close"
-                }),
+                text(
+                    match (settings.windows.buttons, settings.windows.shows_icons) {
+                        (TitleButtons::Right, true) => "icon:minimize,maximize,close",
+                        (TitleButtons::Right, false) => ":minimize,maximize,close",
+                        (TitleButtons::Left, true) => "close,minimize,maximize,icon:",
+                        (TitleButtons::Left, false) => "close,minimize,maximize:",
+                    },
+                ),
             )]),
         ),
     ])

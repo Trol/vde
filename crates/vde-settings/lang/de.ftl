@@ -500,6 +500,8 @@ windows-how-many-desktops-about = Super, Strg und ein Pfeil wechseln von einer z
 windows-desktops-apart = Jeder Bildschirm für sich
 windows-desktops-apart-about = Ein Bildschirm wechselt die Arbeitsfläche, die anderen bleiben
 windows-title-bar-height = Höhe der Titelleiste
+windows-buttons = Fensterknöpfe
+windows-buttons-about = Schließen, minimieren und maximieren
 windows-icon-in-title-bar = Programmsymbol in der Titelleiste
 windows-icon-in-title-bar-about = Ein Klick darauf öffnet ein Menü, zwei schließen das Fenster
 
