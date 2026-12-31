@@ -152,7 +152,16 @@ impl App for Bar {
                         is_put_away: false,
                         brought: Said::Brought(window.clone()),
                         closed: Said::Closed(window.clone()),
-                        menu: None,
+                        menu: Some(Rc::new(|| {
+                            vec![vec![Entry {
+                                means: Said::Pressed("menu of a window"),
+                                icon: Icon::Window,
+                                text: "Of the window".to_owned(),
+                                about: String::new(),
+                                chords: Vec::new(),
+                                marked: None,
+                            }]]
+                        })),
                     })
                     .collect(),
             }
@@ -719,6 +728,19 @@ fn more_windows_than_pictures_fit_are_shown_as_rows_that_scroll() {
     stage.key(Key::Enter);
 
     assert_eq!(stage.said(), [Said::Brought("window 39".to_owned())]);
+}
+
+#[test]
+fn a_right_click_on_a_picture_opens_the_menu_of_that_window() {
+    let mut stage = Stage::new();
+
+    stage.rests_on("Files");
+    stage.point_at_what_is("music");
+    stage.press(PointerButton::Right);
+    stage.release(PointerButton::Right);
+
+    assert!(matches!(stage.face.over, Some(Over::Menu(_))));
+    assert!(stage.places().is_empty());
 }
 
 #[test]
