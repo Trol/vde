@@ -113,13 +113,6 @@ the settings say so. For one in a sandbox it is a wall.
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [L] A screen or window that is shared over PipeWire keeps its colours and its light. The compositor films in PQ,
-  wide gamuts and half floats for who asks over `vde_film_colours_v1`; `vde-wayland`, `vde-stream` and `vde-cast`
-  still ask for `BGRx` in sRGB alone. The best is offered first and eight bits in sRGB last, each with its corners,
-  curve, matrix and range, so that nothing is washed out or guessed. Curve and corners are `MANDATORY` for PQ and
-  Display P3, so that a program that says nothing of colours never gets PQ believing it is sRGB. PipeWire has no
-  field for how bright white and the brightest light are: they are told as properties of the node. Proven against a
-  real PipeWire daemon with a folder of its own.
 - [S] Films drawn into dma-bufs in ten bits and half floats, seen on real cards: the software driver has no
   modifiers, so only films read back into shared memory are tested by their pixels.
 - [S] PQ that does not say how bright it gets is taken to reach 1000 nits, and what is brighter is cut off there.
