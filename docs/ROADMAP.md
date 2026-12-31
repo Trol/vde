@@ -86,17 +86,31 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 5. Right colours, on time
 
-- [S] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its colours.
+- [M] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its
+  colours. `vde-picture` hands a picture over with its colours beside it where they reach past sRGB. While one is
+  shown, and only then, on a screen that shows more than sRGB, the window is drawn in half floats, as ten bits leave
+  two for its shadow; the rest of the window looks as before.
 - [S] Colours of programs read from ICC profiles.
-- [M] Films in YUV (NV12 and P010) taken from programs as they are and converted by the shader, their coefficients, range and the place of
-  their colour told by `color-representation-v1`, which so far says only how RGB pictures are written.
-- [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's.
+- [L] Films in YUV (NV12 and P010) taken from programs as they are and converted by the shader, their coefficients,
+  range and the place of their colour told by `color-representation-v1`, which so far says only how RGB pictures are
+  written. The two planes are two textures, without Vulkan's own conversion, so that `vde-color` can be held against
+  the shader. Planes that lie are refused.
+- [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
+  card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
-- [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
+- [M] A screen's colours, a measured ICC profile and its white chosen in the settings. The profile goes before the
+  EDID, is copied into VDE's own folder, and is left out with HDR, as it was measured without. Curves that are no
+  gamma need a table for each channel in the last pass, and `vcgt` shares the card's table with the night light.
+  White is the panel's own unless chosen, and never brighter than the panel can.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
-- [S] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen.
-- [S] A measure of latency and missed beats on real hardware.
+- [L] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen. One for each
+  screen, by the rules of `shown_as_it_is`: opaque, upright, at rest, with nothing over it but the pointer. The
+  driver is asked first (`TEST_ONLY`), what it refused is remembered, and going onto the plane and off it is one
+  commit with the picture beneath, so that no hole is seen.
+- [M] A measure of latency and missed beats: a tally in `vde-pace` fed by `Rhythm` and `Monitor`, from the oldest
+  input a frame answers to when it was shown, written to a file that `VDE_MEASURES` names and costing nothing
+  without it. A frame nobody waited for is not a missed beat. Then measured on real hardware.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
@@ -104,19 +118,27 @@ the settings say so. For one in a sandbox it is a wall.
 - [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
   `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
   takes: PQ in BT.2020 with ten bits for HDR, ten bits for wide gamuts, and half floats for who wants light as it is.
-- [M] What a film is written in told over PipeWire: the best is offered first and eight bits in sRGB last, each with its corners, curve, matrix and range, so
-  that nothing is washed out or guessed. How bright white and the brightest light are is told too, as far as PipeWire has a way to.
+- [M] What a film is written in told over PipeWire: the best is offered first and eight bits in sRGB last, each with
+  its corners, curve, matrix and range, so that nothing is washed out or guessed. Curve and corners are `MANDATORY`
+  for PQ and Display P3, so that a program that says nothing of colours never gets PQ believing it is sRGB. PipeWire
+  has no field for how bright white and the brightest light are: they are told as properties of the node. Proven
+  against a real PipeWire daemon with a folder of its own.
 - [M] Who takes no HDR gets a picture made for it: rolled off as BT.2390 says and dithered, never cut off, with white as bright as on any screen. Two who
   look at one screen each get their own, and one of them never makes it worse for the other.
 - [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
   that protocol says nothing of colours.
-- [S] A film goes on without a break when HDR is turned on or off or a window goes to another screen: what it is written in is agreed on anew.
+- [S] A film goes on without a break when HDR is turned on or off or a window goes to another screen: what it is
+  written in is agreed on anew in the same node, and one agreed on in PQ stays in PQ, as light without HDR can be
+  written so too.
 - [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
   loses none by it.
-- [M] Films ready for the encoder: P010 and NV12 drawn by the GPU, where who looks takes them, so that a stream needs no other conversion.
+- [L] Films ready for the encoder: P010 (PQ in BT.2020) and NV12 (BT.709) drawn by the GPU, where who looks takes
+  them, so that a stream needs no other conversion. One compute pass serves this and `vde-film`, whose `film.slang`
+  does it for BT.709 in eight bits.
 - [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
   tried, and written down what each of them takes.
-- [S] What changed in a film told to who looks (`SPA_META_VideoDamage`), and films of windows with what is see-through.
+- [M] What changed in a film told to who looks (`SPA_META_VideoDamage`), the areas of pictures that were dropped
+  added to the next, and films of windows with what is see-through, in formats with alpha offered for windows only.
 
 ## 6. A shell
 
