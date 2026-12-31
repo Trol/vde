@@ -1351,7 +1351,10 @@ impl Shell {
             Some(Placement::Tiled(tile)) if Lines::held_by(corner, tile).is_none() => Edges::ALL,
 
             Some(Placement::Maximized) => {
-                self.desktop.lies_at(window, area);
+                if self.placement_instead_of(window, Placement::Floating) == Placement::Floating {
+                    self.desktop.lies_at(window, area);
+                }
+
                 self.lies_now(window, Placement::Floating);
                 corner
             }

@@ -667,6 +667,37 @@ fn the_line_between_two_windows_is_dragged_by_its_edge_or_from_anywhere_on_them(
 }
 
 #[test]
+fn a_maximized_window_resized_with_super_goes_back_to_its_place_and_takes_its_line_along() {
+    const RIGHT: u16 = 0x111;
+
+    let mut desk = arranging();
+
+    let mut first = Shown::on(&mut desk);
+    let mut second = Shown::on(&mut desk);
+
+    first.follows(&mut desk);
+
+    let floating = desk.shell.desktop.window(second.window).unwrap().floating;
+
+    desk.shell.turn_the_focused(Placement::Maximized);
+    second.follows(&mut desk);
+    desk.key(SUPER, true, 1);
+    desk.point_at(100, 400);
+    desk.press(RIGHT);
+    desk.point_at(200, 400);
+    desk.release(RIGHT);
+    desk.key(SUPER, false, 1);
+
+    assert_eq!(second.placement(&desk), Placement::Arranged);
+    assert_eq!(second.area(&desk), Rect::new(600, 0, 400, 800));
+    assert_eq!(first.area(&desk), Rect::new(0, 0, 600, 800));
+    assert_eq!(
+        desk.shell.desktop.window(second.window).unwrap().floating,
+        floating
+    );
+}
+
+#[test]
 fn a_window_resized_by_hand_is_told_the_next_size_once_it_drew_the_last_one() {
     let mut desk = arranging();
 
