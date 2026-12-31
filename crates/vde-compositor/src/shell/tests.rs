@@ -1,6 +1,7 @@
 mod answering;
 mod arranging;
 mod asked_keys;
+mod beating;
 mod blurring;
 mod bounds;
 mod capture;
@@ -1297,6 +1298,25 @@ fn a_frame_is_answered_when_it_was_shown() {
         Duration::ZERO,
         Haste::AtTheBeat,
     );
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.done, [1234]);
+}
+
+#[test]
+fn a_frame_that_is_never_shown_is_answered_with_the_time_it_is_given_up() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 4, 4);
+
+    pane.surface.frame(&program.handle, ());
+    pane.surface.commit();
+    desk.talk(&mut program);
+    desk.shell
+        .due_on("DP-1")
+        .was_never_shown(Duration::from_millis(1234));
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [1234]);

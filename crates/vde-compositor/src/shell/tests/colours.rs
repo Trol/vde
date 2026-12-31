@@ -232,6 +232,86 @@ fn a_program_says_what_the_colours_of_its_picture_mean() {
 }
 
 #[test]
+fn a_light_of_nothing_says_nothing_of_the_light_in_every_version() {
+    for version in [1, 2] {
+        let mut desk = Desk::new();
+
+        let mut program = desk.enter();
+
+        let pane = program.opened(&mut desk, 10, 10);
+        let colours: WpColorManagerV1 = program.older(version);
+
+        let coloured = colours.get_surface(&pane.surface, &program.handle, ());
+
+        let unsaid = |mastered_at: Option<u32>| {
+            let creator = colours.create_parametric_creator(&program.handle, ());
+
+            creator.set_tf_named(TransferFunction::St2084Pq);
+            creator.set_primaries_named(Named::Bt2020);
+            creator.set_max_cll(0);
+            creator.set_max_fall(0);
+
+            if let Some(most) = mastered_at {
+                creator.set_mastering_luminance(50, most);
+            }
+
+            creator.create(&program.handle, ())
+        };
+        let (measured, mastered) = (unsaid(None), unsaid(Some(4000)));
+
+        for (described, brightest) in [(measured, None), (mastered, Some(4000.0))] {
+            coloured.set_image_description(&described, RenderIntent::Perceptual);
+            pane.surface.commit();
+            desk.talk(&mut program);
+
+            let shown = desk.shell.placed()[0].colours;
+
+            assert_eq!(shown.signal, Signal::Pq, "{version}");
+            assert_eq!(shown.brightest, brightest, "{version}");
+        }
+    }
+}
+
+#[test]
+fn a_light_of_nothing_said_twice_is_said_twice() {
+    type Says = fn(&WpImageDescriptionCreatorParamsV1);
+
+    let twice: [Says; 2] = [
+        |creator| {
+            creator.set_max_cll(0);
+            creator.set_max_cll(0);
+        },
+        |creator| {
+            creator.set_max_fall(0);
+            creator.set_max_fall(400);
+        },
+    ];
+
+    for says in twice {
+        let mut desk = Desk::new();
+
+        let mut program = desk.enter();
+
+        let creator = program
+            .global::<WpColorManagerV1>()
+            .create_parametric_creator(&program.handle, ());
+
+        says(&creator);
+
+        assert!(!desk.is_heard_by(&mut program));
+        assert_eq!(
+            program.fault(),
+            Some((
+                WpImageDescriptionCreatorParamsV1::interface()
+                    .name
+                    .to_owned(),
+                1
+            ))
+        );
+    }
+}
+
+#[test]
 fn a_windows_game_says_its_colours_in_one_go() {
     let mut desk = Desk::new();
 
@@ -253,6 +333,9 @@ fn a_windows_game_says_its_colours_in_one_go() {
 
     assert_eq!(described.signal, Signal::Linear);
     assert_eq!((described.nits.most, described.nits.white), (80.0, 203.0));
+    assert_eq!(described.brightest, None);
+    assert_eq!(described.most_light(), 1000.0 / 203.0);
+    assert!(desk.shell.leaves_light_unsaid());
     assert!(
         program
             .heard

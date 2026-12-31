@@ -56,7 +56,7 @@ pub fn best_mode(modes: &[Mode], wished: Option<WishedMode>, refused: &[Mode]) -
         modes
             .iter()
             .enumerate()
-            .filter(|(_, mode)| !refused.contains(mode))
+            .filter(|(_, mode)| !mode.period.is_zero() && !refused.contains(mode))
     };
     let usual = modes.first()?;
 
@@ -140,6 +140,7 @@ mod tests {
                 is_interlaced: false,
                 hertz: 60,
                 period: PERIOD,
+                blank: Duration::ZERO,
             }],
             edid,
             millimetres: Size {
@@ -193,12 +194,37 @@ mod tests {
             is_interlaced: false,
             hertz: 144,
             period: Duration::from_secs(1) / 144,
+            blank: Duration::ZERO,
         };
         let connector = connector(Some(edid));
 
         let screen = Screen::on(&connector, mode).unwrap();
 
         assert_eq!(Some(screen.refresh), Refresh::variable(48, 144));
+    }
+
+    #[test]
+    fn a_mode_without_a_clock_is_never_taken_even_when_it_is_wished_for() {
+        let mode = |width, period| Mode {
+            width,
+            height: 1080,
+            is_interlaced: false,
+            hertz: 0,
+            period,
+            blank: Duration::ZERO,
+        };
+        let modes = [
+            mode(1920, Duration::ZERO),
+            mode(1920, PERIOD),
+            mode(1280, Duration::ZERO),
+        ];
+        let best = |wished: Option<&str>| {
+            best_mode(&modes, wished.map(|wished| wished.parse().unwrap()), &[])
+        };
+
+        assert_eq!(best(None), Some(1));
+        assert_eq!(best(Some("1280x1080")), Some(1));
+        assert_eq!(best_mode(&modes[2..], None, &[]), None);
     }
 
     #[test]
@@ -209,6 +235,7 @@ mod tests {
             is_interlaced,
             hertz,
             period: Duration::from_secs(1) / hertz,
+            blank: Duration::ZERO,
         };
         let modes = [
             mode(1920, 60, false),

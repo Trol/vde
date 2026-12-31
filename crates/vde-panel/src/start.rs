@@ -607,6 +607,7 @@ impl Start {
                 }
             };
             let about = (!question.about.is_empty()).then(|| written(question.about, Tone::Faint));
+
             let asked = Element::close(
                 about
                     .into_iter()
@@ -622,6 +623,7 @@ impl Start {
             let ends = question
                 .can_be_done
                 .then(|| Element::main_button(ending.name(), Message::End(ending)));
+
             let answers = [
                 Element::Spread,
                 Element::button(refuses, Message::Start(Asked::End(None))),

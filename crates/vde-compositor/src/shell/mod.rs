@@ -1,6 +1,7 @@
 mod answering;
 mod arranging;
 mod asked_keys;
+mod beating;
 mod blurring;
 mod buffer;
 mod capture;
@@ -701,7 +702,11 @@ impl Shell {
             self.set_in_motion();
         }
 
-        if self.is_stale || self.stale != Stale::Nowhere {
+        self.hand_on_what_waits();
+
+        let is_filmed_anew = mem::take(&mut self.captures.has_something_new);
+
+        if self.is_stale || self.stale != Stale::Nowhere || is_filmed_anew {
             self.captures.version.pictures += 1;
             self.tell_the_captures();
             self.advise_what_fills();
@@ -756,12 +761,28 @@ impl Shell {
         let Subject::Window(window) = subject else {
             return self.placed();
         };
-        let mut placed = self.cast_onto(Cast::undressed()).placed;
+        let mut placed = self
+            .placed_off_show(window)
+            .unwrap_or_else(|| self.cast_onto(Cast::undressed()).placed);
 
         placed.retain(|placed| {
-            !placed.is_a_miniature && self.window_of(placed.surface) == Some(window)
+            !placed.is_a_miniature
+                && placed.piece != Piece::Shade
+                && self.window_of(placed.surface) == Some(window)
         });
         placed
+    }
+
+    fn placed_off_show(&self, id: WindowId) -> Option<Vec<Placed>> {
+        let window = self
+            .desktop
+            .window(id)
+            .filter(|window| !self.is_locked() && !self.desktop.is_seen(window))?;
+        let mut cast = Cast::undressed();
+
+        self.cast_a_window(window, &mut cast);
+
+        Some(cast.placed)
     }
 
     fn placed(&self) -> Vec<Placed> {
@@ -1101,6 +1122,14 @@ impl Shell {
     }
 
     fn may_pass(&mut self, id: SurfaceId) -> bool {
+        if let Some(first) = self
+            .surfaces
+            .get_mut(&id)
+            .and_then(|surface| surface.queued.front_mut())
+        {
+            first.fences.retain(|fence| !fence.is_reached());
+        }
+
         if self.is_held(id) {
             return false;
         }
@@ -1108,11 +1137,9 @@ impl Shell {
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return false;
         };
-        let Some(first) = surface.queued.front_mut() else {
+        let Some(first) = surface.queued.front() else {
             return false;
         };
-
-        first.fences.retain(|fence| !fence.is_reached());
 
         if !first.fences.is_empty() {
             return false;
@@ -1246,7 +1273,12 @@ impl Shell {
             }
 
             Some(Role::ShellPart) => self.settle_part(id),
-            Some(Role::Pointer | Role::Tool(_)) => self.shift_the_look(id, moved),
+
+            Some(Role::Pointer | Role::Tool(_)) => {
+                self.shift_the_look(id, moved);
+                self.has_the_pointer_moved = true;
+            }
+
             Some(Role::Loose | Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
             _ => {}
         }
@@ -1255,6 +1287,10 @@ impl Shell {
         self.is_stale |= matches!(role, Some(Role::Toplevel { .. } | Role::ShellPart))
             && self.size_of(id) != former;
         self.stale.join(stale);
+        self.captures.has_something_new |= !self.is_locked()
+            && self
+                .window_of(id)
+                .is_some_and(|window| self.captures.watches(window));
 
         if covered.is_some_and(|(window, before)| self.cover_of(window) != before) {
             self.look_who_is_seen();

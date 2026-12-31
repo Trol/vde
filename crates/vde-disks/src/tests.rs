@@ -66,6 +66,7 @@ fn of_the_machine() -> Disk {
             home.at = vec![PathBuf::from("/home")];
         },
     );
+
     let pieces = [boot, system, home]
         .into_iter()
         .map(|part| Piece::Part(Box::new(part)))
@@ -97,6 +98,7 @@ fn large() -> Disk {
         size: 499 * GIGABYTE,
         is_inside: false,
     };
+
     let pieces = vec![
         Piece::Part(Box::new(archive)),
         Piece::Part(Box::new(vault)),
@@ -263,16 +265,19 @@ fn the_keys_walk_over_the_drives_and_over_what_is_on_them() {
     );
 
     window.types(&pressed(Key::Left));
+
     assert_eq!(chosen(&window).1, 513 * MEGABYTE);
 
     window.types(&pressed(Key::Down));
     window.types(&pressed(Key::Right));
     window.types(&pressed(Key::Right));
     window.types(&pressed(Key::Right));
+
     assert_eq!(chosen(&window), ("Boreal 4 TB".to_owned(), 3501 * GIGABYTE));
 
     window.types(&pressed(Key::Down));
     window.types(&pressed(Key::Down));
+
     assert_eq!(chosen(&window).0, "Pocket 64 GB");
 }
 
@@ -282,12 +287,14 @@ fn a_drive_that_is_taken_out_gives_way_to_another() {
     let stick = disk("Pocket");
 
     window.says(Message::Chooses(stick.id().to_owned()));
+
     assert_eq!(chosen(&window).0, "Pocket 64 GB");
 
     let mut left = seen();
 
     left.disks.pop();
     window.says(Message::Seen(Arc::new(left)));
+
     assert_eq!(chosen(&window).0, "Norden M2 1 TB");
 }
 
@@ -323,9 +330,11 @@ fn a_dialog_that_may_not_go_on_stays_open() {
 
     window.says(Message::Asks(Box::new(writing())));
     window.says(Message::Does);
+
     assert!(window.app().asking.is_some());
 
     window.says(Message::NotNow);
+
     assert!(window.app().asking.is_none());
 }
 
@@ -337,6 +346,7 @@ fn a_passphrase_has_to_be_typed_twice_alike() {
         size: 499 * GIGABYTE,
         is_inside: false,
     };
+
     let filling = |first: &str, second: &str| {
         Asks::Fills(Filling {
             is_encrypted: true,
@@ -373,6 +383,7 @@ fn a_stick_is_offered_a_format_every_computer_reads_and_a_drive_one_of_linux() {
 fn a_part_is_resized_between_what_it_holds_and_what_is_free_behind_it() {
     let mut seen = seen();
     let archive = part_of("Boreal", 0);
+
     let resizing = Resizing::of(&archive, &seen);
 
     assert!(
@@ -428,6 +439,7 @@ fn a_drive_whose_life_is_used_up_is_worth_watching() {
             ..readings()
         },
     ));
+
     assert_eq!(window.app().verdict(&machine), Some(Verdict::Watch));
 }
 

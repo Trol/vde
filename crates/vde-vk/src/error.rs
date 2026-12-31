@@ -103,6 +103,17 @@ impl Error {
             }
         )
     }
+
+    pub const fn is_for_want_of_memory(&self) -> bool {
+        matches!(
+            self,
+            Self::Vulkan {
+                source: vk::Result::ERROR_OUT_OF_HOST_MEMORY
+                    | vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +188,16 @@ mod tests {
         assert!(failed(vk::Result::ERROR_DEVICE_LOST).is_of_a_lost_device());
         assert!(!failed(vk::Result::ERROR_OUT_OF_HOST_MEMORY).is_of_a_lost_device());
         assert!(!Error::NoCommonLayout.is_of_a_lost_device());
+    }
+
+    #[test]
+    fn only_memory_that_ran_out_is_wanted() {
+        let failed = |source| Op::Allocating.failed()(source);
+
+        assert!(failed(vk::Result::ERROR_OUT_OF_HOST_MEMORY).is_for_want_of_memory());
+        assert!(failed(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY).is_for_want_of_memory());
+        assert!(!failed(vk::Result::ERROR_DEVICE_LOST).is_for_want_of_memory());
+        assert!(!Error::NoCommonLayout.is_for_want_of_memory());
     }
 
     #[test]

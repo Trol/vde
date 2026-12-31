@@ -213,6 +213,7 @@ pub fn graph(speed: &Speed) -> View {
                 let next = reads.get(place + 1).map_or(1.0, |next| next.at);
                 let (left, right) = (rect.width * read.at, rect.width * next);
                 let tall = rect.height * (read.bytes_a_second / highest) as f32 * 0.94;
+
                 let column = Rect::new(
                     rect.x + left,
                     rect.y + rect.height - tall,

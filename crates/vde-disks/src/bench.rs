@@ -298,6 +298,7 @@ impl Bench {
 
         let number = held.begun;
         let meter = errand.is_ours().then(|| Arc::new(Meter::of(number)));
+
         let shown = Underway {
             number,
             disk: errand
@@ -422,6 +423,7 @@ impl Bench {
 
             Told::Lost => {
                 let mut held = self.held.lock();
+
                 let abilities = held.seen.abilities.clone();
 
                 held.seen = Arc::new(Seen {
@@ -429,6 +431,7 @@ impl Bench {
                     abilities,
                     ..Seen::default()
                 });
+
                 let given_up: Vec<u64> = held
                     .running
                     .iter()

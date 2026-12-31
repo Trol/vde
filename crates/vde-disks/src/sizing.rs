@@ -71,6 +71,7 @@ impl Sizing {
         const WIDE: f32 = 116.0;
 
         let (kept, says) = (self.clone(), changed.clone());
+
         let field = Element::Typing(Typing {
             key: "size".to_owned(),
             text: self.typed.clone(),

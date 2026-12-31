@@ -1,8 +1,8 @@
 use std::{os::fd::BorrowedFd, rc::Rc};
 
-use vde_color::{Described, LightCounts, Stored};
+use vde_color::{Described, LightCounts, Signal, Stored};
 use vde_core::Seen;
-use vde_vk::{Gauge, Gauging, LIGHT_STEPS, Pipelines, Written};
+use vde_vk::{Gauge, Gauging, LIGHT_STEPS, MeasuredCurve, Pipelines, Written};
 
 use crate::{
     canvas::{narrowed, stored_in, yuv_in},
@@ -52,6 +52,11 @@ impl Measuring {
             Written::Rgb(stored_in(texture, stored))
         };
 
+        let curve = match colours.signal {
+            Signal::Linear => MeasuredCurve::Linear,
+            _ => MeasuredCurve::Pq,
+        };
+
         if self.picture.is_some() {
             return Err(vde_vk::Error::StillMeasuring.into());
         }
@@ -59,7 +64,7 @@ impl Measuring {
         self.picture = Some(picture.clone());
         Ok(self
             .gauging
-            .measure(texture, seen, &written, narrowed(&into_light))?)
+            .measure(texture, seen, &written, curve, narrowed(&into_light))?)
     }
 
     pub fn done(&self) -> Option<BorrowedFd<'_>> {

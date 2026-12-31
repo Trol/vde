@@ -65,6 +65,7 @@ impl Tidings {
         } else {
             &[DEFAULT, &self.does]
         };
+
         let number = bus
             .call_method(
                 Some(NOTIFICATIONS),

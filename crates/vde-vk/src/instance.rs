@@ -7,6 +7,7 @@ use crate::{
     adapter::{Adapter, Extension, Kind},
     device::Device,
     error::{Error, Op, Result},
+    priority::Priority,
     version::{BASELINE, Version},
 };
 
@@ -65,8 +66,8 @@ impl Instance {
             .collect()
     }
 
-    pub fn device(&self, adapter: &Adapter) -> Result<Device> {
-        Device::open(&self.loaded, self.found(adapter)?, adapter)
+    pub fn device(&self, adapter: &Adapter, priority: Priority) -> Result<Device> {
+        Device::open(&self.loaded, self.found(adapter)?, adapter, priority)
     }
 
     pub fn device_to_draw(&self, adapter: &Adapter) -> Result<Device> {
@@ -162,4 +163,30 @@ fn number_of(is_there: vk::Bool32, major: i64, minor: i64) -> Option<DeviceNumbe
         major: major.try_into().ok()?,
         minor: minor.try_into().ok()?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Instance;
+    use crate::{Adapter, Priority, Standing};
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_device_asked_to_go_first_opens_whatever_is_answered() {
+        let instance = Instance::open().unwrap();
+        let adapters = instance.adapters().unwrap();
+
+        for adapter in adapters
+            .iter()
+            .filter(|found| Adapter::can_draw_the_desktop(found))
+        {
+            let ahead = instance.device(adapter, Priority::High).unwrap();
+            let in_turn = instance.device(adapter, Priority::Ordinary).unwrap();
+
+            println!("{} answered {:?}", adapter.name, ahead.standing());
+
+            assert_ne!(ahead.standing(), Standing::Ordinary);
+            assert_eq!(in_turn.standing(), Standing::Ordinary);
+        }
+    }
 }

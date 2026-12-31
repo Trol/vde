@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, mem};
 
 use vde_core::{Rect, Scale, Size};
 use wayland_protocols::wp::{
@@ -35,20 +35,7 @@ impl Shell {
             areas.entry(surface).or_insert(area);
         }
 
-        if let Some(Pointer {
-            at,
-            look: Look::Surface { surface, .. },
-            ..
-        }) = self.pointer()
-        {
-            let below = Rect {
-                origin: at,
-                size: Size {
-                    width: 1,
-                    height: 1,
-                },
-            };
-
+        if let Some((surface, below)) = self.where_the_look_lies() {
             areas.insert(surface, below);
         }
 
@@ -59,6 +46,45 @@ impl Shell {
 
             self.tell_screens_of(surface, area);
         }
+    }
+
+    fn where_the_look_lies(&self) -> Option<(SurfaceId, Rect)> {
+        let Pointer {
+            at,
+            look: Look::Surface { surface, .. },
+            ..
+        } = self.pointer()?
+        else {
+            return None;
+        };
+        let below = Rect {
+            origin: at,
+            size: Size {
+                width: 1,
+                height: 1,
+            },
+        };
+
+        Some((surface, below))
+    }
+
+    pub(super) fn takes_the_look(&mut self, look: Look) {
+        let former = mem::replace(&mut self.seat.look, look);
+        let lies = self.where_the_look_lies();
+
+        for look in [former, look] {
+            if let Look::Surface { surface, .. } = look {
+                let area = lies
+                    .filter(|(lying, _)| *lying == surface)
+                    .map(|(_, area)| area)
+                    .unwrap_or_default();
+
+                self.tell_screens_of(surface, area);
+            }
+        }
+
+        self.tell_the_preferred_colours();
+        self.has_the_pointer_moved = true;
     }
 
     pub(super) fn tell_likely_scale(&mut self, id: SurfaceId) {

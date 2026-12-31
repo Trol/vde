@@ -14,6 +14,10 @@ impl Error {
     pub const fn is_of_a_lost_device(&self) -> bool {
         matches!(self, Self::Vulkan(error) if error.is_of_a_lost_device())
     }
+
+    pub const fn is_for_want_of_memory(&self) -> bool {
+        matches!(self, Self::Vulkan(error) if error.is_for_want_of_memory())
+    }
 }
 
 #[cfg(test)]

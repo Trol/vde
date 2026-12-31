@@ -138,10 +138,11 @@ impl Described {
     }
 
     pub fn most_light(&self) -> f64 {
-        const USUAL_FOR_PQ: f64 = 1000.0;
+        const GUESSED_WHERE_UNSAID: f64 = 1000.0;
 
         let brightest = self.brightest.unwrap_or(match self.signal {
-            Signal::Pq => self.nits.most.min(USUAL_FOR_PQ),
+            Signal::Linear if self.nits.white > self.nits.most => GUESSED_WHERE_UNSAID,
+            Signal::Pq | Signal::Linear => self.nits.most.min(GUESSED_WHERE_UNSAID),
             _ => self.nits.most,
         });
 
@@ -157,9 +158,13 @@ impl Described {
     }
 
     pub fn has_to_be_measured_for(&self, room: f64) -> bool {
-        self.signal == Signal::Pq
-            && self.brightest.is_none()
-            && PQ_PEAK_NITS / self.nits.white > room
+        let could_reach = match self.signal {
+            Signal::Pq => PQ_PEAK_NITS / self.nits.white,
+            Signal::Linear => f64::INFINITY,
+            _ => return false,
+        };
+
+        self.brightest.is_none() && could_reach > room
     }
 
     pub fn is_said_to_be_brighter_than(&self, screen: &Self) -> bool {

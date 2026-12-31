@@ -5,6 +5,7 @@ pub struct Glow {
     pub red_green_blue_white: [(f64, f64); 4],
     pub most_nits: f64,
     pub least_nits: f64,
+    pub average_nits: Option<f64>,
 }
 
 impl Glow {
@@ -25,7 +26,7 @@ impl Glow {
             whole(self.most_nits),
             whole(self.least_nits * PARTS_OF_A_NIT),
             whole(self.most_nits),
-            whole(self.most_nits),
+            whole(self.average_nits.unwrap_or_default()),
         ];
         let mut told = [0; METADATA];
 
@@ -54,6 +55,7 @@ mod tests {
             red_green_blue_white: [(0.68, 0.32), (0.265, 0.69), (0.15, 0.06), (0.3127, 0.329)],
             most_nits: 600.0,
             least_nits: 0.05,
+            average_nits: Some(350.0),
         }
         .told();
         let words: Vec<u16> = told[6..30]
@@ -68,8 +70,21 @@ mod tests {
         assert_eq!(
             words,
             [
-                34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 600, 500, 600, 600
+                34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 600, 500, 600, 350
             ]
         );
+    }
+
+    #[test]
+    fn a_screen_that_does_not_say_what_it_holds_on_average_is_told_that_it_is_not_known() {
+        let told = Glow {
+            red_green_blue_white: [(0.68, 0.32), (0.265, 0.69), (0.15, 0.06), (0.3127, 0.329)],
+            most_nits: 600.0,
+            least_nits: 0.05,
+            average_nits: None,
+        }
+        .told();
+
+        assert_eq!(told[26..30], [600_u16.to_ne_bytes(), [0, 0]].concat());
     }
 }

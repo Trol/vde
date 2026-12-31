@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::{belongs::Belongs, graphics::Drawn, machine::Flow};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Who {
     pub pid: u32,
     pub began: u64,

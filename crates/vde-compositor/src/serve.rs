@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
+    thread,
     time::Duration,
 };
 
@@ -53,6 +54,7 @@ use crate::{
     shell::{Bars, Order, Stale, Unread},
     stage::Stage,
     titles::Letterhead,
+    trouble,
     wayland::Wayland,
 };
 
@@ -120,10 +122,35 @@ pub fn served() -> Result<()> {
         .map_err(|source| Error::Clients { source })?;
     let mut server = Server::over(Seat::current()?.controlled()?, door)?;
 
+    go_before_other_programs();
+
     while server.turn()? == Course::Stay {}
 
     server.wayland.shell.keep_the_sessions_now();
     Ok(())
+}
+
+fn go_before_other_programs() {
+    if cfg!(feature = "nested") {
+        return;
+    }
+
+    let asking = thread::Builder::new()
+        .name("priority".to_owned())
+        .spawn(|| match vde_seat::go_first() {
+            Ok(nice) => tracing::info!(nice, "the compositor goes before other programs"),
+            Err(error) => tracing::info!(
+                error = &error as &dyn std::error::Error,
+                "the compositor takes its turn with other programs"
+            ),
+        });
+
+    if let Err(error) = asking {
+        tracing::info!(
+            error = &error as &dyn std::error::Error,
+            "the compositor takes its turn with other programs"
+        );
+    }
 }
 
 impl Source {
@@ -644,7 +671,7 @@ impl Server {
         let mut was_lost = false;
 
         for graphics in &mut self.graphics {
-            graphics.draw(&mut self.wayland.shell, now)?;
+            graphics.draw(&mut self.wayland.shell, now);
             graphics.hand_over_pictures();
 
             if graphics.has_to_draw_anew() {
@@ -652,6 +679,17 @@ impl Server {
                 graphics.draw_anew()?;
                 was_lost = true;
             }
+        }
+
+        let screens = self.graphics.iter().flat_map(Graphics::troubles);
+
+        if trouble::are_all_hopeless(screens, now)
+            && let Some(error) = self
+                .graphics
+                .iter_mut()
+                .find_map(Graphics::takes_the_failure)
+        {
+            return Err(error);
         }
 
         if was_lost {
@@ -2020,6 +2058,6 @@ const fn typed(Struck { code, is_pressed }: Struck) -> Input {
     Input::Key { code, is_pressed }
 }
 
-fn now() -> Duration {
+pub fn now() -> Duration {
     Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default()
 }

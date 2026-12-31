@@ -94,6 +94,7 @@ impl<'a> Device<'a> {
             path: into.to_path_buf(),
             source,
         };
+
         let image = File::create_new(&half.0).map_err(failed)?;
 
         watching.expect(self.size);

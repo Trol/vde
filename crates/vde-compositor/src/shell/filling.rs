@@ -103,10 +103,11 @@ impl Shell {
         let Some(surface) = self.surfaces.get(&id) else {
             return Stale::Nowhere;
         };
-        let is_a_look = matches!(
-            surface.role,
-            Some(Role::Pointer | Role::Tool(_) | Role::Dragged)
-        );
+        let is_dragged = matches!(surface.role, Some(Role::Dragged));
+
+        if surface.is_a_cursor() {
+            return Stale::Nowhere;
+        }
 
         if self.is_locked() && !self.is_a_lock(self.root_of(id)) {
             return Stale::Nowhere;
@@ -129,7 +130,7 @@ impl Shell {
             };
         }
 
-        if is_a_look || surface.on.is_empty() || !surface.only_its_picture_changes(change) {
+        if is_dragged || surface.on.is_empty() || !surface.only_its_picture_changes(change) {
             return Stale::Everywhere;
         }
 
@@ -149,6 +150,10 @@ impl Shell {
 }
 
 impl Surface {
+    pub(super) const fn is_a_cursor(&self) -> bool {
+        matches!(self.role, Some(Role::Pointer | Role::Tool(_)))
+    }
+
     fn only_its_picture_changes(&self, change: &Change) -> bool {
         let is_as_large = match &change.attached {
             None => true,

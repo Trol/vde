@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_config::{
-    ColourRange, Depth, DeviceSound, OfDay, Page, ProgramSound, Resampling, Screen,
+    Codec, ColourRange, Depth, DeviceSound, OfDay, Page, ProgramSound, Resampling, Screen,
     ScreenWallpaper, SeenIcon, Settings, Shows, SideBySide, Sound as SoundSettings, Tiles, Turns,
     Typing,
 };
@@ -21,6 +21,7 @@ use vde_programs::{Entry, Group, Kind};
 use vde_status::{
     Address, Around, Device, Family, Jack, Link, Lock, Medium, Method, Nearby, Network, Player,
     Profile, Proxy, Radios, Saved, Shape, Sound, Sounding, Tuned, Tunnel, Values, WireGuard,
+    Wireless,
 };
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
@@ -262,6 +263,7 @@ fn tuned() -> Tuned {
         called: vec![program.to_owned()],
         now,
         played_at: Some(played_at),
+        is_recording: false,
     };
 
     Tuned {
@@ -277,6 +279,12 @@ fn tuned() -> Tuned {
                 48_000,
             ),
         ],
+        wireless: vec![Wireless {
+            name: "headphones".to_owned(),
+            title: "Headphones".to_owned(),
+            codecs: vec![Codec::Sbc, Codec::SbcXq, Codec::Aac, Codec::Ldac],
+            now: Some(Codec::Aac),
+        }],
         sounding: vec![
             sounding(1, "jukebox", shape(Depth::Sixteen, 44_100), 48_000),
             sounding(2, "Films", shape(Depth::Float, 48_000), 48_000),
@@ -293,6 +301,7 @@ fn set_apart(settings: &mut Settings) {
         DeviceSound {
             bits: Some(Depth::TwentyFour),
             rate: None,
+            codec: None,
         },
     );
     settings.sound.programs.insert(
@@ -866,6 +875,7 @@ fn the_pages_of_windows_and_keys_are_drawn_while_windows_are_arranged() {
                 ..SettingsApp::default()
             };
             let measure = Offscreen::<SettingsApp>::measure_of(&renderer, &settings);
+
             let mut window = Offscreen::of(Drawing(app), &settings, measure);
 
             window.is_sized(1000, height);

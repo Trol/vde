@@ -570,6 +570,7 @@ mod tests {
         let bus = Bus::new("seen");
         let (all, heard) = bus.watched();
         let (asked, was_asked) = channel();
+
         let tells = TellsOngoing::on(
             Some(bus.address.clone()),
             false,
@@ -610,6 +611,7 @@ mod tests {
         let bus = Bus::new("stopped");
         let (_all, heard) = bus.watched();
         let (stops, told_to_stop) = channel();
+
         let tells = TellsOngoing::on(
             Some(bus.address.clone()),
             false,

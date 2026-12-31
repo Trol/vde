@@ -12,6 +12,7 @@ use vde_color::{Filter, looks_otherwise};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Rgba, Scale, Seen, Size};
 use vde_edid::Edid;
 use vde_render::{Content, Framed, Image, Meter, Picture, Quad, Renderer, Scene};
+use vde_vk::Priority;
 use vde_widgets::Measure;
 
 use crate::{
@@ -35,9 +36,15 @@ use crate::{
     },
     stage::Stage,
     titles::{Titles, cut_of},
+    trouble::Trouble,
 };
 
 const MOST_TRIES: usize = 4;
+const SCREENS_ARE_DRAWN_AT: Priority = if cfg!(feature = "nested") {
+    Priority::Ordinary
+} else {
+    Priority::High
+};
 
 struct Kept {
     number: u64,
@@ -52,6 +59,15 @@ struct Kept {
 enum PictureKind {
     Written { size: Size, has_alpha: bool },
     Drawn { size: Size, format: u32 },
+}
+
+#[derive(Debug)]
+enum Fate {
+    Drawn,
+    TakenAway,
+    Dark(kms::Error),
+    DeviceLost,
+    Missed(Error),
 }
 
 #[derive(Debug, Default)]
@@ -85,6 +101,13 @@ pub struct Graphics {
     last_number: u64,
     is_lost: bool,
     missed: HashMap<SurfaceId, Rc<Attached>>,
+    failed_with: Option<Error>,
+}
+
+struct Unset {
+    connector: Connector,
+    mode: Mode,
+    error: Error,
 }
 
 impl PictureKind {
@@ -104,6 +127,18 @@ impl PictureKind {
     const fn size(self) -> Size {
         match self {
             Self::Written { size, .. } | Self::Drawn { size, .. } => size,
+        }
+    }
+}
+
+impl Fate {
+    fn of(drawn: Result<()>) -> Self {
+        match drawn {
+            Ok(()) => Self::Drawn,
+            Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => Self::TakenAway,
+            Err(Error::Kms(error)) => Self::Dark(error),
+            Err(error) if error.is_of_a_lost_device() => Self::DeviceLost,
+            Err(error) => Self::Missed(error),
         }
     }
 }
@@ -146,6 +181,7 @@ impl Graphics {
         self.darkened.clear();
 
         for monitor in &mut self.monitors {
+            monitor.trouble = Trouble::default();
             monitor.was_taken_away();
         }
     }
@@ -165,6 +201,7 @@ impl Graphics {
 
             if wants_dark && !was_dark {
                 self.darkened.insert(name);
+                monitor.trouble = Trouble::default();
 
                 if let Err(error) = monitor.darken() {
                     tracing::warn!(
@@ -202,8 +239,14 @@ impl Graphics {
                 }
 
                 let turns = monitor.shapes.changes_at();
+                let sharpens = monitor.trouble.blurs_again_at();
 
-                monitor.rhythm.starts(now).into_iter().chain(turns).min()
+                monitor
+                    .starts(now)
+                    .into_iter()
+                    .chain(turns)
+                    .chain(sharpens)
+                    .min()
             })
             .chain(settles)
             .min()
@@ -214,6 +257,7 @@ impl Graphics {
             let beat = Beat {
                 shown: monitor.rhythm.next_beat(now),
                 period: monitor.period(),
+                varies: monitor.rhythm.varies(),
             };
 
             (monitor.name(), beat)
@@ -446,19 +490,26 @@ impl Graphics {
         let renderer = self.renderer.opened_anew(Some(self.card.number()?))?;
 
         std::mem::take(&mut self.captures).fail();
+        self.is_lost = false;
         self.imported.clear();
         self.former.clear();
         self.as_they_are.clear();
         self.to_raise.clear();
         self.titles = self.titles.written_with(renderer.letters());
         self.lights = lights_of(&renderer);
+        self.renderer = renderer;
 
         for monitor in &mut self.monitors {
-            monitor.is_drawn_by(&renderer)?;
+            if let Err(error) = monitor.is_drawn_by(&self.renderer) {
+                self.is_lost |= error.is_of_a_lost_device();
+                monitor.waits_for_an_easel();
+                tracing::warn!(
+                    screen = monitor.name(),
+                    error = &error as &dyn std::error::Error,
+                    "a screen is not drawn anew yet"
+                );
+            }
         }
-
-        self.renderer = renderer;
-        self.is_lost = false;
 
         let missed = std::mem::take(&mut self.missed);
 
@@ -568,11 +619,22 @@ impl Graphics {
         self.renderer.letters().measure(1.0)
     }
 
-    pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
+    pub fn troubles(&self) -> impl Iterator<Item = &Trouble> {
+        self.monitors
+            .iter()
+            .filter(|monitor| self.is_ours && !self.darkened.contains(monitor.name()))
+            .map(|monitor| &monitor.trouble)
+    }
+
+    pub fn takes_the_failure(&mut self) -> Option<Error> {
+        self.failed_with.take()
+    }
+
+    pub fn draw(&mut self, shell: &mut Shell, now: Duration) {
         self.hear_of_the_light(shell, now);
 
         if !self.is_ours {
-            return Ok(());
+            return;
         }
 
         let before = self.monitors.len();
@@ -584,10 +646,11 @@ impl Graphics {
                 continue;
             }
 
-            let is_due = monitor
-                .rhythm
-                .starts(now)
-                .is_some_and(|starts| starts <= now);
+            if monitor.trouble.blurs_again(now) {
+                monitor.has_changed();
+            }
+
+            let is_due = monitor.starts(now).is_some_and(|starts| starts <= now);
 
             let drawn = if is_due {
                 let pointed = self.pointed_on(&mut monitor, shell, now);
@@ -607,15 +670,21 @@ impl Graphics {
                 self.take_a_picture(&mut monitor, shell, now);
             }
 
-            match drawn {
-                Ok(()) => kept.push(monitor),
+            match Fate::of(drawn) {
+                Fate::Drawn => {
+                    if is_due && monitor.trouble.succeeded(now) {
+                        tracing::info!(screen = monitor.name(), "a screen is drawn again");
+                    }
 
-                Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => {
+                    kept.push(monitor);
+                }
+
+                Fate::TakenAway => {
                     self.is_ours = false;
                     kept.push(monitor);
                 }
 
-                Err(Error::Kms(error)) => {
+                Fate::Dark(error) => {
                     let mode = monitor.output().mode();
 
                     tracing::warn!(
@@ -632,24 +701,34 @@ impl Graphics {
                         .are_too_many(now);
 
                     if !monitor.was_ever_lit() || fails_all_the_time {
-                        let refused = self.refused.entry(monitor.name().to_owned()).or_default();
-
-                        refused.push(mode);
-
-                        if refused.len() >= MOST_TRIES || !error.is_for_want_of_another_mode() {
-                            refused.clone_from(&monitor.output().connector.modes);
-                        }
+                        refuse(
+                            self.refused.entry(monitor.name().to_owned()).or_default(),
+                            mode,
+                            &monitor.output().connector.modes,
+                            error.is_for_want_of_another_mode(),
+                        );
                     }
 
                     self.looks_again = true;
                 }
 
-                Err(error) if error.is_of_a_lost_device() => {
+                Fate::DeviceLost => {
                     self.is_lost = true;
                     kept.push(monitor);
                 }
 
-                Err(error) => return Err(error),
+                Fate::Missed(error) => {
+                    if monitor.missed_a_frame(now) {
+                        tracing::warn!(
+                            screen = monitor.name(),
+                            error = &error as &dyn std::error::Error,
+                            "a screen cannot be drawn and is tried again"
+                        );
+                    }
+
+                    self.failed_with = Some(error);
+                    kept.push(monitor);
+                }
             }
         }
 
@@ -661,8 +740,6 @@ impl Graphics {
             self.clear_tries = 0;
             self.clear();
         }
-
-        Ok(())
     }
 
     fn hear_of_the_light(&mut self, shell: &Shell, now: Duration) {
@@ -734,12 +811,17 @@ impl Graphics {
         pointed: Option<&Pointed>,
         now: Duration,
     ) -> Result<()> {
+        if monitor.is_without_an_easel() {
+            monitor.is_drawn_by(&self.renderer)?;
+        }
+
         let needs_the_whole = monitor.needs_the_whole(pointed);
 
         if !needs_the_whole
             && !monitor.is_the_raised_stale()
             && monitor.draw(None, Raise::AsBefore, pointed, now)? == Course::Taken
         {
+            monitor.answer_the_cursors(shell.due_of_the_cursors_on(monitor.name()), now);
             return Ok(());
         }
 
@@ -1107,7 +1189,8 @@ impl Graphics {
             } else if let Some(kept) = self.kept.get(&surface) {
                 let is_blurred_behind = !matches!(view.subject, Subject::Window(_))
                     && !placed.is_a_miniature
-                    && !placed.is_former;
+                    && !placed.is_former
+                    && !monitor.trouble.is_without_blur();
 
                 if is_blurred_behind {
                     let blurred = shell.blurred_behind(surface);
@@ -1244,6 +1327,7 @@ impl Graphics {
     pub fn take_up(&mut self, Found { outputs, dark }: Found, wishes: &Wishes) -> bool {
         let mut before = std::mem::take(&mut self.monitors);
         let mut has_changed = false;
+        let mut unset = Vec::new();
 
         for output in outputs {
             let known = before.iter().position(|monitor| {
@@ -1254,8 +1338,11 @@ impl Graphics {
                 self.monitors.push(before.remove(at));
             } else {
                 has_changed = true;
-                self.monitors
-                    .extend(monitor_on(output, &self.renderer, wishes));
+
+                match monitor_on(output, &self.renderer, wishes) {
+                    Ok(monitor) => self.monitors.push(monitor),
+                    Err(screen) => unset.push(*screen),
+                }
             }
         }
 
@@ -1265,7 +1352,8 @@ impl Graphics {
 
         has_changed |= !before.is_empty() || self.dark != dark;
         self.dark = dark;
-        self.forget_the_refused_of_those_unplugged();
+        self.forget_the_refused_of_those_unplugged(&unset);
+        self.tries_other_modes(unset);
         drop(before);
 
         if has_changed {
@@ -1280,12 +1368,34 @@ impl Graphics {
         has_changed
     }
 
-    fn forget_the_refused_of_those_unplugged(&mut self) {
+    fn tries_other_modes(&mut self, unset: Vec<Unset>) {
+        for Unset {
+            connector,
+            mode,
+            error,
+        } in unset
+        {
+            if !error.may_be_of_the_mode() {
+                continue;
+            }
+
+            refuse(
+                self.refused.entry(connector.name).or_default(),
+                mode,
+                &connector.modes,
+                true,
+            );
+            self.looks_again = true;
+        }
+    }
+
+    fn forget_the_refused_of_those_unplugged(&mut self, unset: &[Unset]) {
         let here: HashSet<&str> = self
             .monitors
             .iter()
             .map(Monitor::name)
             .chain(self.dark.iter().map(|dark| dark.name.as_str()))
+            .chain(unset.iter().map(|screen| screen.connector.name.as_str()))
             .collect();
 
         self.refused.retain(|name, _| here.contains(name.as_str()));
@@ -1356,17 +1466,22 @@ impl Graphics {
     fn over(taken: Taken, path: &Path, wishes: &Wishes) -> Result<Self> {
         let card = Card::given(path, taken.fd);
         let Found { outputs, dark } = found_on(&card, wishes, &HashMap::new())?;
-        let renderer = Renderer::open(Some(card.number()?))?;
+        let renderer = Renderer::open_at(Some(card.number()?), SCREENS_ARE_DRAWN_AT)?;
         let mut monitors = Vec::new();
+        let mut unset = Vec::new();
 
         tracing::info!(
             card = %path.display(),
             adapter = renderer.adapter().name,
+            queue = ?renderer.standing(),
             "a graphics card is taken"
         );
 
         for output in outputs {
-            monitors.extend(monitor_on(output, &renderer, wishes));
+            match monitor_on(output, &renderer, wishes) {
+                Ok(monitor) => monitors.push(monitor),
+                Err(screen) => unset.push(*screen),
+            }
         }
 
         let mut graphics = Self {
@@ -1394,7 +1509,10 @@ impl Graphics {
             last_number: 0,
             is_lost: false,
             missed: HashMap::new(),
+            failed_with: None,
         };
+
+        graphics.tries_other_modes(unset);
 
         if taken.is_active {
             graphics.came_back();
@@ -1495,23 +1613,43 @@ fn head_of(connector: &Connector, shown: Option<HeadShown>) -> Head {
     }
 }
 
-fn monitor_on(output: Output, renderer: &Renderer, wishes: &Wishes) -> Option<Monitor> {
-    let name = output.connector.name.clone();
+fn monitor_on(
+    output: Output,
+    renderer: &Renderer,
+    wishes: &Wishes,
+) -> std::result::Result<Monitor, Box<Unset>> {
+    let connector = output.connector.clone();
+    let mode = output.mode();
 
     match Monitor::on(output, renderer, wishes) {
         Ok(monitor) => {
-            tracing::info!(screen = name, "a screen is found");
-            Some(monitor)
+            tracing::info!(screen = connector.name, "a screen is found");
+            Ok(monitor)
         }
 
         Err(error) => {
             tracing::warn!(
-                screen = name,
+                screen = connector.name,
+                ?mode,
                 error = &error as &dyn std::error::Error,
-                "a screen stays dark"
+                "a screen is not set up"
             );
-            None
+
+            Err(Box::new(Unset {
+                connector,
+                mode,
+                error,
+            }))
         }
+    }
+}
+
+fn refuse(refused: &mut Vec<Mode>, mode: Mode, modes: &[Mode], may_another_do: bool) {
+    refused.push(mode);
+
+    if refused.len() >= MOST_TRIES || !may_another_do {
+        refused.clear();
+        refused.extend_from_slice(modes);
     }
 }
 
@@ -1600,9 +1738,18 @@ fn blur_behind(
 mod tests {
     use std::{io, path::PathBuf, time::Duration};
 
-    use vde_kms::Error;
+    use vde_kms::{Error, Mode};
 
-    use super::{AfterClear, Failures, MOST_TRIES, after_clear};
+    use super::{AfterClear, Failures, Fate, MOST_TRIES, after_clear, refuse};
+    use crate::error::Error as Failed;
+
+    #[test]
+    fn a_frame_that_cannot_be_drawn_is_missed_and_ends_nothing() {
+        let drawn = Err(Failed::Render(vde_render::Error::NoCorrection));
+
+        assert!(matches!(Fate::of(drawn), Fate::Missed(_)));
+        assert!(matches!(Fate::of(Ok(())), Fate::Drawn));
+    }
 
     #[test]
     fn a_screen_that_fails_again_and_again_is_not_lit_the_same_way_without_end() {
@@ -1620,6 +1767,51 @@ mod tests {
             path: PathBuf::from("/dev/dri/card0"),
             source: io::Error::from(kind),
         })
+    }
+
+    fn mode(width: u16) -> Mode {
+        Mode {
+            width,
+            height: 1080,
+            is_interlaced: false,
+            hertz: 60,
+            period: Duration::from_secs(1) / 60,
+            blank: Duration::ZERO,
+        }
+    }
+
+    #[test]
+    fn a_refused_mode_leaves_the_others_to_be_tried_a_bounded_number_of_times() {
+        let modes: Vec<Mode> = (0..8).map(mode).collect();
+        let mut refused = Vec::new();
+
+        for (tried, mode) in modes.iter().take(MOST_TRIES - 1).enumerate() {
+            refuse(&mut refused, *mode, &modes, true);
+
+            assert_eq!(refused, modes[..=tried]);
+        }
+
+        refuse(&mut refused, modes[MOST_TRIES - 1], &modes, true);
+
+        assert_eq!(refused, modes);
+
+        let mut at_once = Vec::new();
+
+        refuse(&mut at_once, modes[0], &modes, false);
+
+        assert_eq!(at_once, modes);
+    }
+
+    #[test]
+    fn a_screen_is_not_tried_in_another_mode_for_what_no_mode_could_help() {
+        let kms = |kind| Failed::Kms(refused(kind).unwrap_err());
+
+        assert!(Failed::NoRefresh.may_be_of_the_mode());
+        assert!(kms(io::ErrorKind::InvalidInput).may_be_of_the_mode());
+        assert!(!kms(io::ErrorKind::PermissionDenied).may_be_of_the_mode());
+        assert!(!kms(io::ErrorKind::OutOfMemory).may_be_of_the_mode());
+        assert!(Failed::Render(vde_render::Error::NoCorrection).may_be_of_the_mode());
+        assert!(!Failed::NoCard.may_be_of_the_mode());
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_color::{
-    Described, Display, LIGHT_STEPS, LightCounts, Primaries, Signal, Stored, Transfer,
+    Described, Display, LIGHT_STEPS, LightCounts, Nits, Primaries, Signal, Stored, Transfer,
     looks_otherwise,
 };
 use vde_core::{Rect, Seen, Size};
@@ -107,7 +107,7 @@ impl Screen {
         let gauge = StandIn::default();
 
         Self {
-            rhythm: Rhythm::new(Refresh::Fixed { period: PERIOD }),
+            rhythm: Rhythm::new(Refresh::Fixed { period: PERIOD }, Duration::ZERO),
             lights: Lights::measured_by(Some(gauge.clone())),
             gauge,
             written,
@@ -223,6 +223,32 @@ fn a_still_picture_whose_light_was_guessed_right_is_not_drawn_again() {
     assert_eq!(screen.goes_on_for(ms(5000)), 1);
     assert_eq!(screen.measured(), 1);
     assert!(screen.is_at_rest());
+}
+
+#[test]
+fn a_windows_game_in_scrgb_is_guessed_at_1000_nits_and_then_measured() {
+    let mut screen = Screen::new(Written {
+        colours: Described {
+            primaries: Primaries::BT709,
+            signal: Signal::Linear,
+            nits: Nits {
+                white: WHITE,
+                ..Signal::Linear.usual_nits()
+            },
+            brightest: None,
+            target: None,
+        },
+        stored: Stored::AS_USUAL,
+    });
+
+    screen.is_given(1, 4000.0);
+
+    assert_eq!(screen.goes_on_for(ms(20_000)), 2);
+    assert_eq!(screen.measured(), 1);
+    assert!(screen.is_at_rest());
+
+    is_about(screen.drawn[0], 1000.0);
+    is_about(screen.drawn[1], 4000.0);
 }
 
 #[test]

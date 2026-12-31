@@ -20,6 +20,7 @@ use crate::{
 
 pub const LIGHT_STEPS: usize = 512;
 
+const IN_LINEAR_LIGHT: f32 = 4.0;
 const LENGTH: usize = LIGHT_STEPS * size_of::<u32>();
 const MOST_LOOKS: [u32; 2] = [512, 288];
 
@@ -27,6 +28,12 @@ const MOST_LOOKS: [u32; 2] = [512, 288];
 pub enum Written {
     Rgb(Stored),
     Yuv(Yuv),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeasuredCurve {
+    Pq,
+    Linear,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +69,13 @@ pub struct Gauging {
 }
 
 impl Asked {
-    fn of(texture: &Texture, seen: Seen, written: &Written, rows: [[f32; 3]; 3]) -> Self {
+    fn of(
+        texture: &Texture,
+        seen: Seen,
+        written: &Written,
+        curve: MeasuredCurve,
+        rows: [[f32; 3]; 3],
+    ) -> Self {
         let beside = |[one, two, three]: [[f32; 3]; 3], last: [f32; 3]| {
             let row = |[a, b, c]: [f32; 3], d| [a, b, c, d];
 
@@ -93,9 +106,14 @@ impl Asked {
             Written::Yuv(yuv) => (beside(yuv.rows, yuv.lifted), 3.0, yuv.colour_moved),
         };
 
+        let asked_as = match curve {
+            MeasuredCurve::Pq => kind,
+            MeasuredCurve::Linear => kind + IN_LINEAR_LIGHT,
+        };
+
         Self {
             into_rgb,
-            into_light: beside(rows, [kind, across, down]),
+            into_light: beside(rows, [asked_as, across, down]),
             origin: seen.origin,
             across: seen.across,
             down: seen.down,
@@ -212,6 +230,7 @@ impl Gauging {
         texture: &Rc<Texture>,
         seen: Seen,
         written: &Written,
+        curve: MeasuredCurve,
         into_light: [[f32; 3]; 3],
     ) -> Result<()> {
         if self.held.is_some() {
@@ -226,9 +245,12 @@ impl Gauging {
             return Err(Error::OtherPlanes);
         }
 
-        self.record(texture, &Asked::of(texture, seen, written, into_light))
-            .and_then(|()| self.submit(texture))
-            .map_err(Op::Measuring.failed())
+        self.record(
+            texture,
+            &Asked::of(texture, seen, written, curve, into_light),
+        )
+        .and_then(|()| self.submit(texture))
+        .map_err(Op::Measuring.failed())
     }
 
     pub fn done(&self) -> Option<BorrowedFd<'_>> {

@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, path::Path};
 
-use vde_config::{Depth, ProgramSound, Resampling, Settings, Sound};
+use vde_config::{Codec, Depth, ProgramSound, Resampling, Settings, Sound};
 use vde_programs::Entry;
-use vde_status::{Jack, Shape, Sounding, Tuned, Tuner, is_called};
+use vde_status::{Jack, Shape, Sounding, Tuned, Tuner, Wireless, is_called};
 use vde_toolkit::{Element, Offer, Offers, Post, Setting, Tone};
 use vde_words::numbers;
 
@@ -118,6 +118,10 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     for jack in &tuned.jacks {
         for_a_device(sheet, &app.settings, jack);
+    }
+
+    for device in &tuned.wireless {
+        for_a_wireless_device(sheet, &app.settings, device);
     }
 
     for_programs(sheet, app, tuned);
@@ -256,6 +260,72 @@ fn for_a_device(sheet: &mut Sheet, settings: &Settings, jack: &Jack) {
     sheet.group(title, rows);
 }
 
+fn for_a_wireless_device(sheet: &mut Sheet, settings: &Settings, device: &Wireless) {
+    let chosen = settings
+        .sound
+        .devices
+        .get(&device.name)
+        .and_then(|chosen| chosen.codec);
+    let about = device.now.map_or_else(
+        || words::quality_codec_about().to_owned(),
+        |now| words::quality_codec_now(name_of_a_codec(now)),
+    );
+    let not_offered = chosen.filter(|chosen| !device.codecs.contains(chosen));
+
+    let options = std::iter::once((words::quality_as_usual().to_owned(), None))
+        .chain(
+            device
+                .codecs
+                .iter()
+                .copied()
+                .chain(not_offered)
+                .map(|codec| (name_of_a_codec(codec).to_owned(), Some(codec))),
+        )
+        .collect();
+    let name = device.name.clone();
+
+    let row = sheet.drops(words::quality_codec(), &about, options, move |settings| {
+        &mut settings
+            .sound
+            .devices
+            .entry(name.clone())
+            .or_default()
+            .codec
+    });
+
+    sheet.group(device.title.clone(), vec![row]);
+}
+
+const fn name_of_a_codec(codec: Codec) -> &'static str {
+    match codec {
+        Codec::Sbc => "SBC",
+        Codec::SbcXq => "SBC XQ",
+        Codec::Mpeg => "MPEG",
+        Codec::Aac => "AAC",
+        Codec::AacEld => "AAC ELD",
+        Codec::Aptx => "aptX",
+        Codec::AptxHd => "aptX HD",
+        Codec::Ldac => "LDAC",
+        Codec::AptxLl => "aptX LL",
+        Codec::AptxLlDuplex => "aptX LL Duplex",
+        Codec::Faststream => "FastStream",
+        Codec::FaststreamDuplex => "FastStream Duplex",
+        Codec::Lc3plusHr => "LC3plus HR",
+        Codec::Opus05 => "Opus 05",
+        Codec::Opus0551 => "Opus 05 5.1",
+        Codec::Opus0571 => "Opus 05 7.1",
+        Codec::Opus05Duplex => "Opus 05 Duplex",
+        Codec::Opus05Pro => "Opus 05 Pro",
+        Codec::OpusG => "Opus G",
+        Codec::Cvsd => "CVSD",
+        Codec::Msbc => "mSBC",
+        Codec::Lc3Swb => "LC3-SWB",
+        Codec::Lc3A127 => "LC3-A127",
+        Codec::Lc3 => "LC3",
+        Codec::G722 => "G.722",
+    }
+}
+
 fn for_programs(sheet: &mut Sheet, app: &SettingsApp, tuned: &Tuned) {
     let installed = &app.shortcuts.programs;
     let sound = &app.settings.sound;
@@ -266,12 +336,18 @@ fn for_programs(sheet: &mut Sheet, app: &SettingsApp, tuned: &Tuned) {
     }
 
     let mut shown = BTreeSet::new();
-    let others = tuned.sounding.iter().filter(|sounding| {
-        !sound
-            .programs
-            .iter()
-            .any(|(id, program)| is_called(id, program, &sounding.called))
-    });
+    let mut others: Vec<&Sounding> = tuned
+        .sounding
+        .iter()
+        .filter(|sounding| {
+            !sound
+                .programs
+                .iter()
+                .any(|(id, program)| is_called(id, program, &sounding.called))
+        })
+        .collect();
+
+    others.sort_by_key(|sounding| sounding.is_recording);
 
     for sounding in others {
         let entry = entry_of(installed, &sounding.called);
@@ -313,7 +389,8 @@ fn rows_of_a_program(
     let about = tuned
         .sounding
         .iter()
-        .find(|sounding| is_called(id, program, &sounding.called))
+        .filter(|sounding| is_called(id, program, &sounding.called))
+        .min_by_key(|sounding| (sounding.now.is_none(), sounding.is_recording))
         .map_or_else(|| words::quality_program_quiet().to_owned(), line_of);
     let is_unfolded = app.quality.unfolded.as_ref() == Some(id);
     let control = Setting::Folds {
@@ -489,10 +566,20 @@ fn line_of(sounding: &Sounding) -> String {
     };
     let form = told(now);
 
-    match sounding.played_at {
-        Some(rate) if rate != now.rate => words::quality_plays_resampled(form, kilohertz(rate)),
-        Some(_) => words::quality_plays_as_it_is(form),
-        None => form,
+    match (sounding.is_recording, sounding.played_at) {
+        (false, Some(rate)) if rate != now.rate => {
+            words::quality_plays_resampled(form, kilohertz(rate))
+        }
+
+        (false, Some(_)) => words::quality_plays_as_it_is(form),
+        (false, None) => form,
+
+        (true, Some(rate)) if rate != now.rate => {
+            words::quality_records_resampled(form, kilohertz(rate))
+        }
+
+        (true, Some(_)) => words::quality_records_as_it_is(form),
+        (true, None) => words::quality_records(form),
     }
 }
 
@@ -587,10 +674,10 @@ fn buffer_about(buffer: Option<u32>, otherwise: &'static str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use vde_config::{Depth, ProgramSound, Settings};
+    use vde_config::{Codec, Depth, DeviceSound, ProgramSound, Settings};
     use vde_programs::{Entry, Group, Kind};
-    use vde_status::{Jack, Shape, Sounding, Tuned};
-    use vde_toolkit::{App, Desk, Element, Setting};
+    use vde_status::{Jack, Shape, Sounding, Tuned, Wireless};
+    use vde_toolkit::{App, Desk, Drops, Element, Setting};
 
     use super::{Asked, Quality, fill, heard_as, toggled};
     use crate::{
@@ -673,6 +760,7 @@ mod tests {
                     rate: 48_000,
                 }),
             }],
+            wireless: Vec::new(),
             sounding: vec![Sounding {
                 id: 9,
                 program: "music-player".to_owned(),
@@ -682,6 +770,7 @@ mod tests {
                     rate: 44_100,
                 }),
                 played_at: Some(48_000),
+                is_recording: false,
             }],
         }
     }
@@ -707,6 +796,72 @@ mod tests {
         assert_eq!(
             (playing.name.as_str(), playing.about.as_str()),
             ("Music", "16 bit, 44.1 kHz, resampled to 48 kHz")
+        );
+    }
+
+    #[test]
+    fn a_bluetooth_device_has_a_group_with_the_codecs_it_offers() {
+        let mut tuned = heard();
+
+        tuned.wireless = vec![Wireless {
+            name: "bluez_card.00".to_owned(),
+            title: "Headphones".to_owned(),
+            codecs: vec![Codec::Sbc, Codec::Ldac],
+            now: Some(Codec::Sbc),
+        }];
+
+        let mut settings = Settings::default();
+
+        let chosen = DeviceSound {
+            codec: Some(Codec::Aac),
+            ..DeviceSound::default()
+        };
+
+        settings
+            .sound
+            .devices
+            .insert("bluez_card.00".to_owned(), chosen);
+
+        let app = open(settings, tuned);
+        let groups = rows(&app);
+        let (name, rows) = &groups[3];
+
+        assert_eq!(name, "Headphones");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Codec");
+        assert_eq!(
+            rows[0].about,
+            "Now SBC. Sound stops for a moment as it changes"
+        );
+
+        let Element::Setting {
+            control:
+                Setting::Drops {
+                    text,
+                    drops: Drops::Menu(menu),
+                },
+            ..
+        } = &rows[0].element
+        else {
+            panic!("a codec is chosen from a list");
+        };
+
+        let entries = menu().concat();
+        let shown: Vec<&str> = entries.iter().map(|entry| entry.text.as_str()).collect();
+
+        assert_eq!(text, "AAC");
+        assert_eq!(shown, ["As usual", "SBC", "LDAC", "AAC"]);
+
+        let Message::Change(change) = &entries[2].means else {
+            panic!("choosing a codec changes the settings");
+        };
+        let mut settings = app.settings.clone();
+
+        change.make(&mut settings);
+
+        assert_eq!(
+            settings.sound.devices["bluez_card.00"].codec,
+            Some(Codec::Ldac)
         );
     }
 
@@ -765,8 +920,49 @@ mod tests {
 
         assert_eq!(
             (program.name.as_str(), program.about.as_str()),
-            ("Music", "Not playing now")
+            ("Music", "Not playing or recording now")
         );
+    }
+
+    #[test]
+    fn a_program_that_records_is_told_so_and_one_that_also_plays_has_one_row() {
+        let mut tuned = heard();
+
+        let playing = tuned.sounding[0].clone();
+        let recording = Sounding {
+            id: 10,
+            is_recording: true,
+            ..playing.clone()
+        };
+
+        tuned.sounding = vec![recording.clone()];
+
+        let app = open(Settings::default(), tuned.clone());
+
+        assert_eq!(
+            rows(&app)[3].1[0].about,
+            "Recorded at 16 bit, 44.1 kHz, resampled from 48 kHz"
+        );
+
+        tuned.sounding = vec![recording, playing];
+
+        let mut set_apart = Settings::default();
+
+        set_apart.sound.programs.insert(
+            "org.example.Music".to_owned(),
+            ProgramSound {
+                heard_as: vec!["music-player".to_owned()],
+                ..ProgramSound::default()
+            },
+        );
+
+        for settings in [Settings::default(), set_apart] {
+            let app = open(settings, tuned.clone());
+            let programs = &rows(&app)[3].1;
+
+            assert_eq!(programs.len(), 2);
+            assert_eq!(programs[0].about, "16 bit, 44.1 kHz, resampled to 48 kHz");
+        }
     }
 
     #[test]
@@ -792,9 +988,9 @@ mod tests {
             names,
             [
                 "Music",
-                "Rate while it plays",
+                "Rate while in use",
                 "Resampling",
-                "Buffer while it plays",
+                "Buffer while in use",
                 "",
                 "Settings for one program"
             ]

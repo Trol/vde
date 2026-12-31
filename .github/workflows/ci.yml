@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: -C target-cpu=x86-64-v3
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Nightly rustfmt
+        run: rustup toolchain install nightly --profile minimal --component rustfmt
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: rust-formatter
+        run: cargo install --locked --git https://github.com/vibe-technologies-llc/rust-formatter rust-formatter
+      - name: Format
+        run: rust-formatter --check
+
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Current stable Rust
+        run: rustup update stable --no-self-update
+      - uses: taiki-e/install-action@v2.91.14
+        with:
+          tool: cargo-audit
+      - name: The lock file is up to date
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - name: Advisories
+        run: cargo xtask audit
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Current stable Rust
+        run: rustup update stable --no-self-update
+      - name: Slang
+        run: .github/install-slang.sh
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Lint
+        run: cargo xtask lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Current stable Rust
+        run: rustup update stable --no-self-update
+      - name: What the tests start
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            dbus-daemon openssh-client openssh-server xkb-data
+          sudo ln --symbolic --force /usr/sbin/sshd /usr/bin/sshd
+      - name: Let programs make user namespaces, as the tests do
+        run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Slang
+        run: .github/install-slang.sh
+      - uses: taiki-e/install-action@v2.91.14
+        with:
+          tool: cargo-nextest
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: Test
+        run: cargo xtask test

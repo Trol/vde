@@ -16,7 +16,14 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-Nothing is known.
+- [M] A page flip that the kernel never tells of leaves its screen still for good, and nothing is logged. After a few seconds the screen should be lit anew.
+- [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
+  pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
+- [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
+  down.
+- [S] A film made smaller for its viewer (`film.slang`) mixes its texels before they are decoded, so fine detail comes out too dark in it.
+- [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
+  before the processor reads a picture back.
 
 ## 2. What programs may do
 
@@ -99,12 +106,22 @@ the settings say so. For one in a sandbox it is a wall.
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
+- [S] The compositor seen to go before other programs on a busy machine: with `rtkit` installed, and with a card that grants a queue of high priority.
+  AMD's driver grants it only with `CAP_SYS_NICE`.
+- [M] What lies wholly behind something opaque is neither laid nor drawn anew when it changes. All windows on a screen are drawn on top of one another now,
+  unless one fills it.
+- [M] Frames that take longer than a beat are shown at the rate the card can keep up, by a third image drawn while the second still waits, and only
+  as long as that lasts. A screen has two now, so a frame of 1.1 beats halves the rate.
+- [S] A picture that fills the screen in another size, as that of a game in a lower resolution, is laid on the screen's own plane and scaled there, where the
+  card takes it. It is drawn by the shader now.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [S] A program's picture on the plane above the rest seen on AMD, Intel and NVIDIA cards: that it goes there and
   comes back without a flicker or a hole, that `zpos` tells the truth, and which cards take one that is scaled.
 - [S] Latency and missed beats measured on real hardware with `VDE_MEASURES`, among them frames in which only the
   pointer's plane moves, and what they say written down.
+- [M] SDR drawn in ten bits where the screen and the card take it, so the night light and a measured profile, which lie in a table behind the picture,
+  leave no bands. It has eight now.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
@@ -183,8 +200,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
-- [S] Settings → Sound: resampling chosen for a program that only records. A program's own settings reach what it plays, and only that.
-- [S] Settings → Sound: the codec of a Bluetooth device, which decides the bits and the rate it is played at.
+- [S] The codec of a Bluetooth device tried with real headphones: changed, refused, from music to a call and back, taken back, and connected anew. No device was
+  there when it was built.
+- [S] Settings → Sound: a device that takes all ten rates has the last of them cut off in a narrow window, since a row of choices goes on one line only.
 - [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and
   adaptive modes, music that pauses when a bud is taken out, what a press does, their name, and going over from another device. It
   lies in quick settings and on the page of Bluetooth, not in a program of its own, and what a model cannot do is not shown. Their protocol

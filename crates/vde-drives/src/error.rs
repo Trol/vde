@@ -67,9 +67,11 @@ impl From<zbus::Error> for Error {
             "NotMounted" => Self::NotOpen,
             "DeviceBusy" => Self::Busy,
             "Cancelled" => Self::Stopped,
+
             _ if said.contains("passphrase") || said.contains("Operation not permitted") => {
                 Self::WrongPassphrase
             }
+
             _ => Self::Refused {
                 said: said.to_owned(),
             },

@@ -115,19 +115,31 @@ mod drawn {
         planes
     }
 
+    fn assert_they_are(planes: &[Vec<u8>; 2], known: [&[u8]; 2]) {
+        const CARDS_ROUND_BY: u8 = 1;
+
+        for (plane, known) in planes.iter().zip(known) {
+            assert_eq!(plane.len(), known.len());
+            assert!(
+                plane
+                    .iter()
+                    .zip(known)
+                    .all(|(is, was)| is.abs_diff(*was) <= CARDS_ROUND_BY),
+                "{plane:?} and not {known:?}"
+            );
+        }
+    }
+
     #[test]
     #[ignore = "needs a Vulkan driver"]
     fn a_film_is_parted_into_the_very_numbers_it_always_was() {
         let part = filmed(Rect::new(3, 1, 16, 8));
         let all = filmed(Rect::new(0, 0, SCREEN.width, SCREEN.height));
 
-        assert_eq!(part, [&LIGHT_OF_A_PART[..], &COLOUR_OF_A_PART[..]]);
-        assert_eq!(
-            all,
-            [
-                &LIGHT_OF_ALL_MADE_SMALLER[..],
-                &COLOUR_OF_ALL_MADE_SMALLER[..]
-            ]
+        assert_they_are(&part, [&LIGHT_OF_A_PART, &COLOUR_OF_A_PART]);
+        assert_they_are(
+            &all,
+            [&LIGHT_OF_ALL_MADE_SMALLER, &COLOUR_OF_ALL_MADE_SMALLER],
         );
     }
 }

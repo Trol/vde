@@ -2,7 +2,7 @@ use std::{rc::Rc, sync::Arc, thread, time::Duration};
 
 use vde_color::Display;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
-use vde_vk::{Adapter, Depth, Device, Instance, Kind, Onto, Paper, Pipelines};
+use vde_vk::{Adapter, Depth, Device, Instance, Kind, Onto, Paper, Pipelines, Priority, Standing};
 
 use crate::{
     canvas::Canvas,
@@ -23,12 +23,16 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn open(card: Option<DeviceNumber>) -> Result<Self> {
+        Self::open_at(card, Priority::Ordinary)
+    }
+
+    pub fn open_at(card: Option<DeviceNumber>, priority: Priority) -> Result<Self> {
         let instance = Instance::open()?;
         let adapters = instance.adapters()?;
         let found = adapters.len();
 
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
-        let device = instance.device(&adapter)?;
+        let device = instance.device(&adapter, priority)?;
 
         Self::of(adapter, device)
     }
@@ -60,7 +64,8 @@ impl Renderer {
         const TRIES: u32 = 25;
         const BETWEEN_TRIES: Duration = Duration::from_millis(200);
 
-        let mut opened = Self::open(card);
+        let priority = self.standing().asked();
+        let mut opened = Self::open_at(card, priority);
 
         for _ in 1..TRIES {
             if opened
@@ -71,7 +76,7 @@ impl Renderer {
             }
 
             thread::sleep(BETWEEN_TRIES);
-            opened = Self::open(card);
+            opened = Self::open_at(card, priority);
         }
 
         let opened = opened?;
@@ -88,6 +93,10 @@ impl Renderer {
 
     pub const fn adapter(&self) -> &Adapter {
         &self.adapter
+    }
+
+    pub fn standing(&self) -> Standing {
+        self.device.standing()
     }
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {

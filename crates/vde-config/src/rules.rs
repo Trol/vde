@@ -473,6 +473,7 @@ mod tests {
             is_on: false,
             ..kept("org.mozilla.firefox")
         };
+
         let rules = [on_top, films, off, kept("mpv")];
         let news = ("org.mozilla.firefox", "News");
 
@@ -512,6 +513,7 @@ mod tests {
 
         let elsewhere = [narrow("bank", Kinds::All, false)];
         let news = ("org.mozilla.firefox", "News");
+
         let on = Rule::keeping_from_captures(&elsewhere, news, true).unwrap();
 
         assert_eq!(on[1], kept("org.mozilla.firefox"));

@@ -148,7 +148,8 @@ cargo run -p vde-toolkit --example gallery
 ## Check
 
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
-`cargo-audit`. The tests that need a Vulkan driver or a GPU are left out of it. Those that only draw and
+`cargo-audit`. GitHub Actions runs the same steps on every push to `master` and every pull request
+(`.github/workflows/ci.yml`). The tests that need a Vulkan driver or a GPU are left out of it. Those that only draw and
 read pixels back run on any Vulkan 1.3 driver, lavapipe among them:
 
 ```sh

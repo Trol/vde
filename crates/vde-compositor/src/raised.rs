@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn frames_in_which_only_the_plane_changes_count_in_what_is_measured() {
         let mut table = Table::with_a_lively_film();
-        let mut rhythm = Rhythm::new(Refresh::Fixed { period: ms(10) });
+        let mut rhythm = Rhythm::new(Refresh::Fixed { period: ms(10) }, Duration::ZERO);
         let mut tally = Tally::default();
         let film = Rc::new(1);
 

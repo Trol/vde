@@ -326,6 +326,7 @@ fn value_of(reading: &Reading) -> String {
         Unit::Milliseconds if value >= HOUR => {
             words::hours(numbers.whole((value / HOUR).unsigned_abs()))
         }
+
         Unit::Milliseconds => words::milliseconds(numbers.whole(value.unsigned_abs())),
         Unit::Millikelvin => warmth_told(value as f64 / 1e3 - FREEZES_AT),
         Unit::Bytes => sized(value.unsigned_abs()),

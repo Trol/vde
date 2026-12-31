@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::{FollowedLight, LIGHT_STEPS, LightCounts, light_at, looks_otherwise};
 use crate::{
-    Described, Primaries, RollOff, Signal,
+    Described, Nits, Primaries, RollOff, Signal,
     described::{NITS_OF_A_WHITE, PQ_PEAK_NITS},
     transfer::pq_encoded,
 };
@@ -117,7 +117,7 @@ fn a_picture_that_reaches_white_is_not_rolled_off_and_one_past_it_is() {
 }
 
 #[test]
-fn only_pq_that_says_nothing_of_its_light_and_could_pass_the_screen_is_measured() {
+fn pq_that_says_nothing_of_its_light_and_could_pass_the_screen_is_measured() {
     let film = Described {
         primaries: Primaries::BT2020,
         signal: Signal::Pq,
@@ -138,6 +138,42 @@ fn only_pq_that_says_nothing_of_its_light_and_could_pass_the_screen_is_measured(
     assert!(!said.has_to_be_measured_for(1.0));
     assert!(!hlg.has_to_be_measured_for(1.0));
     assert!(!Described::SRGB.has_to_be_measured_for(1.0));
+}
+
+#[test]
+fn linear_light_that_says_nothing_of_its_light_is_measured_as_it_has_no_brightest() {
+    let windows = Described {
+        primaries: Primaries::BT709,
+        signal: Signal::Linear,
+        nits: Nits {
+            white: NITS_OF_A_WHITE,
+            ..Signal::Linear.usual_nits()
+        },
+        brightest: None,
+        target: None,
+    };
+    let linear = Described {
+        nits: Signal::Linear.usual_nits(),
+        ..windows
+    };
+    let bright = Described {
+        nits: Nits {
+            most: 10_000.0,
+            ..windows.nits
+        },
+        ..windows
+    };
+
+    for written in [windows, linear, bright] {
+        assert!(written.has_to_be_measured_for(1.0));
+        assert!(written.has_to_be_measured_for(PQ_PEAK_NITS / NITS_OF_A_WHITE));
+        assert!(!written.has_to_be_measured_for(f64::INFINITY));
+        assert!(!written.reaching(2.0).has_to_be_measured_for(1.0));
+    }
+
+    assert_eq!(windows.most_light(), 1000.0 / NITS_OF_A_WHITE);
+    assert_eq!(linear.most_light(), 1.0);
+    assert_eq!(bright.most_light(), 1000.0 / NITS_OF_A_WHITE);
 }
 
 #[test]

@@ -1712,11 +1712,10 @@ impl Dispatch<WlPointer, ()> for Shell {
         }
 
         if is_pointed_at {
-            shell.is_stale = true;
-            shell.seat.look = known.map_or(Look::Nothing, |surface| Look::Surface {
+            shell.takes_the_look(known.map_or(Look::Nothing, |surface| Look::Surface {
                 surface,
                 tip: Point { x, y },
-            });
+            }));
         }
     }
 
@@ -1781,8 +1780,7 @@ impl Dispatch<WpCursorShapeDeviceV1, Option<ZwpTabletToolV2>> for Shell {
                 shell.give_the_tool_a_look(tool, number, Look::Shape(shape));
             }
         } else if shell.is_pointed_at_a_surface_of(device) {
-            shell.is_stale = true;
-            shell.seat.look = Look::Shape(shape);
+            shell.takes_the_look(Look::Shape(shape));
         }
     }
 }

@@ -30,6 +30,7 @@ impl Held {
             .ok_or_else(gone)?;
         let pidfd = pidfd_open(process, PidfdFlags::empty())
             .map_err(|source| Error::of(who.pid, source))?;
+
         let held = Self {
             who,
             process,

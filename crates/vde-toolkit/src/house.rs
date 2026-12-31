@@ -324,6 +324,7 @@ pub fn run_in_a_house<A: App + 'static>(
 
     let counted = Arc::clone(&tenancy);
     let (kept, ends_of_the_kept) = (Arc::clone(&tenancy), ends.clone());
+
     let house = House::opening_by(move |house, newcomer| {
         let mut tenancy = counted.lock();
 

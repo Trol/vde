@@ -13,6 +13,7 @@ use crate::{
     filming::Parted,
     instance::Loaded,
     memory::{Drawn, Image, InTwoPlanes, LIGHT, extent_of_the_colour},
+    priority::{Priority, Standing, made_at, raising_extension},
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -116,6 +117,7 @@ pub(crate) struct Opened {
     pub sharing: Option<Sharing>,
     pub writes_planes: bool,
     pub computes: bool,
+    standing: Standing,
     semaphore_fd: Option<khr::external_semaphore_fd::Device>,
     pub physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
@@ -300,8 +302,9 @@ impl Device {
         loaded: &Rc<Loaded>,
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
+        priority: Priority,
     ) -> Result<Self> {
-        Self::opened(loaded, physical, adapter, Open::Show)
+        Self::opened(loaded, physical, adapter, Open::Show, priority)
     }
 
     pub(crate) fn open_to_draw(
@@ -309,7 +312,7 @@ impl Device {
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
     ) -> Result<Self> {
-        Self::opened(loaded, physical, adapter, Open::Draw)
+        Self::opened(loaded, physical, adapter, Open::Draw, Priority::Ordinary)
     }
 
     pub(crate) fn open_to_film(
@@ -338,7 +341,13 @@ impl Device {
             .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::VIDEO_ENCODE_KHR))
             .ok_or_else(films_nothing)?;
 
-        Self::opened(loaded, physical, adapter, Open::Film(family))
+        Self::opened(
+            loaded,
+            physical,
+            adapter,
+            Open::Film(family),
+            Priority::Ordinary,
+        )
     }
 
     fn opened(
@@ -346,6 +355,7 @@ impl Device {
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
         open: Open,
+        priority: Priority,
     ) -> Result<Self> {
         if !adapter.can_draw() {
             return Err(Error::CannotDraw {
@@ -382,15 +392,6 @@ impl Device {
                 name: adapter.name.clone(),
             })?;
 
-        let queues: Vec<_> = [Some(family), films]
-            .into_iter()
-            .flatten()
-            .map(|family| {
-                vk::DeviceQueueCreateInfo::default()
-                    .queue_family_index(family)
-                    .queue_priorities(&[1.0])
-            })
-            .collect();
         let mut extensions: Vec<_> = if wants_sharing {
             Extension::TO_SHOW
                 .map(Extension::name)
@@ -410,9 +411,6 @@ impl Device {
             extensions.push(Extension::ExternalSemaphore.name().as_ptr());
         }
 
-        let mut features = vk::PhysicalDeviceVulkan13Features::default()
-            .dynamic_rendering(true)
-            .synchronization2(true);
         let writes_planes = films.is_some()
             || unsafe { loaded.raw.get_physical_device_features(physical) }
                 .shader_storage_image_extended_formats
@@ -420,13 +418,39 @@ impl Device {
         let more = vk::PhysicalDeviceFeatures::default()
             .shader_storage_image_extended_formats(writes_planes);
 
-        let asked = vk::DeviceCreateInfo::default()
-            .queue_create_infos(&queues)
-            .enabled_extension_names(&extensions)
-            .enabled_features(&more)
-            .push_next(&mut features);
+        let create = |raising: Option<&CStr>| {
+            let mut features = vk::PhysicalDeviceVulkan13Features::default()
+                .dynamic_rendering(true)
+                .synchronization2(true);
+            let mut high = vk::DeviceQueueGlobalPriorityCreateInfoKHR::default()
+                .global_priority(vk::QueueGlobalPriorityKHR::HIGH);
 
-        let raw = unsafe { loaded.raw.create_device(physical, &asked, None) }
+            let mut queues: Vec<_> = [Some(family), films]
+                .into_iter()
+                .flatten()
+                .map(|family| {
+                    vk::DeviceQueueCreateInfo::default()
+                        .queue_family_index(family)
+                        .queue_priorities(&[1.0])
+                })
+                .collect();
+            let mut enabled = extensions.clone();
+
+            if let Some(raising) = raising {
+                queues[0] = queues[0].push_next(&mut high);
+                enabled.push(raising.as_ptr());
+            }
+
+            let asked = vk::DeviceCreateInfo::default()
+                .queue_create_infos(&queues)
+                .enabled_extension_names(&enabled)
+                .enabled_features(&more)
+                .push_next(&mut features);
+
+            unsafe { loaded.raw.create_device(physical, &asked, None) }
+        };
+
+        let (raw, standing) = made_at(priority, raising_extension(is_offered), create)
             .map_err(Op::CreatingTheDevice.failed())?;
 
         Ok(Self {
@@ -445,6 +469,7 @@ impl Device {
                     drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
                 }),
                 writes_planes,
+                standing,
                 computes: told.queue_flags.contains(vk::QueueFlags::COMPUTE),
                 semaphore_fd: has_semaphore_fd
                     .then(|| khr::external_semaphore_fd::Device::new(&loaded.raw, &raw)),
@@ -454,6 +479,10 @@ impl Device {
                 raw,
             }),
         })
+    }
+
+    pub fn standing(&self) -> Standing {
+        self.opened.standing
     }
 
     pub fn modifiers(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {

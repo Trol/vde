@@ -819,6 +819,67 @@ fn a_missing_icon_name_falls_back_to_its_picture_and_sandboxed_programs_may_set_
 }
 
 #[test]
+fn a_program_with_a_huge_icon_or_very_many_of_them_goes_on_living() {
+    const SIDE: u32 = 18;
+    const MANY: i32 = 40;
+
+    let mut titled = titled(300, 200);
+
+    let manager: XdgToplevelIconManagerV1 = titled.program.global();
+    let icon = manager.create_icon(&titled.program.handle, ());
+    let large = filled_buffer(
+        &titled.program,
+        1024,
+        1024,
+        4096,
+        Format::Argb8888,
+        [7, 6, 5, 255],
+    );
+
+    icon.add_buffer(&large, 1);
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+
+    let frame = titled.desk.shell.placed()[0].surface;
+    let shown = titled.desk.shell.icon_of_frame(frame, SIDE).unwrap();
+
+    assert_eq!(
+        shown.size,
+        Size {
+            width: 512,
+            height: 512
+        }
+    );
+    assert_eq!(&shown.bytes[..4], &[7, 6, 5, 255]);
+
+    let icon = manager.create_icon(&titled.program.handle, ());
+    let huge = titled.program.buffer(4096, 4096);
+
+    icon.add_buffer(&huge, 1);
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+
+    assert_eq!(titled.desk.shell.icon_of_frame(frame, SIDE), None);
+
+    let icon = manager.create_icon(&titled.program.handle, ());
+    let pictures: Vec<_> = (1..=MANY)
+        .map(|side| titled.program.buffer(side, side))
+        .collect();
+
+    for picture in &pictures {
+        icon.add_buffer(picture, 1);
+    }
+
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+
+    assert!(titled.desk.shell.icon_of_frame(frame, SIDE).is_some());
+}
+
+#[test]
 fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     let mut desk = Desk::with_a_gpu(None);
 

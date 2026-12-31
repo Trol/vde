@@ -8,7 +8,7 @@ use crate::{
     reader::Load,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Key {
     Group(String),
     Service(String),
@@ -258,6 +258,7 @@ mod tests {
         let more: Vec<Process> = (20..24)
             .map(|pid| process(pid, 10, in_a_scope("/a")))
             .collect();
+
         let all = [vec![drawing(0.75)], more].concat();
         let program = load(all).into_programs().remove(0);
 

@@ -69,6 +69,11 @@ neither the GPU, nor Wayland, nor the toolkit.
   (`linux-dmabuf` feedback): programs of the toolkit open it anew and draw all they show, even those that had nothing new to show, and
   others may make new pictures by it. Fonts and measures stay as they were, so no text is laid out again. A program that does not
   handle a reset itself is not helped by this.
+- **A frame that cannot be drawn is a missed frame.** Where the card has no memory left for it, or Vulkan fails in any other
+  way but a lost device, the screen is kept, with what waits for its frame, and is tried again after 100 ms, then twice as long each
+  time up to two seconds; the other screens go on. The tries after the first are drawn without blur, which takes the most memory, and
+  so are the frames until five seconds have gone well. A screen that was built anew after a reset and could not get its own buffers
+  asks for them again the same way. The compositor ends only when every lit screen has failed for half a minute without one frame.
 
 **A program finds its windows where they were**, after it was started again and after logging in again, where it asks by
 `xdg-session-management-v1`. Place, size, desktop and how a window lay are kept under a name of 128 bits drawn by chance, which only
@@ -89,9 +94,12 @@ with it, unless they were moved meanwhile, and the panel goes to the first scree
 as many do when they are switched off, everything stays where it was until one comes.
 
 **A screen shows its own size as fast as it goes**, unless the settings name another mode, and one that a card refuses is
-not asked for again. Screens stand in a row or where the settings put them, `stood` works it out, and the main one has
-the panel. The last pass turns the picture for a screen that was turned. A screen that is off is lit all the same where
-no other is there. `wlr-output-management-v1` tells programs of all this and lets them change it until the settings do.
+not asked for again. So is a mode in which a screen cannot be set up: another is tried, a few at most, and a screen for
+which none is left is listed with the dark ones, where the settings still know it. Where no memory is left or the
+graphics card was reset, the mode is not to blame and none is given up. A mode without a clock is never taken. Screens
+stand in a row or where the settings put them, `stood` works it out, and the main one has the panel. The last pass
+turns the picture for a screen that was turned. A screen that is off is lit all the same where no other is there.
+`wlr-output-management-v1` tells programs of all this and lets them change it until the settings do.
 
 **A dialog belongs to its window**, that of another program too, over `xdg-foreign-v2`. It opens over it, stays above it,
 goes with it when it is put away, and the panel shows one button for both. Which window is used last and which lies above
@@ -279,8 +287,20 @@ which asks the person. What else is kept from whom is under [Security](#security
 is an error and no fault. A program that breaks the protocol is cut off alone.
 
 **A picture is shown when its program wants it**: one that follows a beat (`fifo-v1`) waits until the one before it was
-taken onto a screen, and one with a time (`commit-timing-v1`) until the beat nearest to that time. No picture is held for
+taken onto a screen, and one with a time (`commit-timing-v1`) until a frame would be shown no earlier than that time, give
+or take the half millisecond by which stamps jitter. With variable refresh the next frame is shown as soon as it can be
+drawn, so the picture is looked at again that long before its time. No picture is held for
 longer than a fifth of a second by a screen that shows nothing.
+
+**A screen that shows a surface gives its beat** (`shell/beating.rs`): of those it is on, one that is lit and not filled by
+something else, the fastest, and of two alike the one it came to first. Its frame callbacks, presentation feedback and what
+follows a beat are answered by that screen alone, which is drawn anew when it takes this over from another. Under something of
+its own window that fills a screen, as below a film on a surface of its own, it keeps that screen's beat. Where no screen is
+left, as for what is put away, on another desktop, below another window that fills the screen or on dark screens only, none
+paces it. A window that is filmed alone then has its beat from the film, 60 times a second, as the compositor is not told the
+film's own rate, and each picture it hands over counts as new for the film without spoiling a screen. One that lies on dark
+screens only has none, as nothing takes its picture there. Its presentation
+feedback is discarded. Nothing is woken for this unless something waits, and nothing while the session is locked.
 
 **Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit, or a program that is
 still there asked `vde-portal` for it, over its portal or as of a screen saver. A locked session heeds neither. Programs
@@ -312,7 +332,7 @@ also hears which program keeps the screens lit.
 is to be seen (`vde_miniatures_v1`), taken up with its next commit, and the compositor draws the window there from the buffers it
 holds already: nothing is captured, copied or asked for again, and they come, glide and go with the popup they lie on. They are no
 part of the surface to the pointer or to a capture of the window, and none is drawn while the session is locked. A screen with such
-a surface is drawn anew when a window seen on it draws, and one that is out of sight otherwise is asked for a picture twice a second.
+a surface is drawn anew when a window seen on it draws, and one that no screen paces otherwise is asked for a picture twice a second.
 
 **A window lies in one of five ways**: where it was put, as a `Tile` of half or a quarter of what is free, arranged among the others,
 maximized, or over the whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
@@ -561,9 +581,17 @@ the sound and hands it to the sound server as an event; what comes while one pla
 **How sound is played is changed while PipeWire runs**, never by a file of its own and never by restarting it. What was chosen
 lies under `[sound]` in the settings file, and `vde-panel`, which is always there, holds PipeWire to it (`tuning.rs` of
 `vde-status`): the rates and the buffer in the `settings` metadata, resampling on each node, the bits and rate of a device on
-its ALSA node, and a program's own rate and buffer for all sound while it plays and three seconds after, as a change of either
-stops its stream for a moment. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
+its ALSA node, and a program's own resampling on every stream it has, playing or recording, with its own rate and buffer for all
+sound while one of them runs and three seconds after, as a change of either stops its stream for a moment. A stream that only
+meters a level (`stream.monitor`, `resample.peaks`) or is half of a loopback is nobody's. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
 and comes back once a choice is as usual again. With nothing chosen it lets go of PipeWire and waits for a choice. The settings watch the graph only while that part of the page is unfolded.
+
+**The codec of a Bluetooth device is chosen on the device, not on its nodes**, which go and come again when it changes, so it is
+kept under the `device.name` of the device. VDE binds only the devices of `bluez5`, reads the codecs each offers now from its
+`PropInfo` and sets one by its `Props`. Only an offered one is set, once for a device and what it offers, so a device that answers
+with another is not asked again and again; where the offer changes, as between music and calls, it is set anew. The codec before
+is noted like any other knob and comes back once it is offered. A codec the settings file names and VDE does not know counts as
+none, and stays in the file as long as something else is set for that device.
 
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
@@ -995,7 +1023,7 @@ vde-compositor        bin
   ├── vde-kms             cards, connectors, modes, and what is shown on them
   ├── vde-nested          windows of another desktop in place of screens, for trying VDE; never in a usual build
   ├── vde-input           input devices
-  ├── vde-seat            the session's right to the devices, from logind
+  ├── vde-seat            the session's right to the devices, from logind, and to go before others, from RealtimeKit
   └── vde-protocol        VDE's own Wayland protocols, both ends, and one that no library has code for yet
 vde-session           bin
   └── vde-supervisor      keeps processes running
@@ -1155,7 +1183,8 @@ row, as Intel's media driver counts its place in rows. Modifiers that ask for a 
 
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
-wait behind it. A window waits for the parts that were committed before it.
+wait behind it. A window waits for the parts that were committed before it. A fence is waited for no longer once it is
+reached, even while its picture waits for a beat or a time, as a reached fence stays readable and would keep the loop awake.
 
 **Places and sizes are the same on every screen**, and `Scale` turns them into pixels last. It is kept in parts of
 120, as programs are told it. A window is as many pixels large wherever it is, so what a program drew for its scale
@@ -1486,9 +1515,18 @@ keys from the keyboard.
   is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
   linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
   that refuses the signal goes on without it.
-- **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
-  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
-  there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
+  A screen is told its brightest light as the brightest of a picture (MaxCLL), and as the brightest frame on average (MaxFALL)
+  what its EDID says it holds on average, or 0, not known, where it says nothing of that.
+  A screen is lit anew for HDR only when what it is told over the cable changes: how bright the person wants white changes the
+  pictures alone.
+- **A light of 0 is a light not said.** CTA-861, and the HDR metadata of Vulkan after it, write 0 where the brightest light
+  of a picture or of a frame on average is not known. Said over `color-management-v1` it is taken as left out, so the light
+  of the mastering display or the measurement decides.
+- **PQ and linear light that do not say how bright they get are measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
+  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured; linear light
+  has no greatest value, so it could be for any screen. Until there is an answer 1000 nits holds for PQ, as 10,000 would turn its white grey, and
+  for linear light whose white lies past 1, as in the scRGB of Windows. Where white is at 1 or below, as in VDE's own windows, the light
+  the description ends at holds, so that white is not dimmed while it waits. A compute pass counts the greatest channel in working light,
   the very number `rolled_off` is given, into 512 even steps of PQ, from what is seen of the picture. It takes at most 512 by 288 looks, each at one
   texel, so a lamp smaller than 8 pixels of a 4K picture may be missed or counted for more than it is.
   - The brightest light is what all but one look in 5000 stay under. The greatest value would let one bright speck dim the whole picture, and a
@@ -1501,16 +1539,24 @@ keys from the keyboard.
     It hears of it while another console is shown too, as a fence that nobody answers would keep it awake.
   - A picture is measured once. The answer has it drawn again only if a screen that shows it would look otherwise, by more than a twentieth.
     A still picture darker than the one before it settles on its own light after a second, with one frame. Then all is at rest.
-  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at 1000 nits.
-  - A card that cannot do the pass, or fails at it once, goes on at 1000 nits.
+  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at that guess.
+  - A card that cannot do the pass, or fails at it once, goes on at that guess.
+- **How deep the colours go over the cable is said with every lighting.** Where a connector offers `max bpc`, it is set to ten
+  bits for HDR and to eight without, within what the connector takes, so that a screen another desktop left at six does not stay
+  there. It is not raised further without HDR, which would cost bandwidth.
 - **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
+- **A change of a screen's colours is whole or not at all.** New buffers in another depth are made and corrected before the
+  screen goes dark for them, and take the old ones' place last. Where any step fails, what was corrected already is put back, so
+  the screen goes on showing the old colours, and only those.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
   or a measured profile gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display
   hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
   could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
+  What a screen says of HDR and of variable refresh in the blocks of CTA-861 is read from its CTA extension and from
+  those that DisplayID 2 carries in a block of its own (0x81); where both say something, the extension goes first.
 - **White is the panel's own, unless a white is chosen.** The panel's white point is adapted to by Bradford, so white
   stays as bright as the panel goes. A chosen white (`white` of a screen, 4000 to 10000 K, the CIE daylight of that
   heat) takes its place, with HDR too, and all is scaled so that no channel passes 1: never brighter than the panel
@@ -1558,10 +1604,30 @@ keys from the keyboard.
 ## Frames
 
 - **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
-- **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
-  a margin. Input is read then, so what is shown is as fresh as it can be.
+- **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames of its
+  kind, less a margin, less the blank of the mode. Input is read then, so what is shown is as fresh as it can be. The time a frame
+  is shown is that of its first line, as the kernel tells it, and the card takes a new picture only before the blank in
+  front of that line. The margin is 0.5 ms at first. A frame drawn in time and shown more than half a period late widens
+  it by 0.5 ms, up to a quarter of the shortest period, and every ten seconds without one narrows it by 0.1 ms. A
+  new mode starts over. A nested window has no blank.
+- **A frame that draws nothing has a cost of its own**: a picture shown as it is, or a change of planes alone, costs
+  what passed from its start to the commit, not what the program drew it in. Its costs and those of drawn frames are
+  kept apart, and the next frame is planned by the kind of the last one, so that a game begins late however slow the
+  desktop was drawn before it. Once a screen is known to need drawing again, as when something comes to lie over the
+  game, the frame is planned anew with what drawing costs. A change that could not be known of may miss one beat, which
+  widens no margin. The margin learns from both kinds, each frame by its own cost.
+- **The compositor goes before other programs**, so that a compile or a game that fills the machine does not make the desktop miss beats.
+  Once it runs, a thread of its own asks RealtimeKit to raise the main thread's nice to -11, or as far as the service goes (`vde-seat`),
+  and the loop waits for none of it. It is a high priority and not a realtime one, under which a thread that runs for 200 ms in one
+  turn is killed. RealtimeKit marks the thread reset-on-fork first, so what it starts later has the ordinary priority. The device that
+  draws the screens asks for a queue of high global priority (`Priority::High`), never a realtime one, and is made without where that
+  is not permitted, as to a process without `CAP_SYS_NICE` by the AMD driver. Toolkit programs, films and captures made in programs
+  ask for nothing, and neither does the nested build. Without RealtimeKit or permission all goes on in turn, and `doctor` says which
+  it is.
 - **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
-  is told. A card that refuses that has it drawn with the rest.
+  is told. A card that refuses that has it drawn with the rest. A program's new picture, surface or shape for it counts as a
+  move, so no screen is gone through anew, and a new surface is told its screen and scale on its own; a frame in which only the plane changes still answers the cursor's frame callbacks, and
+  a screen whose picture has the pointer drawn into it is drawn anew before the pointer goes back onto its plane.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time`.
 - **Variable refresh** is for games unless the screen or a rule says otherwise: a browser that fills the screen would make a lit screen flicker for nothing.
@@ -1571,7 +1637,7 @@ keys from the keyboard.
   It needs both the connector's word and a range in the EDID: the base block first, then the
   variable-refresh blocks of CTA-861 (AMD, HDMI Forum) and DisplayID (Adaptive-Sync), and lastly
   DisplayID's timing range limits. A frame is then shown when it is
-  ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
+  ready. One slower than the panel's longest period is shown again by the driver, so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.
 - **A game that asks for it does not wait for the beat** (`tearing-control-v1`). While it fills the screen its picture is

@@ -20,6 +20,7 @@ mod shapes;
 mod shell;
 mod stage;
 mod titles;
+mod trouble;
 mod wayland;
 mod words;
 

@@ -53,6 +53,20 @@ impl Error {
     pub const fn is_of_a_lost_device(&self) -> bool {
         matches!(self, Self::Render(error) if error.is_of_a_lost_device())
     }
+
+    pub fn may_be_of_the_mode(&self) -> bool {
+        match self {
+            Self::NoRefresh => true,
+
+            Self::Kms(error) => {
+                !error.is_for_want_of_the_screen() && !error.is_for_want_of_memory()
+            }
+
+            Self::Render(error) => !error.is_of_a_lost_device() && !error.is_for_want_of_memory(),
+
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]

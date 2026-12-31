@@ -15,6 +15,6 @@ pub use crate::{
     error::{Error, Result},
     look::{Colours, Corners, Curve, Look, Matrix, Nits, Offer, Pixel, Range},
     pod::{Field, How, Pod},
-    server::{Dictionary, ENUM_FORMAT, Event, FORMAT, Kind, PROPS, Server, State},
+    server::{Dictionary, ENUM_FORMAT, Event, FORMAT, Kind, PROP_INFO, PROPS, Server, State},
     source::{Memory, News, Picture, Plane, Source},
 };

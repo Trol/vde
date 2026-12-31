@@ -307,3 +307,68 @@ fn a_window_one_can_see_through_fills_a_screen_only_where_it_says_it_is_opaque()
         desk.talk(&mut program);
     }
 }
+
+#[test]
+fn a_new_picture_of_the_pointer_makes_nothing_stale_and_counts_as_a_move() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let (_, pointer) = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+    let look = program.surface();
+
+    desk.point_at(410, 360);
+    pointer.set_cursor(0, Some(&look), 3, 4);
+    desk.talk(&mut program);
+    settle(&mut desk);
+    desk.shell.has_the_pointer_moved();
+
+    for side in [8, 8, 24] {
+        look.attach(Some(&program.buffer(side, side)), 0, 0);
+        look.commit();
+        desk.talk(&mut program);
+
+        assert_eq!(settle(&mut desk), Stale::Nowhere, "{side}");
+        assert!(desk.shell.has_the_pointer_moved(), "{side}");
+    }
+
+    look.attach(None, 0, 0);
+    look.commit();
+    desk.talk(&mut program);
+
+    assert_eq!(settle(&mut desk), Stale::Nowhere);
+    assert!(desk.shell.has_the_pointer_moved());
+}
+
+#[test]
+fn a_frame_of_the_pointer_alone_answers_the_cursor_and_no_window() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let (_, pointer) = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+    let look = program.surface();
+
+    desk.point_at(410, 360);
+    pointer.set_cursor(0, Some(&look), 3, 4);
+    desk.talk(&mut program);
+
+    for surface in [&look, &pane.surface] {
+        program
+            .global::<WpPresentation>()
+            .feedback(surface, &program.handle, ());
+        surface.commit();
+    }
+
+    desk.talk(&mut program);
+
+    let mut due = desk.shell.due_of_the_cursors_on("DP-1");
+
+    due.was_shown(Duration::ZERO, Duration::ZERO, Haste::AtTheBeat);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.was_copied.len(), 1);
+    assert!(!desk.shell.due_on("DP-1").is_empty());
+}

@@ -109,6 +109,7 @@ mod tests {
     #[test]
     fn the_last_minutes_are_known_by_the_second_and_the_hour_more_roughly() {
         let (past, now) = hour_long(|_| 0.5);
+
         let minute = past.of_the_last(Duration::from_secs(60), now);
         let hour = past.of_the_last(Duration::from_secs(HOUR), now);
 
@@ -127,6 +128,7 @@ mod tests {
     #[test]
     fn what_was_long_ago_is_the_middle_of_what_was_seen_then() {
         let (past, now) = hour_long(|second| (second % 2) as f32);
+
         let hour = past.of_the_last(Duration::from_secs(HOUR), now);
 
         assert!((hour[0].1.processor - 0.5).abs() < 0.001, "{:?}", hour[0]);

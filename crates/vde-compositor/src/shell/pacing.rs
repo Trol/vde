@@ -27,6 +27,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 
 use super::{
     Shell,
+    beating::Giver,
     surface::{Change, Surface, SurfaceId},
 };
 
@@ -34,6 +35,7 @@ use super::{
 pub struct Beat {
     pub shown: Duration,
     pub period: Duration,
+    pub varies: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -149,26 +151,36 @@ impl Shell {
             .map(|since| since + LONGEST_BEAT)
             .filter(|until| *until > self.now);
 
-        until_the_beat.or_else(|| self.too_soon_until(surface, change.not_before?))
+        until_the_beat.or_else(|| self.too_soon_until(id, change.not_before?))
     }
 
-    fn too_soon_until(&self, surface: &Surface, wanted: Duration) -> Option<Duration> {
+    fn too_soon_until(&self, id: SurfaceId, wanted: Duration) -> Option<Duration> {
         const AGAIN: Duration = Duration::from_millis(1);
+        const JITTER_OF_STAMPS: Duration = Duration::from_micros(500);
 
-        let beat = surface
-            .on
-            .first()
-            .and_then(|name| self.screens.iter().find(|known| known.shown.name == *name))
-            .or(self.screens.first())
-            .and_then(|screen| screen.beat);
-        let Some(Beat { shown, period }) = beat else {
+        let screen = match self.giver_of(id, &self.lit_screens()) {
+            Giver::AnyScreen => self.screens.first(),
+            Giver::Screen(screen) => Some(screen),
+            Giver::Nobody => None,
+        };
+        let beat = screen.and_then(|screen| screen.beat);
+        let Some(Beat {
+            shown,
+            period,
+            varies,
+        }) = beat
+        else {
             return (self.now < wanted).then_some(wanted);
         };
 
-        (shown + period / 2 < wanted).then(|| {
-            shown
-                .max(wanted.saturating_sub(period * 2))
-                .max(self.now + AGAIN)
+        (shown + JITTER_OF_STAMPS < wanted).then(|| {
+            if varies {
+                wanted.saturating_sub(shown.saturating_sub(self.now))
+            } else {
+                shown
+                    .max(wanted.saturating_sub(period * 2))
+                    .max(self.now + AGAIN)
+            }
         })
     }
 }

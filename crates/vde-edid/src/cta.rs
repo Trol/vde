@@ -15,45 +15,57 @@ pub(crate) struct Parsed {
     pub hdmi_forum: Option<Refreshes>,
 }
 
+impl Parsed {
+    pub(crate) fn or(self, other: Self) -> Self {
+        Self {
+            hdr: self.hdr.or(other.hdr),
+            amd: self.amd.or(other.amd),
+            hdmi_forum: self.hdmi_forum.or(other.hdmi_forum),
+        }
+    }
+
+    pub(crate) fn read(&mut self, mut left: &[u8]) {
+        while let Some((header, rest)) = left.split_first() {
+            let Some((data, after)) = rest.split_at_checked(usize::from(header & 0b1_1111)) else {
+                break;
+            };
+
+            match header >> 5 {
+                VENDOR => {
+                    if let Some(payload) = data.strip_prefix(&AMD_OUI) {
+                        self.amd = self.amd.or_else(|| amd_in(payload));
+                    } else if let Some(payload) = data.strip_prefix(&HDMI_FORUM_OUI) {
+                        self.hdmi_forum = self.hdmi_forum.or_else(|| hdmi_forum_in(payload));
+                    }
+                }
+
+                EXTENDED => match data.split_first() {
+                    Some((&HDR_STATIC_METADATA, payload)) => {
+                        self.hdr = self.hdr.or_else(|| light_in(payload));
+                    }
+
+                    Some((&HDMI_FORUM_SINK_CAPABILITY, payload)) => {
+                        self.hdmi_forum = self
+                            .hdmi_forum
+                            .or_else(|| payload.get(2..).and_then(hdmi_forum_in));
+                    }
+
+                    _ => {}
+                },
+                _ => {}
+            }
+
+            left = after;
+        }
+    }
+}
+
 pub(crate) fn parsed(block: &[u8; BLOCK]) -> Parsed {
     let mut found = Parsed::default();
     let end = usize::from(block[2]);
 
-    let Some(mut left) = block[..BLOCK - 1].get(DATA_BLOCKS..end) else {
-        return found;
-    };
-
-    while let Some((header, rest)) = left.split_first() {
-        let Some((data, after)) = rest.split_at_checked(usize::from(header & 0b1_1111)) else {
-            break;
-        };
-
-        match header >> 5 {
-            VENDOR => {
-                if let Some(payload) = data.strip_prefix(&AMD_OUI) {
-                    found.amd = found.amd.or_else(|| amd_in(payload));
-                } else if let Some(payload) = data.strip_prefix(&HDMI_FORUM_OUI) {
-                    found.hdmi_forum = found.hdmi_forum.or_else(|| hdmi_forum_in(payload));
-                }
-            }
-
-            EXTENDED => match data.split_first() {
-                Some((&HDR_STATIC_METADATA, payload)) => {
-                    found.hdr = found.hdr.or_else(|| light_in(payload));
-                }
-
-                Some((&HDMI_FORUM_SINK_CAPABILITY, payload)) => {
-                    found.hdmi_forum = found
-                        .hdmi_forum
-                        .or_else(|| payload.get(2..).and_then(hdmi_forum_in));
-                }
-
-                _ => {}
-            },
-            _ => {}
-        }
-
-        left = after;
+    if let Some(data_blocks) = block[..BLOCK - 1].get(DATA_BLOCKS..end) {
+        found.read(data_blocks);
     }
 
     found
@@ -63,7 +75,9 @@ fn light_in(data: &[u8]) -> Option<HdrLight> {
     const PQ: u8 = 0b100;
 
     let stored = |index: usize| data.get(index).copied().filter(|stored| *stored != 0);
-    let most_nits = stored(2).map(|stored| 50.0 * 2_f64.powf(f64::from(stored) / 32.0));
+    let nits_at = |index| stored(index).map(|stored| 50.0 * 2_f64.powf(f64::from(stored) / 32.0));
+    let most_nits = nits_at(2);
+    let average_nits = nits_at(3);
     let least_nits = most_nits
         .zip(stored(4))
         .map(|(most, stored)| most * (f64::from(stored) / 255.0).powi(2) / 100.0);
@@ -71,6 +85,7 @@ fn light_in(data: &[u8]) -> Option<HdrLight> {
     Some(HdrLight {
         takes_pq: data.first()? & PQ != 0,
         most_nits,
+        average_nits,
         least_nits,
     })
 }
