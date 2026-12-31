@@ -154,6 +154,10 @@ impl Shell {
         }
     }
 
+    fn lies_on_dark_screens_only(&self, surface: &Surface) -> bool {
+        !surface.on.is_empty() && surface.on.iter().all(|name| self.is_screen_at_rest(name))
+    }
+
     fn waits_out_of_sight(&self, shown: OutOfSight) -> Vec<SurfaceId> {
         let is_shown_at_all = !self.is_locked()
             && match shown {
@@ -176,7 +180,10 @@ impl Shell {
 
                 is_waiting
                     && self.window_of(**id).is_some_and(|window| match shown {
-                        OutOfSight::Filmed => self.captures.watches(window),
+                        OutOfSight::Filmed => {
+                            self.captures.watches(window)
+                                && !self.lies_on_dark_screens_only(surface)
+                        }
 
                         OutOfSight::DrawnSmall => {
                             self.miniatures.seen().contains(&window)

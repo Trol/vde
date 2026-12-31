@@ -426,3 +426,23 @@ fn what_is_out_of_sight_is_not_woken_for_when_nobody_films() {
 
     assert_eq!(desk.shell.has_to_look_at(), None);
 }
+
+#[test]
+fn a_filmed_window_on_a_dark_screen_is_not_woken_for_the_film() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 100, 100);
+    let _film = Film::of_the_first_window(&mut desk, (100, 100));
+    let mut screen = switch_of(&mut desk, 0);
+
+    screen.turns(&mut desk, Mode::Off);
+    asks(&mut desk, &mut program, &pane);
+
+    assert_eq!(desk.shell.has_to_look_at(), None);
+
+    screen.turns(&mut desk, Mode::On);
+
+    assert_eq!(answers(&mut desk, &mut program, "DP-1"), 1);
+}

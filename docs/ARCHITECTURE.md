@@ -294,7 +294,8 @@ follows a beat are answered by that screen alone, which is drawn anew when it ta
 its own window that fills a screen, as below a film on a surface of its own, it keeps that screen's beat. Where no screen is
 left, as for what is put away, on another desktop, below another window that fills the screen or on dark screens only, none
 paces it. A window that is filmed alone then has its beat from the film, 60 times a second, as the compositor is not told the
-film's own rate, and each picture it hands over counts as new for the film without spoiling a screen. Its presentation
+film's own rate, and each picture it hands over counts as new for the film without spoiling a screen. One that lies on dark
+screens only has none, as nothing takes its picture there. Its presentation
 feedback is discarded. Nothing is woken for this unless something waits, and nothing while the session is locked.
 
 **Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit, or a program that is
