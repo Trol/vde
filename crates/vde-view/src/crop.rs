@@ -1,0 +1,491 @@
+use std::{path::PathBuf, rc::Rc};
+
+use vde_core::{
+    Rect, Rgb, Size,
+    frame::{Sides, Spot, largest_in_shape, moved, sized, sized_in_shape, spot_of},
+};
+use vde_toolkit::{
+    Area, BarButton, Element, Ground, Leads, Pen, Stroke, Tone,
+    widgets::{self, Entry, Icon, Sketch},
+};
+use vde_words::common;
+
+use crate::words;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Free,
+    OfThePicture,
+    Square,
+    FourToThree,
+    ThreeToTwo,
+    SixteenToNine,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keeps {
+    Both,
+    TheNewOne,
+}
+
+#[derive(Clone, Debug)]
+pub enum Told {
+    Begins,
+    Stroke(Stroke),
+    Shape(Shape),
+    TurnsTheShape,
+    Moves(i32, i32),
+    Grows(i32, i32),
+    Saves(Keeps),
+    GivesUp,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Taken {
+    by: Spot,
+    at: (f32, f32),
+    from: Rect,
+}
+
+#[derive(Debug)]
+pub struct Crop {
+    pub path: PathBuf,
+    pub frame: Rect,
+    pub is_being_saved: bool,
+    whole: Size,
+    shape: Shape,
+    is_turned: bool,
+    taken: Option<Taken>,
+    over: Spot,
+}
+
+impl Shape {
+    const ALL: [Self; 6] = [
+        Self::Free,
+        Self::OfThePicture,
+        Self::Square,
+        Self::FourToThree,
+        Self::ThreeToTwo,
+        Self::SixteenToNine,
+    ];
+
+    fn told(self) -> String {
+        match self {
+            Self::Free => words::any_shape().to_owned(),
+            Self::OfThePicture => words::shape_of_the_picture().to_owned(),
+            Self::Square => words::square().to_owned(),
+            Self::FourToThree => words::shape_of("4", "3"),
+            Self::ThreeToTwo => words::shape_of("3", "2"),
+            Self::SixteenToNine => words::shape_of("16", "9"),
+        }
+    }
+
+    fn sides(self, whole: Size) -> Option<(i32, i32)> {
+        match self {
+            Self::Free => None,
+            Self::OfThePicture => Some((whole.width, whole.height)),
+            Self::Square => Some((1, 1)),
+            Self::FourToThree => Some((4, 3)),
+            Self::ThreeToTwo => Some((3, 2)),
+            Self::SixteenToNine => Some((16, 9)),
+        }
+    }
+}
+
+impl Crop {
+    pub fn of(path: PathBuf, whole: Size) -> Self {
+        const AWAY_FROM_THE_EDGE: i32 = 10;
+
+        let (across, down) = (
+            whole.width / AWAY_FROM_THE_EDGE,
+            whole.height / AWAY_FROM_THE_EDGE,
+        );
+
+        Self {
+            path,
+            frame: Rect::new(
+                across,
+                down,
+                whole.width - 2 * across,
+                whole.height - 2 * down,
+            ),
+            is_being_saved: false,
+            whole,
+            shape: Shape::Free,
+            is_turned: whole.height > whole.width,
+            taken: None,
+            over: Spot::Outside,
+        }
+    }
+
+    fn ratio(&self) -> Option<f64> {
+        let (long, short) = self.shape.sides(self.whole)?;
+        let ratio = f64::from(long) / f64::from(short);
+        let is_turned = self.is_turned && self.shape != Shape::OfThePicture;
+
+        Some(if is_turned { ratio.recip() } else { ratio })
+    }
+
+    pub fn shape(&mut self, shape: Shape) {
+        self.shape = shape;
+        self.fit_the_shape();
+    }
+
+    pub fn turn_the_shape(&mut self) {
+        self.is_turned = !self.is_turned;
+        self.fit_the_shape();
+    }
+
+    fn fit_the_shape(&mut self) {
+        if let Some(ratio) = self.ratio() {
+            self.frame = largest_in_shape(self.frame, self.whole, ratio);
+        }
+    }
+
+    pub fn moves(&mut self, by: (i32, i32)) {
+        self.frame = moved(self.frame, by, self.whole);
+    }
+
+    pub fn grows(&mut self, by: (i32, i32)) {
+        const LAST_CORNER: Sides = Sides {
+            left: false,
+            top: false,
+            right: true,
+            bottom: true,
+        };
+        let Size { width, height } = self.frame.size;
+        let by = (by.0.max(1 - width), by.1.max(1 - height));
+
+        self.frame = self.drawn_to(self.frame, LAST_CORNER, by);
+    }
+
+    fn drawn_to(&self, from: Rect, sides: Sides, by: (i32, i32)) -> Rect {
+        match self.ratio() {
+            Some(ratio) => sized_in_shape(from, sides, by, self.whole, ratio),
+            None => sized(from, sides, by, self.whole),
+        }
+    }
+
+    pub fn stroked(&mut self, stroke: Stroke, scale: f32) {
+        const REACH: f32 = 14.0;
+
+        let pixel = |across: f32, down: f32| {
+            (
+                across * self.whole.width as f32,
+                down * self.whole.height as f32,
+            )
+        };
+        let spot = |at| spot_of(self.frame, at, REACH / scale);
+
+        match stroke {
+            Stroke::Over { across, down } => self.over = spot(pixel(across, down)),
+
+            Stroke::Begins { across, down } => {
+                let at = pixel(across, down);
+                let by = spot(at);
+
+                self.over = by;
+                self.taken = Some(Taken {
+                    by,
+                    at,
+                    from: self.frame,
+                });
+            }
+
+            Stroke::Goes { across, down } => {
+                let Some(Taken { by, at, from }) = self.taken else {
+                    return;
+                };
+                let (x, y) = pixel(across, down);
+                let away = ((x - at.0).round() as i32, (y - at.1).round() as i32);
+
+                self.frame = match by {
+                    Spot::Edge(sides) => self.drawn_to(from, sides, away),
+                    Spot::Inside => moved(from, away, self.whole),
+                    Spot::Outside => from,
+                };
+            }
+
+            Stroke::Ends => self.taken = None,
+        }
+    }
+
+    pub const fn pointer(&self) -> &'static str {
+        match self.over {
+            Spot::Edge(sides) => sides.shape(),
+            Spot::Inside if self.taken.is_some() => "grabbing",
+            Spot::Inside => "grab",
+            Spot::Outside => "default",
+        }
+    }
+
+    pub fn drawing(&self) -> Pen {
+        let (frame, whole) = (self.frame, self.whole);
+
+        Rc::new(move |picture, on| {
+            let across = |at: i32| picture.x + at as f32 / whole.width as f32 * picture.width;
+            let down = |at: i32| picture.y + at as f32 / whole.height as f32 * picture.height;
+            let (left, top) = (across(frame.origin.x).round(), down(frame.origin.y).round());
+
+            draw_the_frame(
+                picture,
+                widgets::Rect::new(
+                    left,
+                    top,
+                    across(frame.right()).round() - left,
+                    down(frame.bottom()).round() - top,
+                ),
+                on,
+            );
+        })
+    }
+
+    pub fn bar<M: Clone + 'static>(
+        &self,
+        wide: f32,
+        tall: f32,
+        means: impl Fn(Told) -> M + Copy + 'static,
+    ) -> Element<M> {
+        const WIDE_ENOUGH_FOR_THE_SIZE: f32 = 620.0;
+        const WIDE_ENOUGH_FOR_CANCEL: f32 = 520.0;
+
+        let Size { width, height } = self.frame.size;
+        let can_be_turned = !matches!(
+            self.shape,
+            Shape::Free | Shape::OfThePicture | Shape::Square
+        );
+        let shapes = self.shapes(means);
+        let mut row = vec![Element::BarButton(BarButton {
+            icon: Some(Icon::Crop),
+            swatch: None,
+            text: self.shape.told(),
+            is_chosen: false,
+            is_main: false,
+            is_small: false,
+            leads: Leads::ToAList,
+            means: None,
+            menu: Some(Rc::new(move || shapes.clone())),
+        })];
+
+        if can_be_turned {
+            row.push(
+                Element::bar_button(Icon::Restart, Some(means(Told::TurnsTheShape)))
+                    .told(words::turn_the_shape()),
+            );
+        }
+
+        if wide >= WIDE_ENOUGH_FOR_THE_SIZE {
+            row.push(Element::toned(
+                words::size_of(width.to_string(), height.to_string()),
+                Tone::Faint,
+            ));
+        }
+
+        row.push(Element::Spread);
+
+        if self.is_being_saved {
+            row.push(Element::toned(words::being_saved(), Tone::Faint));
+        } else {
+            row.extend([
+                if wide >= WIDE_ENOUGH_FOR_CANCEL {
+                    Element::button(common::cancel(), means(Told::GivesUp))
+                } else {
+                    Element::icon(Icon::Close, Some(means(Told::GivesUp))).told(common::cancel())
+                },
+                Element::button(words::replace(), means(Told::Saves(Keeps::TheNewOne))),
+                Element::main_button(words::save_a_copy(), means(Told::Saves(Keeps::Both))),
+            ]);
+        }
+
+        Element::Area(Box::new(Area {
+            ground: Ground::Bar,
+            least: tall,
+            ..Area::of("crop", Element::row(row))
+        }))
+    }
+
+    fn shapes<M>(&self, means: impl Fn(Told) -> M) -> Vec<Vec<Entry<M>>> {
+        let entry = |shape: Shape| Entry {
+            means: means(Told::Shape(shape)),
+            icon: if shape == self.shape {
+                Icon::Check
+            } else {
+                Icon::Blank
+            },
+            text: shape.told(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+        let (usual, others) = Shape::ALL.split_at(2);
+
+        [usual, others]
+            .map(|shapes| shapes.iter().copied().map(entry).collect())
+            .into()
+    }
+}
+
+fn draw_the_frame(picture: widgets::Rect, frame: widgets::Rect, on: &mut Sketch<'_>) {
+    const DARK: f32 = 0.6;
+    const FAINT: f32 = 0.35;
+    const LONG: f32 = 18.0;
+    const THICK: f32 = 3.0;
+    const BLACK: Rgb = Rgb::new(0, 0, 0);
+    const WHITE: Rgb = Rgb::new(255, 255, 255);
+
+    let rect = widgets::Rect::new;
+    let around = [
+        rect(picture.x, picture.y, picture.width, frame.y - picture.y),
+        rect(
+            picture.x,
+            frame.bottom(),
+            picture.width,
+            picture.bottom() - frame.bottom(),
+        ),
+        rect(picture.x, frame.y, frame.x - picture.x, frame.height),
+        rect(
+            frame.right(),
+            frame.y,
+            picture.right() - frame.right(),
+            frame.height,
+        ),
+    ];
+
+    for part in around {
+        if part.width > 0.0 && part.height > 0.0 {
+            on.faded(part, BLACK, DARK, 0.0);
+        }
+    }
+
+    let thin = on.thin();
+
+    for third in [1.0, 2.0] {
+        let x = (frame.x + frame.width * third / 3.0).round();
+        let y = (frame.y + frame.height * third / 3.0).round();
+
+        on.faded(rect(x, frame.y, thin, frame.height), WHITE, FAINT, 0.0);
+        on.faded(rect(frame.x, y, frame.width, thin), WHITE, FAINT, 0.0);
+    }
+
+    on.border(frame, WHITE, 0.0, thin);
+
+    let thick = on.of(THICK).round().min(frame.width).min(frame.height);
+    let (wide, tall) = (
+        on.of(LONG).min(frame.width / 3.0).max(thick),
+        on.of(LONG).min(frame.height / 3.0).max(thick),
+    );
+    let (last_x, last_y) = (frame.right() - thick, frame.bottom() - thick);
+    let middle_x = frame.x + (frame.width - wide) / 2.0;
+    let middle_y = frame.y + (frame.height - tall) / 2.0;
+
+    for y in [frame.y, last_y] {
+        for x in [frame.x, middle_x, frame.right() - wide] {
+            on.fill(rect(x, y, wide, thick), WHITE, 0.0);
+        }
+    }
+
+    for x in [frame.x, last_x] {
+        for y in [frame.y, middle_y, frame.bottom() - tall] {
+            on.fill(rect(x, y, thick, tall), WHITE, 0.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use vde_core::{Rect, Size};
+    use vde_toolkit::Stroke;
+
+    use super::{Crop, Shape};
+
+    fn crop() -> Crop {
+        Crop::of(
+            PathBuf::from("a.jpg"),
+            Size {
+                width: 1000,
+                height: 500,
+            },
+        )
+    }
+
+    fn drawn(crop: &mut Crop, from: (f32, f32), to: (f32, f32)) {
+        for stroke in [
+            Stroke::Begins {
+                across: from.0,
+                down: from.1,
+            },
+            Stroke::Goes {
+                across: to.0,
+                down: to.1,
+            },
+            Stroke::Ends,
+        ] {
+            crop.stroked(stroke, 1.0);
+        }
+    }
+
+    #[test]
+    fn a_frame_is_drawn_by_its_corner_and_moved_by_its_middle() {
+        let mut crop = crop();
+
+        assert_eq!(crop.frame, Rect::new(100, 50, 800, 400));
+
+        drawn(&mut crop, (0.1, 0.1), (0.3, 0.4));
+
+        assert_eq!(crop.frame, Rect::new(300, 200, 600, 250));
+
+        drawn(&mut crop, (0.5, 0.6), (0.0, 0.6));
+
+        assert_eq!(crop.frame, Rect::new(0, 200, 600, 250));
+
+        drawn(&mut crop, (0.9, 0.05), (0.2, 0.9));
+
+        assert_eq!(crop.frame, Rect::new(0, 200, 600, 250));
+    }
+
+    #[test]
+    fn a_shape_is_kept_while_the_frame_is_drawn_and_can_stand_upright() {
+        let mut crop = crop();
+
+        crop.shape(Shape::FourToThree);
+
+        assert_eq!(crop.frame.size.width * 3, crop.frame.size.height * 4 + 1);
+
+        crop.turn_the_shape();
+
+        assert_eq!(
+            crop.frame.size,
+            Size {
+                width: 375,
+                height: 500
+            }
+        );
+
+        crop.grows((-75, -100));
+
+        assert_eq!(
+            crop.frame.size,
+            Size {
+                width: 300,
+                height: 400
+            }
+        );
+
+        crop.shape(Shape::OfThePicture);
+
+        assert_eq!(crop.frame, Rect::new(0, 0, 1000, 500));
+
+        crop.shape(Shape::Free);
+        crop.grows((-5000, -20));
+
+        assert_eq!(
+            crop.frame.size,
+            Size {
+                width: 1,
+                height: 480
+            }
+        );
+    }
+}

@@ -23,6 +23,19 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{}", words::could_not_crop())]
+    NotCropped {
+        #[source]
+        source: vde_picture::Error,
+    },
+    #[error("{}", words::could_not_write(path.display()))]
+    NotWritten {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{}", trouble.told)]
+    NotBinned { trouble: vde_work::Trouble },
     #[error("{}", words::could_not_turn())]
     NotTurned {
         #[source]

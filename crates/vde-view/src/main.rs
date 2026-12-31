@@ -1,3 +1,5 @@
+mod crop;
+mod cropping;
 mod error;
 mod facts;
 mod folder;

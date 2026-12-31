@@ -24,6 +24,8 @@ use vde_words::common;
 use vde_work::{Bin, Done, Going, Outcome, Watch, Work, name_of};
 
 use crate::{
+    crop::{self, Crop},
+    cropping::{self, Saved},
     error::Error,
     facts::Facts,
     folder::{self, Listed},
@@ -53,6 +55,8 @@ pub enum Message {
     Look(Look),
     Turn(Side),
     Turned(Turned),
+    Crop(crop::Told),
+    Cropped(Result<Saved, Arc<Error>>),
     Frame(Frame),
     PlayOrPause,
     OneFrame,
@@ -65,6 +69,7 @@ pub enum Message {
     Undo,
     Thrown(PathBuf, Arc<Outcome>),
     BroughtBack(PathBuf, Arc<Outcome>),
+    CopyIsGone(PathBuf, Arc<Outcome>),
     HangUp,
     Mark,
     ShowInItsFolder,
@@ -84,6 +89,8 @@ struct Slides {
 enum Deed {
     Threw(PathBuf, Vec<Done>),
     Turned(PathBuf, Side),
+    Copied(PathBuf),
+    Replaced(PathBuf, Vec<Done>),
 }
 
 pub struct Viewer {
@@ -94,12 +101,14 @@ pub struct Viewer {
     of_the_first: Option<(u32, u32)>,
     size: Size,
     wide: f32,
+    tall: f32,
     loader: Loader,
     thumbs: Thumbs,
     closer: Option<(PathBuf, Rc<[Piece]>)>,
     last: RefCell<Option<Element<Message>>>,
     done: Vec<Deed>,
     turner: Turner,
+    crop: Option<Crop>,
     player: Option<Player>,
     played: u64,
     facts: Option<Facts>,
@@ -132,12 +141,14 @@ impl Viewer {
             of_the_first,
             size,
             wide: size.width as f32,
+            tall: size.height as f32,
             loader: Loader::default(),
             thumbs: Thumbs::default(),
             closer: None,
             last: RefCell::default(),
             done: Vec::new(),
             turner: Turner::default(),
+            crop: None,
             player: None,
             played: 0,
             facts: None,
@@ -169,6 +180,7 @@ impl Viewer {
 
     fn go_to(&mut self, at: usize) {
         if at != self.at {
+            self.crop = None;
             self.at = at;
             self.number += 1;
         }
@@ -290,12 +302,16 @@ impl Viewer {
             .push(Deed::Threw(path.clone(), outcome.done.clone()));
         desk.say(words::moved_to_the_bin());
 
+        self.leaves_out(&path, desk);
+    }
+
+    fn leaves_out(&mut self, path: &Path, desk: &mut Desk<Message>) {
         if self.all.len() == 1 {
             self.leave(desk);
             return;
         }
 
-        if let Some(at) = self.all.iter().position(|there| *there == path) {
+        if let Some(at) = self.all.iter().position(|there| there == path) {
             self.all.remove(at);
 
             if at < self.at || self.at == self.all.len() {
@@ -313,6 +329,34 @@ impl Viewer {
 
             Some(Deed::Turned(path, side)) => {
                 self.turn(path, back(side), Why::TakenBack);
+                return;
+            }
+
+            Some(Deed::Copied(path)) => {
+                let post = desk.post();
+
+                thread::spawn(move || {
+                    let outcome = done(Work::Bin(vec![path.clone()]));
+
+                    post.send(Message::CopyIsGone(path, Arc::new(outcome)))
+                });
+                return;
+            }
+
+            Some(Deed::Replaced(path, all)) => {
+                let put = Work::Bin(vec![path.clone()]);
+                let post = desk.post();
+
+                thread::spawn(move || {
+                    let binned = done(put);
+                    let outcome = if binned.failed.is_empty() {
+                        done(Work::Undo(all))
+                    } else {
+                        binned
+                    };
+
+                    post.send(Message::BroughtBack(path, Arc::new(outcome)))
+                });
                 return;
             }
 
@@ -334,7 +378,16 @@ impl Viewer {
         }
 
         desk.say(words::brought_back());
-        self.all.insert(self.at, path);
+        self.loader.forget(&path);
+        self.thumbs.forget(&path);
+        self.closer.take_if(|(closer, _)| *closer == path);
+
+        match self.all.iter().position(|there| *there == path) {
+            Some(at) => self.at = at,
+            None => self.all.insert(self.at, path),
+        }
+
+        self.crop = None;
         self.number += 1;
         self.gather();
         self.look_for_what_lies_beside(desk);
@@ -413,6 +466,111 @@ impl Viewer {
         });
     }
 
+    fn begin_to_crop(&mut self, desk: &mut Desk<Message>) {
+        let Some(path) = self.shown().cloned() else {
+            return;
+        };
+
+        match self.loader.held(&path) {
+            Some(Held::Shown(shown)) if !shown.is_moving => {
+                if self.fills_the_screen {
+                    self.slides = None;
+                    self.fill_the_screen(false, desk);
+                }
+
+                self.crop = Some(Crop::of(path, shown.size));
+            }
+
+            Some(Held::Shown(_)) => desk.say(words::cannot_be_cropped()),
+            _ => {}
+        }
+    }
+
+    fn scale_while_cropping(&self) -> f32 {
+        let whole = self
+            .shown()
+            .and_then(|path| match self.loader.held(path)? {
+                Held::Shown(shown) => Some(shown.size),
+                Held::Broken => None,
+            })
+            .unwrap_or(self.size);
+
+        (self.wide / whole.width.max(1) as f32)
+            .min((self.tall - STRIP) / whole.height.max(1) as f32)
+            .clamp(0.001, 1.0)
+    }
+
+    fn crop(&mut self, told: crop::Told, desk: &mut Desk<Message>) {
+        let scale = self.scale_while_cropping();
+        let Some(crop) = self.crop.as_mut().filter(|crop| !crop.is_being_saved) else {
+            if matches!(told, crop::Told::Begins) && self.crop.is_none() {
+                self.begin_to_crop(desk);
+            }
+
+            return;
+        };
+        let steps = |by: i32| (by as f32 / scale).round() as i32;
+
+        match told {
+            crop::Told::Begins | crop::Told::GivesUp => self.crop = None,
+            crop::Told::Stroke(stroke) => crop.stroked(stroke, scale),
+            crop::Told::Shape(shape) => crop.shape(shape),
+            crop::Told::TurnsTheShape => crop.turn_the_shape(),
+            crop::Told::Moves(right, down) => crop.moves((steps(right), steps(down))),
+            crop::Told::Grows(right, down) => crop.grows((steps(right), steps(down))),
+
+            crop::Told::Saves(keeps) => {
+                crop.is_being_saved = true;
+
+                let (path, part, post) = (crop.path.clone(), crop.frame, desk.post());
+
+                thread::spawn(move || {
+                    let saved = cropping::saved(&path, part, keeps, &Bin::of_the_person());
+
+                    post.send(Message::Cropped(saved.map_err(Arc::new)))
+                });
+            }
+        }
+    }
+
+    fn is_cropped(&mut self, saved: Result<Saved, Arc<Error>>, desk: &mut Desk<Message>) {
+        let Some(crop) = &mut self.crop else {
+            return;
+        };
+
+        let Saved { path, before } = match saved {
+            Ok(saved) => saved,
+
+            Err(error) => {
+                crop.is_being_saved = false;
+                desk.say(error.to_string());
+                return;
+            }
+        };
+
+        self.crop = None;
+        self.number += 1;
+
+        if let Some(before) = before {
+            desk.say(words::replaced());
+            self.loader.forget(&path);
+            self.thumbs.forget(&path);
+            self.closer = None;
+            self.done.push(Deed::Replaced(path, before));
+        } else {
+            desk.say(words::saved_as(name_of(&path)));
+            self.done.push(Deed::Copied(path.clone()));
+
+            if !self.all.contains(&path) {
+                self.all.insert(self.at + 1, path);
+                self.at += 1;
+            }
+        }
+
+        self.gather();
+        self.look_for_what_lies_beside(desk);
+    }
+
     fn frame_of(&self, path: &Path) -> Option<&Arc<[Picture]>> {
         self.player
             .as_ref()
@@ -469,6 +627,10 @@ impl Viewer {
     }
 
     fn leave(&mut self, desk: &mut Desk<Message>) {
+        if self.crop.take().is_some() {
+            return;
+        }
+
         if self.slides.take().is_some() || self.fills_the_screen {
             self.fill_the_screen(false, desk);
         } else {
@@ -533,8 +695,14 @@ impl Viewer {
                 pieces: Rc::clone(pieces),
             });
 
+        let crop = self.crop.as_ref().filter(|crop| crop.path == path);
+
         Canvas {
-            key: self.canvas(),
+            key: if crop.is_some() {
+                format!("crop {}", self.number)
+            } else {
+                self.canvas()
+            },
             size: shown.size,
             tall: 0.0,
             pieces: Rc::from([frame.map_or_else(
@@ -546,8 +714,12 @@ impl Viewer {
             )]),
             closer,
             under: shown.is_see_through.then(squares::behind_a_picture),
-            over: None,
-            hand: Hand::Looks(Rc::new(Message::Step)),
+            over: crop.map(Crop::drawing),
+            hand: if crop.is_some() {
+                Hand::Draws(Rc::new(|stroke| Message::Crop(crop::Told::Stroke(stroke))))
+            } else {
+                Hand::Looks(Rc::new(Message::Step))
+            },
         }
     }
 
@@ -638,6 +810,10 @@ impl Viewer {
     }
 
     fn entries(&self) -> Vec<Vec<Entry<Message>>> {
+        if self.crop.is_some() {
+            return Vec::new();
+        }
+
         let entry = |icon, text: &str, chord: Chord, means| Entry {
             means,
             icon,
@@ -670,6 +846,12 @@ impl Viewer {
                 words::turn_left(),
                 Chord::new(Modifiers::SHIFT, Key::Letter('r')),
                 Message::Turn(Side::Left),
+            ),
+            entry(
+                Icon::Crop,
+                words::crop(),
+                plain(Key::Letter('c')),
+                Message::Crop(crop::Told::Begins),
             ),
         ];
 
@@ -717,6 +899,30 @@ impl Viewer {
                 Message::ThrowAway,
             )],
         ]
+    }
+
+    fn crops_by_key(&self, key: Key, is_shifted: bool) -> Option<Message> {
+        const FAR: i32 = 10;
+
+        let goes = |right: i32, down: i32| {
+            if is_shifted {
+                crop::Told::Grows(right * FAR, down * FAR)
+            } else {
+                crop::Told::Moves(right * FAR, down * FAR)
+            }
+        };
+
+        self.crop.as_ref()?;
+
+        Some(Message::Crop(match key {
+            Key::Right => goes(1, 0),
+            Key::Left => goes(-1, 0),
+            Key::Down => goes(0, 1),
+            Key::Up => goes(0, -1),
+            Key::Enter => crop::Told::Saves(crop::Keeps::Both),
+            Key::Escape | Key::Letter('c') => crop::Told::GivesUp,
+            _ => return None,
+        }))
     }
 
     fn does_by_key(&self, key: Key, desk: &mut Desk<Message>) -> Option<Message> {
@@ -794,10 +1000,11 @@ impl App for Viewer {
         }
     }
 
-    fn is_fitted(&mut self, width: f32, _height: f32) -> bool {
+    fn is_fitted(&mut self, width: f32, height: f32) -> bool {
         let before = self.cells();
 
         self.wide = width;
+        self.tall = height;
 
         let has_changed = self.cells() != before;
 
@@ -822,6 +1029,10 @@ impl App for Viewer {
             ..TitleButton::of(icon, name)
         };
         let is_broken = self.is_broken();
+        if self.crop.is_some() {
+            return Vec::new();
+        }
+
         let mut buttons = if is_broken {
             Vec::new()
         } else {
@@ -866,6 +1077,15 @@ impl App for Viewer {
                 Chord::new(Modifiers::NONE, Key::Letter('r')),
                 Message::Turn(Side::Right),
             ));
+
+            if self.player.is_none() {
+                buttons.push(does(
+                    Icon::Crop,
+                    words::crop(),
+                    Chord::new(Modifiers::NONE, Key::Letter('c')),
+                    Message::Crop(crop::Told::Begins),
+                ));
+            }
         }
 
         if self.wide >= WIDE_ENOUGH_FOR_ALL && !is_broken {
@@ -922,7 +1142,9 @@ impl App for Viewer {
     fn view(&self) -> Element<Message> {
         let mut parts = self.picture();
 
-        if !self.fills_the_screen && self.all.len() > 1 {
+        if let Some(crop) = &self.crop {
+            parts.push(crop.bar(self.wide, STRIP, Message::Crop));
+        } else if !self.fills_the_screen && self.all.len() > 1 {
             parts.push(Element::Area(Box::new(Area {
                 ground: Ground::Bar,
                 least: STRIP,
@@ -958,7 +1180,7 @@ impl App for Viewer {
     }
 
     fn pointer(&self) -> &'static str {
-        "default"
+        self.crop.as_ref().map_or("default", Crop::pointer)
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
@@ -1028,7 +1250,13 @@ impl App for Viewer {
             return Heeded::Not;
         }
 
-        match self.does_by_key(event.key, desk) {
+        let means = if self.crop.is_some() {
+            self.crops_by_key(event.key, held == Modifiers::SHIFT)
+        } else {
+            self.does_by_key(event.key, desk)
+        };
+
+        match means {
             Some(means) => {
                 self.update(means, desk);
                 Heeded::Anew
@@ -1073,6 +1301,8 @@ impl App for Viewer {
             }
 
             Message::Turned(turned) => self.is_turned(turned, desk),
+            Message::Crop(told) => self.crop(told, desk),
+            Message::Cropped(saved) => self.is_cropped(saved, desk),
 
             Message::Frame(Frame { of, halvings }) => {
                 if let Some(player) = self.player.as_mut().filter(|player| player.number == of) {
@@ -1111,6 +1341,15 @@ impl App for Viewer {
             Message::Undo => self.undo(desk),
             Message::Thrown(path, outcome) => self.is_thrown(path, &outcome, desk),
             Message::BroughtBack(path, outcome) => self.is_brought_back(path, &outcome, desk),
+            Message::CopyIsGone(path, outcome) => match outcome.failed.first() {
+                Some(trouble) => desk.say(trouble.told.clone()),
+
+                None => {
+                    desk.say(words::copy_is_gone());
+                    self.leaves_out(&path, desk);
+                }
+            },
+
             Message::HangUp => self.hang_up(desk),
             Message::Mark => self.starts(programs::MARKS, "edit", desk),
             Message::ShowInItsFolder => self.starts(programs::FILES, "--show", desk),
