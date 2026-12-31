@@ -1,5 +1,6 @@
 mod compositor;
 mod patches;
+mod waiting;
 
 use std::{
     io::{BufRead, BufReader},
@@ -15,7 +16,7 @@ use vde_stream::stand_ins::{Consumer, Daemon};
 
 use crate::compositor::{Compositor, SCREEN, WINDOW};
 
-pub const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug)]
 pub enum What {

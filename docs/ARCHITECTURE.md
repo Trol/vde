@@ -834,6 +834,14 @@ taken meanwhile. A GPU that fails at it goes on in RGB. A buffer has two blocks 
 file, an offset and a stride for each. Both planes lie in one memory, whose file is sent once for each as the daemon closes them
 one by one. No side of a film is odd: the last column or row that is over is left off, never scaled.
 
+**Who looks is waited for.** A picture is handed over only once who looks has finished with the one before, which the record
+of its node in the graph says, both where the film drives the graph and where another does. The record of that other one is left
+aside, as it only says whether the whole round is over, with whatever else is in it. The picture taken meanwhile waits, no
+further one is asked for, and what changes is told with the one after. After a quarter of a second it is handed over all the
+same, so that who hangs or leaves stops no film, and who joins beside one that hangs is shown the picture then. With several
+looking, the slowest sets the pace of all, as the graph waits for each of them. Nothing wakes the film when who looks is done,
+so it looks every three milliseconds while a picture waits.
+
 **A film goes on in the same node** when the light or the size changes (`crates/vde-cast/src/negotiation.rs`). A change of size is
 offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when a better look has
 come, and never to one in PQ, P010 too, or linear half floats, which hold any light: only the nits and what the compositor writes follow.
@@ -855,7 +863,9 @@ see-through white. A step is one code either side, which is what dithering and t
 that what is written, what the format says and what the node tells agree from end to end. It does not prove what the compositor
 of VDE draws or how it reads a session's colours: that is a program and no library, which `vde-cast` cannot drive without
 reaching above itself, so its own drawn tests hold it and the made-up one repeats it. Nor does it prove anything of OBS or a
-browser, which read a format their own way, nor of dma-bufs, of which it has none.
+browser, which read a format their own way, nor of dma-bufs, of which it has none. The same made-up compositor, changing
+without end, holds how a slow viewer is waited for (`waiting.rs` there), under the film's own driving and under a driver of the
+daemon.
 
 **A film says what changed in it** where who looks asks for `SPA_META_VideoDamage`: up to sixteen areas, clipped to the picture,
 past that the one area around them, and an empty one ends the list. They are what changed since the picture handed over before,

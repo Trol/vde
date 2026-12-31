@@ -206,16 +206,25 @@ impl Graph {
     }
 
     pub fn has_one_unseen(&self) -> Result<bool> {
-        if self.next.is_some() {
-            return Ok(true);
-        }
+        Ok(self.next.is_some() || self.is_anyone_at_it()?)
+    }
 
+    pub fn is_done(&self) -> Result<bool> {
+        Ok(self.transport.is_some() && !self.is_anyone_at_it()?)
+    }
+
+    fn is_anyone_at_it(&self) -> Result<bool> {
         let Some(position) = &self.position else {
             return Ok(false);
         };
         let driver = position.word(CLOCK_ID)?;
+        let are_others_there = self.targets.iter().any(|target| target.id != driver);
 
         for target in &self.targets {
+            if are_others_there && target.id == driver {
+                continue;
+            }
+
             let status = Status::of(target.record.word(STATUS)?);
             let is_at_it = matches!(status, Status::Waits | Status::Triggered | Status::Awake);
 
@@ -225,13 +234,6 @@ impl Graph {
         }
 
         Ok(false)
-    }
-
-    pub fn is_done(&self) -> Result<bool> {
-        match &self.transport {
-            Some(transport) => Ok(Status::of(transport.record.word(STATUS)?) == Status::Finished),
-            None => Ok(false),
-        }
     }
 
     pub fn show(&mut self, buffer: u32) -> Result<()> {
@@ -501,6 +503,14 @@ mod tests {
         two.graph.targets[0].trigger(0).unwrap();
         two.graph.was_woken().unwrap();
 
+        assert!(!two.graph.is_done().unwrap());
+
+        two.follower.put(STATUS, Status::Awake as u32).unwrap();
+
+        assert!(!two.graph.is_done().unwrap());
+
+        two.follower.put(STATUS, Status::Finished as u32).unwrap();
+
         assert!(two.graph.is_done().unwrap());
     }
 
@@ -565,6 +575,26 @@ mod tests {
         two.graph.show(2).unwrap();
 
         assert!(two.graph.has_one_unseen().unwrap());
+    }
+
+    #[test]
+    fn who_drives_is_not_waited_for_beside_who_looks() {
+        let mut two = two(THEIRS);
+
+        two.graph.targets[0].id = THEIRS;
+        two.graph.targets[1].id = THEIRS + 1;
+        two.own.put(STATUS, Status::Waits as u32).unwrap();
+        two.follower.put(STATUS, Status::Finished as u32).unwrap();
+
+        assert!(two.graph.is_done().unwrap());
+
+        two.follower.put(STATUS, Status::Awake as u32).unwrap();
+
+        assert!(!two.graph.is_done().unwrap());
+
+        two.graph.targets.remove(1);
+
+        assert!(!two.graph.is_done().unwrap());
     }
 
     #[test]

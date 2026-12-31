@@ -369,7 +369,7 @@ impl Film {
 
         if let Some((at, shown)) = self.taken.take() {
             self.source.show(at, shown)?;
-        } else if self.is_wanted_again && self.source.can_show()? {
+        } else if self.is_wanted_again {
             self.source.show_again()?;
         } else {
             return Ok(());
@@ -401,16 +401,19 @@ impl Film {
     }
 
     fn waits(&self) -> Result<bool> {
-        const LOOKS_FOR_A_FREE_ONE_AFTER: Duration = Duration::from_millis(3);
+        const LOOKS_AGAIN_AFTER: Duration = Duration::from_millis(3);
 
-        let is_idle = !self.source.runs()
-            || !self.sheets.are_there()
-            || self.cast.is_taking()
-            || self.sheets.waits_on().is_some();
+        let is_held_back = self.taken.is_some() || self.is_wanted_again;
+        let is_taking = self.cast.is_taking() || self.sheets.waits_on().is_some();
+
+        let is_idle = !self.source.runs() || !self.sheets.are_there() || is_taking && !is_held_back;
+
         let until = (!is_idle).then(|| {
-            self.pace
-                .asks_in(Instant::now())
-                .max(LOOKS_FOR_A_FREE_ONE_AFTER)
+            if is_held_back {
+                LOOKS_AGAIN_AFTER
+            } else {
+                self.pace.asks_in(Instant::now()).max(LOOKS_AGAIN_AFTER)
+            }
         });
         let until = until.map(|until| Timespec {
             tv_sec: until.as_secs().cast_signed(),

@@ -24,7 +24,7 @@ use vde_protocol::server::{
     vde_film_colour_v1::{self, Curve, Primaries as Corners, VdeFilmColourV1},
     vde_film_colours_v1::{self, VdeFilmColoursV1},
 };
-use vde_render::{Depth, Framed, Image, Onto, Picture, Quad, Renderer, Scene};
+use vde_render::{Canvas, Depth, Framed, Image, Onto, Picture, Quad, Renderer, Scene};
 use wayland_protocols::ext::{
     foreign_toplevel_list::v1::server::{
         ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1,
@@ -165,6 +165,7 @@ impl Drop for Compositor {
 struct Session {
     is_of_a_window: bool,
     display: Display,
+    canvas: Option<(Depth, Canvas)>,
     has_pictures_taken: bool,
 }
 
@@ -353,20 +354,28 @@ impl State {
             Format::Xbgr16161616f => Depth::Half,
             _ => Depth::Eight,
         };
-        let onto = Onto {
-            size: SIZE,
-            depth,
-            turn: Turn::Upright,
-        };
         let scene = if session.is_of_a_window {
             &self.of_a_window
         } else {
             &self.of_a_screen
         };
-        let mut canvas = self
-            .renderer
-            .canvas_to_read(onto, &session.display)
-            .unwrap();
+        let canvas = match &mut session.canvas {
+            Some((of, canvas)) if *of == depth => canvas,
+
+            empty => {
+                let onto = Onto {
+                    size: SIZE,
+                    depth,
+                    turn: Turn::Upright,
+                };
+                let canvas = self
+                    .renderer
+                    .canvas_to_read(onto, &session.display)
+                    .unwrap();
+
+                &mut empty.insert((depth, canvas)).1
+            }
+        };
 
         let drawn = canvas.draw_to_read(scene).unwrap();
 
@@ -589,6 +598,7 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
                 Session {
                     is_of_a_window,
                     display: Display::SRGB,
+                    canvas: None,
                     has_pictures_taken: false,
                 },
             );
@@ -710,6 +720,7 @@ impl Dispatch<VdeFilmColourV1, u32> for State {
 
         if let Some(session) = state.sessions.get_mut(number) {
             session.display = display;
+            session.canvas = None;
         }
     }
 }

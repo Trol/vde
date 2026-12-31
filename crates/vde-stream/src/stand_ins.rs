@@ -108,6 +108,22 @@ pub struct Consumer {
 impl Daemon {
     #[must_use]
     pub fn started() -> Self {
+        Self::configured(CONFIG)
+    }
+
+    #[must_use]
+    pub fn driving(group: &str) -> Self {
+        let factory = "    { name = libpipewire-module-spa-node-factory }\n]\n";
+        let driver = format!(
+            "context.objects = [\n    {{ factory = spa-node-factory args = {{ \
+             factory.name = support.node.driver node.name = driver node.group = {group} \
+             priority.driver = 200000 }} }}\n]\n"
+        );
+
+        Self::configured(&CONFIG.replacen("\n]\n", &format!("\n{factory}{driver}"), 1))
+    }
+
+    fn configured(configuration: &str) -> Self {
         static NUMBERED: AtomicU32 = AtomicU32::new(0);
 
         let number = NUMBERED.fetch_add(1, Ordering::Relaxed);
@@ -115,7 +131,7 @@ impl Daemon {
         let config = folder.join("daemon.conf");
 
         fs::create_dir_all(&folder).unwrap();
-        fs::write(&config, CONFIG).unwrap();
+        fs::write(&config, configuration).unwrap();
 
         let child = Command::new("pipewire")
             .arg("-c")
@@ -822,6 +838,14 @@ impl Consumer {
     #[must_use]
     pub fn number_of(&self, at: usize) -> u64 {
         self.stamp(at).number
+    }
+
+    #[must_use]
+    pub fn handed_over(&self) -> u64 {
+        (0..self.buffers.len())
+            .map(|at| self.number_of(at))
+            .max()
+            .unwrap_or_default()
     }
 
     #[must_use]
