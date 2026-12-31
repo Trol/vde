@@ -16,6 +16,7 @@ use vde_widgets::Stand;
 
 use crate::{
     app::{App, Place, own_name, reached},
+    card::Growing,
     desk::{Desk, Wish},
     desktop::Desktop,
     error::{Error, Result},
@@ -58,6 +59,7 @@ pub struct Window<A: App> {
     wire: vde_wayland::Window,
     renderer: Rc<Renderer>,
     carrier: Option<Carrier>,
+    growing: Option<Growing>,
 }
 
 impl<A: App> Window<A> {
@@ -132,6 +134,7 @@ impl<A: App> Window<A> {
             wire,
             renderer,
             carrier: None,
+            growing: None,
         };
 
         window.desktop.hear_all(LONGEST);
@@ -302,6 +305,7 @@ impl<A: App> Window<A> {
             raised.stage.show();
         }
 
+        self.grow_the_card(now);
         self.wait(now)?;
 
         let now = Instant::now();
@@ -572,6 +576,9 @@ impl<A: App> Window<A> {
         of_the_frame
             .chain(of_the_menu)
             .chain(self.touch.until())
+            .chain(self.growing.as_ref().and_then(|growing| {
+                growing.goes_on_at(!self.wire.is_what_is_carried_wanted(), now)
+            }))
             .min()
     }
 
@@ -949,6 +956,7 @@ impl<A: App> Window<A> {
             Event::Carried(Carried::Taken) => self.face.tab_was_taken(),
 
             Event::Carried(Carried::Over) => {
+                self.growing = None;
                 self.face.tab_carried_over(self.wire.was_let_go(), now);
             }
 
@@ -1218,13 +1226,25 @@ impl<A: App> Window<A> {
             }
 
             Lifted::Card(card) => {
-                let pictured = card
-                    .pictured(&self.renderer, &self.face.wears(), self.mirror.is_leftward)
+                let growing = Growing::from_a_tab(
+                    card,
+                    Instant::now(),
+                    (!self.face.is_still).then_some(self.face.pace),
+                );
+                let pictured = growing
+                    .card()
+                    .pictured(
+                        growing.share(),
+                        &self.renderer,
+                        &self.face.wears(),
+                        self.mirror.is_leftward,
+                    )
                     .inspect_err(|error| {
                         eprintln!("{}: the tab is carried unseen: {error}", own_name());
                     })
                     .ok();
 
+                self.growing = Some(growing);
                 self.wire.carry_a_tab_seen(
                     None,
                     pictured.as_ref().map(|(pixels, from)| (pixels, *from)),
@@ -1233,6 +1253,37 @@ impl<A: App> Window<A> {
         };
 
         self.carrier = Some(carrier);
+    }
+
+    fn grow_the_card(&mut self, now: Instant) {
+        let is_a_window = !self.wire.is_what_is_carried_wanted();
+        let Some(growing) = &mut self.growing else {
+            return;
+        };
+
+        if !growing.goes_toward(is_a_window, now) {
+            return;
+        }
+
+        let pictured = growing.card().pictured(
+            growing.share(),
+            &self.renderer,
+            &self.face.wears(),
+            self.mirror.is_leftward,
+        );
+
+        match pictured {
+            Ok((pixels, _)) if self.wire.changes_what_is_carried(&pixels) => {}
+            Ok(_) => self.growing = None,
+
+            Err(error) => {
+                eprintln!(
+                    "{}: the card of the tab stays as it is: {error}",
+                    own_name()
+                );
+                self.growing = None;
+            }
+        }
     }
 
     fn as_it_lies(&self, at: (i32, i32)) -> (i32, i32) {

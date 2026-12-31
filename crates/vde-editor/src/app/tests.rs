@@ -1673,6 +1673,6 @@ fn the_picture_of_a_tab_shows_its_first_lines_that_say_something() {
 
     assert_eq!(
         trial.editor.sheet().glimpse(),
-        ["    alpha", "beta", "gamma", "delta"]
+        ["    alpha", "beta", "gamma", "delta", "epsilon"]
     );
 }

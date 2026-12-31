@@ -69,10 +69,11 @@ pub(crate) struct Newcomer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoomKey(u64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct InTheAir {
     pub holder: RoomKey,
     pub tab: TabId,
+    pub grab: f32,
 }
 
 struct Room {
@@ -186,10 +187,11 @@ impl Lodger {
         &self.house
     }
 
-    pub fn lifts(&self, tab: TabId) {
+    pub fn lifts(&self, tab: TabId, grab: f32) {
         self.house.rooms.lock().in_the_air = Some(InTheAir {
             holder: self.key,
             tab,
+            grab,
         });
     }
 

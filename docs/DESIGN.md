@@ -170,6 +170,8 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
 - The shown tab is open, 150 to 220 wide, and every other is folded towards its icon, 28 to 112 wide and all alike. No name decides a width, and the sum
   of the widths stays when another tab is shown, so the pressed tab stays under the pointer.
 - A name that does not fit fades out over 16 and is told in full below the bar. It never ends in "…", so nothing changes while a tab opens.
+- A tab pulled off its bar becomes a small window around itself, the tab staying under the pointer. Over a bar it folds back into a tab, and a gap as wide as
+  it opens there.
 - Where a tab was closed, the next one's cross comes to lie. Widths are kept until the pointer leaves the bar.
 - Springs go at the speed chosen in the settings, as all motion does. In a pile, what stays closes up and what comes waits until there is room.
 - Words that a mark glides over change their colour where the mark is, not all at once (`on_what_glides`).

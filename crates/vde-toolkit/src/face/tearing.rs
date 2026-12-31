@@ -9,7 +9,7 @@ use crate::{
     card::Card,
     desk::Wish,
     editor::Viewport,
-    house::{Knock, RoomKey, Travelling},
+    house::{InTheAir, Knock, RoomKey, Travelling},
     words,
 };
 
@@ -128,9 +128,11 @@ impl<A: App> Face<A> {
         let card = Card {
             title: held.title().to_owned(),
             icon: self.app.icon(),
+            sign: self.app.sign_of_tab(tab),
             lines: self.app.glimpse_of(tab),
             is_unsaved: held.is_unsaved,
             grab: aside / factor,
+            wide: rect.width / factor,
         };
         let loose = Loose {
             tab,
@@ -147,7 +149,7 @@ impl<A: App> Face<A> {
         }
 
         if let Some(lodger) = &self.lodger {
-            lodger.lifts(tab);
+            lodger.lifts(tab, aside / factor);
         }
 
         self.loose = Some(loose);
@@ -205,7 +207,11 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn place_for_what_hangs(&self, tab: TabId, (x, y): (f32, f32)) -> Option<(usize, f32)> {
+    fn place_for_what_hangs(
+        &self,
+        InTheAir { tab, grab, .. }: InTheAir,
+        (x, y): (f32, f32),
+    ) -> Option<(usize, f32)> {
         const BELOW: f32 = 8.0;
 
         if self.dialog.is_some() || self.has_a_leaf() || self.app.tabs().is_none() {
@@ -222,9 +228,9 @@ impl<A: App> Face<A> {
             return None;
         }
 
-        let wide = chrome.tab_rect(tab).map_or(0.0, |rect| rect.width);
+        let left = x - grab * self.extent.factor();
 
-        Some((chrome.place_for(tab, x), x - wide / 2.0))
+        Some((chrome.place_for(tab, left), left))
     }
 
     pub fn tab_hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
@@ -233,7 +239,7 @@ impl<A: App> Face<A> {
         let in_the_air = self.lodger.as_ref().and_then(|lodger| lodger.in_the_air());
         let pointed = at.map(|(x, y)| self.within_surface(x, y));
         let gap = in_the_air.zip(pointed).and_then(|(in_the_air, pointed)| {
-            let (place, left) = self.place_for_what_hangs(in_the_air.tab, pointed)?;
+            let (place, left) = self.place_for_what_hangs(in_the_air, pointed)?;
 
             Some(Gap {
                 holder: in_the_air.holder,

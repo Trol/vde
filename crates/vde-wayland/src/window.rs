@@ -887,6 +887,24 @@ impl Window {
         carrier
     }
 
+    pub const fn is_what_is_carried_wanted(&self) -> bool {
+        self.state.is_wanted
+    }
+
+    pub fn changes_what_is_carried(&mut self, pixels: &Pixels) -> bool {
+        let has_changed = self
+            .carried
+            .as_mut()
+            .zip(self.shm.as_ref())
+            .is_some_and(|(seen, shm)| seen.changes_to(pixels, shm, &self.canvas));
+
+        if has_changed {
+            let _ = self.connection.flush();
+        }
+
+        has_changed
+    }
+
     pub fn carry_a_card(&mut self, seen: Option<(&Pixels, (i32, i32))>) -> bool {
         let Some(serial) = self.state.pressed.pointed() else {
             return false;

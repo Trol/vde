@@ -1048,6 +1048,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **Tabs of programs fold** (`chrome/folded.rs` of `vde-widgets`). Where each one goes is laid out at once and clicks are read against that; `Mover` lets
   the edges follow, and `Moving::Unfolding` is a ground as wide as its tab is by now. What has to be known from one layout to the next, how
   far the bar is scrolled and which widths are kept after a close, is in `Folds`. `App::sign_of_tab` gives the picture of a file or folder.
+- **The picture of a carried tab is drawn again while it changes** (`Growing` in `card.rs`), into a buffer of its own each time, on the surface the drag
+  began with. The data source is told whether a bar would take the tab, and that decides whether it goes toward a window or a tab.
 - **A program puts its own buttons in the title bar** with `App::title_buttons`, before the window buttons. Tabs make way
   for them, and a press on one never moves the window.
 - **A program says what it is** with `App::about`. A click on its icon then offers all commands and About, which is a
