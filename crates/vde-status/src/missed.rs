@@ -345,6 +345,7 @@ async fn listen(connection: &Connection, asks: &Sender<Ask>) -> zbus::Result<()>
         .member("NameOwnerChanged")
         .arg(0, SERVICE)
         .build()?;
+
     let ears = Ears::open(connection, [changed, restarted]).await?;
 
     if asks.send(Ask::Changed).is_err() {

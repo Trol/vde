@@ -129,6 +129,7 @@ impl WindowRules {
             .zip(self.followed.drain(..))
             .map(Some)
             .collect();
+
         let mut ids: Vec<Option<Id>> = rules
             .iter()
             .map(|rule| {
@@ -232,6 +233,7 @@ impl SettingsApp {
                 desk.leave_the_leaf();
                 desk.post().send(*means);
             }
+
             Asked::Write(id, edit) => self.write_the_rule_later(id, &edit, desk),
             Asked::Commit => self.commit_the_rule(desk),
             Asked::Type(leaf, text) => self.type_a_number(leaf, text, desk),
@@ -366,6 +368,7 @@ impl SettingsApp {
             return Heeded::Not;
         };
         let last = self.window_rules.ids.len() - 1;
+
         let by = match event.key {
             Key::Up => Some(place.saturating_sub(1)),
             Key::Down => Some((place + 1).min(last)),

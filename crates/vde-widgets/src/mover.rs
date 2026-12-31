@@ -208,6 +208,7 @@ impl Level {
         let side = |own: f32, asked: f32, outer: f32, moved: f32| {
             if own == asked { outer } else { moved }
         };
+
         let (left, top) = (
             side(rect.x, asked.x, outer.x, moved.x),
             side(rect.y, asked.y, outer.y, moved.y),
@@ -595,6 +596,7 @@ impl Mover {
             hangs_from_its_end,
         } = *coming;
         let from = if self.only_fades { (0.0, 0.0) } else { from };
+
         let is_there = is_there
             || is_there_with_what_holds_it
                 && level
@@ -834,6 +836,7 @@ impl Mover {
                     ..*level
                 };
                 let to = turned(rect.moved(by.x, by.y));
+
                 let shown = turned(self.stretched(*who, to, *is_held, &level, now));
 
                 self.placed.push(Shape::Fill {
@@ -1538,6 +1541,7 @@ mod tests {
             )
         };
         let mut frame = 0;
+
         let mut at = |watched: &mut Watched, tall: f32, cards: &[(u64, f32)]| {
             let shapes: Vec<Shape> = cards
                 .iter()

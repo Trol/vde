@@ -303,6 +303,7 @@ fn staged(settings: &Settings, measure: Measure) -> Offscreen<Stage> {
 fn window(rules: Vec<Rule>) -> Offscreen<Stage> {
     let settings = with(rules);
     let measure = Measure::like(1.0, 8.0, 17.0);
+
     let mut window = staged(&settings, measure);
 
     window.is_sized(1060, 760);
@@ -383,6 +384,7 @@ fn a_rule_says_what_it_does_in_one_line_in_the_order_of_the_design() {
 #[test]
 fn a_press_on_a_rule_opens_it_in_place_and_a_second_press_closes_it() {
     let mut window = window(six_rules());
+
     let firefox = id(&window, 1);
 
     presses(&mut window, &firefox.key());
@@ -399,6 +401,7 @@ fn a_press_on_a_rule_opens_it_in_place_and_a_second_press_closes_it() {
 #[test]
 fn the_switch_of_a_rule_turns_it_off_and_leaves_it_closed() {
     let mut window = window(six_rules());
+
     let row = lies(&window, &id(&window, 0).key());
 
     presses_at(
@@ -416,6 +419,7 @@ fn the_switch_of_a_rule_turns_it_off_and_leaves_it_closed() {
 #[test]
 fn a_thing_is_added_from_what_is_offered_and_its_cross_takes_it_out_again() {
     let mut window = window(six_rules());
+
     let spotify = id(&window, 0);
 
     asks(&mut window, Asked::Open(spotify));
@@ -438,6 +442,7 @@ fn a_thing_is_added_from_what_is_offered_and_its_cross_takes_it_out_again() {
 #[test]
 fn a_thing_added_starts_as_the_window_of_the_program_is_now() {
     let mut window = window(vec![rule(FIREFOX, Ruled::default())]);
+
     let firefox = id(&window, 0);
 
     for thing in [Thing::Desktop, Thing::Size, Thing::Place, Thing::Screen] {
@@ -462,6 +467,7 @@ fn a_thing_added_starts_as_the_window_of_the_program_is_now() {
 #[test]
 fn what_is_typed_and_slid_is_kept_back_until_the_person_is_done() {
     let mut window = window(six_rules());
+
     let spotify = id(&window, 0);
 
     asks(&mut window, Asked::Open(spotify));
@@ -536,6 +542,7 @@ fn what_was_written_by_hand_is_still_there_after_the_page_changed_the_rules() {
 #[test]
 fn a_rule_is_turned_moved_and_deleted_by_keys_and_the_delete_is_taken_back() {
     let mut window = window(six_rules());
+
     let spotify = id(&window, 0);
 
     asks(&mut window, Asked::Open(spotify));
@@ -570,6 +577,7 @@ fn a_rule_is_turned_moved_and_deleted_by_keys_and_the_delete_is_taken_back() {
 #[test]
 fn a_rule_that_is_dragged_past_another_is_written_where_it_is_let_go() {
     let mut window = window(six_rules());
+
     let first = lies(&window, &id(&window, 0).key());
     let third = lies(&window, &id(&window, 2).key());
     let across = first.x + first.width / 3.0;
@@ -653,6 +661,7 @@ fn a_program_that_is_gone_keeps_its_name_and_is_not_taken_for_gone_before_the_pr
 #[test]
 fn a_number_typed_for_a_size_is_taken_once_it_is_large_enough() {
     let mut window = window(six_rules());
+
     let firefox = id(&window, 1);
     let width = |window: &Offscreen<Stage>| rules(window)[1].ruled.size.map(|size| size.width);
 
@@ -702,6 +711,7 @@ fn every_state_of_the_page_is_reached_by_keys_and_nothing_on_it_is_without_words
     for (name, rules, open) in states {
         let settings = with(rules);
         let measure = Measure::like(1.0, 8.0, 17.0);
+
         let mut window = staged(&settings, measure);
 
         window.is_sized(1100, 2600);
@@ -725,6 +735,7 @@ fn a_hundred_rules_are_shown_and_one_opened_far_down_is_scrolled_into_view() {
         .map(|number| rule(&format!("program {number}"), everything()))
         .collect();
     let mut window = window(many);
+
     let last = id(&window, 99);
 
     asks(&mut window, Asked::Open(last));
@@ -827,6 +838,7 @@ fn the_page_of_the_window_rules_is_drawn_in_every_state() {
         keep(&mut window, "dragged");
 
         let mut window = drawn(six_rules(), 760);
+
         let firefox = id(&window, 1);
 
         asks(&mut window, Asked::Open(firefox));
@@ -840,6 +852,7 @@ fn the_page_of_the_window_rules_is_drawn_in_every_state() {
         keep(&mut window, "more");
 
         let mut window = drawn(vec![rule("spotify", Ruled::default())], 760);
+
         let open = window.app().0.window_rules.running.clone();
 
         window.app_mut().0.window_rules.wanted = Some(open[1].identifier.clone());
@@ -847,6 +860,7 @@ fn the_page_of_the_window_rules_is_drawn_in_every_state() {
         keep(&mut window, "from-window");
 
         let mut window = drawn(vec![rule(FIREFOX, everything())], 1500);
+
         let open = id(&window, 0);
 
         asks(&mut window, Asked::Open(open));
@@ -874,6 +888,7 @@ fn the_page_of_the_window_rules_is_drawn_in_every_state() {
             rule("steam", Ruled::default()),
         ];
         let mut window = drawn(states, 760);
+
         let last = id(&window, 3);
 
         asks(&mut window, Asked::Delete(last));

@@ -93,6 +93,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 .about(columns.join(", "))
                 .chosen(line.is_chosen)
         });
+
         let side = self.on.of(line.side);
 
         let picture = Rect {

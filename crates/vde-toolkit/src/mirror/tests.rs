@@ -584,6 +584,7 @@ fn a_clip_given_back_within_a_field_is_that_of_the_page_again() {
     let mut mirror = Mirror::for_window(true, 400.0);
     let page = Rect::new(100.0, 0.0, 300.0, 200.0);
     let field = Rect::new(120.0, 50.0, 100.0, 30.0);
+
     let shapes = vec![
         Shape::ClipTo(Some(page)),
         Shape::Island(Some(field)),

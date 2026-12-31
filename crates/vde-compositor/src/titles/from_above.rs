@@ -240,6 +240,7 @@ impl Titles {
 
         let pill = whole.centered((wide + around).ceil(), whole.height);
         let start = pill.x + on.of(ASIDE);
+
         let (icon_at, title_at) = if self.head.order.is_leftward {
             (pill.right() - on.of(ASIDE) - side, start)
         } else {

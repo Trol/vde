@@ -70,6 +70,7 @@ impl Turn {
     pub(crate) fn stored(self, seen: Rect, stored: Size) -> Rect {
         let across = (seen.origin.x, seen.right());
         let down = (seen.origin.y, seen.bottom());
+
         let (across, down) = if self.swaps_sides {
             (down, across)
         } else {
@@ -82,6 +83,7 @@ impl Turn {
                 (from, to)
             }
         };
+
         let (left, right) = unmirrored(across, self.mirrors_across, stored.width);
         let (top, bottom) = unmirrored(down, self.mirrors_down, stored.height);
 
@@ -142,6 +144,7 @@ impl Turn {
         } else {
             wide.cast_signed()
         };
+
         let (x_step, y_step) = if self.swaps_sides {
             (down_step, across_step)
         } else {
@@ -232,6 +235,7 @@ mod tests {
     #[test]
     fn a_picture_of_many_blocks_is_turned_pixel_for_pixel() {
         let (width, height) = (1031, 1029);
+
         let stored = numbered(width, height);
         let number_at = |pixels: &Pixels, x: i32, y: i32| {
             let at = (y * pixels.size.width + x) as usize * 4;

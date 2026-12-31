@@ -51,6 +51,7 @@ impl Shelf {
 
     fn adds(&self, stored: Stored, replaces: bool) -> (u64, bool) {
         let mut held = self.0.lock();
+
         let known = held
             .items
             .iter()
@@ -141,6 +142,7 @@ impl Collection {
                 .remove(&format!("org.freedesktop.Secret.Item.{name}"))
                 .ok_or_else(|| failed("a property is missing"))
         };
+
         let label = String::try_from(told("Label")?).map_err(failed)?;
         let attributes = Attributes::try_from(told("Attributes")?).map_err(failed)?;
         let value = self
@@ -150,6 +152,7 @@ impl Collection {
             .sealing
             .receives(&secret.1, &secret.2)
             .ok_or_else(|| failed("not sealed"))?;
+
         let stored = Stored {
             label,
             attributes,
@@ -166,6 +169,7 @@ impl Item {
     fn get_secret(&self, session: OwnedObjectPath) -> fdo::Result<(Sent,)> {
         let held = self.0.0.lock();
         let item = held.items.get(&self.1).ok_or_else(|| failed("gone"))?;
+
         let (begins, sent) = held
             .sealing
             .sends(&Bytes::of(&item.value))

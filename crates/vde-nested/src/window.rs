@@ -27,7 +27,7 @@ use crate::told::{Globals, Told};
 
 pub const SCALE_ONE: u32 = 120;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Showing(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +86,7 @@ impl Window {
         let drawn = |side: i32| {
             (f64::from(side) * f64::from(self.scale) / f64::from(SCALE_ONE)).round() as i32
         };
+
         let size = Size {
             width: drawn(asked.width),
             height: drawn(asked.height),

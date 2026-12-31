@@ -109,6 +109,7 @@ impl Shared {
     fn post(&self, letter: Letter) {
         let waker = {
             let mut mailbox = self.mailbox.lock();
+
             let older = match &letter {
                 Letter::Shows(window, _) => mailbox
                     .letters
@@ -240,6 +241,7 @@ impl Link {
             address: address.clone(),
             source,
         };
+
         let bus = Builder::address(address.as_str())
             .max_queued(WAITING_CALLS)
             .build()
@@ -258,6 +260,7 @@ impl Link {
             number: 0,
             windows: BTreeMap::new(),
         };
+
         let root = world.object(Target::Program).1;
 
         world.desktop = bus
@@ -274,6 +277,7 @@ impl Link {
             Any::Nothing => Variant::from(0_i32),
             Any::Text(text) => Variant::from(text.as_str()),
             Any::Number(number) => Variant::from(*number),
+
             Any::Object(target) => {
                 let (bus, path) = self.world.object(*target);
 
@@ -344,6 +348,7 @@ impl Link {
     async fn shows(&mut self, window: u32, node: Node) {
         let shown = Shown::of(node);
         let before = self.world.windows.remove(&window);
+
         let changed = changes(window, before.as_ref(), &shown);
 
         self.world.windows.insert(window, shown);

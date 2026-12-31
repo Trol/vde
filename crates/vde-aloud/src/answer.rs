@@ -299,6 +299,7 @@ fn of_the_program(
         (ACCESSIBLE, "GetIndexInParent") => told(Reply::Number(-1)),
         (ACCESSIBLE, "GetRelationSet") => told(Reply::Relations(Vec::new())),
         (ACCESSIBLE, "GetRole") => told(Reply::Count(75)),
+
         (ACCESSIBLE, "GetRoleName" | "GetLocalizedRoleName") => {
             told(Reply::Words("application".to_owned()))
         }
@@ -545,6 +546,7 @@ fn text(at: &At<'_>, member: &str, message: &Message) -> Answered {
         usize::try_from(letter).map_or_else(|_| pages.len(), |letter| byte_of_letter(pages, letter))
     };
     let letter = |byte: usize| counted(letters_before(pages, byte));
+
     let ranged = |range: Range<usize>| {
         Reply::Ranged(
             slice(pages, range.clone()),
@@ -579,13 +581,16 @@ fn text(at: &At<'_>, member: &str, message: &Message) -> Answered {
             } else {
                 unit_of_a_boundary(kind)
             };
+
             let here = unit_around(pages, byte(offset.max(0)), unit);
 
             ranged(match member {
                 "GetTextBeforeOffset" if here.start == 0 => 0..0,
+
                 "GetTextBeforeOffset" => {
                     unit_around(pages, floor_to_a_letter(pages, here.start - 1), unit)
                 }
+
                 "GetTextAfterOffset" if here.end >= pages.len() => pages.len()..pages.len(),
                 "GetTextAfterOffset" => unit_around(pages, here.end, unit),
                 _ => here,

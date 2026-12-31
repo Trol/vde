@@ -84,6 +84,7 @@ impl Extended {
             let record = &records[space + 1..length];
             let record = record.strip_suffix(b"\n").unwrap_or(record);
             let equals = record.iter().position(|byte| *byte == b'=');
+
             let (key, value) = equals
                 .map(|at| (&record[..at], &record[at + 1..]))
                 .ok_or_else(|| fault(TarFault::BadHeader))?;
@@ -91,14 +92,17 @@ impl Extended {
             match key {
                 b"path" => self.name = Some(value.to_vec()),
                 b"linkpath" => self.link = Some(value.to_vec()),
+
                 b"size" => {
                     self.size = Some(parsed(value).ok_or_else(|| fault(TarFault::BadNumber))?);
                 }
+
                 b"mtime" => {
                     let whole = value.split(|byte| *byte == b'.').next().unwrap_or_default();
 
                     self.changed = parsed(whole);
                 }
+
                 key if key.starts_with(b"GNU.sparse.") => self.is_sparse = true,
                 _ => {}
             }
@@ -146,11 +150,13 @@ impl<R: Read> TarReader<R> {
             match header[SORT] {
                 b'L' => extended.name = Some(up_to_a_nul(&self.extension(size)?).to_vec()),
                 b'K' => extended.link = Some(up_to_a_nul(&self.extension(size)?).to_vec()),
+
                 b'x' => {
                     let records = self.extension(size)?;
 
                     extended.take_records(&records)?;
                 }
+
                 b'g' | b'V' => self.pass_over(size.saturating_add(padding_after(size)))?,
                 _ => return self.entry_of(&header, extended, size).map(Some),
             }

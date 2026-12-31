@@ -212,6 +212,7 @@ fn shown_when_asked(keeper: &Arc<Keeper>) -> Result<()> {
             let (_, remembered) = picks
                 .take_if(|(book, _)| book.language() != language)
                 .unzip();
+
             let (book, remembered) = picks.get_or_insert_with(|| {
                 (
                     Arc::new(Book::in_language(language)),

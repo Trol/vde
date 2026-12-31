@@ -181,6 +181,7 @@ fn fold(app: &SettingsApp, id: Id, rule: &Rule) -> Fold<Message> {
         .running
         .iter()
         .any(|running| rule.is_of_program(&running.program));
+
     let is_gone = !app.shortcuts.programs.is_empty()
         && !rule.program.is_empty()
         && entry.is_none()
@@ -400,6 +401,7 @@ fn program_row(app: &SettingsApp, id: Id, rule: &Rule) -> Folded<Message> {
             (name.to_owned(), rule.windows == kind, means)
         })
         .collect();
+
     let kind = drop_down(
         "window rule kind",
         words::rules_which_windows(),
@@ -449,6 +451,7 @@ fn title_row_of_the_rule(id: Id, rule: &Rule) -> Folded<Message> {
             (name.to_owned(), rule.title_reads == reads, means)
         })
         .collect();
+
     let reads = drop_down(
         "window rule title reads",
         words::rules_title_reads(),
@@ -697,6 +700,7 @@ fn see_through(
     let value = opacity.map_or(1.0, |opacity| {
         (f64::from(opacity) / WHOLE).clamp(least, 1.0)
     });
+
     let number = Number {
         value,
         least,
@@ -758,6 +762,7 @@ fn desktops(id: Id, desktop: Option<OnDesktop>, count: u32) -> Element<Message> 
 fn screens(app: &SettingsApp, id: Id, stored: Option<&str>) -> Element<Message> {
     let here = &app.screens.here;
     let means = |name: String| changed(id, move |rule| rule.ruled.screen = Some(name.clone()));
+
     let mut options: Vec<(String, bool, Message)> = here
         .iter()
         .map(|screen| {
@@ -808,6 +813,7 @@ fn places(id: Id, at: OpensAt) -> Element<Message> {
         OpensAt::Place { x, y } => (x, y),
         _ => (0, 0),
     };
+
     let choices = [
         OpensAt::TheMiddle,
         OpensAt::WhereItWas,
@@ -824,6 +830,7 @@ fn places(id: Id, at: OpensAt) -> Element<Message> {
         .collect();
     let is_at = matches!(at, OpensAt::Place { .. });
     let wide = if is_at { NARROW_DROP } else { DROP };
+
     let drop = drop_down(
         "window rule place",
         Thing::Place.name(),

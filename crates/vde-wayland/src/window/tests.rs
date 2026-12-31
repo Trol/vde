@@ -1610,6 +1610,7 @@ fn a_field_for_a_password_beside_one_for_words_says_that_it_is_one() {
 fn a_window_knows_the_name_by_which_another_program_can_belong_to_it() {
     let (_desk, wire) = Desk::new();
     let mut window = Window::open(&wire, Opening::default()).unwrap();
+
     let mut popup = window.popup(spot(10, 20, false)).unwrap();
 
     sync_pair(&mut window, &mut popup);

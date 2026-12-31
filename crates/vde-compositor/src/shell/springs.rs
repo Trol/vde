@@ -181,6 +181,7 @@ impl Look {
     fn of_numbers(numbers: [f64; NUMBERS]) -> Self {
         let [left, top, right, bottom, opacity, ..] = numbers;
         let [.., cut_left, cut_top, cut_right, cut_bottom] = numbers;
+
         let (x, y) = (left.round() as i32, top.round() as i32);
 
         Self {
@@ -469,6 +470,7 @@ impl Track {
             } => {
                 let away = self.from - to;
                 let speed = self.speed.unwrap_or(-lead * quickness * away);
+
                 let pushed = (speed + damping * quickness * away).abs();
                 let left = |time: f64| {
                     let swing = if damping >= 1.0 {
@@ -527,6 +529,7 @@ impl Course {
         } else {
             now.saturating_sub(HEAD_START)
         };
+
         const NEAR: [f64; NUMBERS] = [0.4, 0.4, 0.4, 0.4, 0.004, 0.4, 0.4, 0.4, 0.4];
 
         let by = moves.all();
@@ -589,6 +592,7 @@ impl Course {
 
         let gone = now.saturating_sub(self.began).as_secs_f64();
         let to = self.goal(to);
+
         let at = self.numbers(to, gone);
         let to = to.numbers();
 
@@ -712,6 +716,7 @@ mod tests {
         let moves = Moves::by(By::spring(28.0));
         let course = Course::begun(Start::from(HERE), THERE, &moves, (millis(0), 1.0));
         let at = |course: &Course, to: Look, now: u64| course.look(to, millis(now)).area.origin.x;
+
         let turned = Course::begun(
             course.turned(THERE, millis(60)),
             HERE,

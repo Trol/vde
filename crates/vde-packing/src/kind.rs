@@ -50,9 +50,11 @@ impl Kind {
 
             None if start.starts_with(b"7z\xbc\xaf\x27\x1c") => Some(Self::SevenZip),
             None if start.starts_with(b"Rar!\x1a\x07") => Some(Self::Rar),
+
             None if start.starts_with(b"PK\x03\x04") || start.starts_with(b"PK\x05\x06") => {
                 Some(Self::Zip)
             }
+
             None if tar::is_start_of_one(&start) => Some(Self::Tar),
             None => ends_as_a_zip(file)?.then_some(Self::Zip),
         };

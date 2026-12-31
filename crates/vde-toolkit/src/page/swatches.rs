@@ -197,6 +197,7 @@ fn places_of((options, more): (usize, usize), rect: Rect, measure: &Measure) -> 
     if rect.height >= 2.0 * measure.of(CELL) {
         let columns = all.div_ceil(2);
         let (wide, tall) = (rect.width / columns as f32, rect.height / 2.0);
+
         let cells = (0..all)
             .map(|place| {
                 Rect::new(
@@ -229,6 +230,7 @@ fn places_of((options, more): (usize, usize), rect: Rect, measure: &Measure) -> 
         width: measure.of(PARTING),
         ..rect
     };
+
     let cells = (0..all)
         .map(|place| {
             let apart = if place < options { 0.0 } else { parting.width };
@@ -261,6 +263,7 @@ mod tests {
     fn the_dots_after_the_colours_stand_apart_from_them_by_a_line() {
         let measure = measure();
         let (wide, tall) = size_of_swatches((9, 2), &measure);
+
         let places = places_of((9, 2), Rect::new(100.0, 0.0, wide, tall), &measure);
         let parting = places.parting.unwrap();
 
@@ -276,6 +279,7 @@ mod tests {
         let measure = measure();
         let row = |width: f32| {
             let (wide, tall) = size_of_swatches_below((9, 2), width, &measure);
+
             let places = places_of((9, 2), Rect::new(0.0, 0.0, wide, tall), &measure);
 
             assert!(wide <= width);

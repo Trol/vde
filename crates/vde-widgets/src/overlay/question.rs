@@ -229,6 +229,7 @@ impl<T> Question<T> {
             0.0
         };
         let about = if self.about.is_empty() { 0.0 } else { line };
+
         let height = line + about + below + tall + 2.5 * padding;
 
         let (left, top) = match room.from {

@@ -286,6 +286,7 @@ fn sized_in_its_shape((from, to): (At, At), sides: Sides, (across, down): (f32, 
     } else {
         (from.y, to.y)
     };
+
     let still = At::new(left, top);
     let corner = At::new(right, bottom);
 

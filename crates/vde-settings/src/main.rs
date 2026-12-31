@@ -435,6 +435,7 @@ impl SettingsApp {
 
     fn show(&mut self, said: &str, desk: &mut Desk<Message>) {
         let mut said = said.split('\n');
+
         let page = said.next().unwrap_or_default();
         let marked = said.next().filter(|marked| !marked.is_empty());
         let window = said.next().filter(|window| !window.is_empty());
@@ -560,6 +561,7 @@ impl SettingsApp {
             sheet_of(self.page, self)
         };
         let marked = self.marked.as_deref().and_then(|id| id.split_once('\t'));
+
         let groups = sheet
             .groups
             .into_iter()
@@ -793,6 +795,7 @@ impl App for SettingsApp {
         Leaving::can_hibernate(move |can| {
             of_hibernate.send(Message::CanHibernate(can));
         });
+
         let shown = std::mem::take(&mut self.shown_first);
 
         self.turn_to(self.page, desk);
@@ -983,6 +986,7 @@ impl App for SettingsApp {
 
                 self.sought = sought;
             }
+
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
             Message::Ruled(administrator) => self.administrator = administrator,
             Message::Kept(count, kept) => self.kept(count, kept, desk),
@@ -1100,6 +1104,7 @@ impl App for SettingsApp {
             }
 
             Message::Faces(painted) => self.faces.learn(painted),
+
             Message::Beginning(asked) => {
                 self.beginning.take(asked, self.keeper.as_ref(), desk);
             }
@@ -1150,6 +1155,7 @@ impl App for SettingsApp {
             }
 
             Message::CanHibernate(can) => self.can_hibernate = can,
+
             Message::Network(network::Asked::Choose(field)) => {
                 Self::choose(
                     desk,
@@ -1163,11 +1169,13 @@ impl App for SettingsApp {
             Message::Networks(asked) => self.networks.take(asked, desk),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),
+
             Message::Quality(asked) => {
                 if let Some(change) = self.quality.take(asked, &desk.post()) {
                     self.change(&change, desk);
                 }
             }
+
             Message::Heard(heard) => self.connections.hear(heard),
         }
     }
@@ -1381,6 +1389,7 @@ mod tests {
 
         let (done, is_done) = channel();
         let of_the_app = path.clone();
+
         let app = thread::spawn(move || {
             let mut app = SettingsApp::default();
             let mut desk = Desk::default();

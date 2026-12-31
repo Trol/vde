@@ -51,6 +51,7 @@ pub(super) fn replace(aim: &Path, held: &File, before: &Metadata, bytes: &[u8]) 
             Err(source) if source.kind() != io::ErrorKind::NotFound && put.is_ok() => {
                 return Err(failed(source));
             }
+
             _ => {}
         }
     }
@@ -115,6 +116,7 @@ fn keep_the_attributes(from: &File, to: &File) -> io::Result<()> {
             Some(value) => {
                 fsetxattr(to, name, &value, XattrFlags::empty()).map_err(io::Error::from)
             }
+
             None => Ok(()),
         });
         let is_of_the_machine = name.starts_with(b"security.") || name.starts_with(b"trusted.");

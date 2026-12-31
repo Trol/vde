@@ -194,6 +194,7 @@ impl Parter {
         let done = [vk::SemaphoreSubmitInfo::default()
             .semaphore(self.done)
             .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+
         let asked = vk::SubmitInfo2::default()
             .command_buffer_infos(&commands)
             .signal_semaphore_infos(&done);
@@ -225,6 +226,7 @@ impl Parter {
                 .dst_binding(binding)
                 .descriptor_type(kind)
         };
+
         let writes = [
             write(0, vk::DescriptorType::COMBINED_IMAGE_SAMPLER).image_info(&seen),
             write(1, vk::DescriptorType::STORAGE_IMAGE).image_info(&written[0]),
@@ -289,6 +291,7 @@ impl Parter {
                 to,
             })
         };
+
         let borrows = Change {
             image: picture.raw,
             range: WHOLE,

@@ -223,6 +223,7 @@ impl Look {
         }
 
         let (wide, tall) = (on.of(BUTTON.0), on.of(BUTTON.1));
+
         let button = Rect::new(
             window.right() - on.of(10.0) - wide,
             window.bottom() - on.of(8.0) - tall,
@@ -564,6 +565,7 @@ fn cards(app: &SettingsApp, lit: Appearance, now: &ZonedDateTime) -> Element<Mes
 
     let settings = &app.settings;
     let place = app.place.as_ref();
+
     let changes = changes_of(&settings.day, place);
     let sun = place
         .filter(|_| changes == Changes::WithTheSun)
@@ -758,6 +760,7 @@ pub fn desk_with_its_bar(edge: Edge, is_on_dark: bool) -> Pen {
         };
         let is_upright = matches!(edge, Edge::Left | Edge::Right);
         let sign = on.of(SIGN);
+
         let inside = (thick - sign) / 2.0;
 
         on.fill(within, look.wall, 0.0);
@@ -902,6 +905,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             .find(|(_, value)| *value == current)
             .map(|(name, _)| name.clone())
             .unwrap_or_else(|| words::appearance_all_screens().to_owned());
+
         let control = if options.len() <= SIDE_BY_SIDE {
             Setting::Choice {
                 chosen: options.iter().position(|(_, value)| *value == current),
@@ -1060,6 +1064,7 @@ fn packs(app: &SettingsApp) -> Element<Message> {
             draw: Rc::new(move |within, on| {
                 let count = pictures.len().max(1) as f32;
                 let room = within.width - on.of(16.0) - on.of(12.0) * (count - 1.0);
+
                 let side = on.of(34.0).min((room / count).floor());
                 let step = side + on.of(12.0);
                 let whole = step * pictures.len() as f32 - on.of(12.0);
@@ -1421,6 +1426,7 @@ mod tests {
     #[test]
     fn the_sun_rises_before_it_sets_where_the_time_zone_has_its_city() {
         let (rise, set) = sun_of_the_day(&lisbon(), &at_nine_in_the_evening());
+
         let (rise, set) = (rise.unwrap(), set.unwrap());
 
         assert!(
@@ -1496,6 +1502,7 @@ mod tests {
         let mut app = SettingsApp::default();
         let mut desk = Desk::default();
         let measure = Measure::like(1.0, 8.0, 17.0);
+
         let mut struck = |app: &mut SettingsApp, key, held| {
             let event = KeyEvent::pressed(key, held);
 

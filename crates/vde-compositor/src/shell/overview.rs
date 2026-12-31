@@ -505,6 +505,7 @@ impl Shell {
         };
         let goes = overview.seen_at(spot.window, spot.goes, self.now);
         let seen = share.clamp(0.0, 1.0);
+
         let (area, opacity) = if spot.is_put_away {
             (goes, seen * OF_THOSE_PUT_AWAY)
         } else {

@@ -34,6 +34,7 @@ fn oriented(tiff: &[u8], new: impl Fn(Turn) -> Turn) -> Option<Vec<u8>> {
     let at = first as usize;
     let tags = read.tags(first);
     let count = usize::from(read.short(at)?);
+
     let entries_end = at.checked_add(2 + count * ENTRY)?;
 
     (tags.len() == count && entries_end <= tiff.len()).then_some(())?;

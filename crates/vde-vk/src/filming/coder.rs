@@ -67,6 +67,7 @@ impl Able {
 
         let mut of_h264 = vk::VideoEncodeH264CapabilitiesKHR::default();
         let mut of_encoding = vk::VideoEncodeCapabilitiesKHR::default();
+
         let mut told = vk::VideoCapabilitiesKHR::default()
             .push_next(&mut of_encoding)
             .push_next(&mut of_h264);
@@ -125,6 +126,7 @@ impl Coder {
             height: wanted.height.cast_signed(),
         })?;
         let families = [opened.family, films.family];
+
         let picture = with_the_profiles(|profiles| {
             let mut asked = described(plan.coded)
                 .format(NV12)
@@ -163,6 +165,7 @@ impl Coder {
 
             Mapped::to_be_read(opened, room, asked)
         })?;
+
         let mut coder = Self {
             head: Vec::new(),
             plan,
@@ -196,6 +199,7 @@ impl Coder {
             let mut level = vk::VideoEncodeH264SessionCreateInfoKHR::default()
                 .use_max_level_idc(true)
                 .max_level_idc(self.able.offered.level);
+
             let asked = vk::VideoSessionCreateInfoKHR::default()
                 .queue_family_index(films.family)
                 .video_profile(profile)
@@ -318,6 +322,7 @@ impl Coder {
         let said = colours_and_order();
         let sequence = [self.plan.sequence(&self.able.offered, &said)];
         let pictures = [picture_set(&self.able.offered)];
+
         let both = vk::VideoEncodeH264SessionParametersAddInfoKHR::default()
             .std_sp_ss(&sequence)
             .std_pp_ss(&pictures);
@@ -326,6 +331,7 @@ impl Coder {
             .max_std_sps_count(1)
             .max_std_pps_count(1)
             .parameters_add_info(&both);
+
         let asked = vk::VideoSessionParametersCreateInfoKHR::default()
             .video_session(self.session)
             .push_next(&mut of_h264);
@@ -343,6 +349,7 @@ impl Coder {
         let mut wanted = vk::VideoEncodeH264SessionParametersGetInfoKHR::default()
             .write_std_sps(true)
             .write_std_pps(true);
+
         let asked = vk::VideoEncodeSessionParametersGetInfoKHR::default()
             .video_session_parameters(self.parameters)
             .push_next(&mut wanted);
@@ -390,6 +397,7 @@ impl Coder {
         let waits = [vk::SemaphoreSubmitInfo::default()
             .semaphore(parted)
             .stage_mask(vk::PipelineStageFlags2::VIDEO_ENCODE_KHR)];
+
         let asked = vk::SubmitInfo2::default()
             .wait_semaphore_infos(&waits)
             .command_buffer_infos(&commands);
@@ -436,6 +444,7 @@ impl Coder {
         let read_and_written =
             vk::AccessFlags2::VIDEO_ENCODE_READ_KHR | vk::AccessFlags2::VIDEO_ENCODE_WRITE_KHR;
         let family = vk::QUEUE_FAMILY_IGNORED;
+
         let kept = (
             vk::ImageLayout::VIDEO_ENCODE_DPB_KHR,
             encoding,
@@ -499,6 +508,7 @@ impl Coder {
             [Some(now), before].map(|kept| resource(kept.map_or(0, |kept| kept.layer)));
         let [now_told, before_told] =
             [Some(now), before].map(|kept| reference(kept.map_or(0, |kept| kept.number)));
+
         let [mut now_said, mut before_said] = [&now_told, &before_told]
             .map(|told| vk::VideoEncodeH264DpbSlotInfoKHR::default().std_reference_info(told));
         let setup = vk::VideoReferenceSlotInfoKHR::default()
@@ -535,6 +545,7 @@ impl Coder {
 
         if is_first {
             let mut pace = self.able.pace();
+
             let begun = vk::VideoCodingControlInfoKHR::default()
                 .flags(
                     vk::VideoCodingControlFlagsKHR::RESET
@@ -576,6 +587,7 @@ impl Coder {
         };
         let head = slice_head(before.is_none());
         let [of_a_key, of_the_rest] = self.able.qp;
+
         let slices = [vk::VideoEncodeH264NaluSliceInfoKHR::default()
             .constant_qp(match (self.able.is_even, before) {
                 (false, _) => 0,
@@ -587,6 +599,7 @@ impl Coder {
         let mut of_h264 = vk::VideoEncodeH264PictureInfoKHR::default()
             .nalu_slice_entries(&slices)
             .std_picture_info(&picture);
+
         let asked = vk::VideoEncodeInfoKHR::default()
             .dst_buffer(self.coded.raw)
             .dst_buffer_range((self.coded.length - self.coded.length % self.able.aligned) as u64)
@@ -657,6 +670,7 @@ fn films_of(opened: &Opened) -> Result<&Films> {
 fn with_the_profile<R>(does: impl FnOnce(&vk::VideoProfileInfoKHR<'_>) -> R) -> R {
     let mut of_h264 = vk::VideoEncodeH264ProfileInfoKHR::default()
         .std_profile_idc(std_h264::StdVideoH264ProfileIdc_STD_VIDEO_H264_PROFILE_IDC_HIGH);
+
     let profile = vk::VideoProfileInfoKHR::default()
         .video_codec_operation(vk::VideoCodecOperationFlagsKHR::ENCODE_H264)
         .chroma_subsampling(vk::VideoChromaSubsamplingFlagsKHR::TYPE_420)

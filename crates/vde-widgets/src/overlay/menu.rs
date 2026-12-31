@@ -134,6 +134,7 @@ impl<T: Clone> Menu<T> {
         let row = measure.of(ROW);
         let tallest = row * ROWS;
         let whole = self.top_of(self.lines.len(), measure);
+
         let scrolled = self.top_of(place, measure) + (row - tallest) / 2.0;
 
         Self {
@@ -830,6 +831,7 @@ mod tests {
     fn a_menu_of_a_few_rows_opens_around_the_one_it_is_told_and_goes_no_further_than_its_ends() {
         let measure = measure();
         let entries = || (0..40).map(|_| item("Copy")).collect();
+
         let opened = |place| {
             Menu::of(vec![entries()], (100.0, 0.0))
                 .unwrap()

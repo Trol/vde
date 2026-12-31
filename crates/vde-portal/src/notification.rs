@@ -516,6 +516,7 @@ impl Wanted {
                 let Some((kind, inside)) = pair_of(&sound) else {
                     return;
                 };
+
                 let bytes = match inside {
                     Variant::Fd(fd) if kind == "file-descriptor" => read_from(&fd),
                     _ => None,
@@ -539,6 +540,7 @@ fn brought_up(program: &str) {
         }
     };
     let entries = vde_programs::all();
+
     let wanted = windows
         .iter()
         .filter(|window| vde_programs::is_the_window_of(&entries, &window.app_id, program))
@@ -572,6 +574,7 @@ pub fn listens_to_notices(
         .path(SERVICE_AT)
         .build()
         .map_err(not_offered)?;
+
     let mut heard =
         block_on(MessageStream::for_match_rule(rule, bus, None)).map_err(not_offered)?;
     let (hands_over, handed) = channel();

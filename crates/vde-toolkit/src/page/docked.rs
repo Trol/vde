@@ -353,6 +353,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let lengths = lengths(&block.inner, fit, run.is_upright, self.on.measure);
         let gaps = gaps(&block.inner, self.on.measure);
+
         let whole = lengths.iter().chain(&gaps).sum::<f32>();
 
         if block.inner.is_empty() {
@@ -403,11 +404,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         let who = named(("cross", &block.key));
         let (side, away) = (self.on.of(SIDE), self.on.of(AWAY));
         let thin = self.on.thin();
+
         let circle = Rect::new(slot.right() - away - side, slot.y + away, side, side);
         let reach = circle.inset(-self.on.of(REACHES));
 
         let is_pointed = self.is_pointed(reach);
         let over = mixed(wear.lifted, wear.danger, 0.5);
+
         let behind = if is_pointed { over } else { wear.lifted };
 
         self.on.fill(circle, wear.lifted, side / 2.0);
@@ -701,6 +704,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let chosen = mixed(self.behind, wear.accent, CHOSEN);
         let warned = mixed(self.behind, wear.warning, HEEDED);
+
         let rest = match (tile.asks_to_be_seen, is_lit) {
             (true, _) => warned,
             (false, true) => chosen,
@@ -842,6 +846,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let wear = *self.on.wear;
         let (aside, thick) = (self.on.of(ASIDE), self.on.of(THICK).max(1.0));
+
         let track = Rect::new(
             slot.x + aside,
             slot.bottom() - self.on.of(fit.under_a_mark) - thick,
@@ -871,6 +876,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let (away, edge) = (self.on.of(AWAY), self.on.of(EDGE));
         let (wide, tall) = (wide_of_a_count(&text, self.on.measure), self.on.of(COUNT));
+
         let pill = Rect::new(slot.right() - away - wide, slot.y + away, wide, tall);
         let behind = self.behind;
 
@@ -923,6 +929,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let mark = match edge {
                 Edge::Left => Rect::new(slot.x + under, start, thick, length),
                 Edge::Right => Rect::new(slot.right() - under - thick, start, thick, length),
+
                 Edge::Top | Edge::Bottom => {
                     Rect::new(start, slot.bottom() - under - thick, length, thick)
                 }
@@ -987,6 +994,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             _ => self.behind,
         };
         let over = mixed(rest, wear.text, if is_held { PRESS } else { HOVER });
+
         let behind = if is_pointed { over } else { rest };
         let ink = if is_pointed && sign.tone == Tone::Faint {
             wear.text
@@ -1063,6 +1071,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.told(&music.told);
 
         let (around, side) = (self.on.of(AROUND_THE_MUSIC), self.on.of(COVER));
+
         let cover = Rect {
             x: pill.x + around,
             width: side,
@@ -1170,6 +1179,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     start,
                     length: thin,
                 });
+
                 let parting = if run.is_upright {
                     slot.centered(long, thin)
                 } else {
@@ -1209,6 +1219,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_open = self.look.raised == Some(half.leaf) || is_offered;
         let is_pointed = !is_open && self.is_pointed(reach);
         let chosen = mixed(wear.raised, wear.accent, CHOSEN);
+
         let behind = match (is_open, is_pointed) {
             (true, _) => chosen,
             (false, true) => wear.lifted,
@@ -1256,6 +1267,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
             let until = (start + after / 2.0).round();
             let is_last = place + 1 == half.parts.len();
+
             let sensed = Segment {
                 start: reached,
                 length: if is_last { segment.end() } else { until } - reached,
@@ -1329,6 +1341,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Told::Count { text, is_quiet } => {
                 let tall = self.on.of(COUNT);
                 let wide = wide_of_a_count(text, self.on.measure);
+
                 let pill = slot.centered(wide, tall);
                 let (ground, ink) = if *is_quiet {
                     (wear.lifted, wear.faint)
@@ -1423,6 +1436,7 @@ fn laid<M>(dock: &Dock<M>, fit: &Fit, run: Run, measure: &Measure) -> Vec<Segmen
             .collect();
         let of_programs: f32 = programs.iter().map(|place| lengths[*place]).sum();
         let least = measure.of(fit.icon + 2.0);
+
         let most = longest_that_fits(
             programs.iter().map(|place| lengths[*place]).collect(),
             room - (taken - of_programs),
@@ -1603,6 +1617,7 @@ const fn around_the_desks(is_upright: bool, fit: &Fit) -> (f32, f32) {
 
 fn desks_in(pill: Rect, count: usize, run: Run, fit: &Fit, measure: &Measure) -> Vec<Rect> {
     let (around, between) = around_the_desks(run.is_upright, fit);
+
     let (around, between) = (measure.of(around), measure.of(between));
 
     if !run.is_upright {

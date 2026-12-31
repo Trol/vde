@@ -70,6 +70,7 @@ impl GifReel {
             DisposalMethod::Background => Then::IsCleared,
             DisposalMethod::Previous => Then::IsRestored,
         };
+
         let area = Area::within(
             usize::from(frame.left),
             usize::from(frame.top),

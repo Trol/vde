@@ -348,6 +348,7 @@ fn as_a_sentence(text: String) -> String {
         Some(letter) if is_a_word && letter.is_lowercase() => {
             letter.to_uppercase().chain(letters).collect()
         }
+
         _ => text,
     }
 }

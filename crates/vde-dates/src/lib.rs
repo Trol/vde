@@ -142,6 +142,7 @@ impl Dates {
                 .find(|letter: char| !letter.is_ascii_digit())
                 .unwrap_or(typed.len()),
         );
+
         let read = if rest.starts_with([':', self.before_the_minutes]) {
             self.read_time(typed)
         } else {
@@ -187,6 +188,7 @@ impl Dates {
             [self.halves[0], "am", "a.m."],
             [self.halves[1], "pm", "p.m."],
         ];
+
         let (clock, half) = halves
             .iter()
             .enumerate()
@@ -205,6 +207,7 @@ impl Dates {
 
             is_written.then(|| text.parse::<i8>().ok()).flatten()
         };
+
         let (hour, minute) = (number(hour)?, number(minute)?);
         let hour = match half {
             Some(half) if (1..=NOON).contains(&hour) => hour % NOON + half as i8 * NOON,

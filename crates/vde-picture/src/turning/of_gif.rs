@@ -54,6 +54,7 @@ impl Area {
 
     fn turned(self, side: Side, canvas: Size) -> Self {
         let (wide, tall) = (canvas.width as usize, canvas.height as usize);
+
         let (left, top) = match side {
             Side::Right => (tall - self.top - self.height, self.left),
             Side::Left => (self.top, wide - self.left - self.width),
@@ -85,6 +86,7 @@ pub(super) fn turned(bytes: &[u8], side: Side) -> Result<Option<Vec<u8>>> {
         number(8).max(first.top + first.height),
     )?;
     let global = palette_length(screen[10]);
+
     let (Ok(wide), Ok(tall), Some(global)) = (
         u16::try_from(canvas.width),
         u16::try_from(canvas.height),
@@ -118,6 +120,7 @@ pub(super) fn turned(bytes: &[u8], side: Side) -> Result<Option<Vec<u8>>> {
                     .read_next_frame()
                     .map_err(failed)?
                     .ok_or(Error::NoFrame)?;
+
                 let is_the_same = (usize::from(frame.width), usize::from(frame.height))
                     == (area.width, area.height)
                     && frame.buffer.len() == area.width * area.height;

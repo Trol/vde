@@ -30,6 +30,7 @@ struct Awaited {
 impl Threshold {
     pub fn awaits_one(&self) {
         let mut awaited = self.0.lock();
+
         let turn = Turn(awaited.turn.0 + 1);
 
         if let Some(asks) = awaited.asks.take() {
@@ -51,6 +52,7 @@ impl Threshold {
 
     pub fn crossed(&self, turn: Turn, chosen: Chosen) -> bool {
         let mut awaited = self.0.lock();
+
         let may_cross = awaited.turn == turn && !awaited.is_crossed;
 
         if may_cross {

@@ -114,6 +114,7 @@ impl Air {
             Asked::Leave(nearby) => nearby.leave(),
             Asked::Forget(nearby) => nearby.forget(),
             Asked::Typed(password) => self.password = password,
+
             Asked::Turned(tunnel) => {
                 let post = post.clone();
 
@@ -430,9 +431,11 @@ impl Air {
             _ if is_joining => RowEnd::Working,
             _ if nearby.is_joined => RowEnd::Icon(Icon::Check),
             Lock::Open => RowEnd::Nothing,
+
             Lock::Account if !nearby.is_known() => {
                 RowEnd::Told(words::needs_an_account().to_owned())
             }
+
             Lock::Other if !nearby.is_known() => RowEnd::Told(words::not_supported().to_owned()),
             _ => RowEnd::Icon(Icon::Lock),
         };
@@ -820,10 +823,15 @@ mod tests {
         assert_eq!(air.form().map(|form| form.name()), Some("eduroam"));
 
         air.take(Asked::NotNow, &post);
+
         assert!(!air.asks_something());
+
         air.take(Asked::JoinHidden, &post);
+
         assert_eq!(air.form().map(|form| form.kind), Some(Kind::Password));
+
         air.end();
+
         assert!(!air.asks_something());
     }
 

@@ -118,8 +118,10 @@ fn desk_keeping_at(folder: &Folder) -> Desk {
 
 fn started(desk: &mut Desk, reason: Reason, known: Option<&str>) -> Started {
     let mut program = desk.enter();
+
     let session = program.session_asked_for(reason, known);
     let pane = program.uncommitted();
+
     let window = session.restore_toplevel(&pane.toplevel, MAIN.to_owned(), &program.handle, ());
 
     pane.surface.commit();
@@ -153,7 +155,9 @@ fn named_by(started: &Started) -> String {
 
 fn left_behind(folder: &Folder, arranged: impl FnOnce(&mut Desk, WindowId)) -> String {
     let mut desk = desk_keeping_at(folder);
+
     let mut first = started(&mut desk, Reason::Launch, None);
+
     let window = shown(&mut desk, &mut first, (LIES.size.width, LIES.size.height));
 
     desk.shell.desktop.lies_at(window, LIES);
@@ -173,6 +177,7 @@ fn a_program_that_is_started_again_finds_its_window_where_it_was() {
     let id = left_behind(&folder, |_, _| {});
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     assert_eq!(again.program.heard.sessions, [Told::Restored, Told::Window]);
@@ -191,6 +196,7 @@ fn a_window_that_filled_the_screen_is_told_so_before_it_draws() {
     });
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     assert_eq!(last_told(&again), (1000, 800, vec![State::Maximized]));
@@ -214,7 +220,9 @@ fn a_program_launched_anew_opens_on_the_desktop_that_is_shown() {
     });
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
+
     let window = shown(&mut desk, &mut again, (300, 200));
 
     assert_eq!(desk.shell.desktop.desk_of(window), Some(0));
@@ -231,7 +239,9 @@ fn a_session_that_is_restored_has_its_desktop_and_what_was_put_away_too() {
         });
 
         let mut desk = desk_keeping_at(&folder);
+
         let mut again = started(&mut desk, reason, Some(&id));
+
         let window = shown(&mut desk, &mut again, (300, 200));
         let known = desk.shell.desktop.window(window).unwrap();
 
@@ -251,6 +261,7 @@ fn a_window_that_stood_off_every_screen_is_put_on_one() {
     });
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     shown(&mut desk, &mut again, (300, 200));
@@ -272,6 +283,7 @@ fn a_window_that_hung_over_the_edge_opens_whole_and_is_left_alone_after_a_crash(
         });
 
         let mut desk = desk_keeping_at(&folder);
+
         let mut again = started(&mut desk, reason, Some(&id));
 
         shown(&mut desk, &mut again, (300, 200));
@@ -284,7 +296,9 @@ fn a_window_that_hung_over_the_edge_opens_whole_and_is_left_alone_after_a_crash(
 fn where_a_window_was_is_kept_as_it_closes_and_written_once_windows_rest() {
     let folder = Folder::new("closes");
     let mut desk = desk_keeping_at(&folder);
+
     let mut first = started(&mut desk, Reason::Launch, None);
+
     let window = shown(&mut desk, &mut first, (300, 200));
     let id = named_by(&first);
 
@@ -303,6 +317,7 @@ fn where_a_window_was_is_kept_as_it_closes_and_written_once_windows_rest() {
     drop(desk);
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     shown(&mut desk, &mut again, (300, 200));
@@ -329,7 +344,9 @@ fn a_session_nobody_knows_is_a_new_one_under_another_name() {
 fn a_program_that_asks_for_a_session_another_holds_takes_its_place() {
     let folder = Folder::new("replaced");
     let mut desk = desk_keeping_at(&folder);
+
     let mut first = started(&mut desk, Reason::Launch, None);
+
     let id = named_by(&first);
 
     shown(&mut desk, &mut first, (300, 200));
@@ -360,6 +377,7 @@ fn what_is_removed_is_forgotten_and_what_is_renamed_is_not() {
     let id = left_behind(&folder, |_, _| {});
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     shown(&mut desk, &mut again, (300, 200));
@@ -374,6 +392,7 @@ fn what_is_removed_is_forgotten_and_what_is_renamed_is_not() {
     assert!(!written.contains("\nwindow\t6d61696e\t"), "{written}");
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut third = started(&mut desk, Reason::Launch, Some(&id));
 
     third.session.remove_toplevel("other".to_owned());
@@ -394,6 +413,7 @@ fn a_session_that_is_removed_is_not_restored_again() {
     let id = left_behind(&folder, |_, _| {});
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
 
     again.session.remove();
@@ -464,6 +484,7 @@ fn a_program_that_breaks_the_rules_of_sessions_is_cut_off() {
 
     for (breaks, interface, code) in cases {
         let mut desk = desk_keeping_at(&folder);
+
         let mut broken = started(&mut desk, Reason::Launch, None);
 
         breaks(&mut desk, &broken);

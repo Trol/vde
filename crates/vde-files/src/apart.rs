@@ -131,6 +131,7 @@ impl<T: Send + 'static> Apart<T> {
 
     pub fn forget(&self) -> Vec<T> {
         let mut state = self.held.state.lock();
+
         let State {
             unsorted, lanes, ..
         } = &mut *state;

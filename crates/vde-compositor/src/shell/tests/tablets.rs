@@ -116,14 +116,17 @@ impl Dispatch<ZwpTabletSeatV2, ()> for Heard {
     ) {
         let drawn = match event {
             zwp_tablet_seat_v2::Event::TabletAdded { .. } => Drawn::Tablet,
+
             zwp_tablet_seat_v2::Event::ToolAdded { id } => {
                 heard.pen.tools.push(id);
                 Drawn::Tool
             }
+
             zwp_tablet_seat_v2::Event::PadAdded { id } => {
                 heard.pen.pads.push(id);
                 Drawn::PadAdded
             }
+
             _ => return,
         };
 
@@ -173,18 +176,22 @@ impl Dispatch<ZwpTabletToolV2, ()> for Heard {
             zwp_tablet_tool_v2::Event::HardwareSerial {
                 hardware_serial_lo, ..
             } => Drawn::Serial(hardware_serial_lo),
+
             zwp_tablet_tool_v2::Event::HardwareIdWacom { hardware_id_lo, .. } => {
                 Drawn::Hardware(hardware_id_lo)
             }
+
             zwp_tablet_tool_v2::Event::Capability {
                 capability: WEnum::Value(capability),
             } => Drawn::Capability(capability.into()),
             zwp_tablet_tool_v2::Event::Done => Drawn::Described,
             zwp_tablet_tool_v2::Event::Removed => Drawn::Removed("tool"),
+
             zwp_tablet_tool_v2::Event::ProximityIn { serial, .. } => {
                 heard.pen.entry = serial;
                 Drawn::Entered
             }
+
             zwp_tablet_tool_v2::Event::ProximityOut => Drawn::Left,
             zwp_tablet_tool_v2::Event::Down { .. } => Drawn::Down,
             zwp_tablet_tool_v2::Event::Up => Drawn::Up,
@@ -250,17 +257,21 @@ impl Dispatch<ZwpTabletPadGroupV2, ()> for Heard {
                     .map(|number| u32::from_ne_bytes(*number))
                     .collect(),
             ),
+
             zwp_tablet_pad_group_v2::Event::Ring { ring } => {
                 heard.pen.rings.push(ring);
                 Drawn::Ring
             }
+
             zwp_tablet_pad_group_v2::Event::Strip { .. } => Drawn::Strip,
             zwp_tablet_pad_group_v2::Event::Dial { .. } => Drawn::Dial,
             zwp_tablet_pad_group_v2::Event::Modes { modes } => Drawn::Modes(modes),
+
             zwp_tablet_pad_group_v2::Event::ModeSwitch { mode, serial, .. } => {
                 heard.pen.entry = serial;
                 Drawn::Mode(mode)
             }
+
             _ => return,
         };
 
@@ -442,6 +453,7 @@ fn a_program_is_told_of_every_tablet_and_of_a_pen_once_it_comes_near() {
     desk.has_a_tablet();
 
     let mut program = desk.enter();
+
     let _seat = program.knows_tablets();
 
     desk.talk(&mut program);
@@ -475,6 +487,7 @@ fn a_program_is_told_of_every_tablet_and_of_a_pen_once_it_comes_near() {
     );
 
     let mut later = desk.enter();
+
     let _seat = later.knows_tablets();
 
     desk.talk(&mut later);
@@ -616,6 +629,7 @@ fn a_program_that_knows_no_tablets_hears_the_pen_as_its_pointer_with_its_button_
     desk.has_a_tablet();
 
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
     let button = |code: u16, is_pressed| Pointed::Button {
@@ -684,6 +698,7 @@ fn a_menu_closes_when_the_pen_touches_beside_it() {
     let mut desk = Desk::new();
 
     let (mut program, pane) = drawing(&mut desk);
+
     let _menu = program.opened_menu(&mut desk, &pane.shell, true);
 
     desk.draws(touching((10, 20)));
@@ -850,6 +865,7 @@ fn a_pad_is_of_whoever_is_typed_into_and_tells_its_buttons_rings_strips_dials_an
     desk.shell.a_tablet_comes(pad());
 
     let mut program = desk.enter();
+
     let _seat = program.knows_tablets();
 
     desk.talk(&mut program);

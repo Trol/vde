@@ -125,9 +125,11 @@ impl Dispatch<VdeX11DragV1, ()> for Heard {
     ) {
         heard.of_x11.of_the_drag.push(match event {
             vde_x11_drag_v1::Event::Kind { kind } => OfADrag::Kind(kind),
+
             vde_x11_drag_v1::Event::Suggests { action } => {
                 OfADrag::Suggests(DndAction::from_bits_truncate(action))
             }
+
             vde_x11_drag_v1::Event::Over { window } => OfADrag::Over(window),
             vde_x11_drag_v1::Event::Moves { x, y, .. } => OfADrag::Moves(x, y),
             vde_x11_drag_v1::Event::Leaves => OfADrag::Leaves,
@@ -485,6 +487,7 @@ fn modes(program: &Program) -> Vec<&str> {
 #[test]
 fn the_x_server_is_told_of_a_scaled_screen_in_pixels_and_other_programs_in_lengths() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let mut new = old.desk.enter();
 
     for program in [&mut old.server, &mut new] {
@@ -539,6 +542,7 @@ fn a_window_of_x11_is_told_places_and_sizes_in_pixels_and_never_one_smaller_than
 #[test]
 fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let (_keyboard, _pointer) = old.server.seat();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
@@ -574,6 +578,7 @@ fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
 #[test]
 fn a_menu_of_x11_below_the_pointer_is_entered_only_once_the_button_was_heard() {
     let mut old = Old::new();
+
     let (_keyboard, _pointer) = old.server.seat();
 
     let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -617,6 +622,7 @@ fn a_menu_of_x11_below_the_pointer_is_entered_only_once_the_button_was_heard() {
 #[test]
 fn a_menu_of_x11_is_drawn_pixel_for_pixel_on_its_screen_and_smaller_on_a_thinner_one() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let menu = old.manager.get_loose(&old.part.handle, ());
 
     describe(&menu, SERIAL, Rect::new(801, 601, 81, 121), Manner::empty());
@@ -656,6 +662,7 @@ fn a_menu_of_x11_is_drawn_pixel_for_pixel_on_its_screen_and_smaller_on_a_thinner
 #[test]
 fn a_window_of_x11_keeps_its_size_on_the_desk_when_the_scale_changes() {
     let mut old = Old::new();
+
     let _output: WlOutput = old.server.global();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -683,6 +690,7 @@ fn a_window_of_x11_keeps_its_size_on_the_desk_when_the_scale_changes() {
 #[test]
 fn a_window_of_x11_is_stretched_where_the_settings_ask_for_it() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let _output: WlOutput = old.server.global();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
@@ -709,7 +717,9 @@ fn a_window_of_x11_is_stretched_where_the_settings_ask_for_it() {
 #[test]
 fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let mut new = old.desk.enter();
+
     let surface = new.surface();
 
     old.desk.talk(&mut new);
@@ -730,6 +740,7 @@ fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
 #[test]
 fn a_window_of_x11_that_leaves_a_ping_unanswered_is_hung_alone_until_it_answers() {
     let mut old = Old::new();
+
     let mut panel = watching(&mut old.desk);
 
     let (first, _first) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -841,6 +852,7 @@ fn a_grab_of_a_menu_of_x11_leaves_the_keys_of_the_desktop_alone() {
 #[test]
 fn only_the_x_server_can_grab_the_keys() {
     let mut old = Old::new();
+
     let new = old.desk.enter();
 
     let is_offered = |program: &Program| {
@@ -862,6 +874,7 @@ struct DraggedOverX11 {
 
 fn dragged_over_x11() -> DraggedOverX11 {
     let mut old = Old::new();
+
     let mut new = old.desk.enter();
 
     let seat = new.seat();
@@ -990,6 +1003,7 @@ struct DraggedByX11 {
 
 fn dragged_by_x11() -> DraggedByX11 {
     let mut old = Old::new();
+
     let mut new = old.desk.enter();
 
     let seats = (new.seat(), old.server.seat());

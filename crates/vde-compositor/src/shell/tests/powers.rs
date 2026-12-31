@@ -68,6 +68,7 @@ fn refusal(program: &str, power: Power) -> Told {
 #[test]
 fn what_nobody_allowed_is_refused_and_told_once() {
     let mut desk = Desk::over(saying(&[]));
+
     let mut part = keeping(&mut desk);
     let mut bar = desk.let_in_as(named(Guest::Program));
 
@@ -90,6 +91,7 @@ fn what_nobody_allowed_is_refused_and_told_once() {
 #[test]
 fn a_refusal_waits_for_somebody_to_tell_of_it() {
     let mut desk = Desk::over(saying(&[]));
+
     let mut unknown = desk.enter();
 
     uses_the_clipboard(&mut desk, &mut unknown);
@@ -102,6 +104,7 @@ fn a_refusal_waits_for_somebody_to_tell_of_it() {
 #[test]
 fn a_program_has_what_it_was_allowed_and_no_more_until_it_is_taken_back() {
     let mut desk = Desk::over(saying(&[(Power::Clipboard, true)]));
+
     let mut bar = desk.let_in_as(named(Guest::Program));
 
     uses_the_clipboard(&mut desk, &mut bar);
@@ -124,6 +127,7 @@ fn what_a_program_was_refused_by_name_it_does_not_see_and_nobody_is_told() {
         (Power::Clipboard, false),
         (Power::HoldPointer, false),
     ]));
+
     let mut part = keeping(&mut desk);
     let bar = desk.let_in_as(named(Guest::Program));
     let sandboxed = desk.let_in_as(named(Guest::Sandboxed));
@@ -144,6 +148,7 @@ fn what_a_program_was_refused_by_name_it_does_not_see_and_nobody_is_told() {
 #[test]
 fn a_program_that_saw_a_power_before_it_was_refused_is_not_cut_off() {
     let mut desk = Desk::over(saying(&[]));
+
     let mut bar = desk.let_in_as(named(Guest::Program));
 
     desk.shell.offers(saying(&[
@@ -162,10 +167,12 @@ fn a_program_that_saw_a_power_before_it_was_refused_is_not_cut_off() {
 #[test]
 fn programs_of_ours_and_programs_nobody_named_have_what_is_said_of_them() {
     let mut desk = Desk::over(saying(&[(Power::Windows, false)]));
+
     let mut ours = desk.let_in_as(Visitor {
         is_ours: true,
         ..named(Guest::Program)
     });
+
     let _of_ours = ours.global::<ExtForeignToplevelListV1>();
 
     desk.talk(&mut ours);
@@ -179,6 +186,7 @@ fn programs_of_ours_and_programs_nobody_named_have_what_is_said_of_them() {
 
     let bar = desk.let_in_as(named(Guest::Program));
     let mut other = desk.enter();
+
     let _of_the_other = other.global::<ExtForeignToplevelListV1>();
 
     desk.talk(&mut other);

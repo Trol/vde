@@ -107,6 +107,7 @@ impl Card {
         let (bar, high) = (bar_of(measure), tab_of(measure));
         let around = on.of(AROUND_THE_CARD);
         let whole = Rect::new(around, around, on.of(WIDE), on.of(HIGH));
+
         let tab = Rect::new(
             whole.x + on.of(BEFORE_THE_TAB),
             whole.y + (bar - high) / 2.0,
@@ -114,6 +115,7 @@ impl Card {
             high,
         );
         let between = |from: f32, to: f32| (from + (to - from) * share).round();
+
         let (left, top) = (between(tab.x, whole.x), between(tab.y, whole.y));
 
         let card = Rect::new(
@@ -163,6 +165,7 @@ impl Card {
         const SIGN: f32 = 13.0;
 
         let (bar, faint) = (on.wear.bar, on.wear.faint);
+
         let colour = mixed(bar, faint, share);
         let outer = on.clip_within(head);
 
@@ -284,6 +287,7 @@ impl Card {
     ) -> Result<(Pixels, (i32, i32))> {
         let measure = renderer.letters().measure(FINER);
         let around = measure.of(AROUND_THE_CARD);
+
         let size = Size {
             width: even(measure.of(WIDE) + around * 2.0),
             height: even(measure.of(HIGH) + around * 2.0),
@@ -365,6 +369,7 @@ mod tests {
                 _ => None,
             })
             .collect();
+
         let tab = fills
             .iter()
             .find(|(_, colour)| *colour == wear.raised)
@@ -391,6 +396,7 @@ mod tests {
         let began = Instant::now();
         let mut growing = Growing::from_a_tab(card(), began, Some(1.0));
         let mut now = began;
+
         let mut goes_for = |growing: &mut Growing, is_a_window: bool, millis: u64| {
             for _ in 0..millis / 8 {
                 now += Duration::from_millis(8);

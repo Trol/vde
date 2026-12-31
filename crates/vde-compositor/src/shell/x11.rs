@@ -437,6 +437,7 @@ impl Shell {
         let Some(known) = self.x11.window_mut(window) else {
             return;
         };
+
         let before = std::mem::replace(&mut known.now, known.next.on_the_desk(density));
         let now = known.now.clone();
 

@@ -737,6 +737,7 @@ fn read_who_plays(from: &mut (impl Read + Seek), told_by_people: &Atom, media: &
         return;
     };
     let is_of_quicktime = exactly::<8>(from, meta.body).is_some_and(|start| &start[4..] == b"hdlr");
+
     let begins = if is_of_quicktime {
         meta.body
     } else {
@@ -1336,6 +1337,7 @@ mod tests {
         ]
         .concat();
         let said = [21, 14, 7, 0].map(|shift| (parts.len() >> shift & 0x7f) as u8);
+
         let tag = [b"ID3\x03\0\0".to_vec(), said.to_vec(), parts].concat();
 
         wave(&[chunk(b"id3 ", &tag)])

@@ -154,6 +154,7 @@ fn a_panel_that_hides_comes_for_what_is_dragged_to_its_edge_but_not_for_a_button
 #[test]
 fn a_window_gives_a_panel_its_place_only_once_the_panel_has_come_back() {
     let mut desk = Desk::moving();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 

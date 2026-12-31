@@ -131,6 +131,7 @@ impl Shell {
         let landing = self.screen_in_use().and_then(|screen| {
             let placement = Placement::beside(at, screen.area)?;
             let (_, split) = self.split_with(window, placement, screen);
+
             let area = placement.area(screen.area, self.free_on(screen), split)?;
 
             self.fits(window, area).then(|| Landing {
@@ -219,6 +220,7 @@ impl Shell {
 
         let (home, free, name) = (screen.area, self.free_on(screen), screen.shown.name.clone());
         let (desk, split) = self.split_with(window, placement, screen);
+
         let fits = placement
             .area(home, free, split)
             .is_none_or(|area| self.fits(window, area));

@@ -47,6 +47,7 @@ impl Filmer {
     pub fn new(device: &Device, of: Size, part: Rect, at_most_a_second: u32) -> Result<Self> {
         let opened = &device.opened;
         let part = within(of, part);
+
         let coder = Coder::new(opened, extent_of(part.size)?, at_most_a_second)?;
 
         Ok(Self {
@@ -110,6 +111,7 @@ fn part_of(of: Size, part: Rect, film: vk::Extent2D) -> Part {
     let size = [film.width.cast_signed(), film.height.cast_signed()];
     let taken = [part.size.width, part.size.height];
     let whole = [of.width as f32, of.height as f32];
+
     let fits = (0..size.len()).all(|along| taken[along] <= size[along] + LOST_TO_BE_EVEN);
     let pixels = if fits {
         1.0
@@ -191,6 +193,7 @@ mod tests {
 
         let instance = Instance::open().unwrap();
         let adapters = instance.adapters().unwrap();
+
         let device = adapters
             .iter()
             .filter(|adapter| adapter.can_draw_the_desktop())
@@ -200,6 +203,7 @@ mod tests {
 
         let mut painter = Painter::new(&pipelines, Onto::plain(SCREEN), &modifiers).unwrap();
         let mut filmer = Filmer::new(&device, SCREEN, part, 60).unwrap();
+
         let sheet = filmer
             .sheet(&painter.exported(Half::First).unwrap())
             .unwrap();

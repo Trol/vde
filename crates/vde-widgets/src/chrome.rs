@@ -1576,6 +1576,7 @@ mod tests {
 
         let chrome = folded(&tabs, WINDOW, &mut Folds::default());
         let held = tabs.focused().id;
+
         let left = chrome.tab_rect(held).unwrap().x;
         let place = |by: f32| chrome.place_when_held(held, left + by);
 

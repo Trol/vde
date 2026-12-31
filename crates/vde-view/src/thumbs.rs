@@ -186,6 +186,7 @@ fn small_square<Held: Deref<Target = [u8]>>(whole: &Pixels<Held>) -> Pixels {
 
 fn squared<Held: Deref<Target = [u8]>>(whole: &Pixels<Held>, side: i32) -> Pixels {
     let Size { width, height } = whole.size;
+
     let shorter = width.min(height);
     let middle = whole.cut(Rect::new(
         (width - shorter) / 2,
@@ -241,6 +242,7 @@ fn rounded(mut square: Pixels) -> Pixels {
             (radius - at).max(at - (side as f32 - radius)).max(0.0)
         };
         let (across, down) = (beyond(place as i32 % side), beyond(place as i32 / side));
+
         let share = (radius - across.hypot(down) + 0.5).clamp(0.0, 1.0);
 
         if share < 1.0 {

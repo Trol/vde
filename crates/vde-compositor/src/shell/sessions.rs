@@ -169,6 +169,7 @@ impl Shell {
             .iter()
             .any(|screen| screen.area.meets(&place.floating));
         let keeps_its_desk = reason != Reason::Launch;
+
         let floating = match self.screen_below(place.floating) {
             Some(_) if is_on_a_screen && keeps_its_desk => place.floating,
             Some(screen) if is_on_a_screen => whole_within(place.floating, self.free_on(screen)),

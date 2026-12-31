@@ -211,6 +211,7 @@ fn lengths_for(seen: &[u32; 256]) -> [usize; 256] {
         let Some(one) = lightest(None) else {
             break;
         };
+
         let Some(other) = lightest(Some(one)) else {
             break;
         };
@@ -304,6 +305,7 @@ mod tests {
         for seen in [skewed, even, only_one] {
             let writing = Writing::fitted(&seen);
             let (counts, symbols) = writing.table.split_first_chunk::<16>().unwrap();
+
             let reading = Reading::of(counts, symbols).unwrap();
             let used: Vec<u8> = (0..=255).filter(|at| seen[usize::from(*at)] > 0).collect();
             let mut written = BitWriter::default();

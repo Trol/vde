@@ -22,6 +22,7 @@ pub fn opens_with_the_login(safe: &Arc<Mutex<Safe>>) {
     thread::spawn(move || {
         let handed = received(&path, &recipe);
         let mut safe = safe.lock();
+
         let opened = match handed {
             Ok(Some(key)) => safe.opens(recipe, &key, true).err(),
             Ok(None) => None,

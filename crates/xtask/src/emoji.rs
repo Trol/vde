@@ -191,6 +191,7 @@ fn emoji_in(test: &str) -> Result<Vec<Listed>> {
 
         let unread = || Error::EmojiLine { line: number };
         let (points, rest) = line.split_once(';').ok_or_else(unread)?;
+
         let (status, comment) = rest.split_once('#').ok_or_else(unread)?;
 
         if status.trim() != "fully-qualified" {
@@ -274,6 +275,7 @@ fn without_tones(name: &str) -> Vec<String> {
 
 fn pattern_of(all: &[Toned], is_of_the_kind: impl Fn(Tones) -> bool) -> Result<String> {
     let mut of_the_kind = all.iter().filter(|worn| is_of_the_kind(worn.tones));
+
     let Some(model) = of_the_kind.next() else {
         return Ok(String::new());
     };
@@ -368,6 +370,7 @@ fn capital_of(letter: char) -> Option<String> {
     match letter {
         'ß' => Some("ẞ".to_owned()),
         'ı' | 'İ' => None,
+
         _ => {
             Some(letter.to_uppercase().to_string()).filter(|capital| *capital != letter.to_string())
         }
@@ -428,10 +431,12 @@ fn named(listed: &[Listed], told: &Told, english: &Told) -> Result<Written> {
 
         let name = match name_of(item, told) {
             Some(name) => name,
+
             None if name_of(item, english).is_some() => {
                 unnamed.push(item.text.clone());
                 String::new()
             }
+
             None => {
                 return Err(Error::NoEnglishName {
                     text: item.text.clone(),
@@ -472,6 +477,7 @@ fn message_of(text: &str) -> String {
 
 fn accent_of(text: &str) -> Option<(char, &'static str)> {
     let mut parts = text.nfd();
+
     let (letter, mark) = (parts.next()?, parts.next()?);
 
     if parts.next().is_some() {

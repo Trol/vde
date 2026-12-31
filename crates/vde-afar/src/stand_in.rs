@@ -70,11 +70,14 @@ impl Server {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+
         let (into, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
         let child = Arc::new(Mutex::new(child));
         let hung_up = Arc::clone(&child);
+
         let sftp = Sftp::over(from, into, move || {
             let mut child = hung_up.lock();
+
             let _ = child.kill();
             let _ = child.wait();
         })
@@ -114,19 +117,23 @@ impl Says {
             body.extend(size.to_be_bytes());
             body.extend(permissions.to_be_bytes());
         };
+
         let kind = match self {
             Self::Status(code) => {
                 body.extend(code.to_be_bytes());
                 101
             }
+
             Self::Handle => {
                 string(&mut body, b"h");
                 102
             }
+
             Self::Data(data) => {
                 string(&mut body, &data);
                 103
             }
+
             Self::Names(names) => {
                 body.extend((names.len() as u32).to_be_bytes());
 
@@ -138,10 +145,12 @@ impl Says {
 
                 104
             }
+
             Self::Attrs(permissions, size) => {
                 attrs(&mut body, permissions, size);
                 105
             }
+
             Self::Raw(kind, rest) => {
                 body.extend(rest);
                 kind

@@ -122,6 +122,7 @@ impl Pictures {
         const MOST_HANDS_FOR_THE_WHOLE: usize = 2;
 
         let (previews, wholes) = (told.clone(), told.clone());
+
         let pictures = Self {
             previews: Apart::worked(
                 MOST_HANDS_FOR_A_FILESYSTEM,
@@ -470,6 +471,7 @@ mod tests {
             side: 256,
             from: Source::Itself,
         };
+
         let shown = || {
             let picture = pictures.of(wanted.clone()).unwrap();
 

@@ -567,6 +567,7 @@ impl<A: App> Face<A> {
             Key::Right => 1,
             _ => 0,
         };
+
         if by != 0 && held.is_empty() && self.goes_along_the_tabs(by, now) {
             return;
         }

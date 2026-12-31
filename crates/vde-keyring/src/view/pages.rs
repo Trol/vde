@@ -80,6 +80,7 @@ fn sign_of(app: &Keyring, program: &str, side: f32) -> View {
 pub fn program(app: &Keyring, program: &str) -> View {
     let kept = model::kept_by(&app.listed, &app.gone, program);
     let allowed = model::allowed_to(&app.listed, &app.gone, program);
+
     let about = match (kept.len(), allowed.len()) {
         (0, 0) => words::keeps_nothing().to_owned(),
         (0, many) => words::keeps_nothing_and_may_read(many as u64),
@@ -174,6 +175,7 @@ fn rules(app: &Keyring, program: &str) -> Vec<View> {
             means: Message::Rules(program.to_owned(), rule),
         })
         .collect();
+
     let chosen = all.iter().position(|(_, rule)| *rule == now);
     let well = Area {
         ground: Ground::Well,
@@ -333,6 +335,7 @@ fn open_head(app: &Keyring, held: Held<'_>) -> View {
             Element::middle(icon(Icon::More, 14.0, Tone::Plain)),
         )
     };
+
     let all = vec![
         fill(format!("{key}:words"), words),
         sign_button(
@@ -385,6 +388,7 @@ fn secret_line(app: &Keyring, held: Held<'_>) -> View {
     } else {
         (Icon::Eye, words::show_secret())
     };
+
     let show = Area {
         ground: Ground::Button,
         wide: Wide::Fixed(28.0),
@@ -397,6 +401,7 @@ fn secret_line(app: &Keyring, held: Held<'_>) -> View {
         )
     };
     let words = two_lines("secret-words", faint(words::secret()), value);
+
     let buttons = vec![
         show.into(),
         button(words::change(), Some(Message::Changes(place.clone()))),
@@ -783,6 +788,7 @@ pub fn ring(app: &Keyring, ring: &str) -> View {
         .map_or(0, |known| known.items.len()) as u64;
     let is_passing = ring == PASSING;
     let is_usual = ring == app.usual_ring();
+
     let about = if is_usual {
         words::the_usual_keyring(many)
     } else {
@@ -793,6 +799,7 @@ pub fn ring(app: &Keyring, ring: &str) -> View {
     } else {
         Icon::Key
     };
+
     let mut all = vec![head(
         icon(sign, PLAIN_SIGN, Tone::Faint),
         app.called_ring(ring),
@@ -843,6 +850,7 @@ fn for_every_keyring(app: &Keyring) -> Vec<View> {
         plain(words::a_locked_copy()),
         prose(words::a_locked_copy_about(), Size::Small, Tone::Faint),
     ]);
+
     let copy = if is_stacked(app.width) {
         stacked(vec![copy_words, gap(6.0), Element::answers(copies)])
     } else {
@@ -1000,6 +1008,7 @@ fn found_row(app: &Keyring, held: Held<'_>) -> View {
     let marked = model::part_found(&held.item.label, &app.query);
     let program = known(app, &held.item.by);
     let about = format!("{program} · {}", app.called_ring(&held.ring.id));
+
     let mut all = vec![
         sign_of(app, &held.item.by, 20.0),
         two_lines(

@@ -205,9 +205,11 @@ pub fn unused(folder: &Path, stem: &str, ending: &str) -> PathBuf {
 pub fn can_be_written_over(path: &Path) -> bool {
     match Format::of(path) {
         Some(Format::Png) => true,
+
         Some(Format::Jpeg | Format::WebP) => {
             vde_picture::shot(path).is_ok_and(|shot| shot.camera().is_none())
         }
+
         None => false,
     }
 }

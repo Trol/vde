@@ -97,6 +97,7 @@ impl Letters {
 
 pub fn read(path: &Path, side: u32) -> Result<Pixels> {
     let (file, size) = opened(path)?;
+
     let bytes = whole(file, path, size, MOST_BYTES)?;
 
     decoded(&bytes, side)
@@ -220,9 +221,11 @@ fn stored_into<Held: DerefMut<Target = [u8]>>(
         Kind::Png => of_a_png(bytes, room),
         Kind::Jpeg => of_a_jpeg_into(bytes, room),
         Kind::Gif => copied_into(&moving::first_frame(bytes)?, room),
+
         Kind::WebP if moving::is_an_animated_webp(bytes) => {
             copied_into(&moving::first_frame(bytes)?, room)
         }
+
         Kind::WebP => of_a_webp(bytes, room),
         Kind::Svg => copied_into(&of_an_svg(bytes, side)?, room),
     }
@@ -326,6 +329,7 @@ pub(crate) fn of_a_jpeg_into<Held: DerefMut<Target = [u8]>>(
                 size,
                 bytes: room(size)?,
             };
+
             let shown = &mut pixels.bytes[..length_of(size)];
 
             decoder.set_options(options);
@@ -557,6 +561,7 @@ fn made_opaque(bytes: &mut [u8], correction: Option<&Correction>) {
     in_bands(bytes.as_chunks_mut::<4>().0, 1, |_, band| {
         for pixel in band {
             let [blue, green, red, _] = *pixel;
+
             let [red, green, blue] = match correction {
                 Some(correction) => correction.corrected([red, green, blue]),
                 None => [red, green, blue],

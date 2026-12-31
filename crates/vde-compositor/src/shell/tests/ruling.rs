@@ -39,6 +39,7 @@ impl Program {
             .global::<XdgWmBase>()
             .get_xdg_surface(&surface, &self.handle, ());
         let toplevel = shell.get_toplevel(&self.handle, ());
+
         let pane = Pane {
             surface,
             shell,
@@ -383,6 +384,7 @@ fn a_window_comes_back_to_where_it_was_closed_after_a_restart_too() {
     };
 
     let mut desk = opens(&path);
+
     let mut program = desk.enter();
 
     program.opened_as(&mut desk, (PLAYER, ""));
@@ -400,6 +402,7 @@ fn a_window_comes_back_to_where_it_was_closed_after_a_restart_too() {
     desk.shell.time_is(Duration::from_secs(1));
 
     let mut desk = opens(&path);
+
     let mut program = desk.enter();
 
     program.opened_as(&mut desk, (PLAYER, ""));

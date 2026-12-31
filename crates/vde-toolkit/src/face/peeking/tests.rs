@@ -330,6 +330,7 @@ impl Stage {
         let Some((beside, _)) = rise.beside else {
             return;
         };
+
         let card = match self.face.app.edge {
             Edge::Left => Rect::new(
                 beside.right(),

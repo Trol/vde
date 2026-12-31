@@ -812,6 +812,7 @@ impl<A: App> Face<A> {
     fn shows_who_has_the_keys(&mut self) -> bool {
         let shows_the_focused = std::mem::take(&mut self.shows_the_focused);
         let brought = self.brings_into_view.take();
+
         let brought = brought.or(self.focused.filter(|_| shows_the_focused));
 
         let before = std::mem::replace(&mut self.chosen_spots, self.page.chosen_spots.clone());
@@ -1175,6 +1176,7 @@ impl<A: App> Face<A> {
     fn look(&self) -> ChromeLook {
         let is_a_book = self.is_a_book();
         let settings = self.app.settings_tab();
+
         let has_the_settings = is_a_book || settings != SettingsTab::Closed;
 
         ChromeLook {
@@ -1582,6 +1584,7 @@ impl<A: App> Face<A> {
         if let Some(chrome) = &self.chrome {
             match self.strip_tabs() {
                 Some(tabs) => chrome.draw(&tabs, part, look, &mut on),
+
                 None => {
                     let title = self.app.title();
 

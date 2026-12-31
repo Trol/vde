@@ -79,6 +79,7 @@ fn page(app: &Keyring) -> View {
     } else {
         (28.0, 20.0)
     };
+
     let scrolled = Element::scrolled(
         format!("page:{key}"),
         Element::around(around.0, around.1, content),
@@ -144,6 +145,7 @@ fn side_row(app: &Keyring, side: Side, menu: Option<vde_toolkit::Menus<Message>>
         means,
     } = side;
     let is_folded = is_folded(app.width);
+
     let inner = if is_folded {
         Element::middle(sign)
     } else {

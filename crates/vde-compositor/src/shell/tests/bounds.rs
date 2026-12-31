@@ -21,6 +21,7 @@ fn assert_cut_off(desk: &mut Desk, program: &mut Program, by: &str) {
 #[test]
 fn who_makes_more_surfaces_than_a_program_may_is_cut_off_alone() {
     let mut desk = Desk::new();
+
     let mut greedy = bounded(&mut desk);
     let mut modest = bounded(&mut desk);
 
@@ -38,6 +39,7 @@ fn who_makes_more_surfaces_than_a_program_may_is_cut_off_alone() {
 #[test]
 fn who_holds_more_files_than_a_program_may_is_cut_off_alone() {
     let mut desk = Desk::new();
+
     let mut greedy = bounded(&mut desk);
     let mut modest = bounded(&mut desk);
 
@@ -51,6 +53,7 @@ fn who_holds_more_files_than_a_program_may_is_cut_off_alone() {
 #[test]
 fn what_a_program_gave_back_no_longer_counts() {
     let mut desk = Desk::new();
+
     let mut program = bounded(&mut desk);
 
     for _ in 0..5 * MOST {
@@ -70,7 +73,9 @@ fn a_program_that_is_busy_is_not_thrown_out_while_the_mouse_moves_over_it() {
     const MOVES: usize = 20_000;
 
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let (_keyboard, _pointer) = program.seat();
     let _pane = program.opened(&mut desk, 300, 200);
 

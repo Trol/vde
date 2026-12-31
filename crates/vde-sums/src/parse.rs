@@ -204,9 +204,11 @@ impl<'text> Parser<'text> {
         match (self.token(index), self.token(index + 1)) {
             (Some(Token::Sign(Sign::Raised(2))), _) => ("2", 1),
             (Some(Token::Sign(Sign::Raised(_))), _) => ("3", 1),
+
             (Some(Token::Sign(Sign::Power)), Some(Token::Number(number))) => {
                 squared_or_cubed(number).map_or(("", 0), |written| (written, 2))
             }
+
             _ => ("", 0),
         }
     }
@@ -244,6 +246,7 @@ impl<'text> Parser<'text> {
                 Some(word) if self.unit_at(self.next).is_none() && !is_known(word) => {
                     Trouble::UnknownWord { at }
                 }
+
                 _ => Trouble::Unexpected { at },
             });
         }
@@ -344,6 +347,7 @@ impl<'text> Parser<'text> {
         };
 
         let at = self.taken();
+
         self.deeper(Self::unary)?;
 
         if let Some(action) = action {
@@ -366,6 +370,7 @@ impl<'text> Parser<'text> {
             && self.unit_at(self.next + 1).is_some()
         {
             let at = self.here();
+
             self.power()?;
 
             let Some((unit, used)) = self.unit_here() else {
@@ -396,6 +401,7 @@ impl<'text> Parser<'text> {
         match self.sign(self.next) {
             Some(sign @ (Sign::Minus | Sign::Plus)) => {
                 let at = self.taken();
+
                 self.deeper(Self::exponent)?;
 
                 if sign == Sign::Minus {
@@ -404,6 +410,7 @@ impl<'text> Parser<'text> {
 
                 Ok(())
             }
+
             _ => self.power(),
         }
     }
@@ -415,18 +422,23 @@ impl<'text> Parser<'text> {
             match self.sign(self.next) {
                 Some(Sign::Bang) => {
                     let at = self.taken();
+
                     self.push(Action::Factorial, at);
                 }
+
                 Some(Sign::Percent) => {
                     let at = self.taken();
+
                     self.push(Action::Percent, at);
                 }
+
                 Some(Sign::Raised(power)) => {
                     let at = self.taken();
 
                     self.push(Action::Number(Number::whole(power.into())), at.clone());
                     self.push(Action::Binary(Operator::Power), at);
                 }
+
                 _ => return Ok(()),
             }
         }
@@ -444,11 +456,13 @@ impl<'text> Parser<'text> {
 
                 Ok(())
             }
+
             Some(Token::Sign(Sign::Open)) => {
                 self.next += 1;
                 self.deeper(Self::argument)?;
                 self.close()
             }
+
             Some(Token::Sign(Sign::Root)) => {
                 self.next += 1;
                 self.deeper(Self::unary)?;
@@ -456,6 +470,7 @@ impl<'text> Parser<'text> {
 
                 Ok(())
             }
+
             Some(Token::Word(word)) => {
                 let word = *word;
 
@@ -473,6 +488,7 @@ impl<'text> Parser<'text> {
                     Err(Trouble::UnknownWord { at })
                 }
             }
+
             _ => Err(Trouble::MissingNumber { at }),
         }
     }
@@ -483,6 +499,7 @@ impl<'text> Parser<'text> {
                 self.next += 1;
                 Ok(())
             }
+
             _ if self.next == self.tokens.len() || self.converts(self.next) => Ok(()),
             _ => Err(Trouble::Unexpected { at: self.here() }),
         }

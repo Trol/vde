@@ -315,6 +315,7 @@ impl Shell {
             return;
         };
         let (x, y) = self.density_of(Some(surface)).exactly_in_lengths(at);
+
         let is_on_it = x >= 0.0
             && y >= 0.0
             && x < f64::from(area.size.width)

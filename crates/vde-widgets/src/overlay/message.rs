@@ -68,6 +68,7 @@ impl Message {
     fn laid(&self, room: &Room, measure: &Measure) -> (Vec<String>, f32, f32) {
         let aside = measure.of(ASIDE);
         let widest = room.body.width - 2.0 * measure.of(FROM_THE_EDGE);
+
         let lines = measure.wrapped(Size::Plain, &self.text, widest - 2.0 * aside, MOST_LINES);
         let longest = lines
             .iter()

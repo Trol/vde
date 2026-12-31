@@ -110,6 +110,7 @@ impl Offered {
         let Some((language, own_country)) = own_names(place) else {
             return locale.to_owned();
         };
+
         let country = self
             .countries
             .get(territory)
@@ -243,6 +244,7 @@ fn fill_at(sheet: &mut Sheet, app: &SettingsApp, now: &ZonedDateTime) {
     let page = &app.regions;
     let hours = sheet.now(|settings| &mut settings.time.hours);
     let is_heard = page.service.is_some();
+
     let mut rows: Vec<Row> = Written::ALL
         .into_iter()
         .map(|written| {

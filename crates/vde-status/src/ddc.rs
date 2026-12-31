@@ -36,6 +36,7 @@ pub fn put_brightness(wire: &mut impl Wire, level: u16) -> io::Result<()> {
     const UNTIL_IT_HEARS_AGAIN: Duration = Duration::from_millis(50);
 
     let [high, low] = level.to_be_bytes();
+
     let said = wire.says(&message(&[0x03, BRIGHTNESS, high, low]));
 
     thread::sleep(UNTIL_IT_HEARS_AGAIN);
@@ -66,6 +67,7 @@ fn answered(told: &[u8; 11]) -> Option<Level> {
         low,
         sum,
     ] = *told;
+
     let is_of_the_brightness =
         (from, length, kind, result, what) == (TO_THE_SCREEN, 0x88, 0x02, 0, BRIGHTNESS);
     let is_whole = summed(TO_US, &told[..10]) == sum;
@@ -113,6 +115,7 @@ mod tests {
 
     fn told(result: u8, most: u16, now: u16) -> [u8; 11] {
         let ([most_high, most_low], [high, low]) = (most.to_be_bytes(), now.to_be_bytes());
+
         let mut bytes = [
             0x6e, 0x88, 0x02, result, 0x10, 0, most_high, most_low, high, low, 0,
         ];

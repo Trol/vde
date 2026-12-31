@@ -35,6 +35,7 @@ where
 
         let lookout = match globals.bind::<VdeShellV1, S, ()>(&queue.handle(), 1..=1, ()) {
             Ok(shell) => Lookout::OfAPart(shell),
+
             Err(_) => {
                 Lookout::OfAHelper(globals.bind(&queue.handle(), 1..=1, ()).map_err(|_| {
                     Error::NotOffered {

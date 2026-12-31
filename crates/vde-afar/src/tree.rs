@@ -267,6 +267,7 @@ impl Tree {
         let changes_before = self.listings.lock().changes;
         let sftp = self.link.sftp()?;
         let handle = sftp::handle(sftp.get(sftp.opendir(&self.afar(path)))?)?;
+
         let mut asked = VecDeque::from([sftp.readdir(&handle)]);
         let mut entries = Vec::new();
         let mut seen = HashSet::new();
@@ -573,6 +574,7 @@ impl Served for Tree {
             let path = self.path_of(number)?;
             let sftp = self.link.sftp()?;
             let is_a_link = about(number, self.attrs_at(&path)?).kind == Kind::Link;
+
             let asked = match (is_a_link, sftp.can.lsetstat) {
                 (false, _) => sftp.setstat(&self.afar(&path), attrs),
                 (true, true) => sftp.lsetstat(&self.afar(&path), attrs),
@@ -599,6 +601,7 @@ impl Served for Tree {
                 .map(|named| named.name)
                 .ok_or(Errno::IO)
         };
+
         let target = only_name(sftp.readlink(&self.afar(&path)))?;
         let led = match led_to(&target, depth, &self.root) {
             Led::ThroughOthers => {
@@ -623,6 +626,7 @@ impl Served for Tree {
             permissions: Some(mode & 0o7777),
             ..Attrs::default()
         };
+
         let made = sftp.mkdir(&self.afar(&path), attrs);
         let told = sftp.lstat(&self.afar(&path));
 
@@ -653,6 +657,7 @@ impl Served for Tree {
             .strip_prefix(&self.mounted_at)
             .map_or_else(|_| target.to_path_buf(), |below| self.afar(below));
         let sftp = self.link.sftp()?;
+
         let asked = sftp.symlink(target.as_os_str().as_bytes(), &self.afar(&path));
 
         self.done_at(&sftp, asked)
@@ -681,6 +686,7 @@ impl Served for Tree {
     fn removes_a_file(&self, folder: u64, name: &OsStr) -> Answer<()> {
         let path = self.below(folder, name)?;
         let sftp = self.link.sftp()?;
+
         let removed = self.done_at(&sftp, sftp.remove(&self.afar(&path)));
 
         self.is_changed_at(&path);
@@ -692,6 +698,7 @@ impl Served for Tree {
     fn removes_a_folder(&self, folder: u64, name: &OsStr) -> Answer<()> {
         let path = self.below(folder, name)?;
         let sftp = self.link.sftp()?;
+
         let removed = self.done_at(&sftp, sftp.rmdir(&self.afar(&path)));
 
         self.is_changed_at(&path);
@@ -729,6 +736,7 @@ impl Served for Tree {
     fn opens(&self, number: u64, opens: Opens) -> Answer<u64> {
         let path = self.path_of(number)?;
         let sftp = self.link.sftp()?;
+
         let opened = sftp.open(&self.afar(&path), opens, Attrs::default());
         let told = sftp.stat(&self.afar(&path));
         let handle = sftp::handle(sftp.get(opened)?)?;
@@ -757,6 +765,7 @@ impl Served for Tree {
             creates: true,
             ..opens
         };
+
         let opened = sftp.open(&self.afar(&path), opens, attrs);
         let told = sftp.lstat(&self.afar(&path));
         let handle = sftp.get(opened).and_then(sftp::handle);
@@ -772,6 +781,7 @@ impl Served for Tree {
         })?;
         let attrs = sftp::attrs(sftp.get(told)?)?;
         let about = self.found(path, attrs);
+
         let open = self.register(sftp, handle, about.number, about.size);
 
         Ok((about, open))
@@ -1200,6 +1210,7 @@ mod tests {
         let folder = Folder::new("rewound");
         let (_server, tree) = a_tree(&folder);
         let open = tree.opens_a_folder(TOP).unwrap();
+
         let count = || {
             let mut count = 0;
 
@@ -1516,6 +1527,7 @@ mod tests {
             changed: Some(Moment::At(1_000_000)),
             ..Change::default()
         };
+
         let changed = tree.changes(about.number, None, change).unwrap();
         let on_disk = fs::metadata(&there).unwrap();
 
@@ -1592,11 +1604,13 @@ mod tests {
         let again = Again {
             dialled: Arc::clone(&dialled),
         };
+
         let tree = Tree::new(
             Link::new(sftp, again),
             folder.path().to_path_buf(),
             PathBuf::from("/run/mounted"),
         );
+
         fs::write(folder.path().join("a"), "a").unwrap();
 
         let about = tree.looks_up(TOP, name("a")).unwrap();
@@ -1624,8 +1638,10 @@ mod tests {
     #[test]
     fn names_that_are_ways_are_left_out_of_what_a_hostile_server_lists() {
         let mut listed_already = false;
+
         let sftp = made_up(move |asked| match asked.kind {
             11 => Says::Handle,
+
             12 if !listed_already => {
                 listed_already = true;
                 Says::Names(
@@ -1645,6 +1661,7 @@ mod tests {
                     .collect(),
                 )
             }
+
             4 => Says::Status(0),
             _ => Says::Status(1),
         });
@@ -1728,6 +1745,7 @@ mod tests {
         ] {
             let sftp = made_up(move |_| Says::Raw(104, rest.clone()));
             let tree = tree_of(sftp, Path::new("/"));
+
             assert_eq!(tree.opens_a_folder(TOP), Err(Errno::NOTCONN));
         }
     }

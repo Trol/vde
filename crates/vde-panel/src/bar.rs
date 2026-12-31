@@ -37,6 +37,7 @@ impl Panel {
                 })),
 
                 Part::Desks => docked.extend(self.pager()),
+
                 Part::Windows => {
                     let tiles = self.tiles();
 
@@ -52,6 +53,7 @@ impl Panel {
 
                 Part::Space => docked.push(Docked::Space),
                 Part::Clipboard if following.first() == Some(&Part::Signs) => {}
+
                 Part::Clipboard => {
                     let arrow = self.arrow();
                     let is_alone_behind = !parts.contains(&Part::Signs)
@@ -134,6 +136,7 @@ impl Panel {
             OwnSign::Network => has_signs && self.status.network().is_some(),
             OwnSign::Sound => has_signs && self.status.sound().and_then(Sound::output).is_some(),
             OwnSign::Power => has_signs && self.status.has_a_sign_of_power(),
+
             OwnSign::Notifications => {
                 has_signs && !self.basket.signs(self.keeps_quiet()).is_empty()
             }
@@ -173,6 +176,7 @@ impl Panel {
         let has_missed = waiting
             .iter()
             .any(|told| matches!(told, Told::Count { .. }));
+
         let waiting = waiting.into_iter().filter(|_| {
             arrow.shows(
                 OwnSign::Notifications.id(),
@@ -217,6 +221,7 @@ impl Panel {
 
     fn upright_clock(&self) -> Told<Message> {
         let (hours, minutes, half) = self.dates.time_in_parts(self.now.time());
+
         let figures = [hours, minutes].map(|figures| (figures, Tone::Plain));
         let half = half.map(|half| (half.to_owned(), Tone::Faint));
 

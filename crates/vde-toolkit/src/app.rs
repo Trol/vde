@@ -650,6 +650,7 @@ impl Ready {
     ) -> Result<()> {
         let name = own_name();
         let title = app.title();
+
         let opening = Opening {
             app_id: &name,
             title: &title,
@@ -658,6 +659,7 @@ impl Ready {
         };
         let is_new_here = opening.hung.is_none() && size.is_none() && views.is_none();
         let place = known_place(&app).filter(|_| is_new_here);
+
         let window = vde_wayland::Window::open_where_it_was(&self.wire, opening, place)?;
 
         Window::new(

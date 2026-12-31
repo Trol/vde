@@ -56,6 +56,7 @@ pub fn before_its_tabs(window: Rect, measure: &Measure, look: ChromeLook) -> Chr
             .of(BUTTON_TALL + look.thickness.more_of_a_button())
             .max(measure.plain.height + measure.of(2.0)),
     );
+
     let top = ((height - button.1) / 2.0).round();
     let icon = look
         .has_an_icon

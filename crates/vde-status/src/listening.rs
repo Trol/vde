@@ -152,6 +152,7 @@ mod tests {
             stream.read_exact(&mut payload).unwrap();
 
             let mut whole = Cursor::new([header.as_slice(), &payload].concat());
+
             let (said, command) = read_command_message(&mut whole, MAX_VERSION).unwrap();
 
             match command {

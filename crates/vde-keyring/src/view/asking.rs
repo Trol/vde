@@ -222,6 +222,7 @@ pub fn dialog(app: &Keyring) -> Option<Dialog<Message>> {
                     said(words::comes_over()),
                     Element::answers(vec![main_button(words::bring_over(), None)]),
                 ],
+
                 BroughtOver::Asked | BroughtOver::Opens | BroughtOver::Refused(_) => {
                     asks_for_the_wallet(app, wallet, password, stage)
                 }

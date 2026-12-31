@@ -143,6 +143,7 @@ impl Service {
             .into_iter()
             .filter(|path| is_known(&self.0, path.as_str()))
             .partition(|path| !is_locked(&self.0, path.as_str(), &asker));
+
         let prompt = if locked.is_empty() {
             paths::nowhere()
         } else {
@@ -290,6 +291,7 @@ impl Collection {
         let asker = asker(&self.0, &header, bus).await;
         let attributes: Attributes = said(&properties, ITEM, "Attributes").unwrap_or_default();
         let (session, begins, sent, content) = secret;
+
         let item = Kept {
             label: said(&properties, ITEM, "Label").unwrap_or_default(),
             schema: attributes
@@ -419,6 +421,7 @@ impl Item {
     ) -> Result<OwnedObjectPath> {
         let place = self.place(path_of(&header))?;
         let asker = asker(&self.0, &header, bus).await;
+
         let may = self.0.looks(|safe| safe.may(&place, &asker));
 
         match may {
@@ -455,6 +458,7 @@ impl Item {
         let place = self.place(path_of(&header))?;
         let asker = asker(&self.0, &header, bus).await;
         let (session, begins, sent, content) = secret;
+
         let value = received(&self.0, session.as_str(), &begins, &sent, &asker)?;
 
         self.0
@@ -599,6 +603,7 @@ impl Prompt {
     ) -> Result<()> {
         let asker = asker(&self.0, &header, bus).await;
         let path = path_of(&header).to_owned();
+
         let (number, wish) = self.0.takes_up(&path, &asker)?;
         let (host, bus) = (Arc::clone(&self.0), bus.clone());
 
@@ -817,6 +822,7 @@ fn is_known(host: &Host, path: &str) -> bool {
 fn is_locked(host: &Host, path: &str, asker: &Asker) -> bool {
     match paths::place_at(path) {
         Some(place) => host.looks(|safe| safe.may(&place, asker).is_err()),
+
         None => {
             ring_of(host, path).is_none_or(|ring| host.looks(|safe| safe.is_ring_closed(&ring)))
         }
@@ -891,6 +897,7 @@ async fn read(host: &Host, path: &str, session: &OwnedObjectPath, asker: &Asker)
     let line = host.line_of(session.as_str(), asker)?;
     let place = paths::place_at(path).ok_or_else(|| Refused::nothing_at(path))?;
     let (value, content) = host.looks_and_marks(&place, asker)?;
+
     let (begins, sent) = line.sends(&value).map_err(Refusal::from)?;
 
     Ok((session.clone(), begins, sent, content))
@@ -990,6 +997,7 @@ mod tests {
     impl Asks for Opens {
         fn to_open(&self, _: &str, _: &Asked) -> Result<(), NotAsked> {
             let mut safe = self.0.lock();
+
             let recipe = safe.stands().recipe;
             let key = recipe.makes(&Secret::of("open")).unwrap();
 
@@ -1035,6 +1043,7 @@ mod tests {
                 Builder::unix_stream(theirs).p2p().build(),
             )
             .await;
+
             let (_served, bus) = (served.unwrap(), bus.unwrap());
 
             let begun = asked(
@@ -1063,6 +1072,7 @@ mod tests {
                 b"hunter2".to_vec(),
                 "text/plain".to_owned(),
             );
+
             let made = asked(
                 &bus,
                 &usual,
@@ -1121,6 +1131,7 @@ mod tests {
             let news = safe.lock().listens();
             let host = Arc::new(Host::new(Arc::clone(&safe), asks(Arc::clone(&safe))));
             let (ours, theirs) = UnixStream::pair().unwrap();
+
             let (service, bus) = block_on(smol::future::zip(
                 offered(
                     Builder::unix_stream(ours).server(Guid::generate()).p2p(),

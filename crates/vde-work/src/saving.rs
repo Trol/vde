@@ -76,6 +76,7 @@ impl Stamp {
 
     pub fn read(written: &str) -> Option<Self> {
         let mut parts = written.split(' ');
+
         let mut next = || parts.next();
 
         let stamp = Self {

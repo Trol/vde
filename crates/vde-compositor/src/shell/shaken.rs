@@ -131,6 +131,7 @@ impl Shell {
 
 fn goes_straight_on(trail: &VecDeque<(Place, Duration)>, to: Place) -> bool {
     let mut latest = trail.iter().rev().map(|(place, _)| *place);
+
     let Some((last, before)) = latest.next().zip(latest.next()) else {
         return false;
     };
@@ -205,6 +206,7 @@ mod tests {
     #[test]
     fn it_grows_stays_a_while_and_goes_back_to_rest() {
         let mut shaken = moved_through(to_and_fro(14), 30);
+
         let began = shaken.last_at.unwrap();
 
         shaken.stepped_at = began;
@@ -227,6 +229,7 @@ mod tests {
     #[test]
     fn without_animations_it_is_large_and_small_at_once() {
         let mut shaken = moved_through(to_and_fro(14), 30);
+
         let began = shaken.last_at.unwrap();
 
         shaken.step(began, false);

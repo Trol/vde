@@ -253,6 +253,7 @@ fn edges_near(at: Point, area: Rect) -> Edges {
     };
     let (left, right, is_right) = sides(at.x, area.origin.x, area.size.width);
     let (top, bottom, is_low) = sides(at.y, area.origin.y, area.size.height);
+
     let is_in_the_middle = !(left || right || top || bottom);
 
     if is_in_the_middle {
@@ -1335,6 +1336,7 @@ impl Shell {
                 let Some(before) = self.desktop.window(window).map(|known| known.floating) else {
                     return;
                 };
+
                 let now = Rect {
                     origin: Point {
                         x: from.x.saturating_add(by.x),

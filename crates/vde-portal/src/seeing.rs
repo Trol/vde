@@ -190,6 +190,7 @@ impl Sight {
 
     pub fn settled(&self, captures: &Captures) {
         let mut watchers = self.watchers.lock();
+
         let answers = watchers.settled(captures.clone());
 
         watchers.tells(answers);
@@ -271,6 +272,7 @@ impl Sight {
         }
 
         let mut watchers = self.watchers.lock();
+
         let answers = watchers.is_answered(program, given);
         let is_for_good = match given {
             Some(Given::Always) => Some(true),

@@ -249,6 +249,7 @@ fn the_keys_stay_while_a_window_is_moved_and_after_it_is_let_go_of() {
 #[test]
 fn the_keys_stay_while_something_is_dragged() {
     let mut two = Two::following();
+
     let (manager, device) = two.right.0.clipboard();
     let source = manager.create_data_source(&two.right.0.handle, ());
 
@@ -271,6 +272,7 @@ fn the_keys_stay_while_something_is_dragged() {
 #[test]
 fn the_keys_stay_with_a_menu() {
     let mut two = Two::following();
+
     let _menu = two
         .right
         .0
@@ -285,7 +287,9 @@ fn the_keys_stay_with_a_menu() {
 #[test]
 fn the_keys_stay_with_a_bar_that_was_given_them() {
     let mut two = Two::following();
+
     let mut other = two.desk.enter();
+
     let bar = other.layered(Layer::Top);
 
     bar.raw.set_size(50, 50);
@@ -302,6 +306,7 @@ fn the_keys_stay_with_a_bar_that_was_given_them() {
 #[test]
 fn nothing_follows_the_pointer_while_the_session_is_locked() {
     let mut two = Two::following();
+
     let mut locker = Locker::enters(&mut two.desk);
 
     two.point_at(ON_THE_LEFT);
@@ -384,7 +389,9 @@ fn a_window_that_is_put_below_a_still_pointer_takes_no_keys() {
 #[test]
 fn a_window_that_closes_below_a_still_pointer_does_not_move_the_keys() {
     let mut two = Two::following();
+
     let mut third = two.desk.enter();
+
     let _pane = third.opened(&mut two.desk, 100, 100);
     let in_use = two.has_the_keys();
 
@@ -456,6 +463,7 @@ fn a_window_comes_forward_after_a_longer_rest_where_that_is_chosen() {
 #[test]
 fn a_pointer_a_program_holds_moves_no_keys() {
     let mut two = Two::following();
+
     let holds: ZwpPointerConstraintsV1 = two.right.0.global();
     let (_, pointer) = two.right.0.seat();
 
@@ -478,6 +486,7 @@ fn a_pointer_a_program_holds_moves_no_keys() {
 #[test]
 fn a_press_on_the_button_of_a_window_brings_it_forward_and_puts_it_away_once_nothing_covers_it() {
     let mut two = Two::following();
+
     let mut panel = watching(&mut two.desk);
 
     two.point_at(ON_THE_LEFT);

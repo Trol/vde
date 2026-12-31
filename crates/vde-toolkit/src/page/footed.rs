@@ -165,6 +165,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: side,
             ..pill
         };
+
         let text = Rect {
             x: sign.right() + between,
             width: (pill.right() - beside - sign.right() - between).max(0.0),
@@ -219,6 +220,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let wide = natural_width(end, 0.0, self.on.measure).min(room);
         let height = tall(end, wide, self.on.measure).min(foot.height);
+
         let at = Rect::new(
             (foot.right() - after - wide).round(),
             (foot.y + (foot.height - height) / 2.0).round(),
@@ -340,6 +342,7 @@ fn places_of<M>(all: &[Footed<M>], within: Rect, measure: &Measure) -> Vec<Rect>
         .map(|(place, one)| {
             let tall = measure.of(EDGE) * 2.0 + measure.of(one.tall) + measure.of(FOOT);
             let column = place % columns;
+
             let card = Rect::new(within.x + (wide + apart) * column as f32, top, wide, tall);
 
             if column + 1 == columns {

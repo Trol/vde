@@ -271,6 +271,7 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
     ];
 
     does.extend(rules);
+
     let places = [
         (Icon::Halves, words::place_it(), tiles(window)),
         (Icon::Screen, words::to_another_screen(), screens(window)),

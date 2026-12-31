@@ -69,6 +69,7 @@ impl Other {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+
         let says = BufReader::new(process.stdout.take().unwrap());
 
         Self { process, says }
@@ -79,6 +80,7 @@ impl Other {
 
         loop {
             line.clear();
+
             assert_ne!(
                 self.says.read_line(&mut line).unwrap(),
                 0,
@@ -168,6 +170,7 @@ fn wait_for_a_text(unsaved: &Path) {
 
     while files_in(unsaved, ".text").is_empty() {
         assert!(since.elapsed() < LONG, "nothing was written");
+
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -212,6 +215,7 @@ fn a_kept_text_is_read_as_it_was_written_and_what_was_cut_off_or_changed_is_not(
     }
 
     let mut changed = bytes.clone();
+
     *changed.last_mut().unwrap() ^= 1;
 
     assert!(KeptText::read_from(&changed).is_none());
@@ -238,6 +242,7 @@ fn what_is_kept_can_be_read_by_nobody_else_and_goes_once_it_is_forgotten() {
     assert_eq!(files_in(&unsaved, ".new"), Vec::<PathBuf>::new());
 
     let (writer, hears_again) = self::writer(&unsaved, AT_ONCE);
+
     let taken = taken_back(&writer, &hears_again);
 
     writer.forget(taken.texts[0].id);
@@ -255,6 +260,7 @@ fn a_text_is_written_once_the_keys_rest() {
         rest: Duration::from_millis(50),
         longest: LONG * 100,
     };
+
     let (writer, _hears) = writer(&unsaved, pace);
 
     writer.keep(new_id(), text("rested"), Position::default());
@@ -269,11 +275,13 @@ fn a_text_is_written_while_somebody_types_without_pause() {
         rest: LONG * 100,
         longest: Duration::from_millis(100),
     };
+
     let (writer, _hears) = writer(&unsaved, pace);
     let (id, since) = (new_id(), Instant::now());
 
     while files_in(&unsaved, ".text").is_empty() {
         assert!(since.elapsed() < LONG, "nothing was written");
+
         writer.keep(id, text("typed"), Position::default());
         thread::sleep(Duration::from_millis(5));
     }
@@ -287,6 +295,7 @@ fn what_still_waits_is_written_when_the_editor_ends() {
         rest: LONG * 100,
         longest: LONG * 100,
     };
+
     let (writer, _hears) = writer(&unsaved, pace);
 
     writer.keep(new_id(), text("last words"), Position::default());
@@ -428,6 +437,7 @@ fn a_damaged_file_is_put_aside_and_the_others_come_back_in_their_order() {
     fs::write(files_in(&unsaved, ".position")[3].as_path(), "nonsense").unwrap();
 
     let (writer, hears) = writer(&unsaved, AT_ONCE);
+
     let taken = taken_back(&writer, &hears);
     let back: Vec<String> = taken
         .texts
@@ -454,6 +464,7 @@ fn a_text_that_was_only_partly_in_place_when_its_process_ended_is_still_found() 
     fs::rename(&written, written.with_extension("text.new")).unwrap();
 
     let (writer, hears) = writer(&unsaved, AT_ONCE);
+
     let taken = taken_back(&writer, &hears);
 
     assert_eq!(held(&taken.texts[0].kept), "not yet renamed");
@@ -477,6 +488,7 @@ fn of_an_old_and_a_new_version_the_newer_is_taken_if_it_is_whole_and_the_other_g
         fs::write(written.with_extension("text.new"), newer).unwrap();
 
         let (writer, hears) = writer(&unsaved, AT_ONCE);
+
         let taken = taken_back(&writer, &hears);
 
         assert_eq!(taken.texts.len(), 1);

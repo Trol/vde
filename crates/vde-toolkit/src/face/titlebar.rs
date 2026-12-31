@@ -62,6 +62,7 @@ impl<A: App> Face<A> {
             if button.icon == Icon::Copy {
                 page.ticks.push(who_of_a_button(place));
             }
+
             page.tell_of_the_last(button.told());
 
             if let Some(target) = page.targets.last_mut() {
@@ -102,6 +103,7 @@ impl<A: App> Face<A> {
         for tab in tabs.open() {
             let is_cut = cut.contains(&tab.id);
             let is_shown = tab.id == shown;
+
             let Some(rect) = chrome
                 .tab_rect(tab.id)
                 .filter(|rect| rect.width > 0.0 && (is_cut || is_shown))
@@ -155,6 +157,7 @@ impl<A: App> Face<A> {
         };
         let shown = tabs.focused().id;
         let place = tabs.focused_place();
+
         let entries = tabs
             .open()
             .iter()

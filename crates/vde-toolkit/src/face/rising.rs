@@ -342,9 +342,11 @@ impl<A: App> Face<A> {
 
                 self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
             }
+
             None if self.app.leaves_below_live(leaf) => {
                 self.raise_a_leaf(leaf, 0, Some(self.beside(self.room.window)));
             }
+
             None if self.app.place() == Place::Window => self.raise_a_leaf(leaf, 0, None),
             None => {}
         }
@@ -824,6 +826,7 @@ fn within_a_leaf(told_of: Rect, hint: Rect, leaf: Rect, gap: f32) -> Rect {
     let is_of_a_rail = told_of.x - leaf.x < told_of.width
         && told_of.width < leaf.width * NARROW
         && told_of.right() + gap + hint.width <= inside.right();
+
     let (x, y) = if is_of_a_rail {
         (
             told_of.right() + gap,
@@ -863,6 +866,7 @@ mod tests {
         let leaf = Rect::new(100.0, 50.0, 400.0, 300.0);
         let hint = Rect::new(0.0, 0.0, 120.0, 24.0);
         let on_the_rail = Rect::new(108.0, 200.0, 32.0, 32.0);
+
         let hinted = within_a_leaf(on_the_rail, hint, leaf, 6.0);
 
         assert_eq!((hinted.x, hinted.y), (146.0, 204.0));
@@ -870,6 +874,7 @@ mod tests {
         for (x, y) in [(250.0, 200.0), (460.0, 60.0), (460.0, 310.0), (250.0, 55.0)] {
             let told_of = Rect::new(x, y, 32.0, 32.0);
             let hinted = within_a_leaf(told_of, hint, leaf, 6.0);
+
             let shared = hinted.shared_with(&told_of);
 
             assert_eq!(hinted.shared_with(&leaf), hinted);

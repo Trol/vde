@@ -92,6 +92,7 @@ impl Plan {
         ];
 
         let [across, down] = self.macroblocks();
+
         let of_a_picture = across * down;
 
         LEVELS
@@ -117,6 +118,7 @@ impl Plan {
         let [across, down] = self.macroblocks();
         let right = (self.coded.width - self.size.width) / PIXELS_OF_A_STEP;
         let bottom = (self.coded.height - self.size.height) / PIXELS_OF_A_STEP;
+
         let is_cut = u32::from(right > 0 || bottom > 0);
 
         std_h264::StdVideoH264SequenceParameterSet {

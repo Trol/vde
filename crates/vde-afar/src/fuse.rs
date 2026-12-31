@@ -639,6 +639,7 @@ mod tests {
             const HEAD: usize = 16;
 
             let mut reply = vec![0; 1 << 18];
+
             let (length, _) = recv(&self.line, &mut reply[..], RecvFlags::empty()).unwrap();
             let unique = u64::from_ne_bytes(reply[8..16].try_into().unwrap());
             let error = i32::from_ne_bytes(reply[4..8].try_into().unwrap());

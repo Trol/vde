@@ -87,6 +87,7 @@ impl Shared {
     fn hears(&self, from: &mut impl Read) -> io::Result<()> {
         loop {
             let (kind, body) = wire::packet(from)?;
+
             let (number, reply) = wire::reply(kind, body)
                 .map_err(|garbled| io::Error::new(io::ErrorKind::InvalidData, garbled))?;
             let promise = self.waiting.lock().promises.remove(&number);
@@ -273,6 +274,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let hung_up = Arc::new(AtomicBool::new(false));
         let tells = Arc::clone(&hung_up);
+
         let line = Line::over(ours.try_clone().unwrap(), ours, move || {
             tells.store(true, Ordering::SeqCst);
         });

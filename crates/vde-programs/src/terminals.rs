@@ -40,6 +40,7 @@ impl Terminal {
         let said = said_in(text);
         let alone = words_of(said.get("Exec")?, "", &[]);
         let program = alone.first()?.to_str()?;
+
         let is_here =
             is_installed(program) && said.get("TryExec").is_none_or(|it| is_installed(it));
 

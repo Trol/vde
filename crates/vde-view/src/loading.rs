@@ -322,6 +322,7 @@ fn do_the(
 
 fn hold(plan: &Mutex<Plan>, path: &Path, before: u64, held: Held) -> bool {
     let mut plan = plan.lock();
+
     let is_wanted = plan.wants(path) && plan.changes == before;
 
     if is_wanted {
@@ -514,6 +515,7 @@ mod tests {
             for (halved, part) in piece.halvings.iter().enumerate() {
                 let (x, y) = (piece.at.origin.x >> halved, piece.at.origin.y >> halved);
                 let level = &levels[halved];
+
                 let at = ((y * level.size.width + x) * 4) as usize;
 
                 assert_eq!(part.bytes[..4], level.bytes[at..at + 4]);
@@ -582,6 +584,7 @@ mod tests {
             apart: 2 * LEAST_LONG,
             with_the_large,
         };
+
         let here: Vec<_> = [&large, &small, &moving]
             .map(|path| vde_picture::seen(path, wanted(true), &Call::default()).unwrap())
             .into();

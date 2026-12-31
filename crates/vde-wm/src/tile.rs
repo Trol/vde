@@ -107,6 +107,7 @@ impl Tile {
     pub const fn area(self, free: Rect, split: Split) -> Rect {
         let Rect { origin, size } = free;
         let lines = split.lines(free);
+
         let (x, width) = self.across.within(origin.x, size.width, lines.x);
         let (y, height) = self.down.within(origin.y, size.height, lines.y);
 

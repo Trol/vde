@@ -62,6 +62,7 @@ impl Outer {
         let (offers, mut events) =
             registry_queue_init(&connection).map_err(|source| Error::NoOffers { source })?;
         let queue = events.handle();
+
         let globals = globals_of(&offers, &queue)?;
         let mut told = Told::default();
 

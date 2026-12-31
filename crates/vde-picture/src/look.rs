@@ -128,6 +128,7 @@ fn looked_at_into<Held: DerefMut<Target = [u8]>>(
     }
 
     let mut moving = Moving::of(Arc::from(bytes))?;
+
     let first = moving.next()?.ok_or(Error::NoFrame)?;
 
     let pixels = copied_into(&first.pixels, |size| room(size, true))?;
@@ -390,6 +391,7 @@ mod tests {
         )));
         let correction = crate::colour::Correction::of_a_profile(&p3()).unwrap();
         let [blue, green, red, _] = plain;
+
         let [red, green, blue] = correction.corrected([red, green, blue]);
 
         assert_ne!(plain, in_one);
@@ -435,6 +437,7 @@ mod tests {
                     let mut bytes = whole.clone();
 
                     bytes[place] = spoilt;
+
                     let _ = looked_at(&bytes, 16);
                 }
             }

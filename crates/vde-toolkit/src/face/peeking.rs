@@ -92,6 +92,7 @@ impl<A: App> Face<A> {
 
     fn tile_that_shows_windows_at(&self, at: Option<(f32, f32)>) -> Option<u64> {
         let (x, y) = at.filter(|at| !self.is_on_the_leaf_of_windows(*at))?;
+
         let target = self.page.at(x, y)?;
 
         target.peek.as_ref().map(|_| target.who)

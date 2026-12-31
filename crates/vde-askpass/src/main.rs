@@ -141,6 +141,7 @@ fn done() -> Result<bool> {
     let mut words = env::args_os()
         .skip(1)
         .map(|word| word.to_string_lossy().into_owned());
+
     let question = words.next().ok_or(Error::NoQuestion)?;
 
     if question == AS_A_HELPER_OF_GIT
@@ -157,6 +158,7 @@ fn answers(question: &str) -> Result<bool> {
     let hint = Hint::said(env::var("SSH_ASKPASS_PROMPT").ok().as_deref());
     let prompt = prompt::read(question, hint);
     let caller = Caller::of_this_process();
+
     let memory = caller
         .trusted
         .as_ref()
@@ -271,6 +273,7 @@ mod tests {
             let folder = env::temp_dir().join(format!("vde-askpass-{name}-{}", process::id()));
             let shelf = Shelf::default();
             let (ours, theirs) = UnixStream::pair().unwrap();
+
             let served = shelf.served(Builder::unix_stream(ours).server(Guid::generate()).p2p());
             let (service, bus) = block_on(async {
                 let client = Builder::unix_stream(theirs).p2p().build();
@@ -299,6 +302,7 @@ mod tests {
                 },
                 folder: Some(self.folder.clone()),
             };
+
             let entry = Entry::of(&prompt.question, tool, trusted.folder.as_deref()).unwrap();
             let client = Client::over(self.bus.clone()).unwrap();
 
@@ -380,6 +384,7 @@ mod tests {
     fn what_was_typed_and_to_be_remembered_answers_the_next_process_that_asks() {
         let desk = Desk::new("remembered");
         let question = format!("Enter passphrase for key '{}': ", desk.key());
+
         let first = desk.asked(&question, Tool::Ssh, 1);
 
         assert_eq!(nothing(first.recalled(false)), None);

@@ -78,6 +78,7 @@ impl Shell {
         let Some(toplevel) = self.toplevels.get(&window) else {
             return;
         };
+
         self.icons.meet(&toplevel.app_id);
 
         let is_named_like_a_game =
@@ -187,6 +188,7 @@ impl Shell {
 
         let origin = match toplevel.ruled.opens_at? {
             OpensAt::TheMiddle => within(in_the_middle),
+
             OpensAt::ThePointer => {
                 let at = self.pointer()?.at;
 
@@ -195,6 +197,7 @@ impl Shell {
                     y: at.y - size.height / 2,
                 })
             }
+
             OpensAt::WhereItWas => {
                 let place = self.ruling.places.get(&toplevel.app_id)?;
 
@@ -203,6 +206,7 @@ impl Shell {
                     .any(|screen| screen.area.meets(place))
                     .then_some(place.origin)?
             }
+
             OpensAt::Place { x, y } => within(Point {
                 x: screen.x + x,
                 y: screen.y + y,
@@ -385,6 +389,7 @@ fn places_in(path: &Path) -> BTreeMap<String, Rect> {
         .lines()
         .filter_map(|line| {
             let mut parts = line.split('\t');
+
             let program = parts.next()?;
             let mut number = || parts.next()?.parse::<i32>().ok();
 

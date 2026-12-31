@@ -31,6 +31,7 @@ impl Sent {
         };
 
         let Size { width, height } = pixels.size;
+
         let is_shrunk = shown.width < width && shown.height < height;
         let is_small = width.max(height) <= LARGEST_SHRUNK;
 

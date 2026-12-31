@@ -151,6 +151,7 @@ impl<W: Write + Seek> Reel<W> {
             return;
         };
         let pictures = &mut self.tracks[PICTURES];
+
         let until = pictures.ticks_of(until.max(last.at));
         let lasts = u32::try_from(until.saturating_sub(self.told))
             .unwrap_or(u32::MAX)
@@ -184,6 +185,7 @@ impl<W: Write + Seek> Reel<W> {
             })
         };
         let length = told(0).0.len();
+
         let mut part = told(length + HEAD_OF_A_BOX);
 
         part.put(*b"mdat", |into| {
@@ -210,6 +212,7 @@ impl<W: Write + Seek> Reel<W> {
     fn told_of_the_whole(&self, goes_on: bool) -> Bytes {
         const AS_FAST_AS_IT_WAS: u32 = 0x0001_0000;
         const FULLY_LOUD: u16 = 0x0100;
+
         let lasts = self
             .tracks
             .iter()

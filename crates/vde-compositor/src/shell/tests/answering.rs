@@ -95,6 +95,7 @@ fn a_program_that_leaves_what_is_typed_unanswered_is_hung_until_it_answers() {
 #[test]
 fn a_hung_program_is_told_no_more_of_the_mouse_until_it_answers() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     program.seat();

@@ -591,6 +591,7 @@ fn pens_of(raw: &evdev::Device, path: Option<PathBuf>, kind: Kind) -> io::Result
     let has_a_wheel = raw
         .supported_relative_axes()
         .is_some_and(|axes| axes.contains(RelativeAxisCode::REL_WHEEL));
+
     let mut stylus = Stylus::of(about.id, has_a_wheel, &axes);
 
     for key in raw.get_key_state()?.iter() {
@@ -632,6 +633,7 @@ fn pad_of(raw: &evdev::Device, path: Option<PathBuf>) -> io::Result<(Reader, Pad
         .map(|told| (told.code, told.axis))
         .collect();
     let relative = raw.supported_relative_axes();
+
     let reader = Reader::of(
         about.id,
         raw.supported_keys()

@@ -173,6 +173,7 @@ impl Manager {
         x11.composite_redirect_subwindows(root, Redirect::MANUAL)?
             .check()?;
         x11.sync_initialize(3, 1)?.reply()?;
+
         let tells_of_frames = x11
             .extension_information(present::X11_EXTENSION_NAME)?
             .is_some();
@@ -195,6 +196,7 @@ impl Manager {
 
         let selections = Selections::over(&x11, &atoms, sign, root)?;
         let dragging = Dragging::over(&x11, &atoms, sign, root)?;
+
         let mut manager = Self {
             x11,
             atoms,
@@ -1040,6 +1042,7 @@ impl Manager {
             return Ok(());
         };
         let can_be_paced = known.raw.is_some() && !known.is_loose;
+
         let counter = known
             .told
             .as_ref()
@@ -1161,6 +1164,7 @@ impl Manager {
         match paced.map(|paced| &mut paced.by) {
             Some(Drawn::Counted { alarm, .. }) => {
                 let Int64 { hi, lo } = halves(value);
+
                 let asked = [
                     self.atoms._NET_WM_SYNC_REQUEST,
                     CURRENT_TIME,

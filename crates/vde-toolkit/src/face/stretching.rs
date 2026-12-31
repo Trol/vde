@@ -168,6 +168,7 @@ impl<A: App> Face<A> {
         let (least, most) = (measure.of(stretches.least), measure.of(stretches.most));
         let (across, down) = self.axes(open, put);
         let (x, y) = (x - held.aside.0, y - held.aside.1);
+
         let fitting = |length: f32, room: f32| {
             length
                 .round()
@@ -262,6 +263,7 @@ impl<A: App> Face<A> {
         }
 
         let (across, down) = self.axes(open, put);
+
         let (width, height) = (width.min(across.length()), height.min(down.length()));
 
         Rect::new(across.start_of(width), down.start_of(height), width, height)
@@ -328,6 +330,7 @@ impl<A: App> Face<A> {
                 )
             }
         };
+
         let ((left, right), (top, bottom)) = (free(across), free(down));
 
         Sides {

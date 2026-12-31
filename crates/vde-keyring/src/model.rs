@@ -139,6 +139,7 @@ pub fn part_found(text: &str, sought: &str) -> Option<Range<usize>> {
 
     text.char_indices().find_map(|(from, _)| {
         let mut left = sought.iter();
+
         let mut wanted = left.next();
 
         for (at, letter) in text[from..].char_indices() {
@@ -258,6 +259,7 @@ mod tests {
     fn what_is_sought_is_found_in_names_programs_and_details_and_the_part_is_told() {
         let called = |program: &str| program.rsplit('/').next().unwrap_or_default().to_owned();
         let listed = listed();
+
         let names = |sought: &str| {
             found(&listed, &[], sought, called)
                 .into_iter()

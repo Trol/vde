@@ -536,6 +536,7 @@ pub fn cut_away(pieces: &mut Vec<Rect>, away: Rect) {
         };
 
         let (left, top) = (piece.origin.x, piece.origin.y);
+
         let around = [
             Rect::new(left, top, piece.size.width, shared.origin.y - top),
             Rect::new(

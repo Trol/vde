@@ -75,6 +75,7 @@ fn draw_shape(shape: OpensAs, rect: Rect, on: &mut Sketch<'_>) {
     let part = |x: f32, y: f32, width: f32, height: f32| {
         Rect::new(within.x + x, within.y + y, width, height)
     };
+
     let (right, below) = (within.width - half, within.height - middle);
 
     on.border(screen, wear.faint, on.of(2.0), thin);
@@ -411,6 +412,7 @@ fn setting_row(app: &SettingsApp, id: Id, thing: Thing) -> Element<Message> {
     } else {
         asked(Asked::Add(id, thing))
     };
+
     let mut parts = vec![
         sign(thing.icon()),
         Element::toned(thing.name(), tone),

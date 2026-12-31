@@ -123,6 +123,7 @@ impl Plugged {
             ("sound-name", Variant::from("device-added")),
         ]);
         let actions = [DEFAULT, common::open()];
+
         let notice = (
             common::files(),
             0_u32,

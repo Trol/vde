@@ -217,6 +217,7 @@ fn larger_in(mpf: &[u8], begins_at: u64) -> Vec<Stored> {
     let Some((tiff, first)) = Tiff::of(mpf) else {
         return Vec::new();
     };
+
     let Some(tag) = tiff
         .tags(first)
         .into_iter()
@@ -236,6 +237,7 @@ fn larger_in(mpf: &[u8], begins_at: u64) -> Vec<Stored> {
                 u64::from(tiff.long(at.checked_add(4)?)?),
                 u64::from(tiff.long(at.checked_add(8)?)?),
             );
+
             let is_wanted = SHOWN_SMALL.contains(&kind) && offset > 0 && length <= MOST_STORED;
 
             is_wanted.then_some(Stored {
@@ -251,6 +253,7 @@ pub(crate) fn fitting(bytes: &[u8], of: Size, side: u32) -> Option<Pixels> {
 
     let small = jpeg_size(bytes)?;
     let bars = bars_around(small, of);
+
     let within = Size {
         width: small.width - 2 * bars.width,
         height: small.height - 2 * bars.height,
@@ -258,6 +261,7 @@ pub(crate) fn fitting(bytes: &[u8], of: Size, side: u32) -> Option<Pixels> {
 
     let longest = |size: Size| size.width.max(size.height);
     let needed = longest(of).min(i32::try_from(side).unwrap_or(i32::MAX));
+
     let is_large_enough = longest(within) >= needed && longest(small) <= MOST_ACROSS;
 
     (is_large_enough && within.width > 0 && within.height > 0).then_some(())?;
@@ -317,6 +321,7 @@ fn are_black(pixels: &Pixels, bars: Size) -> bool {
         .zip(0..)
         .all(|([blue, green, red, _], place)| {
             let (x, y) = (place % width, place / width);
+
             let is_in_a_bar = x < across || x >= width - across || y < down || y >= height - down;
 
             !is_in_a_bar || *blue.max(green).max(red) <= BRIGHTEST_OF_BLACK
@@ -480,6 +485,7 @@ mod tests {
     fn with_a_stored_preview(main: [u16; 2], thumbnail: [u16; 2], stored: &[u8]) -> Vec<u8> {
         let [width, height] = main;
         let thumbnail = exif(TURNED_RIGHT, &jpeg(thumbnail[0], thumbnail[1], &[]));
+
         let without = jpeg(width, height, &[thumbnail.clone(), mpf(0, 0)]);
         let index_begins_at = 2 + thumbnail.len() + 8;
 

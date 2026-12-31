@@ -147,6 +147,7 @@ impl<A: App> Face<A> {
         else {
             return 0.0;
         };
+
         let (view, scrolled, most) = self
             .page
             .region_at(x, y)

@@ -409,6 +409,7 @@ impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Shell {
         };
         let raw = data.init(id, ());
         let may = shell.gives::<ZwlrOutputPowerManagerV1>(client);
+
         let screen = output
             .data::<String>()
             .filter(|_| may)

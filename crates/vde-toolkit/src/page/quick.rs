@@ -1142,6 +1142,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_a_blank(&mut self, blank: &Blank, rect: Rect) {
         let wear = *self.on.wear;
         let behind = self.behind;
+
         self.note_words(
             rect,
             named(("blank", &blank.title)),
@@ -1334,6 +1335,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let left = icon.right() + self.on.of(9.0);
+
         let field = Rect {
             x: left,
             width: (button.x - self.on.of(4.0) - left).max(0.0),
@@ -1357,6 +1359,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let press = named((who, "go"));
         let is_ready = typing.entered.is_some() && !typing.text.is_empty();
         let is_pointed = is_ready && self.is_pointed(button);
+
         let behind = match (is_ready, is_pointed) {
             (true, false) => wear.accent,
             (true, true) => mixed(wear.accent, wear.on_accent, 0.12),

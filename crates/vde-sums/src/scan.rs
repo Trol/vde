@@ -65,6 +65,7 @@ impl Digits<'_> {
         }
 
         let mut whole: String = self.run().to_owned();
+
         let is_grouped = self.gather_groups(&mut whole);
         let part = self.part(is_grouped)?;
         let exponent = self.exponent()?;
@@ -72,6 +73,7 @@ impl Digits<'_> {
         let top = Natural::parsed(whole.chars().chain(part.chars()), 10);
         let places = exponent - part.len() as i64;
         let scale = Natural::from(10).power(places.unsigned_abs() as u32);
+
         let ratio = if places < 0 {
             Ratio::new(false, top, scale)
         } else {
@@ -170,10 +172,12 @@ impl Digits<'_> {
                 self.end += sign.len_utf8();
                 self.run().to_owned()
             }
+
             Some(sign) if sign == mark && self.end + 1 == self.text.len() => {
                 self.end += 1;
                 String::new()
             }
+
             _ => String::new(),
         };
 
@@ -183,6 +187,7 @@ impl Digits<'_> {
                     at: self.start..self.end + 1,
                 })
             }
+
             _ => Ok(part),
         }
     }
@@ -276,9 +281,11 @@ pub(crate) fn scanned(text: &str, mark: DecimalMark) -> Result<Vec<Spotted<'_>>>
                         if Function::named(word).is_some_and(|function| function.takes() != Takes::One)
                 ));
             }
+
             Token::Sign(Sign::Close) => {
                 lists.pop();
             }
+
             _ => {}
         }
 

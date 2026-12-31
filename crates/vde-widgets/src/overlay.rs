@@ -243,6 +243,7 @@ fn draw_written(
             Caret::behind(end).x_among(&spans),
         )
     };
+
     let scrolled = scrolled_to_show(text, &spans, before, rect, on.measure);
 
     let outer = on.clip_within(rect);

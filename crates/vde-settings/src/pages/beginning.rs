@@ -237,6 +237,7 @@ mod tests {
         mknodat(CWD, &file, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
 
         let mut desk = Desk::<Message>::default();
+
         let post = desk.post();
         let kept = Beginners::in_folders(folder.clone(), Vec::new());
         let (done, is_done) = channel();

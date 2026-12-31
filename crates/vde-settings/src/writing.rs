@@ -44,9 +44,11 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
                 Write::ReadAgain => reads_again = true,
                 Write::Usual(kind, id) => self
                     .tell_of_the_defaults(Openers::default().make_usual_for(kind.written(), &id)),
+
                 Write::Terminal(id) => {
                     self.tell_of_the_defaults(vde_programs::choose_the_terminal(&id));
                 }
+
                 Write::Beginning(kept, asked) => self.begin_with(&kept, asked),
             }
         }
@@ -63,6 +65,7 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
                 change.make(settings);
             }
         });
+
         let kept = (self.lock)().and_then(|lock| {
             if count == 0 {
                 return self.tell_what_is_kept(count, lock.read());

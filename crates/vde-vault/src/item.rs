@@ -7,7 +7,7 @@ use crate::bytes::Bytes;
 pub type Attributes = BTreeMap<String, String>;
 
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize,
+    Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize,
 )]
 #[serde(transparent)]
 pub struct Id(pub u64);

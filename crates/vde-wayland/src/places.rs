@@ -43,6 +43,7 @@ impl KnownPlace {
         file.try_lock().ok()?;
 
         let mut session = String::new();
+
         let is_read = (&mut file)
             .take(LONGEST)
             .read_to_string(&mut session)

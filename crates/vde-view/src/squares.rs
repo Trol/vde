@@ -69,6 +69,7 @@ fn squares(Look { side, colours }: Look) -> Pixels {
 
     for (place, pixel) in (0..).zip(tile.bytes.as_chunks_mut::<4>().0) {
         let (x, y): (i32, i32) = (place % across, place / across);
+
         let colour = colours[((x / side + y / side) % 2) as usize];
 
         *pixel = [colour.blue, colour.green, colour.red, u8::MAX];

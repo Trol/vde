@@ -223,6 +223,7 @@ impl Order {
 
     fn written(self) -> [u8; Self::LENGTH] {
         let mut numbers = [0_i32; 4];
+
         let (shape, detail) = match self.shape {
             Shape::Whole { is_far_away } => (0, u8::from(is_far_away)),
             Shape::Cut(cut) => (1, u8::from(cut == Cut::Square)),
@@ -422,6 +423,7 @@ impl Hand {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
+
         let process = pidfd_open(Pid::from_child(&child), PidfdFlags::empty());
 
         if process.is_err() {
@@ -646,6 +648,7 @@ fn serve(talk: &mut File, rests_for: Option<&Timespec>, maps: &dyn Maps) -> io::
             return Ok(());
         };
         let mut files = files.into_iter();
+
         let mut next_file = || files.next().ok_or(io::ErrorKind::InvalidData);
 
         match order.shape {
@@ -766,6 +769,7 @@ fn sizes_in(said: [u8; 16]) -> [Size; 2] {
 
 fn hand_over(talk: &UnixStream, order: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<()> {
     let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FILES))];
+
     let mut beside = SendAncillaryBuffer::new(&mut room);
 
     beside.push(SendAncillaryMessage::ScmRights(files));
@@ -787,6 +791,7 @@ fn hand_over(talk: &UnixStream, order: &[u8], files: &[BorrowedFd<'_>]) -> io::R
 fn taken(talk: &File) -> io::Result<Option<(Order, Vec<File>)>> {
     let mut written = [0; Order::LENGTH];
     let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FILES))];
+
     let mut beside = RecvAncillaryBuffer::new(&mut room);
 
     let heard = recvmsg(
@@ -1117,6 +1122,7 @@ mod tests {
         });
         let (ours, theirs) = UnixStream::pair().unwrap();
         let secret = folder.join("svg");
+
         let held = thread::spawn(move || {
             let mut talk = File::from(std::os::fd::OwnedFd::from(theirs));
 
@@ -1133,6 +1139,7 @@ mod tests {
 
         for path in &pictures {
             let (file, length) = opened(path).unwrap();
+
             let made = asked(
                 &ours,
                 order(Shape::Whole { is_far_away: false }, 20, length),
@@ -1182,6 +1189,7 @@ mod tests {
             apart: 600,
             with_the_large,
         };
+
         let looked = |path: &Path, with_the_large| {
             let (file, length) = opened(path).unwrap();
             let order = order(Shape::Looked { apart: 600 }, 64, length);
@@ -1335,6 +1343,7 @@ mod tests {
             said(400, 300),
             b"short".to_vec(),
         ];
+
         let turns = lies
             .iter()
             .take(2)
@@ -1347,6 +1356,7 @@ mod tests {
 
             let started = AtomicUsize::new(0);
             let told = script.clone();
+
             let outside = Box::leak(Box::new(Outside::new(
                 move |_| {
                     if started.fetch_add(1, Ordering::Relaxed) == 0 {
@@ -1500,6 +1510,7 @@ mod tests {
         assert!(outside.plays(&still, &call).unwrap().is_none());
 
         let mut apart = outside.plays(&moving, &call).unwrap().unwrap();
+
         let mut shade = || {
             let lasts = apart.advance().unwrap().unwrap();
             let frame = apart.frame().unwrap();
@@ -1507,6 +1518,7 @@ mod tests {
             assert_eq!(lasts, Duration::from_millis(50));
             frame[0].bytes[..4].to_vec()
         };
+
         let seen: Vec<_> = (0..4).map(|_| shade()).collect();
 
         assert!(seen[0] != seen[1] && seen[1] != seen[2] && seen[2] != seen[0]);

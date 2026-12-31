@@ -123,6 +123,7 @@ impl Screen {
             Density::ONE
         };
         let at = density.point_in_pixels(self.area.origin);
+
         let native = turned.size(if is_the_server {
             density.size_in_pixels(self.area.size)
         } else {

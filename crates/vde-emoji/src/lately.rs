@@ -35,6 +35,7 @@ impl Lately {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(damaged(1)),
+
             Err(source) => {
                 return Err(Error::Unread {
                     path: path.to_path_buf(),
@@ -103,14 +104,17 @@ impl Lately {
 
             match parts[..] {
                 ["every", tones] => lately.on_every = tones_read(tones).ok_or(number)?,
+
                 ["used", used] if !used.is_empty() => {
                     lately.latest_first.push(used.to_owned());
                 }
+
                 ["each", used, tones] if !used.is_empty() => {
                     lately
                         .on_each
                         .insert(used.to_owned(), tones_read(tones).ok_or(number)?);
                 }
+
                 _ => return Err(number),
             }
         }

@@ -265,7 +265,9 @@ mod tests {
 
         fs::create_dir_all(&folder).unwrap();
         fs::copy("/usr/bin/bash", &copy).unwrap();
+
         let _ = fs::remove_file(&link);
+
         symlink("/usr/bin/bash", &link).unwrap();
 
         let known = [

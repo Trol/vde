@@ -87,6 +87,7 @@ impl Quality {
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let page = &app.quality;
     let turned = Asked::Open(!page.is_open).into();
+
     let fold = Element::setting(
         words::quality(),
         words::quality_about(),
@@ -157,6 +158,7 @@ fn rates_row(sound: &Sound, tuned: &Tuned) -> Row {
     } else {
         words::quality_rates_about()
     };
+
     let options = offered
         .into_iter()
         .map(|rate| {
@@ -318,6 +320,7 @@ fn rows_of_a_program(
         is_open: is_unfolded,
         turned: Asked::Unfold((!is_unfolded).then(|| id.clone())).into(),
     };
+
     let head = app
         .faces
         .beside(entry, Element::setting(name, &about, control, None));
@@ -559,6 +562,7 @@ fn name_of_a_buffer(samples: u32, rate: u32) -> String {
 
     let time = f64::from(samples) * 1000.0 / f64::from(rate.max(1));
     let places = usize::from(time < WHOLE_FROM);
+
     let time = numbers().decimal(time, places);
 
     match samples {

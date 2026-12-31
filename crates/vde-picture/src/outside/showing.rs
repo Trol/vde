@@ -108,6 +108,7 @@ impl Outside {
     ) -> io::Result<Option<Seen>> {
         let kept = Room::new()?;
         let large = wanted.with_the_large.then(Room::new).transpose()?;
+
         let files: Vec<_> = [
             Some(file),
             Some(kept.file()),
@@ -291,6 +292,7 @@ fn laid_out<Held: DerefMut<Target = [u8]>>(
     let (pixels, found) = looked_into(file, path, length, side, |size, is_moving| {
         let layout = Layout::of(size, apart, is_moving);
         let (large, kept) = rooms(layout.large_length(), layout.kept_length())?;
+
         let (first, second) = if layout.left_out > 0 {
             (large, kept)
         } else {
@@ -329,6 +331,7 @@ fn seen_here(path: &Path, wanted: Wanted) -> Result<Seen> {
         wanted.apart,
         |large, kept| Ok((vec![0; large], vec![0; kept])),
     )?;
+
     let (large, kept) = (Bytes::from(large), Bytes::from(kept));
 
     laid.seen(wanted.with_the_large.then_some(&large), &kept)

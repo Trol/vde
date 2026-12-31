@@ -76,6 +76,7 @@ impl<T> Ahead<T> {
             .front()
             .map_or(self.asked_until, |piece| piece.offset);
         let is_past_the_end = self.ends_at.is_some_and(|ends_at| offset >= ends_at);
+
         let follows = offset >= low
             && offset <= self.asked_until.saturating_add(SKIPPED_AT_MOST)
             && !is_past_the_end;
@@ -225,6 +226,7 @@ mod tests {
     #[test]
     fn a_piece_is_waited_for_once_however_often_it_is_read() {
         let mut ahead = Ahead::of_a_file(100);
+
         let pieces = ahead.wants(0, 100, PIECE, |_, _| ());
 
         assert_eq!(*pieces[0].data(|()| Ok(vec![1, 2])).unwrap(), [1, 2]);

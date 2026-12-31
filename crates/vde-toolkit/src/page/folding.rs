@@ -252,6 +252,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let rest = self.behind;
         let over = mixed(rest, wear.text, POINTED);
         let held = mixed(rest, wear.text, HELD);
+
         let behind = match (is_held, is_pointed) {
             (true, _) => held,
             (false, true) => over,
@@ -289,6 +290,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: self.on.of(CARET),
             ..rect
         };
+
         let switch = Rect::new(
             caret.x - between - self.on.of(SWITCH.0),
             (rect.y + (rect.height - self.on.of(SWITCH.1)) / 2.0).round(),
@@ -329,6 +331,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let name_height = line_height(Size::Plain, measure);
         let line = line_height(Size::Small, measure);
         let lines = lines_below_a_name(fold, text.width, measure);
+
         let words = name_height + line * lines.len() as f32;
         let named_at = Rect {
             y: (rect.y + (rect.height - words) / 2.0).round(),
@@ -496,6 +499,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     ..rect
                 };
                 let ink = Ink::of(wear.text, self.behind);
+
                 let before_the_end = if end.is_some() {
                     ends_at - sides.end - between
                 } else {
@@ -626,6 +630,7 @@ fn sides_of_a_row<M>(
     let wanted = wide(control, measure);
     let room = width - measure.of(BESIDE + BEFORE_THE_END) - end - measure.of(BETWEEN);
     let beside = measure.width_of(name).ceil() + measure.of(BETWEEN) + wanted;
+
     let is_beside = wanted < f32::MAX && beside <= room;
 
     Sides {

@@ -143,6 +143,7 @@ fn answers(talk: &mut File, bytes: Result<Vec<u8>>) -> io::Result<()> {
         Err(Error::CannotBeCut { .. }) => (Done::CannotBeCut, Vec::new()),
         Err(_) => (Done::Failed, Vec::new()),
     };
+
     let said = Said {
         length: bytes.len() as u64,
         ..Said::of(done)
@@ -274,6 +275,7 @@ fn read_back(written: &[u8]) -> Option<Shot> {
     let year = u16::from_ne_bytes(taken_from(&mut rest)?);
     let [month, day, hour, minute] = taken_from(&mut rest)?;
     let orientation = u16::from_ne_bytes(taken_from(&mut rest)?);
+
     let is_a_time =
         (1..=12).contains(&month) && (1..=31).contains(&day) && hour < 24 && minute < 60;
 

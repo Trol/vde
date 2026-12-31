@@ -275,6 +275,7 @@ fn row_of_an_icon(taskbar: &Panel, id: &str, name: &str, face: Face) -> Row {
 
         Change::by(move |settings| settings.panel.show(&id, shows)).into()
     };
+
     let control = Setting::Choice {
         chosen: choices.iter().position(|(_, known)| *known == shows),
         options: choices

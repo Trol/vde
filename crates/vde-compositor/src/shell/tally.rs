@@ -50,6 +50,7 @@ impl Tally {
                 SURFACES * PROGRAMS_OF_THE_X_SERVER,
                 FILES * PROGRAMS_OF_THE_X_SERVER,
             ),
+
             Guest::Part | Guest::Helper | Guest::Program | Guest::Sandboxed => {
                 Self::up_to(SURFACES, FILES)
             }

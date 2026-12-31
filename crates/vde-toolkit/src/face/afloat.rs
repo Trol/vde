@@ -180,6 +180,7 @@ impl<A: App> Face<A> {
             return;
         };
         let lasts = self.settled.drifts_in;
+
         let gone = if lasts.is_zero() {
             1.0
         } else {
@@ -211,6 +212,7 @@ impl<A: App> Face<A> {
         let lies = self.room.window;
         let (ground, line) = (on.wear.ground, on.wear.line);
         let thin = on.thin();
+
         let radius = (on.of(strip.round) * share).round();
 
         if share > 0.0 {

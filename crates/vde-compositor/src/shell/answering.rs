@@ -13,7 +13,7 @@ use super::{Shell, surface::SurfaceId};
 
 const PATIENCE: Duration = Duration::from_secs(6);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Whose {
     Program(ClientId),
     Window(WindowId),

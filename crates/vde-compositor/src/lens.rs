@@ -245,6 +245,7 @@ mod tests {
             at,
             toward: at,
         };
+
         let glass = |at| over(at).glass_on(screen, Scale::nearest(1.0).unwrap());
 
         assert_eq!(glass((1000.0, 0.0)).unwrap().from, [0.0, 0.0]);

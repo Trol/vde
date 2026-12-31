@@ -680,6 +680,7 @@ impl Graphics {
             .filter(|_| stage.area.size == monitor.size())?;
 
         let (written, screen) = (shell.colours_of(filling)?, monitor.described());
+
         let is_too_bright = shell.haste_of(filling) == Haste::AtTheBeat
             && written.is_said_to_be_brighter_than(&screen);
 
@@ -1254,6 +1255,7 @@ fn blur_behind(
     for part in blurred {
         let left = along(part.area.origin.x, area.size.width, size.width);
         let top = along(part.area.origin.y, area.size.height, size.height);
+
         let shown = on_screen(Rect::new(
             area.origin.x.saturating_add(left),
             area.origin.y.saturating_add(top),
@@ -1293,6 +1295,7 @@ mod tests {
     #[test]
     fn a_screen_that_fails_again_and_again_is_not_lit_the_same_way_without_end() {
         let mut failures = Failures::default();
+
         let mut fails_at = |second| failures.are_too_many(Duration::from_secs(second));
 
         assert_eq!([1, 2, 3].map(&mut fails_at), [false; 3]);

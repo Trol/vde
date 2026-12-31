@@ -89,6 +89,7 @@ impl Apart {
             length: 0,
         };
         let until = Instant::now() + self.outside.patience;
+
         let said = hand_over(&self.hand.talk, &order.written(), &[])
             .and_then(|()| hears_said(&self.hand.talk, until))
             .map_err(|_| self.failed())?;

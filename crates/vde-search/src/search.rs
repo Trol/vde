@@ -229,6 +229,7 @@ impl Search {
 
             Some((away(&setting.name, &about)?, finding))
         });
+
         let mut found: Vec<(u32, Finding)> = pages.chain(single).collect();
 
         found.sort_by_key(|(away, _)| *away);

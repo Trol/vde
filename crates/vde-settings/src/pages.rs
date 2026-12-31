@@ -96,6 +96,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::People => people::fill(&mut sheet, app),
         Page::DateAndTime => date_and_time::fill(&mut sheet, app),
         Page::Ease => ease::fill(&mut sheet),
+
         Page::Language => {
             language::fill(&mut sheet);
             region::fill(&mut sheet, app);
@@ -104,6 +105,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),
+
         Page::Beginning => {
             let comes_back = sheet.switch(
                 words::beginning_opens_again(),

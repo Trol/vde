@@ -185,6 +185,7 @@ pub fn indicates(motion: &Motion) -> Moves {
         Movement::Flow => {
             Moves::by(By::spring(24.0).damped(0.84).led(0.45)).fading(By::spring(40.0))
         }
+
         Movement::Hinge => Moves::by(By::spring(34.0).led(0.45)).fading(By::spring(70.0).led(0.8)),
         Movement::Depth => Moves::by(By::spring(30.0).led(0.6)),
         Movement::Calm => only_fading(By::spring(30.0)),
@@ -245,6 +246,7 @@ fn flow(case: Case, Stand { goes, card, screen }: Stand, passage: Passage) -> Pl
                 x: part_of(icon.x - middle.x, TOWARD_ITS_ICON),
                 y: part_of(icon.y - middle.y, TOWARD_ITS_ICON),
             });
+
             let away = Look::whole(moved(scaled(goes, SMALLER, middle), by)).unseen();
 
             Plan::of(away, Moves::by(FLOW).fading(INK))
@@ -394,6 +396,7 @@ fn hinge(case: Case, Stand { goes, card, screen }: Stand, passage: Passage) -> P
             const SIDE: i32 = 24;
 
             let Point { x, y } = middle_of(into);
+
             let square = Rect::new(x - SIDE / 2, y - SIDE / 2, SIDE, SIDE);
 
             Plan::of(
@@ -439,6 +442,7 @@ fn hinge(case: Case, Stand { goes, card, screen }: Stand, passage: Passage) -> P
             let (rolled, nearer) = rolled_toward(about, card);
             let moves = match passage {
                 Passage::Comes => Moves::by(SNAP).fading(INK),
+
                 Passage::Goes => {
                     Moves::by(By::spring(48.0).led(0.6)).fading(By::spring(45.0).after(0.05))
                 }

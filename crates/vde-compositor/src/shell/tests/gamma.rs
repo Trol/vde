@@ -72,7 +72,9 @@ fn written(steps: &[u16]) -> OwnedFd {
 #[test]
 fn a_table_is_shown_while_its_program_holds_the_screen_and_no_longer() {
     let mut desk = two_screens();
+
     let mut program = desk.enter();
+
     let held = control(&program, 0);
 
     desk.talk(&mut program);
@@ -98,6 +100,7 @@ fn a_table_is_shown_while_its_program_holds_the_screen_and_no_longer() {
 #[test]
 fn one_program_holds_a_screen_and_none_holds_one_that_has_no_table() {
     let mut desk = two_screens();
+
     let mut first = desk.enter();
     let mut second = desk.enter();
     let _held = control(&first, 0);
@@ -116,6 +119,7 @@ fn one_program_holds_a_screen_and_none_holds_one_that_has_no_table() {
 #[test]
 fn a_screen_that_goes_or_takes_its_table_no_longer_is_let_go_of() {
     let mut desk = two_screens();
+
     let mut program = desk.enter();
 
     desk.shell.takes_tables("HDMI-1", Some(2));
@@ -146,7 +150,9 @@ fn a_table_too_short_or_in_a_pipe_ends_the_program_and_is_not_waited_for() {
 
     for wrong in [written(&[0; 5]), nothing_comes] {
         let mut desk = two_screens();
+
         let mut program = desk.enter();
+
         let held = control(&program, 0);
 
         held.set_gamma(wrong.as_fd());
@@ -166,7 +172,9 @@ fn a_table_too_short_or_in_a_pipe_ends_the_program_and_is_not_waited_for() {
 #[test]
 fn a_table_is_shown_no_longer_once_that_is_turned_off() {
     let mut desk = two_screens();
+
     let mut program = desk.enter();
+
     let held = control(&program, 0);
 
     held.set_gamma(written(&[0; 6]).as_fd());

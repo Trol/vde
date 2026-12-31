@@ -521,6 +521,7 @@ fn who_wants_it_calm_sees_windows_fade_where_they_are_and_never_move() {
 
     panel.shown_part(&mut desk, parts::panel);
     desk.at(Duration::ZERO);
+
     let pane = program.opened(&mut desk, 400, 300);
 
     desk.at(AT_REST);
@@ -642,6 +643,7 @@ fn a_leaf_opens(style: Movement) -> (Desk, Rect, (Program, parts::Part, Menu)) {
     let mut desk = Desk::moving_as(style);
 
     let mut shell = desk.let_in(Guest::Part);
+
     let part = shell.shown_part(&mut desk, parts::panel);
 
     desk.at(Duration::ZERO);

@@ -234,9 +234,11 @@ impl Files {
             Deed::Paste => desk.paste_files(),
             Deed::Drop(paths, into) => Self::look_between(paths, into, desk),
             Deed::LookedAt(number, there) => self.looked_at(number, there, desk),
+
             Deed::Dropped(paths, into, between) => {
                 self.offer_what_to_do(paths, &into, between, desk);
             }
+
             Deed::Found(about, kinds) => self.show_what_was_found(*about, kinds, desk),
 
             Deed::FoundAnew(number, all) => {
@@ -252,6 +254,7 @@ impl Files {
                     self.doing.about.all = all;
                 }
             }
+
             Deed::ThrowAway => self.throw_away(desk),
             Deed::Delete => self.ask_to_delete(self.shown().listing.chosen_paths(), desk),
             Deed::Undo => self.undo(desk),
@@ -1371,6 +1374,7 @@ mod tests {
         files.go(folder.0.clone(), &desk);
 
         let (tab, seen) = files.seen.iter().next().unwrap();
+
         let (tab, number) = (*tab, seen.asked.clone().unwrap().number);
         let read = Arc::new(Folder::read(folder.0.clone(), &files.mimes).map_err(Trouble::from));
 
@@ -1563,6 +1567,7 @@ mod tests {
 
         let mut files = Files::new(folder.0.clone());
         let mut desk = Desk::default();
+
         let mut goes = |deed| {
             files.does(deed, &mut desk);
 
@@ -1612,12 +1617,15 @@ mod tests {
         let mut doing = Doing::default();
 
         doing.running.push(copy(None));
+
         assert_eq!(doing.percent(), None);
 
         doing.running.push(copy(at(50, 100)));
+
         assert_eq!(doing.percent(), Some(50));
 
         doing.running.push(copy(at(0, 900)));
+
         assert_eq!(doing.percent(), Some(5));
     }
 

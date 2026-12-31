@@ -53,6 +53,7 @@ fn done() -> Result<()> {
 fn asked(mut said: impl Iterator<Item = OsString>) -> Option<Asked> {
     let kind = said.next()?;
     let name = said.next()?.into_string().ok()?;
+
     let mut asked = Asked {
         what: match kind.to_str()? {
             "screen" => ToCast::Screen(name),

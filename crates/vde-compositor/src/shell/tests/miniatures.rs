@@ -51,6 +51,7 @@ fn raised_on(
 
 fn a_leaf_beside(desk: &mut Desk, beside: Rect) -> Leaf {
     let mut shell = desk.let_in(PART);
+
     let part = shell.shown_part(desk, parts::panel);
     let (menu, made) = raised_on(desk, &mut shell, &part, beside);
 
@@ -116,6 +117,7 @@ impl Desk {
 
 fn a_window(desk: &mut Desk, (width, height): (i32, i32)) -> (Program, Pane) {
     let mut program = desk.enter();
+
     let pane = program.opened(desk, width, height);
 
     program.heard.configured.clear();

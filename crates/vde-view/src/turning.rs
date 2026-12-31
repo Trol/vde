@@ -60,6 +60,7 @@ impl Turner {
         };
 
         *self.awaited.entry(path.clone()).or_default() += 1;
+
         let _ = asks.send((path, side, why));
     }
 

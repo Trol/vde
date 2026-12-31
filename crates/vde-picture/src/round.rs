@@ -19,6 +19,7 @@ pub(crate) fn in_a_circle(mut pixels: Pixels) -> Pixels {
         pixels.size.width.max(1) as f32,
         pixels.size.height.max(1) as f32,
     );
+
     let radius = width.min(height) / 2.0;
     let across = pixels.size.width.max(1) as usize;
 
@@ -31,6 +32,7 @@ pub(crate) fn in_a_circle(mut pixels: Pixels) -> Pixels {
     {
         let x = (place % across) as f32 + 0.5 - width / 2.0;
         let y = (place / across) as f32 + 0.5 - height / 2.0;
+
         let inside = (radius - x.hypot(y) + 0.5).clamp(0.0, 1.0);
 
         for part in pixel {

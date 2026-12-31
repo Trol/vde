@@ -111,6 +111,7 @@ pub fn lately(place: &Path) -> Vec<Lately> {
     let home = env::home_dir();
     let recent = Recent::load_from(place);
     let files: Vec<(i64, &Path)> = recent.still_there().collect();
+
     let pictures = pictures_of(files.iter().map(|(_, path)| *path), SIDE, &settings);
 
     files

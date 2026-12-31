@@ -62,6 +62,7 @@ pub(crate) fn cut_bytes(
         size: pixels.size,
         ..Rect::default()
     };
+
     let cut = pixels.cut(part.shared_with(&all).ok_or_else(cannot)?);
     let facts = exif_in(&bytes, kind).and_then(|exif| facts::kept(&exif));
 
@@ -163,6 +164,7 @@ mod tests {
             .concat()
         };
         let main_ends = 8 + 2 + 4 * 12 + 4;
+
         let more_at = main_ends + maker.len();
         let more_ends = more_at + 2 + 2 * 12 + 4;
         let next_at = more_ends + 8 + PREVIEW.len();
@@ -297,6 +299,7 @@ mod tests {
 
             let whole = decoded(&jpeg, 0).unwrap();
             let grid = grid_of_a_jpeg(&jpeg).unwrap();
+
             let part = grid.grown(Rect::new(11, 9, 13, 14), whole.size);
             let cut = cut_out(&path, part, Coding::AsStored).unwrap();
             let shot = shot_in(&mut std::io::Cursor::new(&cut));
@@ -408,6 +411,7 @@ mod tests {
             .chunks(6)
             .flat_map(|row| [&[0][..], row].concat())
             .collect();
+
         let png = png_of(&[
             png_header(3, 2, 16, 0),
             (*b"eXIf", tiff),
@@ -450,6 +454,7 @@ mod tests {
         decoder.set_transformations(Transformations::IDENTITY);
 
         let mut reader = decoder.read_info().unwrap();
+
         let mut raw = vec![0; reader.output_buffer_size().unwrap()];
 
         let info = reader.next_frame(&mut raw).unwrap();

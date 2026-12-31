@@ -109,6 +109,7 @@ impl Shell {
     fn corner_at(&self, place: (f64, f64)) -> Option<InACorner> {
         let areas: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
         let (is_right, is_low) = corner_of(&areas, place)?;
+
         let does = self.corners.wished.at(is_right, is_low);
 
         (does != InACorner::Nothing).then_some(does)
@@ -132,6 +133,7 @@ fn corner_of(screens: &[Rect], (x, y): (f64, f64)) -> Option<(bool, bool)> {
             None
         }
     };
+
     let is_right = side(x, area.origin.x, area.right())?;
     let is_low = side(y, area.origin.y, area.bottom())?;
     let beyond = |is_after: bool, start: i32, end: i32| {
@@ -141,8 +143,10 @@ fn corner_of(screens: &[Rect], (x, y): (f64, f64)) -> Option<(bool, bool)> {
             f64::from(start) - NEAR
         }
     };
+
     let beside = beyond(is_right, area.origin.x, area.right());
     let above_or_below = beyond(is_low, area.origin.y, area.bottom());
+
     let goes_on = screens
         .iter()
         .any(|other| holds(other, beside, y) || holds(other, x, above_or_below));

@@ -93,6 +93,7 @@ fn play(
         return;
     };
     let mut due = Instant::now();
+
     let mut shown_at = due;
 
     while let Ok(Some(lasts)) = playing.advance() {

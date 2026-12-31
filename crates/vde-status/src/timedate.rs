@@ -183,6 +183,7 @@ mod tests {
         let (client, _server) = connected(move |server| server.serve_at(PATH, service));
         let (told, hears) = channel();
         let how_many = deeds.len();
+
         let asks = served(
             Timedate,
             move || Ok(client.clone()),

@@ -168,6 +168,7 @@ impl Shell {
             .popups
             .iter()
             .any(|popup| popup.is_shown && self.root_of(popup.surface) == part.surface);
+
         let is_held =
             bearing.stays || has_a_menu || self.is_pointed_at(edge, taken, screen, bearing);
 

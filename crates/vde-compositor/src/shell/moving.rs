@@ -863,6 +863,7 @@ impl Moving {
             };
             let covers = |cut: f64| if cut > Cut::AROUND { cut } else { 0.0 };
             let Cut { right, bottom, .. } = Cut::showing(actor.goes, area);
+
             let to = Look {
                 area,
                 opacity: 0.0,

@@ -82,6 +82,7 @@ pub(crate) fn end_of_the_directory(file: &mut File) -> io::Result<Option<u64>> {
         return Ok(None);
     };
     let entries = u64::from(u16::from_le_bytes([tail[at + 10], tail[at + 11]]));
+
     let locator = at
         .checked_sub(LOCATOR_LENGTH)
         .filter(|locator| entries == COUNTED_ELSEWHERE && tail[*locator..].starts_with(LOCATOR));
@@ -128,6 +129,7 @@ pub(crate) fn unpack(tree: &mut Tree, path: &Path, file: File, reading: &Reading
     const LONGEST_TARGET: u64 = 4096;
 
     let mut zip = opened(path, file, reading)?;
+
     let all: Vec<About> = (0..zip.len())
         .map(|at| about(path, &mut zip, at))
         .collect::<Result<_>>()?;
@@ -163,6 +165,7 @@ pub(crate) fn unpack(tree: &mut Tree, path: &Path, file: File, reading: &Reading
         match about.sort {
             Sort::Folder => tree.folder(&place, about.changed)?,
             Sort::Other => tree.leave_out(&place, Why::Device)?,
+
             Sort::Link => {
                 let is_zip_crypto = about.is_locked && !is_aes(&mut zip, at);
                 let mut target = Vec::new();
@@ -173,6 +176,7 @@ pub(crate) fn unpack(tree: &mut Tree, path: &Path, file: File, reading: &Reading
                     .map_err(|source| failed_to_read(path, is_zip_crypto, source))?;
                 tree.link(place, target, about.changed)?;
             }
+
             Sort::File => {
                 let runs = about.mode.is_some_and(|mode| mode & RUNS != 0);
                 let is_zip_crypto = about.is_locked && !is_aes(&mut zip, at);
@@ -351,6 +355,7 @@ fn lzma<R: Read>(path: &Path, mut raw: R, size: u64) -> Result<lzma_rust2::LzmaR
 
     let [_, _, _, _, properties, dictionary @ ..] = header;
     let dictionary = u32::from_le_bytes(dictionary);
+
     let needed =
         lzma_rust2::lzma_get_memory_usage_by_props(dictionary, properties).map_err(damaged)?;
 

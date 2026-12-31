@@ -116,6 +116,7 @@ impl Number {
 
         match (self, other) {
             (Self::Exact(left), Self::Exact(right)) => Self::fitting(left.plus(right)),
+
             _ => {
                 let (left, right) = (self.to_f64(), other.to_f64());
 
@@ -204,6 +205,7 @@ impl Number {
             Self::Exact(ratio) if base < 0.0 && !ratio.is_whole() => {
                 ratio.bottom().is_odd().then(|| ratio.top().is_odd())
             }
+
             _ => None,
         };
         let result = match odd_root {
@@ -292,6 +294,7 @@ impl Number {
 
     pub fn bitwise(&self, operation: Bitwise, other: &Self) -> Reckoned {
         let (left, right) = (self.exact_whole()?, other.exact_whole()?);
+
         let length = left.top().limbs().len().max(right.top().limbs().len()) + 1;
 
         let limbs: Vec<u32> = twos_complement(left, length)
@@ -345,9 +348,11 @@ impl Number {
 
         match self {
             Self::Exact(ratio) => Ok(Self::Exact(exactly(ratio))),
+
             Self::Near(number) => {
                 let nearest = number.round();
                 let is_noise = (number - nearest).abs() <= number.abs().max(1.0) * NOISE;
+
                 let settled = if is_noise { nearest } else { *number };
 
                 Ok(Self::Exact(Ratio::from_integral(nearly(settled))))
@@ -405,6 +410,7 @@ fn exact_root(number: &Ratio, degree: u32) -> Option<Ratio> {
     }
 
     let (top, bottom) = (number.top().root(degree), number.bottom().root(degree));
+
     let is_exact = top.power(degree) == *number.top() && bottom.power(degree) == *number.bottom();
 
     is_exact.then(|| Ratio::already_reduced(number.is_negative(), top, bottom))
@@ -431,6 +437,7 @@ fn twos_complement(number: &Ratio, length: usize) -> Vec<u32> {
     };
 
     let mut limbs = magnitude.limbs().to_vec();
+
     limbs.resize(length, 0);
 
     if number.is_negative() {

@@ -20,6 +20,7 @@ pub(super) fn cut_in_sixteen_bits(bytes: &[u8], part: Rect) -> Result<Option<Vec
 
     let turn = shot_in(&mut Cursor::new(bytes)).turn;
     let held = stored(bytes)?;
+
     let upright = if turn == Turn::default() {
         held
     } else {

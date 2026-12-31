@@ -185,6 +185,7 @@ mod tests {
                 let _ = tells.send(answer);
             })
         });
+
         assert_eq!(told.recv().unwrap(), Told::Welcome(Welcome::default()));
 
         (asks, told)

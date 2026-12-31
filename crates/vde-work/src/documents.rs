@@ -130,6 +130,7 @@ fn text_in_xml(xml: &str) -> String {
         let tag = &rest[at..];
         let unread = unread_until(tag);
         let end = unread.unwrap_or(">");
+
         let Some(length) = tag.find(end) else {
             return text;
         };

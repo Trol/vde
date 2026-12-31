@@ -91,6 +91,7 @@ mod tests {
     #[test]
     fn what_is_kept_is_found_without_being_opened_and_says_nothing_of_itself() {
         let mut content = Content::default();
+
         let id = content
             .keeps(
                 USUAL,

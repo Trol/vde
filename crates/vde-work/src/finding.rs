@@ -164,6 +164,7 @@ impl Walk<'_> {
         } else {
             self.finding.root.join(below)
         };
+
         let about = if is_the_root {
             fs::metadata(&path)
         } else {
@@ -197,6 +198,7 @@ impl Walk<'_> {
                 continue;
             };
             let below = below.join(&name);
+
             let is_elsewhere = kind.is_dir() && self.elsewhere.contains(&below);
 
             if kind.is_dir() && !is_elsewhere {
@@ -255,6 +257,7 @@ impl Walk<'_> {
         } else {
             let is_link = kind.is_symlink();
             let of_the_link = entry.metadata().ok();
+
             let about = if !is_link {
                 of_the_link.clone()
             } else if self.mounts.can_be_asked(&entry.path()) {

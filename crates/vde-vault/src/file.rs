@@ -22,7 +22,7 @@ const VERSION: u8 = 1;
 const FRONT: usize = BEGINS.len() + size_of::<u8>() + size_of::<u32>();
 const FORMER: &str = "before";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Deserialize, Serialize)]
 pub enum By {
     Login,
     Password,
@@ -379,6 +379,7 @@ mod tests {
     fn a_copy_has_a_password_of_its_own() {
         let recipe = Recipe::quick();
         let vault = vault(Recipe::quick());
+
         let copy = vault
             .copied(By::Password, recipe, &key(&recipe, "travels"))
             .unwrap();

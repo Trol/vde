@@ -143,6 +143,7 @@ fn picked() -> Result<Option<String>> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(started)?;
+
     let held = picker.stdin.take();
 
     let ended = picker

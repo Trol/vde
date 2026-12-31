@@ -298,6 +298,7 @@ impl App for Launcher {
                 Does::OpensAPage(_) | Does::ShowsASetting(_) => {
                     command.sorted_as(words::sort_setting())
                 }
+
                 Does::OpensAFile(_) => command.sorted_as(words::sort_file()),
                 Does::Runs(_) => command.sorted_as(words::sort_command()),
                 Does::Copies(_) | Does::Locks | Does::Ends(_) | Does::Begins(_) => command,

@@ -170,6 +170,7 @@ fn read_with(bytes: &[u8], password: &Secret) -> Result<Keyring> {
     const MOST_ROUNDS: u32 = 20_000_000;
 
     let mut reader = Reader(bytes.strip_prefix(BEGINS).ok_or(Error::NotAKeyring)?);
+
     let written_as: [u8; 4] = reader.array()?;
 
     if written_as != KNOWN {

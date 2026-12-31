@@ -174,6 +174,7 @@ pub fn laid_out(
 
     let height = chrome.whole.height;
     let around = if height <= measure.of(LOW) { 6.0 } else { 8.0 };
+
     let tall = (height - measure.of(around)).round();
     let top = ((height - tall) / 2.0).round();
     let gap = measure.of(GAP);
@@ -186,14 +187,17 @@ pub fn laid_out(
     let button = chrome.part_rect(Part::OpenTab).unwrap_or_default();
     let count = tabs.open().len() + usize::from(look.has_the_settings);
     let beside = button.width + gap;
+
     let room =
         |buttons: f32| (free - buttons * beside - measure.of(LEAST_TO_MOVE_BY)).max(button.width);
     let are_too_many = folds.are_too_many(count, room(1.0), measure);
+
     let room = room(if are_too_many { 2.0 } else { 1.0 });
 
     let awaited = folds.awaited.and_then(|awaited| tabs.place_of(awaited));
     let place = awaited.unwrap_or_else(|| beside::place_of_what_is_open(tabs, look));
     let mut widths = folds.widths(count, room, measure);
+
     let start = (widths.each + gap) * place as f32;
 
     if let Some(end) = folds.kept.and_then(|kept| kept.end)
@@ -206,6 +210,7 @@ pub fn laid_out(
     let whole = widths.open + (widths.each + gap) * (count - 1) as f32;
     let shown = whole.min(room);
     let open = (tabs.open().get(place).map(|tab| tab.id), count);
+
     let scrolled = folds.scrolled_to(open, (start, start + widths.open), (shown, whole));
 
     let mut at = left - scrolled;
@@ -437,6 +442,7 @@ fn draw_a_face(
     } else {
         over
     };
+
     let (behind, colour) = match (is_open, is_pointed) {
         (true, _) => (card, wear.text),
         (false, true) => (over, wear.text),

@@ -256,6 +256,7 @@ impl App for Lock {
         let word = self
             .word()
             .map_or_else(|| Element::gap(20.0), |word| Greeting::Word(word).into());
+
         let mut column = vec![
             (
                 Hangs::At(0.128),
@@ -390,6 +391,7 @@ fn done() -> Result<()> {
                 Gated::IsLocked => {
                     open_the_lock(checker.clone(), person.clone(), gate.latch(), &is_locked);
                 }
+
                 Gated::IsCovered => {
                     is_locked.store(true, Ordering::Release);
                     sleeps.lock().take();

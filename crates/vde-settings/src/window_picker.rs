@@ -86,6 +86,7 @@ impl Picker {
     fn area_of(window: &SeenWindow, width: f32) -> Rect {
         let area = window.area;
         let (x, wide) = (area.origin.x as f32, area.size.width as f32);
+
         let x = if is_leftward_now() {
             width - x - wide
         } else {
@@ -154,6 +155,7 @@ fn names_of(programs: Vec<String>, looks: &Dress) -> Vec<(String, Named)> {
 
     let installed = vde_programs::all();
     let mut shelf = Shelf::default();
+
     let icons = shelf.icons(looks);
 
     programs
@@ -208,11 +210,13 @@ fn name_within(area: Rect, named_as: &Named, on: &mut Sketch<'_>) {
     let wear = *on.wear;
     let (away, inside) = (on.of(FROM_THE_CORNER), on.of(INSIDE));
     let (side, between) = (on.of(SIGN), on.of(BETWEEN));
+
     let sign = named_as.icon.as_ref().map_or(0.0, |_| side + between);
     let words = on
         .measure
         .width_as(Size::Plain, true, &named_as.name)
         .ceil();
+
     let card = Rect::new(
         area.x + away,
         area.y + away,
@@ -251,6 +255,7 @@ fn hint(text: &str, (x, y): (f32, f32), within: (f32, f32), on: &mut Sketch<'_>)
     let wear = *on.wear;
     let (away, beside, tall) = (on.of(AWAY), on.of(BESIDE), on.of(TALL));
     let wide = (on.measure.width_of(text) + 2.0 * beside).ceil();
+
     let left = if x + away + wide > within.0 {
         x - away - wide
     } else {
@@ -261,6 +266,7 @@ fn hint(text: &str, (x, y): (f32, f32), within: (f32, f32), on: &mut Sketch<'_>)
     } else {
         y + away
     };
+
     let card = Rect::new(left.max(0.0).round(), top.max(0.0).round(), wide, tall);
     let radius = on.of(ROUNDED);
 
@@ -431,6 +437,7 @@ mod tests {
         let settings = Settings::default();
         let shared = Arc::new(Shared::default());
         let picker = Picker::on("DP-1", &windows(), Arc::clone(&shared), None);
+
         let mut overlay = Offscreen::of(picker, &settings, measure);
 
         overlay.is_sized(1920, 1080);

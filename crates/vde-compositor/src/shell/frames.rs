@@ -306,6 +306,7 @@ impl Shell {
         };
         let bar = toplevel.bar();
         let is_round = is_round(window, toplevel);
+
         let round = round_at(lies, is_round);
         let of_the_frame = |piece, area| Placed::of_a_frame(toplevel.frame, piece, area, round);
         let before = placed.len();

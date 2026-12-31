@@ -100,6 +100,7 @@ impl Reading {
     fn asked(&self) -> Element<Answer> {
         let known = |program: &str| self.programs.get(program).cloned().unwrap_or_default();
         let asker = known(&self.wants.program);
+
         let title = match self.wants.kept.as_slice() {
             [KeptSecret { by, .. }] => words::read_one(known(by).called(), asker.called()),
             several => words::read_several(several.len(), asker.called()),
@@ -268,6 +269,7 @@ impl Opening {
             .cloned()
             .unwrap_or_default();
         let wants_the_former = self.asks_for == Typed::TheFormer;
+
         let (title, about, unless_typed) = if wants_the_former {
             (
                 words::password_has_changed().to_owned(),
@@ -286,6 +288,7 @@ impl Opening {
             )
         };
         let may_try = !self.is_tried && !self.typed.is_empty();
+
         let password = Element::Secret(SecretTyping {
             key: "secret".to_owned(),
             text: self.typed.clone(),
@@ -412,6 +415,7 @@ impl App for Opening {
 
 pub fn opened_here(line: &Mutex<Option<Line>>, what: Try) -> Came {
     let mut line = line.lock();
+
     let Some(line) = line.as_mut() else {
         return Came::Failed("an answer to something else came".to_owned());
     };
@@ -552,6 +556,7 @@ mod tests {
             program: "/usr/bin/gh".to_owned(),
             kept: vec![KeptSecret::default()],
         };
+
         let mut reading = Reading::new(wants, move |given| sender.send(given).unwrap());
         let mut desk = Desk::default();
 

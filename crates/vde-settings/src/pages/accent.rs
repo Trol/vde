@@ -63,6 +63,7 @@ pub fn row(sheet: &mut Sheet, app: &SettingsApp, offers_ones_own: bool) -> Row {
             means: None,
             raises: Some(OWN),
         });
+
     let more = from_the_wallpaper.into_iter().chain(ones_own).collect();
     let sought = [
         words::accent_colour_search(),
@@ -161,9 +162,11 @@ fn slanted(right: f32, down: f32) -> Rgb {
     ];
 
     let (sine, cosine) = DEGREES.to_radians().sin_cos();
+
     let along = (right * sine - down * cosine) / (sine.abs() + cosine.abs()) + 0.5;
 
     let [first, middle, last] = STOPS;
+
     let ((from, near), (to, far)) = if along < middle.0 {
         (first, middle)
     } else {

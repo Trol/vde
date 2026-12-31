@@ -137,6 +137,7 @@ impl Seen {
             return;
         };
         let mut entries = self.listing.folder.entries.clone();
+
         let places: HashMap<OsString, usize> = entries
             .iter()
             .enumerate()
@@ -238,6 +239,7 @@ impl Files {
             return;
         };
         let sought = Sought::of(seen.sought.as_deref().unwrap_or_default());
+
         let scope = self
             .scope_in(seen)
             .filter(|scope| *scope != Scope::Here && !sought.is_empty());
@@ -640,6 +642,7 @@ mod tests {
     fn a_folder_opened_while_carrying_is_left_again_once_the_drag_is_given_up() {
         let scratch = Scratch::new("carried");
         let mut tried = Tried::at(&scratch.0);
+
         let notes = tried.place_of("notes");
         let carrying = |tried: &mut Tried, folder: &str| {
             tried.say(Message::OpenWhileCarrying(scratch.0.join(folder)));
@@ -693,6 +696,7 @@ mod tests {
     fn what_is_carried_and_the_folder_shown_are_not_opened() {
         let scratch = Scratch::new("carried-itself");
         let mut tried = Tried::at(&scratch.0);
+
         let a = tried.place_of("a");
 
         tried.say(Message::Picked(Pick::Only(a)));
@@ -706,6 +710,7 @@ mod tests {
     fn each_tab_searches_on_its_own_and_a_closed_one_stops() {
         let scratch = Scratch::new("tabs");
         let mut tried = Tried::at(&scratch.0);
+
         let first = tried.files.tabs.focused().id;
 
         tried.seek("report");

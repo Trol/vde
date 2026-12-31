@@ -201,6 +201,7 @@ impl Renaming {
                     Err(Error::TooLong { .. }) => Some(Flaw::TooLong),
                     Err(_) => Some(Flaw::NoName),
                     Ok(()) if !named.is_changed() => None,
+
                     Ok(()) => {
                         let is_there = self.there.contains(&to) && !left.contains(&to);
 
@@ -303,6 +304,7 @@ pub fn leaf(files: &Files) -> Option<Leaf<Message>> {
 
     let renaming = files.doing.renaming.as_ref()?;
     let says = |said| Message::Do(Deed::NameAll(said));
+
     let done = renaming.is_ready().then(|| says(Renames::Done));
 
     let switcher = Element::Switcher(
@@ -535,6 +537,7 @@ mod tests {
     #[test]
     fn letters_that_cannot_be_read_stay_as_they_were() {
         let mut listing = listing(&["a"], 1);
+
         let folder = Arc::get_mut(&mut listing.folder).unwrap();
 
         folder.entries[0].name = OsString::from_vec(b"a\xff-b".to_vec());

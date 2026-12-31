@@ -132,6 +132,7 @@ impl Microphones {
                 let heard = ear.listens(|samples| {
                     if !samples.is_empty() {
                         let mut desk = shared.desk.lock();
+
                         let taken = desk.taken;
 
                         desk.kept[place].hears(samples, samples_in(begun.elapsed()), taken);
@@ -238,10 +239,12 @@ mod tests {
         };
 
         desk.kept[0].hears(&samples, OF_A_PACKET, 0);
+
         assert_eq!(desk.next()[7], 0.75);
 
         desk.kept[0].hears(&samples, 2 * OF_A_PACKET, OF_A_PACKET);
         desk.kept[1].hears(&samples, 2 * OF_A_PACKET, OF_A_PACKET);
+
         assert_eq!(desk.next()[7], 1.0);
         assert_eq!(desk.next()[7], 0.0);
         assert_eq!(desk.taken, 3 * OF_A_PACKET);

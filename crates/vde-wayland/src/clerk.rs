@@ -656,6 +656,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                 let takes_cards = desk
                     .window_of(&surface)
                     .is_some_and(|window| window.takes_cards);
+
                 let hanging = Hanging::of(kinds, takes_cards);
 
                 let is_wanted =

@@ -28,6 +28,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         for (window, picture) in previews.windows.iter().zip(previews.pictures(share)) {
             let (wide, tall) = card_around(picture);
+
             let card = Rect::new(
                 at.0.round(),
                 at.1.round(),
@@ -53,6 +54,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..within
         };
         let below = self.on.of(HEAD + INSIDE);
+
         let slot = Rect {
             y: within.y + below,
             height: within.height - below,
@@ -111,6 +113,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let who = who_of_a_preview(&window.window);
         let is_pointed = self.is_pointed(rect);
+
         let is_held = is_pointed && self.look.held == Some(who);
 
         let rest = if window.is_in_front {

@@ -385,6 +385,7 @@ impl Shell {
             .toplevels
             .get_mut(&window)
             .and_then(|toplevel| toplevel.found.take().inspect(|_| toplevel.asked = None));
+
         let stood = restored.or(stood);
         let ruled = self.place_by_its_rule(window, size, free);
         let desk = self.desk_by_its_rule(window);
@@ -679,6 +680,7 @@ impl Shell {
             0
         };
         let bounds_before = before.and_then(|before| before.bounds);
+
         let bounds = (has_a_screen && toplevel.hears_its_bounds())
             .then(|| Size {
                 width: free.size.width,

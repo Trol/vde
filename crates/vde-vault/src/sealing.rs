@@ -121,6 +121,7 @@ fn made_from(shared: &U1024) -> Zeroizing<[u8; KEY]> {
         Zeroizing::new(<[u8; 32]>::from(hashed.finalize().into_bytes()))
     };
     let shared = Zeroizing::new(shared.to_be_bytes().to_vec());
+
     let drawn = hashed(&[0; 32], &shared);
     let made = hashed(drawn.as_slice(), &[1]);
     let mut key = Zeroizing::new([0; KEY]);
@@ -140,6 +141,7 @@ mod tests {
     fn both_ends_agree_on_a_key_that_was_never_sent() {
         let (offer, public) = Offer::made().unwrap();
         let (line, theirs) = Sealing::agreed(&public).unwrap().unwrap();
+
         let other_end = offer.answered(&theirs).unwrap();
 
         for value in [&b""[..], b"hunter2", &[7; 16], &[9; 1000]] {

@@ -32,6 +32,7 @@ impl Bundle<'_> {
 
         let count = vde_words::numbers().whole(self.count as u64);
         let tall = on.of(TALL);
+
         let wide = (measure.width_in(Letters::Small, &count) + on.of(ASIDE) * 2.0).max(tall);
         let picture = Rect::new(
             0.0,
@@ -43,6 +44,7 @@ impl Bundle<'_> {
             picture.right() + on.of(Self::BEYOND),
             picture.bottom() + on.of(Self::BEYOND),
         );
+
         let badge = Rect::new((right - wide).max(0.0), bottom - tall, wide, tall);
 
         on.picture(picture, self.first);
@@ -58,6 +60,7 @@ impl Bundle<'_> {
             even(self.first.size.width as f32 + beyond),
             even(self.first.size.height as f32 + beyond),
         );
+
         let pixels = drawn(
             renderer,
             &self.drawn(wear, &measure),
@@ -111,6 +114,7 @@ impl Slip {
 
         let around = on.of(AROUND);
         let (width, height) = self.size(measure);
+
         let slip = Rect::new(around, around, width, height);
         let line = Rect {
             x: slip.x + on.of(ASIDE),
@@ -166,6 +170,7 @@ impl Slip {
         let measure = renderer.letters().measure(FINER);
         let (width, height) = self.size(&measure);
         let around = measure.of(AROUND) * 2.0;
+
         let size = Size {
             width: even(width + around),
             height: even(height + around),

@@ -85,6 +85,7 @@ impl<A: App> Face<A> {
         };
         let slack = self.measure.of(SLACK);
         let window = self.extent.window();
+
         let is_outside =
             x < -slack || y < -slack || x > window.width + slack || y > window.height + slack;
         let away = (whole.y - y).max(y - whole.bottom());
@@ -115,6 +116,7 @@ impl<A: App> Face<A> {
         };
         let is_whole = tabs.open().len() == 1;
         let was_focused = tabs.focused().id == tab;
+
         let beside = tabs
             .open()
             .get(place + 1)

@@ -19,6 +19,7 @@ impl Layout {
             width: (size.width + 1) / 2,
             height: (size.height + 1) / 2,
         };
+
         let sizes: Vec<Size> = iter::successors(Some(size), |size| {
             (longest(size) > SHORT_ENOUGH).then(|| halved(size))
         })

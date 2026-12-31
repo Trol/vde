@@ -156,6 +156,7 @@ pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, O
 
     let entry = match program.strip_prefix(FLATPAK) {
         Some(id) => of_a_window(entries, id),
+
         None => {
             let file = program
                 .strip_prefix(APP_IMAGE)

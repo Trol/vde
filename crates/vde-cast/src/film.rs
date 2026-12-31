@@ -60,6 +60,7 @@ impl Film {
             for news in self.cast.look()? {
                 match news {
                     CastNews::Sized(_) => self.may_have_changed()?,
+
                     CastNews::Taken { shown } => {
                         self.pace.saw_one(shown);
                         self.taken = self.under_way.take().map(|at| (at, shown));

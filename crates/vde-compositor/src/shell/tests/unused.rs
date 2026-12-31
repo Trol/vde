@@ -61,6 +61,7 @@ impl Two {
                     {
                         Some(placed.opacity)
                     }
+
                     _ => None,
                 })
                 .unwrap_or_default()
@@ -77,6 +78,7 @@ impl Two {
 #[test]
 fn the_window_that_is_used_is_clear_and_the_darkness_goes_over_to_the_other() {
     let mut two = Two::with_the_unused_darker();
+
     let [dark, clear] = two.darkness();
 
     assert!(dark > 0.0);
@@ -99,6 +101,7 @@ fn the_window_that_is_used_is_clear_and_the_darkness_goes_over_to_the_other() {
 #[test]
 fn nothing_is_darker_once_it_is_turned_off_nor_in_the_picture_of_one_window() {
     let mut two = Two::with_the_unused_darker();
+
     let of_one_window = two.desk.shell.laid(Subject::Window(two.ids[0]));
 
     assert!(
@@ -116,6 +119,7 @@ fn nothing_is_darker_once_it_is_turned_off_nor_in_the_picture_of_one_window() {
 #[test]
 fn a_window_that_fills_the_screen_is_never_darker_so_that_a_film_stays_as_it_is() {
     let mut two = Two::with_the_unused_darker();
+
     let [first, second] = two.ids;
 
     two.desk.shell.put(first, Placement::Fullscreen);

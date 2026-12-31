@@ -277,6 +277,7 @@ impl<A: App> Face<A> {
 
     fn shifted_below(&self) -> Option<f32> {
         let (x, y) = self.pointed.filter(|_| self.over.is_none())?;
+
         let region = self.page.sideways_at(x, y)?;
 
         Some(
@@ -1992,9 +1993,11 @@ impl<A: App> Face<A> {
 
             Some(Holding::Stretched(held)) => self.let_go_of_the_leaf(held, now),
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
+
             Some(Holding::Chosen { who, place, .. }) => {
                 self.let_go_of_what_was_chosen(who, place, now)
             }
+
             Some(Holding::Letters(who)) => self.mark_as_primary(who),
             Some(Holding::Lifted { who, .. }) => self.let_go_in_a_field(who),
             Some(Holding::Sought) => self.mark_what_is_sought_as_primary(),

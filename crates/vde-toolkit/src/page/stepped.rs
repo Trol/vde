@@ -20,6 +20,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             x: rect.right() - side,
             ..earlier
         };
+
         let value = Rect {
             x: earlier.right(),
             width: (later.x - earlier.right()).max(0.0),

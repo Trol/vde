@@ -141,6 +141,7 @@ fn turned(function: Function, turns: &Number) -> Reckoned {
                 magnitude
             })
         }
+
         Some(None) => Err(Snag::Undefined),
         None => of_radians(function, within.to_f64() * TAU),
     }
@@ -246,6 +247,7 @@ fn logarithm(number: &Number, nearly: fn(f64) -> f64, base: Option<u128>) -> Rec
         Number::Exact(ratio) if ratio.to_f64().is_infinite() || ratio.to_f64() == 0.0 => {
             return Err(Snag::OutOfRange);
         }
+
         _ => nearly(number.to_f64()),
     };
 

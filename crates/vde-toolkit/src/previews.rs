@@ -56,6 +56,7 @@ impl<M> Preview<M> {
         } else {
             (self.size.width as f32, self.size.height as f32)
         };
+
         let shape = (width / height).clamp(SHAPES.0, SHAPES.1);
 
         if is_upright {
@@ -139,9 +140,11 @@ impl<M> Previews<M> {
 
         let tallest = match self.spread() {
             Spread::Cards { .. } => tall,
+
             Spread::Rows if self.is_upright => {
                 tall.min(TALLEST_ROWS).min(self.room - 2.0 * FROM_THE_EDGE)
             }
+
             Spread::Rows => tall.min(TALLEST_ROWS),
         };
 

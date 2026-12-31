@@ -154,6 +154,7 @@ impl Crop {
 
     fn ratio(&self) -> Option<f64> {
         let (long, short) = self.shape.sides(self.whole)?;
+
         let ratio = f64::from(long) / f64::from(short);
         let is_turned = self.is_turned && self.shape != Shape::OfThePicture;
 
@@ -198,10 +199,12 @@ impl Crop {
             right: true,
             bottom: true,
         };
+
         let Size { width, height } = self.frame.size;
         let by = self
             .lines()
             .map_or(by, |grid| no_less_than(by, grid.steps_of_the_far_edges()));
+
         let by = (by.0.max(1 - width), by.1.max(1 - height));
 
         self.frame = self.drawn_to(self.frame, LAST_CORNER, by);
@@ -245,6 +248,7 @@ impl Crop {
                     return;
                 };
                 let (x, y) = pixel(across, down);
+
                 let away = ((x - at.0).round() as i32, (y - at.1).round() as i32);
 
                 self.frame = match by {
@@ -273,6 +277,7 @@ impl Crop {
         Rc::new(move |picture, on| {
             let across = |at: i32| picture.x + at as f32 / whole.width as f32 * picture.width;
             let down = |at: i32| picture.y + at as f32 / whole.height as f32 * picture.height;
+
             let (left, top) = (across(frame.origin.x).round(), down(frame.origin.y).round());
 
             draw_the_frame(

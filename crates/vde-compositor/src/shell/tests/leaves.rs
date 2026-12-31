@@ -59,6 +59,7 @@ fn asking() -> (Desk, Program, VdeCapturesV1) {
     desk.shell.asks_before_a_capture(true);
 
     let mut part = desk.let_in(PART);
+
     let leaves = part.global::<VdeShellV1>().get_captures(&part.handle, ());
 
     desk.talk(&mut part);
@@ -85,6 +86,7 @@ fn number_of(part: &Program) -> u32 {
 fn a_program_sees_a_screen_only_once_the_person_said_yes() {
     let (mut desk, mut part, leaves) = asking();
     let mut program = desk.enter();
+
     let session = program.session_of_the_screen();
     let early = program.capture(&session, (1000, 800));
 
@@ -124,6 +126,7 @@ fn a_program_sees_a_screen_only_once_the_person_said_yes() {
 fn one_who_is_refused_gets_nothing_and_leave_can_be_taken_back() {
     let (mut desk, mut part, leaves) = asking();
     let mut program = desk.enter();
+
     let _session = program.session_of_the_screen();
     let _frame = older_frame(&program);
 
@@ -136,6 +139,7 @@ fn one_who_is_refused_gets_nothing_and_leave_can_be_taken_back() {
     assert_eq!(program.heard.taken, [Taken::Stopped, Taken::Failed]);
 
     let mut other = desk.enter();
+
     let session = other.session_of_the_screen();
 
     desk.talk(&mut other);
@@ -162,6 +166,7 @@ fn one_who_is_refused_gets_nothing_and_leave_can_be_taken_back() {
 fn an_older_program_waits_too_and_cannot_go_around_the_question() {
     let (mut desk, mut part, leaves) = asking();
     let mut program = desk.enter();
+
     let hasty = older_frame(&program);
 
     hasty.copy(&program.buffer(1000, 800));
@@ -253,6 +258,7 @@ fn a_film_by_an_older_program_is_told_of_and_whoever_is_stopped_must_ask_anew() 
     desk.shell.asks_before_a_capture(true);
 
     let mut part = desk.let_in(PART);
+
     let leaves = part.global::<VdeShellV1>().get_captures(&part.handle, ());
 
     for second in 5..8 {
@@ -340,6 +346,7 @@ fn nothing_that_happens_behind_the_lock_is_told_before_it_opens() {
     desk.shell.ask_to_lock();
 
     let mut late = desk.enter();
+
     let _list_of_the_late: ExtForeignToplevelListV1 = late.global();
     let _pager_of_the_late: ExtWorkspaceManagerV1 = late.global();
     let _opened = program.opened(&mut desk, 100, 100);

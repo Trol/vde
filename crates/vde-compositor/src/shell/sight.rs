@@ -34,9 +34,11 @@ impl Sight {
             (View::Open, _) => Self::Seen,
             (View::Gone, _) | (View::Covered, Self::Unseen) => Self::Unseen,
             (View::Covered, Self::Seen) => Self::CoveredSince(now),
+
             (View::Covered, Self::CoveredSince(since)) if now >= since + COVERED_FOR => {
                 Self::Unseen
             }
+
             (View::Covered, waits) => waits,
         }
     }
@@ -141,6 +143,7 @@ impl Shell {
             size,
             ..Rect::default()
         });
+
         let lies = Rect {
             origin: area.origin,
             size: shown.size,
@@ -158,6 +161,7 @@ impl Shell {
             y: area.origin.y.saturating_sub(shown.origin.y),
         };
         let whole = Rect { origin, size };
+
         let mut hides: Vec<Rect> = surface
             .opaque_parts()
             .into_iter()

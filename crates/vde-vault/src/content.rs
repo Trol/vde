@@ -393,6 +393,7 @@ mod tests {
     #[test]
     fn a_number_is_never_given_twice() {
         let mut content = Content::default();
+
         let first = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
 
         content.forgets(first, 2).unwrap();
@@ -409,6 +410,7 @@ mod tests {
     #[test]
     fn a_program_reads_its_own_and_what_it_was_allowed_and_a_rule_goes_before_both() {
         let mut content = Content::default();
+
         let id = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
         let may =
             |content: &Content, program: &str| content.may(program, content.item(id).unwrap());
@@ -436,6 +438,7 @@ mod tests {
     #[test]
     fn what_was_read_is_told_once_a_minute_and_a_refusal_is_no_reading() {
         let mut content = Content::default();
+
         let id = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
 
         for (now, came_of_it) in [
@@ -474,8 +477,10 @@ mod tests {
     #[test]
     fn a_copy_brings_back_what_is_gone_and_leaves_what_is_there_as_it_is() {
         let mut content = Content::default();
+
         let kept = content.keeps(USUAL, item("ada", b"new"), true, 1).unwrap();
         let mut copy = Content::default();
+
         let work = copy.adds_a_ring("Work".to_owned(), 1).id.clone();
 
         copy.keeps(USUAL, item("ada", b"old"), true, 1).unwrap();
@@ -507,6 +512,7 @@ mod tests {
     #[test]
     fn a_ring_goes_with_all_it_holds_and_is_the_usual_one_no_more() {
         let mut content = Content::default();
+
         let work = content.adds_a_ring("Work".to_owned(), 5).id.clone();
 
         content.keeps(&work, item("ada", b"1"), true, 6).unwrap();

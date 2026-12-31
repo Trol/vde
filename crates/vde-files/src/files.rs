@@ -465,6 +465,7 @@ impl Files {
                             Some((computer, at, path)) => {
                                 self.offer_to_reach_again(&computer, at, &path, desk);
                             }
+
                             None => desk.say(trouble.told),
                         }
                     }
@@ -871,10 +872,12 @@ impl Files {
                 self.go_about_the_net(Net::Visit(address), desk);
                 return;
             }
+
             Some(Meant::Computer(computer)) => {
                 self.go_about_the_net(Net::Reach(computer), desk);
                 return;
             }
+
             None => {}
         }
 
@@ -888,6 +891,7 @@ impl Files {
         } else {
             self.shown().path().join(typed)
         };
+
         self.go(tidied(&path), desk);
     }
 
@@ -1271,11 +1275,13 @@ impl App for Files {
             view::VISITING if desk.is_taken_away() => self.shares.put_the_visit_aside(),
             view::VISITING => self.shares.close_the_door(),
             view::PACKING => self.packer.close_the_dialog(),
+
             view::LOCKED => {
                 if self.packer.close_the_lock() {
                     desk.raise(view::LOCKED);
                 }
             }
+
             _ => {}
         }
     }
@@ -1301,6 +1307,7 @@ impl App for Files {
             Message::Begun(orders) => self.read_the_first_folder(orders, desk),
             Message::Go(path) => self.go(path, desk),
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
+
             Message::Step(step) => {
                 self.step(self.in_use(), step, desk);
 
@@ -1308,6 +1315,7 @@ impl App for Files {
                     self.look_again(self.in_use(), desk);
                 }
             }
+
             Message::Up => self.go_up(desk),
             Message::Read(tab, number, read, ready) => self.take(tab, number, read, ready, desk),
 
@@ -1331,9 +1339,11 @@ impl App for Files {
             Message::OfferSorting => {
                 desk.offer(menus::of_sorting(&menus::Around::of(self, self.in_use())))
             }
+
             Message::OfferPrograms => {
                 desk.offer(menus::of_programs(&menus::Around::of(self, self.in_use())))
             }
+
             Message::Drive(said) => self.about_a_drive(said, desk),
             Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),

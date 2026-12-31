@@ -67,6 +67,7 @@ pub fn read_whole(from: &Path) -> Result<Vec<u8>> {
         source,
     };
     let file = File::open(from).map_err(not_read)?;
+
     let kind = file.metadata().map_err(not_read)?;
 
     if !kind.is_file() {

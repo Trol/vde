@@ -205,6 +205,7 @@ impl ShellPart {
         match self.station {
             Station::Wallpaper | Station::Lock => whole,
             Station::Notices | Station::Overlay | Station::List => free,
+
             Station::Panel { edge, thickness } => {
                 let Bearing { floats, shades, .. } = self.bearing;
 
@@ -476,6 +477,7 @@ impl Shell {
             (_, Layer::Lock) => Kind::Lock,
             (_, Layer::Ground | Layer::Below) => Kind::Ground,
             (Station::Layered(_), _) if area == screen => Kind::Cover,
+
             _ => {
                 let card = part.card.map(|card| moved_by(card, area.origin));
                 let grows_from = card.map(|card| self.where_it_grows_from(card, screen));
@@ -508,6 +510,7 @@ impl Shell {
             };
             let is_here = self.area_of(&part.screen) == Some(screen) && !part.bearing.is_away;
             let size = self.size_of(part.surface).filter(|_| is_here)?;
+
             let bar = match edge {
                 Edge::Left | Edge::Right => Size {
                     width: thickness,
@@ -527,6 +530,7 @@ impl Shell {
                 edge,
             ))
         })?;
+
         let (line, away) = match edge {
             Edge::Left => (panel.right(), card.origin.x - panel.right()),
             Edge::Right => (panel.origin.x, panel.origin.x - card.right()),
@@ -541,6 +545,7 @@ impl Shell {
                 Edge::Left | Edge::Right => {
                     Rect::new(panel.origin.x, y - SIDE / 2, panel.size.width, SIDE)
                 }
+
                 Edge::Top | Edge::Bottom => {
                     Rect::new(x - SIDE / 2, panel.origin.y, SIDE, panel.size.height)
                 }
@@ -851,6 +856,7 @@ impl Shell {
                     Station::Panel { edge, .. } if wanted.station == Station::Notices => {
                         part.leaves_free(free).without(edge, part.bearing.floats)
                     }
+
                     _ => part.leaves_free(free),
                 }),
         )

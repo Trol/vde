@@ -80,6 +80,7 @@ pub(crate) fn listed(path: &Path, file: File, reading: &Reading) -> Result<Vec<L
 
 pub(crate) fn unpack(tree: &mut Tree, path: &Path, file: File, reading: &Reading) -> Result<()> {
     let mut seven = opened(path, file, reading)?;
+
     let archive = seven.archive();
     let is_locked = (0..archive.files.len()).any(|at| archive.is_file_encrypted(at));
 
@@ -102,6 +103,7 @@ pub(crate) fn unpack(tree: &mut Tree, path: &Path, file: File, reading: &Reading
         .for_each_entries_with_decision(|entry, data| {
             match unpacked(tree, path, entry, data, (reading, is_locked)) {
                 Ok(()) => Ok(EntryDecision::Continue),
+
                 Err(error) => {
                     failed = Some(error);
                     Ok(EntryDecision::Stop)
@@ -154,6 +156,7 @@ fn unpacked(
     match about.sort {
         Sort::Folder => tree.folder(&place, about.changed),
         Sort::Other => tree.leave_out(&place, Why::Device),
+
         Sort::Link => {
             let mut target = Vec::new();
 
@@ -162,6 +165,7 @@ fn unpacked(
                 .map_err(read_failed)?;
             tree.link(place, target, about.changed)
         }
+
         Sort::File => {
             let runs = about.mode.is_some_and(|mode| mode & RUNS != 0);
             let mut source = Followed::counting(data, reading.watching);
@@ -198,12 +202,15 @@ fn fault(path: &Path, has_a_password: bool, source: sevenz_rust2::Error) -> Erro
 
     match source {
         Fault::PasswordRequired => Error::NeedsPassword { path },
+
         Fault::MaybeBadPassword(_) | Fault::ChecksumVerificationFailed if has_a_password => {
             Error::WrongPassword { path }
         }
+
         Fault::UnsupportedCompressionMethod(_) | Fault::Unsupported(_) => {
             Error::UnknownMethod { path }
         }
+
         Fault::MaxMemLimited { .. } => Error::TooMuchMemory { path },
         source => Error::DamagedSevenZip {
             path,

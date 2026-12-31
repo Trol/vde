@@ -2555,10 +2555,12 @@ impl App for Garden {
             GardenNews::Shifted(leading) => self.leading = leading,
             GardenNews::HideOwner => self.hides_owner = true,
             GardenNews::Raise(name) => desk.raise(name),
+
             GardenNews::RaiseAsAsked(name) => {
                 desk.answer_a_press();
                 desk.raise(name);
             }
+
             GardenNews::Clicked => {}
         }
     }
@@ -2808,6 +2810,7 @@ fn what_is_told_within_a_leaf_is_drawn_there_and_never_rises_on_its_own() {
             Wear::of(Theme::of(Appearance::Dark)),
             Measure::like(1.0, 8.0, 17.0),
         );
+
         let mut on = vde_widgets::Sketch::new(&wear, &measure);
 
         face.draw_what_is_raised(&mut on);
@@ -4448,6 +4451,7 @@ fn told_with_a_bell(toward: Edge) -> Face<Told> {
 fn a_card_dragged_toward_the_bell_is_carried_off_and_told_where_it_ends_up() {
     for (is_taken, ended) in [(true, "taken"), (false, "put back")] {
         let mut face = told_with_a_bell(Edge::Bottom);
+
         let card = cards(&face)[0];
         let (x, y) = middle(card);
 
@@ -4478,6 +4482,7 @@ fn a_card_dragged_toward_the_bell_is_carried_off_and_told_where_it_ends_up() {
 #[test]
 fn a_card_is_not_carried_off_away_from_the_bell_or_by_a_drag_aside() {
     let mut face = told_with_a_bell(Edge::Top);
+
     let card = cards(&face)[0];
     let at = middle(card);
 
@@ -4517,6 +4522,7 @@ fn an_upright_panel_takes_a_card_that_is_dragged_to_its_side_or_down() {
         (Edge::Top, (0.0, -1.0)),
     ] {
         let mut face = told_with_a_bell(toward);
+
         let card = cards(&face)[0];
         let (aside, down): (f32, f32) = by;
 
@@ -4584,11 +4590,13 @@ fn a_finger_that_goes_aside_over_a_card_of_a_popup_clears_it_and_one_that_goes_d
                 .unwrap()
                 .rect,
         );
+
         let (x, y) = (f64::from(x), f64::from(y));
         let (aside, down): (f64, f64) = to;
         let now = Instant::now();
         let margins = face.extent.margins();
         let (left, top) = (f64::from(margins.left), f64::from(margins.top));
+
         let fingers = [
             Finger::Down { x, y, at: 0 },
             Finger::Moved {
@@ -4804,6 +4812,7 @@ impl App for Broad {
             .collect();
         let value = Element::setting("Where", "", Setting::Said(Value::of(LONG_PATH)), None);
         let below = (0..40).map(|place| Element::button(format!("Below {place}"), place));
+
         let first = if self.is_shown_beside {
             value
         } else {
@@ -5038,6 +5047,7 @@ fn a_value_too_long_for_its_row_is_cut_until_it_is_scrolled_sideways() {
                 Shape::Text { x, text, .. } if text.starts_with("/home") => {
                     Some((*x, text.clone()))
                 }
+
                 _ => None,
             })
             .unwrap()
@@ -5186,6 +5196,7 @@ fn moving_on_begins_the_wait_again_and_a_file_never_opens() {
 #[test]
 fn a_tab_is_turned_to_once_held_over_and_back_again_when_the_drag_is_given_up() {
     let mut tabs = Tabs::with_one("first".to_owned());
+
     let first = tabs.focused().id;
     let second = tabs.open_beside_the_focused(Tab::of(Pane::new("second".to_owned())));
 
@@ -5196,6 +5207,7 @@ fn a_tab_is_turned_to_once_held_over_and_back_again_when_the_drag_is_given_up() 
         let after = |millis| now + Duration::from_millis(millis);
         let margins = face.extent.margins();
         let strip = face.chrome.as_ref().unwrap().tab_rect(second).unwrap();
+
         let over = middle_of(strip, margins);
         let focused = |face: &Face<Porch>| face.app.tabs.as_ref().unwrap().focused().id;
 
@@ -5288,6 +5300,7 @@ fn put_the_leaf(face: &mut Face<Larder>, now: Instant) {
 
     let rise = face.to_raise().unwrap();
     let (beside, _) = rise.beside.unwrap();
+
     let left = beside.x + beside.width / 2.0 - rise.card.width / 2.0;
     let is_pushed = rise.card.height > 800.0;
     let pushed = if is_pushed { PUSHED_BY } else { 0.0 };
@@ -5739,6 +5752,7 @@ fn parts_of_the_stepper(face: &Face<Times>) -> [Rect; 3] {
 #[test]
 fn a_sign_of_a_stepper_steps_when_it_is_pressed_and_again_and_again_while_it_is_held() {
     let mut face = face(Times::default());
+
     let [_, _, later] = parts_of_the_stepper(&face);
     let now = Instant::now();
     let after = |millis| now + Duration::from_millis(millis);
@@ -5774,6 +5788,7 @@ fn a_sign_of_a_stepper_steps_when_it_is_pressed_and_again_and_again_while_it_is_
 #[test]
 fn a_time_is_one_stop_that_the_arrows_and_the_wheel_step_and_that_opens_its_leaf() {
     let mut face = face(Times::default());
+
     let [earlier, value, later] = parts_of_the_stepper(&face);
 
     assert!(earlier.right() <= value.x && value.right() <= later.x);
@@ -5877,6 +5892,7 @@ fn picture_cards_stand_side_by_side_and_one_above_the_other_where_there_is_littl
 #[test]
 fn a_picture_is_chosen_by_a_press_on_it_and_by_the_arrows_and_the_foot_is_no_part_of_it() {
     let mut face = sized(face(Pictured::default()), 700, 600);
+
     let [first, second] = pictures_of(&face)[..] else {
         panic!("two pictures");
     };
@@ -5916,6 +5932,7 @@ fn what_a_press_on_a_picture_would_do_is_said_over_it_while_it_is_pointed_at() {
         700,
         600,
     );
+
     let [first, _] = pictures_of(&face)[..] else {
         panic!("two pictures");
     };
@@ -5956,6 +5973,7 @@ fn tiles_go_on_in_a_line_below_once_they_would_get_too_narrow() {
     let lines = |width| {
         let face = sized(face(Tiled(5)), width, 600);
         let top = face.page.targets[0].rect.y;
+
         let in_the_first = face
             .page
             .targets

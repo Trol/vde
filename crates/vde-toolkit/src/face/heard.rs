@@ -278,6 +278,7 @@ impl<A: App> Face<A> {
         if let Some(tabs) = self.strip_tabs() {
             let focused = tabs.focused().id;
             let open = tabs.open();
+
             let entries = open
                 .iter()
                 .enumerate()
@@ -359,6 +360,7 @@ impl<A: App> Face<A> {
     fn heard_book(&self) -> Option<Built> {
         let book = self.app.book()?;
         let panel = self.panel.as_ref()?;
+
         let aloud = panel.aloud(&Around {
             room: self.room,
             book,
@@ -370,6 +372,7 @@ impl<A: App> Face<A> {
             Kind::Item => Role::Label,
             Kind::Entry => Role::Entry,
         };
+
         let mut node = Node::of(named("chosen in the panel"), role)
             .named(aloud.name)
             .described(aloud.about);
@@ -554,6 +557,7 @@ impl<A: App> Face<A> {
     fn heard_message(&self) -> Option<Built> {
         let message = self.message.as_ref()?;
         let card = message.card_above_the_foot(&self.room_for_messages(), &self.measure);
+
         let mut node = Node::of(named(("said", &message.text)), Role::StatusBar)
             .named(message.text.clone())
             .lying_at(bounds_of(card));
@@ -579,6 +583,7 @@ impl<A: App> Face<A> {
             Does::Choice(who, place) => self.does_on_a_choice(who, place, &act, now),
             Does::Item(list, at) => self.does_on_an_item(list, at, &act, now),
             Does::Part(part) if act == Act::Press => self.does_on_a_part(part, now),
+
             Does::Tab(tab) if act == Act::Press => {
                 self.ask_for_a_tab(TabAsked::Focus(tab), now);
             }
@@ -623,9 +628,11 @@ impl<A: App> Face<A> {
             Part::Close => self.asks_to_close(now),
             Part::Minimize => self.wish(Wish::Minimize),
             Part::Maximize => self.wish(Wish::Maximize),
+
             Part::Settings | Part::SettingsTab => {
                 self.ask_for_a_tab(TabAsked::OpenTheSettings, now);
             }
+
             Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
             Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
             Part::AllTabs => self.open_the_list_of_tabs(),

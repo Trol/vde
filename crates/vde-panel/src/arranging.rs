@@ -384,6 +384,7 @@ fn without(parts: &[Part], part: Part) -> Vec<Part> {
 
 fn moved(parts: &[Part], part: Part, place: usize) -> Vec<Part> {
     let mut parts = without(parts, part);
+
     let place = place.min(parts.len());
 
     parts.insert(place, part);
@@ -468,6 +469,7 @@ mod tests {
     fn an_arranged_bar() -> Offscreen<Panel> {
         let settings = Settings::default();
         let panel = Panel::new(settings.clone(), Crew::default(), None, None, None);
+
         let mut bar = Offscreen::of(panel, &settings, Measure::like(1.0, 8.0, 17.0));
 
         bar.is_sized(900, 48);
@@ -547,6 +549,7 @@ mod tests {
     fn a_right_click_leaves_the_arranging_be_and_tab_walks_the_parts() {
         let tab = KeyEvent::pressed(Key::Tab, Modifiers::default());
         let mut bar = an_arranged_bar();
+
         let clock = middle_of(&bar, Part::Time);
 
         points(&mut bar, clock);
@@ -588,6 +591,7 @@ mod tests {
     #[test]
     fn a_part_is_carried_along_the_bar_while_the_leaf_stays() {
         let mut bar = an_arranged_bar();
+
         let start = middle_of(&bar, Part::Start);
         let (x, y) = middle_of(&bar, Part::Time);
 
@@ -608,6 +612,7 @@ mod tests {
     #[test]
     fn a_part_that_is_off_is_brought_onto_the_bar_and_taken_away_again() {
         let mut bar = an_arranged_bar();
+
         let (x, y) = middle_of(&bar, Part::Desks);
         let between = middle_of(&bar, Part::Space);
 

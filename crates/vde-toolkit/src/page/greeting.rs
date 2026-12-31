@@ -31,6 +31,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Greeting::Password(password) => self.draw_a_password_pill(password, rect, who),
             Greeting::Tag(tag) => self.draw_a_tag(tag, rect, who),
             Greeting::Word(word) => self.draw_a_word(word, rect),
+
             Greeting::Refusal(icon, title, text) => {
                 self.draw_a_refusal(*icon, title, text, rect);
             }
@@ -56,6 +57,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 Hangs::At(share) => (rect.y + rect.height * share).max(below),
                 Hangs::Below(gap) => below + measure.of(*gap),
             };
+
             let at = Rect::new(
                 (rect.x + (rect.width - width) / 2.0).round(),
                 top.round(),
@@ -73,6 +75,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         for (place, element) in hung.corner.iter().enumerate().rev() {
             let width = wide(element, measure).min(rect.width).ceil();
             let height = tall(element, width, measure).ceil();
+
             let at = Rect::new(
                 right - width,
                 rect.bottom() - from_the_edge - height,
@@ -177,6 +180,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let around = self.on.of(AROUND);
         let side = pill.height - 2.0 * around;
+
         let at = Rect::new(pill.right() - around - side, pill.y + around, side, side);
 
         if is_checked {
@@ -226,6 +230,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } = password;
         let is_focused = self.look.focused == Some(named(("typing", &typing.key)));
         let is_open = !matches!(tried, Tried::IsChecked | Tried::MustWait);
+
         let entered = typing.entered.clone().filter(|_| is_open);
         let is_typed = !typing.text.is_empty();
 
@@ -281,12 +286,14 @@ impl<M: Clone> Pen<'_, '_, M> {
         let thin = self.on.thin();
         let is_open = self.raises.is_some() && self.look.raised == self.raises;
         let is_pointed = !is_open && self.raises.is_some() && self.is_pointed(rect);
+
         let rest = if is_open {
             mixed(wear.ground, wear.accent, 0.2)
         } else {
             wear.raised
         };
         let over = mixed(rest, wear.text, 0.08);
+
         let under = if is_pointed { over } else { rest };
         let edge = if is_open {
             mixed(wear.line, wear.accent, 0.5)
@@ -317,6 +324,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let mut left = rect.x + self.on.of(IN_A_TAG);
+
         let sign = Rect {
             x: left,
             width: side,
@@ -363,6 +371,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let colour = self.colour_of(word.tone);
         let is_plain = matches!(word.tone, Tone::Plain | Tone::Faint);
+
         let ink = Ink::of(colour, self.behind).bold_if(!is_plain);
         let mut left = rect.x;
 
@@ -402,6 +411,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (radius, aside, side) = (self.on.of(CORNER), self.on.of(ASIDE), self.on.of(SIGN));
         let height = line_height(Size::Plain, self.on.measure);
         let top = (rect.y + (rect.height - 2.0 * height) / 2.0).round();
+
         let first = Rect::new(rect.x + aside, top, side, height);
         let left = first.right() + self.on.of(9.0);
         let line = |top| Rect::new(left, top, (rect.right() - aside - left).max(0.0), height);

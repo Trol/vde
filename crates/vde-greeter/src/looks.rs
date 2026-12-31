@@ -15,6 +15,7 @@ impl Looks {
     pub fn found(welcome: Welcome, dress: Dress, told: impl FnOnce(Self) + Send + 'static) {
         thread::spawn(move || {
             let mut shelf = Shelf::default();
+
             let icons = shelf.icons(&dress);
             let faces = welcome
                 .people

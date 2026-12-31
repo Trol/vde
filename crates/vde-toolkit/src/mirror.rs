@@ -108,6 +108,7 @@ impl Mirror {
                 }
 
                 Shape::Mainland(rect) => self.grounds.push(Ground::Mainland(shown(*rect))),
+
                 Shape::ClipTo(next) => {
                     clip = *next;
 
@@ -147,6 +148,7 @@ impl Mirror {
             Held::Nothing => {
                 pointed.is_some_and(|(x, y)| self.island_of(Rect::new(x, y, 0.0, 0.0)).is_some())
             }
+
             Held::Mainland => false,
             Held::Island(_) => true,
         }

@@ -66,9 +66,11 @@ impl Moment {
         let dates = Dates::of_the_person(settings.time.hours);
         let lens = self.lens();
         let now = *lens(&mut settings.clone());
+
         let offered = offered(&dates, now, sought);
         let take = |time| Message::Take(Change::to(lens, time));
         let first = offered.first().copied().filter(|_| !sought.is_empty());
+
         let options = if offered.is_empty() {
             Element::prose(
                 words::times_written_as(dates.time_of_day(OfDay::at(19, 30))),

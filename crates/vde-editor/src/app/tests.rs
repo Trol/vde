@@ -1059,6 +1059,7 @@ fn the_keys_that_turn_tabs_reach_the_settings_after_the_last_text() {
     let [first, .., last] = trial.editor.tabs.open() else {
         panic!("several texts are open");
     };
+
     let (first, last) = (first.id, last.id);
 
     trial.say(Message::NextTab);
@@ -1326,6 +1327,7 @@ fn a_text_that_did_not_change_is_not_written_again() {
             }
 
             assert!(since.elapsed() < Duration::from_secs(30), "{holding:?}");
+
             thread::sleep(Duration::from_millis(5));
         }
     };
@@ -1350,6 +1352,7 @@ fn the_start_screen_comes_when_the_last_tab_is_closed_and_closing_it_once_more_e
     let folder = Folder::new("last-tab");
     let path = folder.holds("a.txt", "a");
     let mut trial = Trial::opening(&path);
+
     let tab = trial.editor.focused();
 
     trial.say(Message::Find);
@@ -1602,6 +1605,7 @@ fn a_new_text_that_moves_keeps_what_it_holds_and_takes_a_free_number() {
 
     one.typed("from the first");
     two.typed("from the second");
+
     let first = one.tab(0);
 
     moves(&mut one, &mut two, first, 1);

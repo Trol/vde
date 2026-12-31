@@ -152,6 +152,7 @@ impl Start {
             .chain(self.kinds(settings).map(Pane::Of))
             .collect();
         let shown = self.pane(settings);
+
         let at = panes.iter().position(|pane| *pane == shown).unwrap_or(1);
         let next = at.saturating_add_signed(by).min(panes.len() - 1);
 

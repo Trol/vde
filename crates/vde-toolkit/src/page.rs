@@ -487,6 +487,7 @@ impl<M: Clone> Page<M> {
         } else {
             on.wear.ground
         };
+
         let mut pen = Pen {
             on,
             look,
@@ -1368,12 +1369,15 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Area(area) => self.draw_an_area(area, rect),
+
             Element::Brought(brought, inner) => {
                 self.draw_what_is_brought(brought, inner, rect, who);
             }
+
             Element::Segmented(choices, chosen) => {
                 self.draw_segmented(choices, *chosen, rect, who);
             }
+
             Element::Footed(all) => self.draw_the_footed(all, rect, who),
 
             Element::Wrapped(most, least, all) => {
@@ -2472,6 +2476,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 height: top - rect.y,
                 ..rect
             };
+
             let at = Rect::new(rect.x, top.round(), wide.min(rect.width), tall);
 
             (told, at, rect.right())
@@ -2488,6 +2493,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 self.on.of(BEFORE_THE_TEXT)
             };
+
             let undone = Rect {
                 x: ends - side - before,
                 width: side,
@@ -2543,6 +2549,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 0.0
             };
+
             let left = rect.width - told - undo - 2.0 * measure.of(ASIDE);
 
             wanted = left.clamp(least.min(wanted), wanted);
@@ -2669,6 +2676,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     Drops::Menu(_) | Drops::Dotted(..) | Drops::Led(..) => {
                         (Rect::default(), Deed::Nothing)
                     }
+
                     Drops::Leaf(leaf) => (at, Deed::Raise(leaf)),
                 }
             }
@@ -3261,11 +3269,13 @@ fn is_below_its_name<M>(
 ) -> bool {
     let least = match control {
         Setting::Several { .. } | Setting::Colours { .. } => size_of(control, measure).0,
+
         Setting::Choice { options, .. } => {
             let names = options.iter().map(|(name, _)| name.as_str());
 
             widths_of_options(names, measure).iter().sum()
         }
+
         _ => return false,
     };
 
@@ -3286,6 +3296,7 @@ fn size_below<M>(control: &Setting<M>, width: f32, measure: &Measure) -> (f32, f
         Setting::Colours { options, more, .. } => {
             swatches::size_of_swatches_below((options.len(), more.len()), width, measure)
         }
+
         _ => size_of(control, measure),
     }
 }
@@ -3746,6 +3757,7 @@ fn places_of_wrapped<M>(
     let between = measure.of(BETWEEN);
     let fit = ((within.width + between) / (measure.of(least) + between)).floor() as usize;
     let columns = fit.clamp(1, most.max(1));
+
     let wide = ((within.width - between * (columns - 1) as f32) / columns as f32).floor();
 
     let mut top = within.y;
@@ -3921,6 +3933,7 @@ fn laid_joined<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
     let wanted: Vec<f32> = all.iter().map(|element| wide(element, measure)).collect();
     let known: f32 = wanted.iter().filter(|wide| **wide < f32::MAX).sum();
     let stretched = wanted.iter().filter(|wide| **wide >= f32::MAX).count();
+
     let share = (within.width - known).max(0.0) / stretched.max(1) as f32;
     let mut left = within.x;
 
@@ -4262,6 +4275,7 @@ mod tests {
                 .map(|target| target.rect)
                 .collect::<Vec<_>>()
         };
+
         let (wide, narrow) = (at(&wide), at(&narrow));
 
         assert_eq!(wide[2].right(), 800.0);

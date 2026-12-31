@@ -414,6 +414,7 @@ pub fn offered(
     let wishes = Arc::new(Mutex::new(wishes::of(&settings)));
     let posted = Posted::raising_windows();
     let background = Background::of(Beginners::of_the_person(), Arc::clone(windows));
+
     let builder = served(bus.name(NAME), &wishes, keys, &posted, background);
     let bus = block_on(builder.build()).map_err(|source| Error::NotOffered {
         source: Box::new(source),

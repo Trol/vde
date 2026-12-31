@@ -251,6 +251,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         for (place, element) in all.iter().enumerate() {
             let name = name_of_a_row(element);
             let goes_with = above.filter(|_| says_only_its_name(element));
+
             let who = self.alone(named((who, "row", goes_with, name.ok_or(place))));
             let width = (rect.width - 2.0 * beside).max(1.0);
             let inner = tall(element, width, self.on.measure);
@@ -641,9 +642,11 @@ fn tall_of_a_row<M>(element: &Element<M>, spacing: Spacing, width: f32, measure:
 fn name_of_a_row<M>(element: &Element<M>) -> Option<&str> {
     match element.bare() {
         Element::Area(area) => name_of_a_row(&area.inner),
+
         Element::Setting { name, .. } | Element::Offering { name, .. } => {
             Some(name.as_str()).filter(|name| !name.is_empty())
         }
+
         _ => None,
     }
 }

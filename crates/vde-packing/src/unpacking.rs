@@ -81,9 +81,11 @@ pub fn list(path: &Path, reading: &Reading) -> Result<Vec<Listed>> {
     let listed = match kind {
         Kind::Zip => zipped::listed(path, file, reading),
         Kind::SevenZip => seven::listed(path, file, reading),
+
         Kind::Tar | Kind::TarGzip | Kind::TarXz | Kind::TarZstd | Kind::TarBzip2 => {
             listed_tar(path, file, kind, reading)
         }
+
         Kind::Gzip | Kind::Xz | Kind::Zstd | Kind::Bzip2 => listed_alone(path, file, kind, reading),
         Kind::Rar => Err(Error::Rar {
             path: path.to_path_buf(),
@@ -108,12 +110,15 @@ pub fn unpack(path: &Path, into: &Path, reading: &Reading) -> Result<Unpacked> {
         match kind {
             Kind::Zip => zipped::unpack(&mut tree, path, file, reading)?,
             Kind::SevenZip => seven::unpack(&mut tree, path, file, reading)?,
+
             Kind::Tar | Kind::TarGzip | Kind::TarXz | Kind::TarZstd | Kind::TarBzip2 => {
                 unpack_tar(&mut tree, path, file, kind, reading)?;
             }
+
             Kind::Gzip | Kind::Xz | Kind::Zstd | Kind::Bzip2 => {
                 unpack_alone(&mut tree, path, file, kind, reading)?;
             }
+
             Kind::Rar => {}
         }
 
@@ -144,6 +149,7 @@ pub(crate) fn opened(path: &Path) -> Result<File> {
 
 fn told(path: &Path) -> Result<(File, Kind)> {
     let mut file = opened(path)?;
+
     let kind = Kind::of_the_file(&mut file)
         .map_err(|source| Error::read(path, source))?
         .ok_or_else(|| Error::not_an_archive(path))?;
@@ -207,18 +213,23 @@ fn unpack_tar(
 
         match entry.sort {
             TarSort::Folder => tree.folder(&place, changed)?,
+
             TarSort::File => {
                 let runs = entry.mode & RUNS != 0;
 
                 tree.file(&place, changed, runs, &mut tar, &damaged)?;
             }
+
             TarSort::Link => tree.link(place, entry.link, changed)?,
+
             TarSort::HardLink => {
                 let target = placed(&entry.link, Splits::AtSlashes).ok().flatten();
 
                 tree.hard_link(&place, target.as_deref())?;
             }
+
             TarSort::Device => tree.leave_out(&place, Why::Device)?,
+
             TarSort::Sparse => {
                 return Err(Error::Sparse {
                     path: path.to_path_buf(),

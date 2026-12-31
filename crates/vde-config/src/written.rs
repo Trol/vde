@@ -905,6 +905,7 @@ impl Settings {
                         rewrite(&mut table, &before, rule);
                         table
                     }
+
                     None => as_a_table(rule)?,
                 };
 

@@ -443,6 +443,7 @@ impl Board {
 
     fn changes_who_sees(&self, change: impl FnOnce(&mut Pinned)) {
         let mut pinned = self.pinned.lock();
+
         let was_unseen = pinned.is_unseen();
 
         change(&mut pinned);

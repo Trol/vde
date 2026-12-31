@@ -74,6 +74,7 @@ impl PngReel {
 
         let size = sized(drawn.width as usize, drawn.height as usize)?;
         let (width, height) = (drawn.width as usize, drawn.height as usize);
+
         let area = Area::within(
             control.x_offset as usize,
             control.y_offset as usize,

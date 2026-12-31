@@ -93,6 +93,7 @@ fn what_is_said_of_a_picture_holds_from_the_commit_and_goes_with_what_said_it() 
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let said = program.represented(&pane);
     let written = Stored {
@@ -129,6 +130,7 @@ fn what_is_said_over_several_commits_adds_up() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let said = program.represented(&pane);
 
@@ -178,6 +180,7 @@ fn a_program_that_says_what_was_not_offered_is_cut_off() {
         let mut desk = Desk::new();
 
         let mut program = desk.enter();
+
         let pane = program.opened(&mut desk, 200, 100);
         let said = program.represented(&pane);
 
@@ -205,6 +208,7 @@ fn a_limited_range_of_numbers_with_a_point_is_refused_with_its_picture() {
         .draws_with(Gpu::new(device, vec![floats]).unwrap(), None);
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 8, 8);
     let said = program.represented(&pane);
     let buffer = program.params(64 * 8, 0, DmaBuf::LINEAR).create_immed(

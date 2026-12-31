@@ -399,6 +399,7 @@ impl ByHand {
             true => None,
             false => Some(WireGuardKey::read(self.preshared_key.reveal())?),
         };
+
         let peer = WireGuardPeer {
             public_key: WireGuardKey::read(&self.server_key)?,
             preshared_key,
@@ -935,6 +936,7 @@ fn tunnel_row(tunnel: &Tunnel) -> Element<Message> {
     } else {
         Icon::Unshielded
     };
+
     let plate = Element::Plate(Plate {
         end: End::Switch(tunnel.is_open, turned),
         menu: Some(menu),
@@ -1214,6 +1216,7 @@ fn of_a_file(read: &WireGuard) -> Vec<Element<Message>> {
         .iter()
         .filter_map(|peer| peer.endpoint.clone())
         .collect();
+
     let mut facts = vec![
         (words::vpn_server().to_owned(), shortened(servers)),
         (
@@ -1551,15 +1554,23 @@ mod tests {
         assert_eq!(open(&page).changed(), None);
 
         typed(&mut page, Line::Address(Of::V4), "fd00::1");
+
         assert!(trouble(&page, Line::Address(Of::V4)).is_some());
+
         typed(&mut page, Line::Address(Of::V4), "192.168.1.5");
+
         assert!(trouble(&page, Line::Address(Of::V4)).is_none());
+
         typed(&mut page, Line::Prefix(Of::V4), "33");
+
         assert!(trouble(&page, Line::Prefix(Of::V4)).is_some());
         assert_eq!(open(&page).changed(), None);
+
         typed(&mut page, Line::Prefix(Of::V4), "16");
         typed(&mut page, Line::Gateway(Of::V4), "router");
+
         assert!(trouble(&page, Line::Gateway(Of::V4)).is_some());
+
         typed(&mut page, Line::Gateway(Of::V4), "");
 
         let changed = open(&page).changed().unwrap();
@@ -1576,12 +1587,19 @@ mod tests {
         let mut page = opened(Values::default());
 
         typed(&mut page, Line::Dns, "1.1.1.1, nonsense");
+
         assert!(trouble(&page, Line::Dns).unwrap().contains("nonsense"));
+
         typed(&mut page, Line::Dns, "1.1.1.1 2620:fe::fe");
+
         assert!(trouble(&page, Line::Dns).is_none());
+
         page.edit(Asked::Method(Of::V6, Method::Off));
+
         assert!(trouble(&page, Line::Dns).unwrap().contains("IPv6"));
+
         typed(&mut page, Line::Dns, "1.1.1.1");
+
         assert_eq!(open(&page).changed().unwrap().dns, ["1.1.1.1"]);
     }
 
@@ -1607,9 +1625,11 @@ mod tests {
         let mut desk = Desk::<Message>::default();
 
         page.edit(Asked::Metered(Metered::Yes));
+
         assert!(open(&page).changed().is_some());
 
         page.open.as_mut().unwrap().is_saving = true;
+
         assert_eq!(open(&page).changed(), None);
 
         let turn = page.turn;
@@ -1661,6 +1681,7 @@ mod tests {
         fill(&mut page, VpnLine::Addresses, "10.0.0.2/32");
         fill(&mut page, VpnLine::ServerKey, PEER);
         fill(&mut page, VpnLine::Endpoint, "vpn.example.com:51820");
+
         assert!(made(&page).is_none(), "no key of one's own");
 
         page.edit(Asked::PrivateKey(Secret::of(PRIVATE)));
@@ -1701,6 +1722,7 @@ mod tests {
         }
 
         page.edit(Asked::PresharedKey(Secret::of("nonsense")));
+
         assert!(made(&page).is_none());
     }
 
@@ -1744,6 +1766,7 @@ mod tests {
         assert!(shown.contains("10.0.0.0/8"));
 
         fill(&mut page, VpnLine::Name, "  ");
+
         assert!(page.adding.as_ref().unwrap().made().is_none());
     }
 

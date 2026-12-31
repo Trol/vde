@@ -41,6 +41,7 @@ fn done() -> Result<()> {
     let dress = dress_of(Ready::new()?.settings().as_ref());
     let teller = Teller::default();
     let of_the_talk = teller.clone();
+
     let talk = Talk::begun(move |heard| {
         if let Told::Welcome(welcome) = &heard {
             let teller = of_the_talk.clone();

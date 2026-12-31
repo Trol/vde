@@ -453,6 +453,7 @@ impl Quick {
         });
         let are_several = self.lights.all().len() > 1;
         let keeps_room = volume.is_some();
+
         let brightness = self.lights.all().iter().map(|light| {
             let share = light.share();
             let screen = light.screen.clone();

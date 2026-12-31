@@ -64,6 +64,7 @@ impl Bar {
 
         let away = on.of(FROM_THE_ENDS);
         let upright = turned(lane, is_across);
+
         let upright = Rect {
             y: upright.y + away,
             height: (upright.height - 2.0 * away).max(1.0),

@@ -263,6 +263,7 @@ impl Values {
             match after.metered {
                 Metered::Yes => put(about, "metered", 1_i32)?,
                 Metered::No => put(about, "metered", 2_i32)?,
+
                 Metered::AsTheNetworkSays => {
                     about.remove("metered");
                 }
@@ -421,6 +422,7 @@ impl Family {
 
         match after.gateway {
             Some(gateway) => put(group, GATEWAY, gateway.to_string())?,
+
             None => {
                 group.remove(GATEWAY);
             }
@@ -688,6 +690,7 @@ mod tests {
         let done = Done::default();
         let (client, _server, ..) = reached(&done);
         let wired = saved(WIRED, Medium::Wired);
+
         let profile = block_on(wired.read_over(&client)).unwrap();
         let mut values = profile.values.clone();
 

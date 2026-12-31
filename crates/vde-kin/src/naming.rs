@@ -210,6 +210,7 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
+
         let is_believed = is_the_portal(child.id());
 
         child.kill().unwrap();

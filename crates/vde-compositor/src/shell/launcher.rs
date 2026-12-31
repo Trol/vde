@@ -115,6 +115,7 @@ impl Shell {
         let Launchers {
             all, is_on_its_way, ..
         } = &mut self.launchers;
+
         let asked = all.iter().find(|launcher| launcher.way == way).or_else(|| {
             all.iter()
                 .find(|launcher| is_of_programs(way) && is_of_programs(launcher.way))

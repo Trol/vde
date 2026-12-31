@@ -64,6 +64,7 @@ pub fn unpacked(
         Top::One(top) => (part.join(top), top.clone()),
         Top::Several => (part.clone(), name_without_ending(name)),
     };
+
     let put = put_where_free(&from, folder, &wanted);
 
     if put.is_err() || matches!(unpacked.top, Top::One(_)) {
@@ -90,6 +91,7 @@ pub fn packed(
     let part = part_in(folder);
     let left_out = vde_packing::pack(paths, &part, format, owner, going)
         .map_err(|error| Error::packing(error, into))?;
+
     let put = put_where_free(&part, folder, name);
 
     if put.is_err() {
@@ -120,9 +122,11 @@ pub fn told(error: &vde_packing::Error) -> String {
         Packing::NoRoom { path, .. } => words::no_room_to_unpack(path.display()),
         Packing::Changed { path } => words::changed_while_packed(path.display()),
         Packing::NameNotText { path } => words::name_not_text(path.display()),
+
         Packing::ZipNotWritten { path, .. } | Packing::SevenZipNotWritten { path, .. } => {
             words::not_packed(path.display())
         }
+
         Packing::Read { path, .. } => words::could_not_read(path.display()),
         Packing::Written { path, .. } => words::could_not_write(path.display()),
         Packing::NeedsPassword { path } => words::needs_a_password(path.display()),
@@ -138,6 +142,7 @@ fn whole(folder: &Path) -> Result<PathBuf> {
 fn put_where_free(from: &Path, folder: &Path, name: &OsStr) -> Result<OsString> {
     let is_a_folder = fs::symlink_metadata(from).is_ok_and(|about| about.is_dir());
     let wanted = folder.join(name);
+
     let free = if is_there(&wanted) {
         numbered_names(name, is_a_folder, LONGEST_NAME)
             .find(|numbered| !is_there(&folder.join(numbered)))

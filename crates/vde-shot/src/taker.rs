@@ -1309,6 +1309,7 @@ fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, sign: Option<&Sig
         width: name_wide,
         ..within
     };
+
     let sized = widgets::Rect {
         x: named.right(),
         width: within.right() - named.right(),

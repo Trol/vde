@@ -273,6 +273,7 @@ impl Heard {
             window,
             does: HashMap::new(),
         };
+
         let mut taken = HashSet::from([heard.window.id]);
 
         heard.window.children = children
@@ -402,9 +403,11 @@ fn node_of<M>(
     let role = match (label.role, role_of(&target.deed)) {
         (Some(role), _) => role,
         (None, Some(role)) => role,
+
         (None, None) if matches!(target.deed, Deed::Nothing) && !label.name.is_empty() => {
             Role::Button
         }
+
         (None, None) => return None,
     };
     let mut node = Node::of(target.who, role).lying_at(bounds_of(target.rect));
@@ -835,6 +838,7 @@ fn tidied(all: Vec<Built>) -> Vec<Built> {
 
     for place in 1..all.len() {
         let (before, after) = all.split_at_mut(place);
+
         let (Some(label), Some(named_by_it)) = (before.last(), after.first_mut()) else {
             continue;
         };

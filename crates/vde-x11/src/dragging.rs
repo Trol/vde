@@ -576,6 +576,7 @@ impl Aware {
             desktop,
             selections,
         } = around;
+
         let kinds = selections.targets_of(x11, atoms, desktop.heard.kinds_on(Shelf::Dragged))?;
 
         x11.change_property32(
@@ -588,6 +589,7 @@ impl Aware {
 
         let kind = |at: usize| kinds.get(at).copied().unwrap_or(NONE);
         let flags = self.version.min(VERSION) << 24 | u32::from(kinds.len() > THREE);
+
         let data = [ours, flags, kind(0), kind(1), kind(2)];
 
         self.is_sent(around, around.atoms.XdndEnter, data)
@@ -682,9 +684,11 @@ const fn action_named(atoms: &Atoms, action: Atom) -> DndAction {
 pub fn fate_told_by(event: &wl_data_source::Event) -> Option<Fate> {
     match event {
         wl_data_source::Event::Target { mime_type } => Some(Fate::Accepted(mime_type.is_some())),
+
         wl_data_source::Event::Action { dnd_action } => {
             Some(Fate::WillBe(dnd_action.into_result().ok()?))
         }
+
         wl_data_source::Event::DndFinished => Some(Fate::Taken),
         wl_data_source::Event::Cancelled => Some(Fate::Refused),
         _ => None,

@@ -409,6 +409,7 @@ impl Greeter {
         let page = |icon, first: usize, told: &str| {
             Element::icon(icon, Some(Message::From(first))).told(told)
         };
+
         let shown = people
             .iter()
             .enumerate()
@@ -568,6 +569,7 @@ impl Greeter {
 
         let chosen = self.desktop().map(|desktop| desktop.id.as_str());
         let last = self.person().and_then(|person| person.desktop.as_deref());
+
         let row = |desktop: &Desktop| -> Element<Message> {
             let is_chosen = chosen == Some(desktop.id.as_str());
             let lead = self.looks.icon_of(&desktop.id).map_or_else(
@@ -595,6 +597,7 @@ impl Greeter {
             .all_desktops()
             .iter()
             .partition(|desktop| desktop.speaks_x11);
+
         let rule = (!of_x11.is_empty() && !of_wayland.is_empty()).then_some(Element::Rule);
 
         listed(
@@ -1034,15 +1037,19 @@ mod tests {
         assert_eq!(chosen(&greeter), "plasma");
 
         greeter.update(Message::Person(1), &mut desk);
+
         assert_eq!(chosen(&greeter), "vde");
 
         greeter.update(Message::Desktop("plasma".to_owned()), &mut desk);
+
         assert_eq!(chosen(&greeter), "plasma");
 
         greeter.update(Message::Person(2), &mut desk);
+
         assert_eq!(chosen(&greeter), "vde");
 
         greeter.update(Message::Person(1), &mut desk);
+
         assert_eq!(chosen(&greeter), "plasma");
     }
 
@@ -1102,10 +1109,12 @@ mod tests {
         assert_eq!(greeter.closed_at_once(), Some("Plasma"));
 
         greeter.update(Message::Person(1), &mut desk);
+
         assert_eq!(greeter.closed_at_once(), None);
 
         greeter.update(Message::Person(0), &mut desk);
         greeter.update(Message::Try, &mut desk);
+
         assert_eq!(greeter.closed_at_once(), None);
     }
 }

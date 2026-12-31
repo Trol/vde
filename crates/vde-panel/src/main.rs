@@ -511,6 +511,7 @@ impl App for Panel {
 
                 self.arranging = is_arranged.then(Arranging::default);
             }
+
             quick::NAME if is_open => self.open_the_quick_settings(desk),
             quick::NAME => self.close_the_quick_settings(),
 
@@ -1182,6 +1183,7 @@ impl Panel {
                         Some(window) => {
                             menu_of_a_window(window, self.desks.count, &self.settings.keys)
                         }
+
                         None => menu_of_the_desktop(&self.settings, self.start.own("vde-files")),
                     };
 
@@ -1265,6 +1267,7 @@ impl Panel {
                     begin_the(settings, desk);
                 }
             }
+
             Message::Put(window, tile) => window.put(tile),
             Message::MoveTo(window, screen) => window.move_to(&screen),
             Message::Offer(menu) => desk.offer(menu),
@@ -1335,6 +1338,7 @@ impl Panel {
             }
 
             Message::Knob(knob) => self.turn(knob),
+
             Message::Run(command) if command == THE_TASK_MANAGER => {
                 self.open_the_task_manager(desk);
             }
@@ -1348,9 +1352,11 @@ impl Panel {
             Message::Run(command) => Self::run(command, desk),
             Message::ShowTheDesktop => self.ring(Bell::show_the_desktop),
             Message::ShowAllWindows => self.ring(Bell::show_all_windows),
+
             Message::Customise(customised) => {
                 self.change(|settings| customised.make(&mut settings.panel), desk);
             }
+
             Message::Parts(asked) => self.asked_of_arranging(asked, desk),
 
             Message::OpenATerminal => begin_apart(desk, |environment| {
@@ -1358,9 +1364,11 @@ impl Panel {
             }),
 
             Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
+
             Message::ShowTheSetting(setting) => {
                 Self::open_the_settings(&setting.page, Some(&setting.id()), desk);
             }
+
             Message::Copy(text) => {
                 desk.copy(text);
                 desk.leave_the_leaf();
@@ -1392,6 +1400,7 @@ impl Panel {
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => self.warn(why, desk),
+
             Message::Begin(program) => {
                 self.wait_for_its_window(&program.id, desk);
                 begin_the(*program, desk);

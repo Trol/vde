@@ -72,6 +72,7 @@ pub fn keys_in_short(chord: &str) -> String {
 
 fn capped(key: &str) -> String {
     let mut letters = key.chars();
+
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
 
     first.chain(letters).collect()

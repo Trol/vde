@@ -292,6 +292,7 @@ impl Answering {
                 Message::Remember(!self.is_remembered),
             )
         });
+
         let within = fingerprint
             .into_iter()
             .chain(field)

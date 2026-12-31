@@ -222,6 +222,7 @@ fn zip_entries_squeezed_in_other_ways_are_read_and_checked() {
     let lzma = {
         let options = lzma_rust2::LzmaOptions::with_preset(1);
         let mut into = lzma_rust2::LzmaWriter::new_no_header(Vec::new(), &options, true).unwrap();
+
         let properties = into.props();
 
         into.write_all(&data).unwrap();
@@ -359,6 +360,7 @@ fn a_locked_archive_asks_for_its_password_and_says_when_it_is_wrong() {
     {
         let archive = scratch.written(&format!("{at}.bin"), &bytes);
         let out = scratch.at(&format!("out{at}"));
+
         let with = |password: Option<&str>| {
             let password = password.map(Secret::of);
             let reading = Reading {

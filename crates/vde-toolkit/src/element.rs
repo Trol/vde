@@ -936,9 +936,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+
             Self::OpensWhenHeld(_, inner) => {
                 formatter.debug_tuple("OpensWhenHeld").field(inner).finish()
             }
+
             Self::Lettered(lettered, inner) => formatter
                 .debug_tuple("Lettered")
                 .field(&lettered.key)
@@ -1468,9 +1470,11 @@ impl<M> Element<M> {
             | Self::Shuffled(.., inner) => inner.each_part(done),
             Self::Quick(quick) => quick.each_inner(&mut |element| element.each_part(done)),
             Self::Area(area) => area.inner.each_part(done),
+
             Self::Greeting(greeting) => {
                 greeting.each_inner(&mut |element| element.each_part(done));
             }
+
             _ => {}
         }
     }

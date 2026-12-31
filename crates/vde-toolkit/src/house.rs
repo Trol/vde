@@ -145,6 +145,7 @@ impl House {
     pub fn lodges(&self, title: &str, waker: Option<Waker>) -> Lodger {
         let (knocks, heard) = channel();
         let mut rooms = self.rooms.lock();
+
         let key = RoomKey(rooms.next);
 
         rooms.next += 1;

@@ -213,7 +213,9 @@ fn text_changed(at: Target, old: &Node, new: &Node, events: &mut Vec<Event>) {
     let (Some(old), Some(new)) = (&old.written, &new.written) else {
         return;
     };
+
     let (before, after) = (&*old.pages, &*new.pages);
+
     let changed = change(before, after);
 
     if let Some(changed) = &changed {

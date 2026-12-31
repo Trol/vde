@@ -142,6 +142,7 @@ fn hands(asking: UnixStream, password: &Secret) -> vde_vault::Result<()> {
         .map_err(|source| vde_vault::Error::LineBroke { source })?;
 
     let mut line = Line::over(asking);
+
     let recipe: Recipe = line.hears()?;
 
     line.says(&recipe.makes(password)?)
@@ -165,6 +166,7 @@ mod tests {
     fn the_key_of_the_keyring_is_handed_over_once_and_never_the_password() {
         let path = at("once");
         let password = Secret::of("right");
+
         let _handing = Handing::at(path.clone(), getuid().as_raw(), password.clone(), |_| true);
         let recipe = Recipe::fresh().unwrap();
         let mut line = Line::over(UnixStream::connect(&path).unwrap());
@@ -192,6 +194,7 @@ mod tests {
             false
         });
         let mut line = Line::over(UnixStream::connect(&path).unwrap());
+
         let _ = line.says(&Recipe::fresh().unwrap());
 
         assert!(line.hears::<Key>().is_err());

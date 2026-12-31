@@ -11,7 +11,7 @@ use vde_vault::{
     Outcome, PASSING, Place, Recipe, Ring, Stands, Vault,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct Asker {
     pub name: String,
     pub program: String,
@@ -663,6 +663,7 @@ impl Safe {
             .into_iter()
             .find(|by| copy.recipe(*by).is_some())
             .unwrap_or(By::Password);
+
         let copy = copy.opened(by, key)?;
         let before = self.rings();
         let many = self.vault_mut()?.takes_in(copy.content, now());
@@ -1060,6 +1061,7 @@ mod tests {
         let path = at("passing");
         let mut safe = Safe::at(path.clone()).unwrap();
         let git = asker("git");
+
         let place = safe.keeps(PASSING, item("ada", "git"), true, &git).unwrap();
 
         assert!(safe.reads(&place, &git).is_ok());
@@ -1078,6 +1080,7 @@ mod tests {
     fn who_listens_hears_what_came_and_went_and_who_waits_is_woken_by_opening() {
         let path = at("news");
         let mut safe = Safe::at(path.clone()).unwrap();
+
         let (news, opened) = (safe.listens(), safe.waits_for_a_change());
         let git = asker("git");
 

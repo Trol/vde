@@ -715,6 +715,7 @@ impl Shell {
             .clipboard
             .given(&Source::Data(source.clone()))
             .map_or(DndAction::None, |given| given.actions);
+
         let common = given & over.takes;
 
         let action = chosen(common, over.prefers, pressed);

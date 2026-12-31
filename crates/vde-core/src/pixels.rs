@@ -117,6 +117,7 @@ impl<Held: Deref<Target = [u8]>> Pixels<Held> {
 
         for (two, to) in self.bytes.chunks(2 * whole).zip(into.chunks_exact_mut(row)) {
             let (upper, lower) = two.split_at(whole);
+
             let lower = if lower.is_empty() { upper } else { lower };
 
             for ((upper, lower), to) in upper
