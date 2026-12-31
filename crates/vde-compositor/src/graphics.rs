@@ -63,6 +63,7 @@ pub struct Graphics {
     renderer: Renderer,
     titles: Titles,
     kept: HashMap<SurfaceId, Kept>,
+    former: HashMap<SurfaceId, Picture>,
     imported: HashMap<u64, Option<Picture>>,
     as_they_are: HashMap<u64, Option<Rc<Shown>>>,
     captures: Captures,
@@ -90,6 +91,12 @@ impl PictureKind {
                 size: drawn.memory.size,
                 format: drawn.memory.format,
             },
+        }
+    }
+
+    const fn size(self) -> Size {
+        match self {
+            Self::Written { size, .. } | Self::Drawn { size, .. } => size,
         }
     }
 }
@@ -275,6 +282,14 @@ impl Graphics {
         let kind = PictureKind::of(&attached.buffer);
         let content = Rc::new(self.content_of(surface, kind, rows));
 
+        if let Some(kept) = self
+            .kept
+            .get(&surface)
+            .filter(|kept| kept.kind.size() != kind.size())
+        {
+            self.former.insert(surface, kept.picture.clone());
+        }
+
         let taken = match &attached.buffer {
             Buffer::Written(buffer) => self.keep_a_copy(surface, buffer, rows),
             Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached),
@@ -405,6 +420,7 @@ impl Graphics {
 
         std::mem::take(&mut self.captures).fail();
         self.imported.clear();
+        self.former.clear();
         self.as_they_are.clear();
         self.titles = self.titles.written_with(renderer.letters());
 
@@ -504,8 +520,14 @@ impl Graphics {
         }
     }
 
+    pub fn forget_what_was_before(&mut self, shell: &Shell) {
+        self.former
+            .retain(|surface, _| shell.still_shows_the_former(*surface));
+    }
+
     pub fn forget(&mut self, surface: SurfaceId) {
         self.kept.remove(&surface);
+        self.former.remove(&surface);
         self.missed.remove(&surface);
         self.titles.forget(surface);
     }
@@ -827,7 +849,11 @@ impl Graphics {
                     &mut scene,
                 );
             } else if let Some(kept) = self.kept.get(&surface) {
-                if !matches!(view.subject, Subject::Window(_)) && !placed.is_a_miniature {
+                let is_blurred_behind = !matches!(view.subject, Subject::Window(_))
+                    && !placed.is_a_miniature
+                    && !placed.is_former;
+
+                if is_blurred_behind {
                     let blurred = shell.blurred_behind(surface);
 
                     if !blurred.is_empty() {
@@ -841,16 +867,19 @@ impl Graphics {
                     }
                 }
 
+                let former = self.former.get(&surface).filter(|_| placed.is_former);
                 let mut shown = in_pixels(area);
 
-                if let Some(size) = shell.pixels_as_drawn(surface, area.size, scale) {
+                if former.is_none()
+                    && let Some(size) = shell.pixels_as_drawn(surface, area.size, scale)
+                {
                     shown.size = size;
                 }
 
                 scene.image(Image {
                     area: moved(shown),
                     seen,
-                    picture: kept.picture.clone(),
+                    picture: former.unwrap_or(&kept.picture).clone(),
                     opacity,
                     colours,
                     stored,
@@ -1092,6 +1121,7 @@ impl Graphics {
             titles: Titles::of(wishes.head.clone(), renderer.letters()),
             renderer,
             kept: HashMap::new(),
+            former: HashMap::new(),
             imported: HashMap::new(),
             as_they_are: HashMap::new(),
             captures: Captures::default(),

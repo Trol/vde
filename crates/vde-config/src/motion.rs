@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum Movement {
     #[default]
+    Depth,
     Flow,
     Hinge,
-    Depth,
     Calm,
     Custom,
 }
@@ -57,7 +57,7 @@ impl Default for Motion {
         Self {
             is_on: true,
             speed: 1.0,
-            style: Movement::Flow,
+            style: Movement::Depth,
             windows: Comes::Growing,
             windows_last: 200,
             sizes_move: true,

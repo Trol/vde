@@ -107,6 +107,7 @@ impl Placed {
             stored: Stored::AS_USUAL,
             round: Some(round),
             is_a_miniature: false,
+            is_former: false,
         }
     }
 }

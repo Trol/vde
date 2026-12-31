@@ -56,6 +56,7 @@ pub struct Plan {
 #[derive(Clone, Copy, Debug)]
 pub struct Sizes {
     pub moves: Moves,
+    pub fades: By,
     pub is_uncovered: bool,
 }
 
@@ -135,10 +136,14 @@ pub fn plan(style: Movement, case: Case, stand: Stand, passage: Passage) -> Plan
 }
 
 pub fn sizes(motion: &Motion) -> Option<Sizes> {
-    let (by, is_uncovered) = match motion.style {
-        Movement::Flow => (By::spring(24.0).damped(0.84).led(0.45), false),
-        Movement::Hinge => (By::spring(28.0).led(0.3), true),
-        Movement::Depth => (By::spring(21.0).led(0.6), true),
+    let (by, fades, is_uncovered) = match motion.style {
+        Movement::Flow => (
+            By::spring(24.0).damped(0.84).led(0.45),
+            By::spring(55.0),
+            false,
+        ),
+        Movement::Hinge => (By::spring(28.0).led(0.3), By::spring(42.0), true),
+        Movement::Depth => (By::spring(21.0).led(0.6), By::spring(30.0), true),
         Movement::Calm => return None,
 
         Movement::Custom => {
@@ -148,12 +153,13 @@ pub fn sizes(motion: &Motion) -> Option<Sizes> {
                 return None;
             }
 
-            (settles(lasts), false)
+            (settles(lasts), settles(lasts), false)
         }
     };
 
     Some(Sizes {
         moves: Moves::by(by),
+        fades,
         is_uncovered,
     })
 }

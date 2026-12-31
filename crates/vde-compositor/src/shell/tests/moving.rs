@@ -25,11 +25,7 @@ const STYLES: [Movement; 5] = [
 
 impl Desk {
     pub fn moving() -> Self {
-        let mut desk = Self::new();
-
-        desk.shell.moves_as(Motion::default());
-        desk.at(Duration::ZERO);
-        desk
+        Self::moving_as(Movement::Flow)
     }
 
     fn moving_as(style: Movement) -> Self {
@@ -160,6 +156,73 @@ fn a_window_glides_to_the_size_it_is_given() {
     desk.at(AT_REST * 2);
 
     assert_eq!(desk.pictures(), [Rect::new(0, 0, 1000, 800)]);
+}
+
+#[test]
+fn a_window_that_changes_its_size_is_seen_as_it_was_until_that_has_faded() {
+    for style in [
+        Movement::Flow,
+        Movement::Hinge,
+        Movement::Depth,
+        Movement::Custom,
+    ] {
+        let mut desk = Desk::moving_as(style);
+
+        let mut program = desk.enter();
+
+        let pane = program.opened(&mut desk, 400, 300);
+
+        pane.toplevel.set_maximized();
+        desk.talk(&mut program);
+        program.show(&pane, 1000, 800);
+        desk.talk(&mut program);
+        desk.at(Duration::ZERO);
+        desk.at(AT_REST);
+
+        let before = desk.areas()[0];
+        let surface = desk.shell.placed()[0].surface;
+
+        pane.toplevel.unset_maximized();
+        desk.talk(&mut program);
+        program.show(&pane, 400, 300);
+        desk.talk(&mut program);
+        desk.at(AT_REST);
+
+        let seen = |desk: &Desk| {
+            desk.shell
+                .laid(Subject::AllAsItMoves)
+                .into_iter()
+                .filter_map(|laid| match laid {
+                    Laid::Picture(placed) => Some((placed.is_former, placed.area, placed.opacity)),
+                    Laid::Plate(_) => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let [(false, _, 1.0), (true, area, opacity)] = seen(&desk)[..] else {
+            panic!("{style:?} {:?}", seen(&desk));
+        };
+
+        assert!(opacity > 0.9, "{style:?} {opacity}");
+        assert!(area.meets(&before.inset(300)), "{style:?} {area:?}");
+        assert!(desk.shell.still_shows_the_former(surface));
+
+        desk.at(AT_REST + HALF_WAY);
+
+        let [(false, now, 1.0), (true, _, faded)] = seen(&desk)[..] else {
+            panic!("{style:?} {:?}", seen(&desk));
+        };
+
+        assert!(faded < 1.0, "{style:?} {faded}");
+
+        if matches!(style, Movement::Hinge | Movement::Depth) {
+            assert_eq!(now.size, desk.areas()[0].size, "{style:?}");
+        }
+
+        desk.at(AT_REST * 2);
+
+        assert_eq!(seen(&desk).len(), 1, "{style:?}");
+        assert!(!desk.shell.still_shows_the_former(surface));
+    }
 }
 
 #[test]

@@ -290,14 +290,18 @@ impl Start {
                 speed[cut] = 0.0;
             }
 
+            self.at[last] = self.at[first] + length;
+
             if length > seen {
-                self.at[last] = self.at[first] + length;
                 self.at[cut] = length - seen + Cut::AROUND;
 
                 if let Some(speed) = &mut self.speed {
                     speed[cut] = speed[first] - speed[last];
-                    speed[last] = speed[first];
                 }
+            }
+
+            if let Some(speed) = &mut self.speed {
+                speed[last] = speed[first];
             }
         }
 
@@ -749,22 +753,22 @@ mod tests {
     }
 
     #[test]
-    fn a_bigger_picture_is_uncovered_and_a_smaller_one_fills_what_was_seen() {
+    fn a_bigger_picture_is_uncovered_and_a_smaller_one_is_there_at_its_own_size() {
         let start = Start::from(HERE).uncovering(Size {
             width: 300,
             height: 60,
         });
         let look = start.look();
 
-        assert_eq!(look.area, Rect::new(0, 0, 300, 100));
+        assert_eq!(look.area, Rect::new(0, 0, 300, 60));
         assert_eq!(look.cut.shows_of(look.area).unwrap().right(), 100);
 
         let again = start.uncovering(Size {
-            width: 100,
-            height: 100,
+            width: 80,
+            height: 60,
         });
 
-        assert_eq!(again.look(), HERE);
+        assert_eq!(again.look(), Look::whole(Rect::new(0, 0, 80, 60)));
     }
 
     #[test]

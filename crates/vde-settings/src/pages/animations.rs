@@ -36,9 +36,9 @@ pub fn fill(sheet: &mut Sheet) {
     }
 
     let styles = [
+        (words::movement_depth(), Movement::Depth),
         (words::movement_flow(), Movement::Flow),
         (words::movement_hinge(), Movement::Hinge),
-        (words::movement_depth(), Movement::Depth),
         (words::movement_calm(), Movement::Calm),
         (words::movement_custom(), Movement::Custom),
     ];

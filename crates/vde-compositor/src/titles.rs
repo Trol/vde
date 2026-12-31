@@ -27,7 +27,7 @@ pub struct Titles {
     head: Letterhead,
     seen_from_above: RefCell<HashMap<(SurfaceId, Scale), Below>>,
     measures: RefCell<HashMap<Scale, Measure>>,
-    drawn: RefCell<HashMap<(SurfaceId, Scale), Titled>>,
+    drawn: RefCell<HashMap<(SurfaceId, Scale, bool), Titled>>,
 }
 
 impl Titles {
@@ -56,7 +56,7 @@ impl Titles {
     pub fn forget(&self, frame: SurfaceId) {
         self.drawn
             .borrow_mut()
-            .retain(|(known, _), _| *known != frame);
+            .retain(|(known, ..), _| *known != frame);
         self.seen_from_above
             .borrow_mut()
             .retain(|(known, _), _| *known != frame);
@@ -81,9 +81,17 @@ impl Titles {
             Piece::Bar => {
                 let mut drawn = self.drawn.borrow_mut();
 
-                let known = drawn.get(&(placed.surface, scale));
+                let key = (placed.surface, scale, placed.is_former);
+                let known = drawn.get(&key);
 
                 if let Some(frame) = shell.frame_of(placed.surface) {
+                    let frame = match placed.round {
+                        Some(round) if placed.is_former => Frame {
+                            size: round.area.size,
+                            ..frame
+                        },
+                        _ => frame,
+                    };
                     let side = frame.look.thickness.side_of_an_icon(scale.factor() as f32);
                     let icon = shell.icon_of_frame(placed.surface, side as u32);
 
@@ -95,11 +103,11 @@ impl Titles {
                             shapes,
                         };
 
-                        drawn.insert((placed.surface, scale), titled);
+                        drawn.insert(key, titled);
                     }
                 }
 
-                let Some(titled) = drawn.get(&(placed.surface, scale)) else {
+                let Some(titled) = drawn.get(&key) else {
                     return;
                 };
                 let share = |now: i32, at_rest: i32| {

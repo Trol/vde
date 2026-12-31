@@ -337,6 +337,7 @@ pub struct Placed {
     pub piece: Piece,
     pub round: Option<Round>,
     pub is_a_miniature: bool,
+    pub is_former: bool,
 }
 
 pub struct Shell {
@@ -941,6 +942,7 @@ impl Shell {
                     piece: Piece::Picture,
                     round: None,
                     is_a_miniature: false,
+                    is_former: false,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {

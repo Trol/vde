@@ -670,7 +670,8 @@ opacity and what is cut off at each side is a spring of its own, worked out from
 one that turns back starts where it is, as fast as it is. `styles.rs` holds nothing but the numbers: for each style and each case where a thing
 comes from and by which springs. What is cut is measured from outside its shadow, so that a card shows its shadow as soon as its edge is there, and a leaf
 of the panel knows the button it hangs on (`Hinge`) from the rectangle its popup was placed by. A program that is gone keeps
-its last picture until it has faded. Under the hand nothing moves by itself, a screen is not lent to a game while
+its last picture until it has faded. So does a window that gets another size: its pieces from before (`Placed::is_former`) leave above it like those of a window
+that closed, drawn with the picture that `Graphics` kept back when one of another size came in its place. Under the hand nothing moves by itself, a screen is not lent to a game while
 something moves on it, and a locked screen shows nothing that was still leaving.
 
 **One connection is heard by many threads**, one for each screen and each who waits. Whoever hears

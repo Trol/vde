@@ -15,7 +15,7 @@ use super::{
     frames::Round,
     overview::{Laid, clipped},
     springs::{By, Course, Curve, Cut, Look, Moves, Start},
-    styles::{self, Case, Hinge, Passage, Plan, Stand},
+    styles::{self, Case, Hinge, Passage, Plan, Sizes, Stand},
     surface::SurfaceId,
 };
 
@@ -390,6 +390,10 @@ impl Cast {
 }
 
 impl Gone {
+    fn is_the_former(&self, who: Who) -> bool {
+        self.actor.who == who && self.placed.iter().any(|placed| placed.is_former)
+    }
+
     fn shows(&self, now: Duration) -> Rect {
         let look = self.course.look(self.to, now);
         let card = self.actor.stands().card;
@@ -420,6 +424,14 @@ impl Moving {
                 .gone
                 .iter()
                 .any(|gone| gone.placed.iter().any(|placed| placed.surface == surface))
+    }
+
+    pub fn still_shows_the_former(&self, surface: SurfaceId) -> bool {
+        self.gone.iter().any(|gone| {
+            gone.placed
+                .iter()
+                .any(|placed| placed.is_former && placed.surface == surface)
+        })
     }
 
     fn moves_on(&self, screen: Rect, now: Duration) -> bool {
@@ -704,6 +716,11 @@ impl Moving {
                         start
                     };
 
+                    if let Some(former) = self.as_it_was(before, actor, &sizes, (stage.now, pace)) {
+                        self.gone.retain(|gone| !gone.is_the_former(actor.who));
+                        self.gone.push(former);
+                    }
+
                     self.courses.insert(
                         actor.who,
                         Course::begun(start, actor.at_rest(), &sizes.moves, (stage.now, pace)),
@@ -726,7 +743,8 @@ impl Moving {
                 .gone
                 .iter()
                 .position(|gone| {
-                    gone.actor.who == actor.who || actor.takes_the_place_of(&gone.actor)
+                    !gone.is_the_former(actor.who)
+                        && (gone.actor.who == actor.who || actor.takes_the_place_of(&gone.actor))
                 })
                 .map(|at| self.gone.remove(at));
 
@@ -822,6 +840,69 @@ impl Moving {
         self.gone.extend(gone);
         self.put_away.extend(stage.put_away.iter().copied());
         self.courses.retain(|who, _| cast.of(*who).is_some());
+    }
+
+    fn as_it_was(
+        &self,
+        before: &Actor,
+        actor: &Actor,
+        sizes: &Sizes,
+        (now, pace): (Duration, f64),
+    ) -> Option<Gone> {
+        let is_another_size = before.goes.size != actor.goes.size;
+
+        if !is_another_size || !matches!(actor.kind, Kind::Window { .. }) {
+            return None;
+        }
+
+        let start = self.start_of(before, now);
+        let (start, to) = if sizes.is_uncovered {
+            let area = Rect {
+                origin: actor.goes.origin,
+                size: before.goes.size,
+            };
+            let covers = |cut: f64| if cut > Cut::AROUND { cut } else { 0.0 };
+            let Cut { right, bottom, .. } = Cut::showing(actor.goes, area);
+            let to = Look {
+                area,
+                opacity: 0.0,
+                cut: Cut {
+                    right: covers(right),
+                    bottom: covers(bottom),
+                    ..Cut::NONE
+                },
+            };
+            let edge = |cut: f64| cut.min(Cut::AROUND);
+
+            (
+                start.cut_at_least(Cut {
+                    right: edge(to.cut.right),
+                    bottom: edge(to.cut.bottom),
+                    ..Cut::NONE
+                }),
+                to,
+            )
+        } else {
+            (start, Look::whole(actor.goes).unseen())
+        };
+
+        Some(Gone {
+            placed: self.cast.placed[before.pieces.clone()]
+                .iter()
+                .filter(|placed| {
+                    placed.piece == Piece::Picture
+                        || placed.piece == Piece::Bar && sizes.is_uncovered
+                })
+                .map(|placed| Placed {
+                    is_former: true,
+                    ..*placed
+                })
+                .collect(),
+            course: Course::begun(start, to, &sizes.moves.fading(sizes.fades), (now, pace)),
+            to,
+            actor: before.clone(),
+            above: Some(actor.who),
+        })
     }
 
     fn leaf_before(
@@ -1132,6 +1213,10 @@ impl Shell {
         self.forget_the_film_frames_once_unseen();
 
         self.moving.was_moving = is_moving;
+    }
+
+    pub fn still_shows_the_former(&self, surface: SurfaceId) -> bool {
+        self.moving.still_shows_the_former(surface)
     }
 
     pub(super) fn is_something_moving_on(&self, screen: Rect) -> bool {

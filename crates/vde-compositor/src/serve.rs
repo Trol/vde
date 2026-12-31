@@ -608,6 +608,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.has_changed(&stale);
+            graphics.forget_what_was_before(shell);
 
             if stale != Stale::Nowhere {
                 graphics.look_at_what_fills(shell);
