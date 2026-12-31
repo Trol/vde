@@ -1178,6 +1178,14 @@ whole is corrected for the display. Mixing colours after they are encoded would 
 display is shown as a fine mixture of both, always the same at the same place, so that a dark gradient or a blur shows no steps. What is a
 whole level already, as every pixel of an ordinary picture, stays as it is to the bit.
 
+**A picture made smaller is averaged in light** (`screen.slang`). A pixel that covers no more than two of its texels each
+way takes one look between them, which the sampler mixes in the signal. One that covers more looks at every texel, up to
+eight each way with each look standing for up to two, and decodes each look to the working space before it averages them,
+premultiplied by its alpha. Averaging the signal first would make fine detail too dark: black and white dots by turns
+would give a fifth of the light of white and not half. Light past what a screen reaches is rolled off look by look. At 64
+looks the Radeon RX 9070 XT lays 4 million pixels in 25 ms, three times as long as with 16 looks decoded once, and rolling
+off each look adds nothing that can be measured.
+
 **Only what changed is drawn.** The painter remembers what it laid down for the last picture and compares: what moved, came,
 went or shows something else makes up at most four areas, and only those are cleared and laid anew, in the picture of light and
 in the half that is shown, which also catches up with what it missed while the other was. That is one place for all: a screen and

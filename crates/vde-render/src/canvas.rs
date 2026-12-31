@@ -766,6 +766,7 @@ mod tests {
 
     mod drawn {
         mod measured;
+        mod shrunk;
         mod yuv;
 
         use std::{any::Any, rc::Rc, sync::Arc};

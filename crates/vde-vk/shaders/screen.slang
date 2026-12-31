@@ -447,14 +447,23 @@ struct Looks
     __init(Quad quad, float2 texels)
     {
         static const float TEXELS_IN_A_LOOK = 2.0;
+        static const float HARDLY = 1.0 / 64.0;
         static const float MOST_LOOKS = 8.0;
 
         float2 seen = float2(
             length(quad.across_and_down.xy * texels), length(quad.across_and_down.zw * texels));
         float2 texels_in_a_pixel = seen / quad.area.zw;
+        bool is_one_enough = all(texels_in_a_pixel <= TEXELS_IN_A_LOOK);
 
         half_a_texel = min(0.5 / seen, 0.5);
-        count = uint2(clamp(ceil(texels_in_a_pixel / TEXELS_IN_A_LOOK), 1.0, MOST_LOOKS));
+        count = is_one_enough
+            ? uint2(1)
+            : uint2(clamp(ceil(texels_in_a_pixel - HARDLY), 1.0, MOST_LOOKS));
+    }
+
+    bool is_one()
+    {
+        return count.x * count.y == 1;
     }
 
     float2 place_of(uint column, uint row, float2 pixel, Quad quad)
@@ -467,15 +476,45 @@ struct Looks
     }
 };
 
-float4 shown_in_light(float3 signal, float alpha, float covered, float2 pixel, Quad quad)
+float3 light_of_a_signal(float3 signal, float covered, Quad quad)
+{
+    uint colours = uint(quad.corner);
+
+    return colours > 0 ? light_as_described(signal, colours, covered)
+                       : working_light(saturate(signal)) / covered;
+}
+
+float4 shown_over(float3 light, float alpha, float2 pixel, Quad quad)
 {
     uint round = uint(quad.round);
-    uint colours = uint(quad.corner);
     float shown = alpha * quad.colour.a * within_the_window(pixel, round) * opacity_of(round);
-    float3 light = colours > 0 ? light_as_described(signal, colours, covered)
-                               : working_light(saturate(signal)) / covered;
 
     return float4(light * shown, shown);
+}
+
+float4 found_in_a_picture(float2 at, float2 texels, Quad quad)
+{
+    float black = quad.colour.y;
+    float stretch = quad.colour.z;
+
+    if (uint(quad.colour.x) == STRAIGHT)
+        return filtered_straight(at, texels, black, stretch);
+
+    float4 texel = picture.SampleLevel(at, 0.0);
+
+    return float4((texel.rgb - black) * stretch, texel.a);
+}
+
+float4 covering_light_of(float4 found, Quad quad)
+{
+    if (found.a <= 0.0)
+        return float4(0.0);
+
+    bool is_optical = uint(quad.colour.x) == PREMULTIPLIED_OPTICAL;
+    float covered = is_optical ? found.a : 1.0;
+    float3 signal = is_optical ? found.rgb : found.rgb / found.a;
+
+    return float4(light_of_a_signal(signal, covered, quad) * found.a, found.a);
 }
 
 [shader("fragment")]
@@ -487,10 +526,23 @@ float4 picture_pixel(Corner corner) : SV_Target
     picture.GetDimensions(texels.x, texels.y);
 
     Looks looks = Looks(quad, texels);
-    uint alpha = uint(quad.colour.x);
-    float black = quad.colour.y;
-    float stretch = quad.colour.z;
-    float4 found = float4(0.0);
+
+    if (looks.is_one())
+    {
+        float2 at = looks.place_of(0, 0, corner.pixel, quad);
+        float4 found = found_in_a_picture(at, texels, quad);
+
+        if (found.a <= 0.0)
+            return float4(0.0);
+
+        bool is_optical = uint(quad.colour.x) == PREMULTIPLIED_OPTICAL;
+        float covered = is_optical ? found.a : 1.0;
+        float3 signal = is_optical ? found.rgb : found.rgb / found.a;
+
+        return shown_over(light_of_a_signal(signal, covered, quad), found.a, corner.pixel, quad);
+    }
+
+    float4 whole = float4(0.0);
 
     for (uint row = 0; row < looks.count.y; row++)
     {
@@ -498,72 +550,97 @@ float4 picture_pixel(Corner corner) : SV_Target
         {
             float2 at = looks.place_of(column, row, corner.pixel, quad);
 
-            if (alpha == STRAIGHT)
-            {
-                found += filtered_straight(at, texels, black, stretch);
-            }
-            else
-            {
-                float4 texel = picture.SampleLevel(at, 0.0);
-
-                found += float4((texel.rgb - black) * stretch, texel.a);
-            }
+            whole += covering_light_of(found_in_a_picture(at, texels, quad), quad);
         }
     }
 
-    found /= float(looks.count.x * looks.count.y);
-
-    if (found.a <= 0.0)
+    if (whole.a <= 0.0)
         return float4(0.0);
 
-    float covered = alpha == PREMULTIPLIED_OPTICAL ? found.a : 1.0;
-    float3 signal = alpha == PREMULTIPLIED_OPTICAL ? found.rgb : found.rgb / found.a;
+    float alpha = whole.a / float(looks.count.x * looks.count.y);
 
-    return shown_in_light(signal, found.a, covered, corner.pixel, quad);
+    return shown_over(whole.rgb / whole.a, alpha, corner.pixel, quad);
+}
+
+struct Planes
+{
+    float2 texels_of_colour;
+    float2 moved;
+    float2 first;
+    float2 last;
+
+    __init(Quad quad, float2 moved_by)
+    {
+        static const float HARDLY = 1.0 / 64.0;
+
+        float2 opposite = quad.origin + quad.across_and_down.xy + quad.across_and_down.zw;
+
+        plane_of_colour.GetDimensions(texels_of_colour.x, texels_of_colour.y);
+        moved = moved_by;
+
+        float2 begins = min(quad.origin, opposite) * texels_of_colour;
+        float2 ends = max(quad.origin, opposite) * texels_of_colour;
+
+        first = floor(begins + HARDLY) + 0.5;
+        last = max(ceil(ends - HARDLY) - 0.5, first);
+    }
+
+    float3 sample_at(float2 at)
+    {
+        float2 of_colour = clamp(at * texels_of_colour + moved, first, last);
+
+        return float3(
+            picture.SampleLevel(at, 0.0).r,
+            plane_of_colour.SampleLevel(of_colour / texels_of_colour, 0.0).rg);
+    }
+};
+
+float3 signal_of_yuv(float3 found, Quad written)
+{
+    float3 lifted = float3(written.area.w, written.colour.w, written.across_and_down.w);
+    float3 sample = found - lifted;
+
+    return saturate(float3(
+        dot(written.area.xyz, sample),
+        dot(written.colour.xyz, sample),
+        dot(written.across_and_down.xyz, sample)));
 }
 
 [shader("fragment")]
 float4 yuv_pixel(Corner corner) : SV_Target
 {
-    static const float HARDLY = 1.0 / 64.0;
-
     Quad quad = quads[corner.quad];
     Quad written = quads[uint(quad.colour.x)];
-    float2 opposite = quad.origin + quad.across_and_down.xy + quad.across_and_down.zw;
     float2 texels;
-    float2 texels_of_colour;
 
     picture.GetDimensions(texels.x, texels.y);
-    plane_of_colour.GetDimensions(texels_of_colour.x, texels_of_colour.y);
 
-    float2 begins = min(quad.origin, opposite) * texels_of_colour;
-    float2 ends = max(quad.origin, opposite) * texels_of_colour;
-    float2 first = floor(begins + HARDLY) + 0.5;
-    float2 last = max(ceil(ends - HARDLY) - 0.5, first);
+    Planes planes = Planes(quad, written.origin);
     Looks looks = Looks(quad, texels);
-    float3 found = float3(0.0);
+
+    if (looks.is_one())
+    {
+        float3 found = planes.sample_at(looks.place_of(0, 0, corner.pixel, quad));
+        float3 light = light_of_a_signal(signal_of_yuv(found, written), 1.0, quad);
+
+        return shown_over(light, 1.0, corner.pixel, quad);
+    }
+
+    float3 whole = float3(0.0);
 
     for (uint row = 0; row < looks.count.y; row++)
     {
         for (uint column = 0; column < looks.count.x; column++)
         {
-            float2 at = looks.place_of(column, row, corner.pixel, quad);
-            float2 of_colour = clamp(at * texels_of_colour + written.origin, first, last);
+            float3 found = planes.sample_at(looks.place_of(column, row, corner.pixel, quad));
 
-            found += float3(
-                picture.SampleLevel(at, 0.0).r,
-                plane_of_colour.SampleLevel(of_colour / texels_of_colour, 0.0).rg);
+            whole += light_of_a_signal(signal_of_yuv(found, written), 1.0, quad);
         }
     }
 
-    float3 lifted = float3(written.area.w, written.colour.w, written.across_and_down.w);
-    float3 sample = found / float(looks.count.x * looks.count.y) - lifted;
-    float3 signal = float3(
-        dot(written.area.xyz, sample),
-        dot(written.colour.xyz, sample),
-        dot(written.across_and_down.xyz, sample));
+    float3 light = whole / float(looks.count.x * looks.count.y);
 
-    return shown_in_light(saturate(signal), 1.0, 1.0, corner.pixel, quad);
+    return shown_over(light, 1.0, corner.pixel, quad);
 }
 
 [shader("fragment")]

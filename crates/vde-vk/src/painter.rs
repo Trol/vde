@@ -2255,7 +2255,7 @@ mod tests {
             let shares: Vec<u8> = (0..8).map(|x| pixel(pixels, x, 4)[0]).collect();
 
             assert!(
-                shares.iter().all(|share| (3..=5).contains(share)),
+                shares.iter().all(|share| share.abs_diff(32) <= 1),
                 "{shares:?}"
             );
             assert!((16..24).all(|x| pixel(pixels, x, 4)[0] > 0));
