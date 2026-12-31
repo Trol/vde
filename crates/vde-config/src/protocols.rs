@@ -80,7 +80,7 @@ const fn needed(
     }
 }
 
-pub const PROTOCOLS: [Protocol; 62] = [
+pub const PROTOCOLS: [Protocol; 64] = [
     power(
         "ext_image_copy_capture_manager_v1",
         words::protocol_pictures_of_the_screen,
@@ -310,6 +310,16 @@ pub const PROTOCOLS: [Protocol; 62] = [
         "wp_alpha_modifier_v1",
         words::protocol_fading,
         words::protocol_fading_about,
+    ),
+    harmless(
+        "ext_background_effect_manager_v1",
+        words::protocol_blurring,
+        words::protocol_blurring_about,
+    ),
+    harmless(
+        "org_kde_kwin_blur_manager",
+        words::protocol_blurring_of_kde,
+        words::protocol_blurring_of_kde_about,
     ),
     harmless(
         "wp_tearing_control_manager_v1",

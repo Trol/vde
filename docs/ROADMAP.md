@@ -70,7 +70,6 @@ the settings say so. For one in a sandbox it is a wall.
   `text-input-v3` need to be told by the session, and one that stops answering while it holds the keys.
 - [S] Files made, moved and deleted for the administrator by folders that are held open, as they are read already, so that
   nobody swaps a folder of theirs for a link while that goes on.
-- [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.
 - [M] A headset for virtual reality lent to a program by `drm-lease-v1`.
 - [S] The stick of a laptop's keyboard, which scrolls while the middle button is held, felt on a real one.
 - [S] The screen a touchscreen belongs to chosen in the settings, where it is not the built-in one.

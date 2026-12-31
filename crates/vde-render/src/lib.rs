@@ -19,6 +19,6 @@ pub use crate::{
     letters::Letters,
     picture::Picture,
     renderer::Renderer,
-    scene::{Framed, Image, Item, Quad, Round, Scene, Sketched},
+    scene::{Blurred, Framed, Image, Item, Quad, Round, Scene, Sketched},
     studio::Studio,
 };

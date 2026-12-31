@@ -1,5 +1,6 @@
 mod answering;
 mod asked_keys;
+mod blurring;
 mod buffer;
 mod capture;
 mod carried;
@@ -89,6 +90,7 @@ use vde_wm::{Desktop, Rules, Window, WindowId};
 pub use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::{
     ext::{
+        background_effect::v1::server::ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
         data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1,
         foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
         idle_notify::v1::server::ext_idle_notifier_v1::ExtIdleNotifierV1,
@@ -152,6 +154,7 @@ use wayland_protocols_misc::{
     zwp_input_method_v2::server::zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
     zwp_virtual_keyboard_v1::server::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
 };
+use wayland_protocols_plasma::blur::server::org_kde_kwin_blur_manager::OrgKdeKwinBlurManager;
 use wayland_protocols_wlr::{
     data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
     foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
@@ -218,6 +221,7 @@ use self::{
     x11::X11,
 };
 pub use self::{
+    blurring::Blurred,
     buffer::{Attached, Buffer},
     capture::{Capture, Subject, View},
     drawn::{Drawn, Gpu},
@@ -257,6 +261,7 @@ macro_rules! offered {
 
 offered!(
     ExtDataControlManagerV1,
+    OrgKdeKwinBlurManager,
     ExtForeignToplevelImageCaptureSourceManagerV1,
     ExtIdleNotifierV1,
     ExtImageCopyCaptureManagerV1,
@@ -456,6 +461,8 @@ impl Shell {
         offering.offer::<WpCommitTimingManagerV1>(&handle, PACES);
         offering.offer::<WpContentTypeManagerV1>(&handle, PACES);
         offering.offer::<WpAlphaModifierV1>(&handle, PACES);
+        offering.offer::<ExtBackgroundEffectManagerV1>(&handle, MANNERS);
+        offering.offer::<OrgKdeKwinBlurManager>(&handle, MANNERS);
         offering.offer::<WpTearingControlManagerV1>(&handle, PACES);
         offering.offer::<WpSinglePixelBufferManagerV1>(&handle, MANNERS);
         offering.offer::<ZxdgOutputManagerV1>(&handle, OUTPUTS);

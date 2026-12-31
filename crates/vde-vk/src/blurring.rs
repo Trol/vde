@@ -1,0 +1,293 @@
+use std::rc::Rc;
+
+use ash::vk;
+use vde_core::{Rect, Seen};
+
+use crate::{
+    error::Result,
+    painter::Stroke,
+    pipelines::{Colours, Laid, Pipelines, Signal},
+    texture::Texture,
+};
+
+const ONE_IN: i32 = 4;
+
+pub(crate) const LIGHT_AS_IT_IS: Colours = Colours {
+    rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    signal: Signal::Linear,
+    rolls_off: None,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Asked {
+    pub place: usize,
+    pub drawn_before: usize,
+    lies: Rect,
+    seen_wide: i32,
+    seen_tall: i32,
+    spread: f32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sight {
+    pub from: (i32, i32),
+    pub one_in: i32,
+}
+
+pub(crate) struct Blur {
+    asked: Asked,
+    pub is_made: bool,
+    pub halves: [Texture; 2],
+}
+
+impl Asked {
+    pub fn all_of(strokes: &[Stroke<'_>], whole: Rect) -> Vec<Self> {
+        let mut drawn_before = 0;
+        let mut all = Vec::new();
+
+        for (place, stroke) in strokes.iter().enumerate() {
+            if let Stroke::Blurred { area, spread, .. } = stroke {
+                all.push(Self::of(*area, *spread, whole, (place, drawn_before)));
+            }
+
+            drawn_before += usize::from(stroke.is_drawn());
+        }
+
+        all
+    }
+
+    fn of(
+        [x, y, width, height]: [f32; 4],
+        spread: f32,
+        whole: Rect,
+        (place, drawn_before): (usize, usize),
+    ) -> Self {
+        let reach = reach_of(spread) * ONE_IN;
+        let down = |side: f32| (side.floor() as i32 - reach).div_euclid(ONE_IN) * ONE_IN;
+        let up = |side: f32| {
+            let side = side.ceil() as i32 + reach;
+
+            -(-side).div_euclid(ONE_IN) * ONE_IN
+        };
+
+        let (left, top) = (down(x).max(0), down(y).max(0));
+        let right = up(x + width)
+            .min(up(whole.right() as f32))
+            .max(left + ONE_IN);
+        let bottom = up(y + height)
+            .min(up(whole.bottom() as f32))
+            .max(top + ONE_IN);
+        let seen = |from: i32, to: i32, end: i32| ((to.min(end) - from) / ONE_IN).max(1);
+
+        Self {
+            place,
+            drawn_before,
+            lies: Rect::new(left, top, right - left, bottom - top),
+            seen_wide: seen(left, right, whole.right()),
+            seen_tall: seen(top, bottom, whole.bottom()),
+            spread,
+        }
+    }
+
+    const fn extent(&self) -> vk::Extent2D {
+        vk::Extent2D {
+            width: (self.lies.size.width / ONE_IN).unsigned_abs(),
+            height: (self.lies.size.height / ONE_IN).unsigned_abs(),
+        }
+    }
+
+    fn looks_like(&self, other: &Self) -> bool {
+        (self.lies, self.spread) == (other.lies, other.spread)
+    }
+}
+
+impl Sight {
+    pub const PLAIN: Self = Self {
+        from: (0, 0),
+        one_in: 1,
+    };
+
+    pub const fn of(&self, area: Rect) -> Rect {
+        let (left, top) = (area.origin.x - self.from.0, area.origin.y - self.from.1);
+        let (right, bottom) = (left + area.size.width, top + area.size.height);
+        let (from_left, from_top) = (left.div_euclid(self.one_in), top.div_euclid(self.one_in));
+
+        Rect::new(
+            from_left,
+            from_top,
+            -(-right).div_euclid(self.one_in) - from_left,
+            -(-bottom).div_euclid(self.one_in) - from_top,
+        )
+    }
+
+    pub const fn viewport(&self, extent: vk::Extent2D) -> vk::Viewport {
+        let one_in = self.one_in as f32;
+
+        vk::Viewport {
+            x: -self.from.0 as f32 / one_in,
+            y: -self.from.1 as f32 / one_in,
+            width: extent.width as f32 / one_in,
+            height: extent.height as f32 / one_in,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        }
+    }
+}
+
+impl Blur {
+    pub fn fitted(all: &mut Vec<Self>, asked: &[Asked], pipelines: &Rc<Pipelines>) -> Result<()> {
+        all.truncate(asked.len());
+
+        for (place, asked) in asked.iter().enumerate() {
+            match all.get_mut(place) {
+                Some(blur) if blur.has_room_for(asked) => {
+                    blur.is_made &= blur.asked.looks_like(asked);
+                    blur.asked = *asked;
+                }
+
+                Some(blur) => *blur = Self::of(asked, pipelines)?,
+                None => all.push(Self::of(asked, pipelines)?),
+            }
+        }
+
+        Ok(())
+    }
+
+    fn of(asked: &Asked, pipelines: &Rc<Pipelines>) -> Result<Self> {
+        const ROOM_TO_GROW: u32 = 64;
+
+        let vk::Extent2D { width, height } = asked.extent();
+        let extent = vk::Extent2D {
+            width: width.next_multiple_of(ROOM_TO_GROW),
+            height: height.next_multiple_of(ROOM_TO_GROW),
+        };
+
+        Ok(Self {
+            asked: *asked,
+            is_made: false,
+            halves: [
+                Texture::of_light(pipelines, extent)?,
+                Texture::of_light(pipelines, extent)?,
+            ],
+        })
+    }
+
+    const fn has_room_for(&self, asked: &Asked) -> bool {
+        const MOST_WASTED: u32 = 4;
+
+        let [first, _] = &self.halves;
+        let (room, needed) = (first.extent(), asked.extent());
+
+        room.width >= needed.width
+            && room.height >= needed.height
+            && room.width * room.height <= needed.width * needed.height * MOST_WASTED + (1 << 14)
+    }
+
+    pub const fn asked(&self) -> &Asked {
+        &self.asked
+    }
+
+    pub const fn lies(&self) -> Rect {
+        self.asked.lies
+    }
+
+    pub const fn sight(&self) -> Sight {
+        Sight {
+            from: (self.asked.lies.origin.x, self.asked.lies.origin.y),
+            one_in: ONE_IN,
+        }
+    }
+
+    pub fn spoiled_by(&self, area: Rect) -> Rect {
+        area.inset(-(reach_of(self.asked.spread) + 1) * ONE_IN)
+    }
+
+    pub fn seen(&self, [x, y, width, height]: [f32; 4]) -> Seen {
+        let [first, _] = &self.halves;
+        let one_in = ONE_IN as f32;
+        let (wide, tall) = (
+            first.extent().width as f32 * one_in,
+            first.extent().height as f32 * one_in,
+        );
+        let from = self.asked.lies.origin;
+
+        Seen {
+            origin: [(x - from.x as f32) / wide, (y - from.y as f32) / tall],
+            across: [width / wide, 0.0],
+            down: [0.0, height / tall],
+        }
+    }
+
+    pub fn laid(&self) -> [Laid; 2] {
+        let Rect { origin, size } = self.asked.lies;
+        let area = [origin.x, origin.y, size.width, size.height].map(|side| side as f32);
+        let seen = [self.asked.seen_wide as f32, self.asked.seen_tall as f32];
+        let spread = self.asked.spread / ONE_IN as f32;
+        let reach = reach_of(self.asked.spread) as f32;
+
+        [[1.0, 0.0], [0.0, 1.0]].map(|along| Laid::blurred(area, along, (spread, reach), seen))
+    }
+}
+
+fn reach_of(spread: f32) -> i32 {
+    const SPREADS: f32 = 2.5;
+
+    (spread * SPREADS / ONE_IN as f32).ceil() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::Rect;
+
+    use super::{Asked, Sight, reach_of};
+    use crate::painter::Stroke;
+
+    const WHOLE: Rect = Rect::new(0, 0, 1366, 768);
+
+    fn asked(area: [f32; 4]) -> Asked {
+        let strokes = [
+            Stroke::Within(None),
+            Stroke::Blurred {
+                area,
+                spread: 16.0,
+                opacity: 1.0,
+            },
+        ];
+
+        Asked::all_of(&strokes, WHOLE)[0]
+    }
+
+    #[test]
+    fn what_is_blurred_reaches_beyond_its_area_and_not_beyond_the_screen() {
+        let within = asked([401.0, 302.0, 100.0, 50.0]);
+        let reach = reach_of(16.0) * 4;
+
+        assert_eq!((within.place, within.drawn_before), (1, 0));
+        assert_eq!(within.lies, Rect::new(360, 260, 184, 132));
+        assert!(within.lies.origin.x <= 401 - reach && within.lies.right() >= 501 + reach);
+
+        let whole = asked([0.0, 0.0, 1366.0, 768.0]);
+
+        assert_eq!(
+            whole.lies,
+            Rect::new(0, 0, 1368 + 40, 808)
+                .shared_with(&whole.lies)
+                .unwrap()
+        );
+        assert_eq!((whole.seen_wide, whole.seen_tall), (341, 192));
+    }
+
+    #[test]
+    fn a_place_seen_smaller_covers_all_it_touches() {
+        let sight = Sight {
+            from: (100, 40),
+            one_in: 4,
+        };
+
+        assert_eq!(sight.of(Rect::new(101, 41, 8, 8)), Rect::new(0, 0, 3, 3));
+        assert_eq!(
+            Sight::PLAIN.of(Rect::new(3, 4, 5, 6)),
+            Rect::new(3, 4, 5, 6)
+        );
+    }
+}

@@ -4,6 +4,7 @@ use vde_color::{Alpha, Described, Stored};
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
 use wayland_protocols::{
+    ext::background_effect::v1::server::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     wp::{
         color_management::v1::server::wp_color_management_surface_v1::WpColorManagementSurfaceV1,
         color_representation::v1::server::wp_color_representation_surface_v1::{
@@ -23,6 +24,7 @@ use wayland_server::{
 };
 
 use super::{
+    blurring::Blurring,
     buffer::{Attached, Fence},
     density::Density,
     icons::WindowIcon,
@@ -175,6 +177,7 @@ pub struct Change {
     pub content: Option<Type>,
     pub haste: Option<Haste>,
     pub opacity: Option<f32>,
+    pub blurring: Option<Option<Blurring>>,
     pub colours: Option<Described>,
     pub alpha: Option<Alpha>,
     pub range: Option<vde_color::Range>,
@@ -215,6 +218,7 @@ impl Change {
         self.content = later.content.or(self.content);
         self.haste = later.haste.or(self.haste);
         self.opacity = later.opacity.or(self.opacity);
+        self.blurring = later.blurring.or(self.blurring.take());
         self.colours = later.colours.or(self.colours);
         self.alpha = later.alpha.or(self.alpha);
         self.range = later.range.or(self.range);
@@ -255,6 +259,8 @@ pub struct Surface {
     pub content: Type,
     pub haste: Haste,
     pub opacity: f32,
+    pub effect: Option<ExtBackgroundEffectSurfaceV1>,
+    pub blurring: Option<Blurring>,
     pub coloured: Option<WpColorManagementSurfaceV1>,
     pub colours: Described,
     pub represented: Option<WpColorRepresentationSurfaceV1>,
@@ -299,6 +305,8 @@ impl Surface {
             content: Type::None,
             haste: Haste::default(),
             opacity: 1.0,
+            effect: None,
+            blurring: None,
             coloured: None,
             colours: Described::SRGB,
             represented: None,
@@ -415,7 +423,7 @@ impl Surface {
         }
     }
 
-    pub fn take_on(&mut self, change: Change) -> Vec<(SurfaceId, Point)> {
+    pub fn take_on(&mut self, mut change: Change) -> Vec<(SurfaceId, Point)> {
         self.scale = change.scale.unwrap_or(self.scale);
         self.turned = change.turned.unwrap_or(self.turned);
         self.source = change.source.unwrap_or(self.source);
@@ -423,6 +431,11 @@ impl Surface {
         self.content = change.content.unwrap_or(self.content);
         self.haste = change.haste.unwrap_or(self.haste);
         self.opacity = change.opacity.unwrap_or(self.opacity);
+
+        if let Some(blurring) = change.blurring.take() {
+            self.blurring = blurring;
+        }
+
         self.colours = change.colours.unwrap_or(self.colours);
         self.stored = change.stored_over(self.stored);
 

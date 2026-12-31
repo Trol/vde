@@ -165,6 +165,22 @@ impl Laid {
         }
     }
 
+    pub const fn blurred(
+        area: [f32; 4],
+        along: [f32; 2],
+        (spread, reach): (f32, f32),
+        seen: [f32; 2],
+    ) -> Self {
+        Self {
+            area,
+            colour: [along[0], along[1], spread, reach],
+            across_and_down: [[0.0; 2]; 2],
+            origin: seen,
+            corner: 0.0,
+            round: 0.0,
+        }
+    }
+
     pub const fn letter(area: [f32; 4], seen: Seen, colour: [f32; 4], behind: f32) -> Self {
         Self {
             colour,
@@ -295,6 +311,7 @@ pub struct Pipelines {
     pub(crate) quads: vk::Pipeline,
     pub(crate) picture: vk::Pipeline,
     pub(crate) letters: vk::Pipeline,
+    pub(crate) blurs: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
     pub(crate) deep_screen: vk::Pipeline,
 }
@@ -310,6 +327,7 @@ impl Pipelines {
             quads: vk::Pipeline::null(),
             picture: vk::Pipeline::null(),
             letters: vk::Pipeline::null(),
+            blurs: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
             deep_screen: vk::Pipeline::null(),
         };
@@ -388,6 +406,7 @@ impl Pipelines {
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
+        let blurs = self.built(module, [c"quad_corner", c"blurred_pixel"], LIGHT, replaced);
         let [screen, deep_screen] = [Depth::Eight, Depth::Ten].map(|depth| {
             let shaders = [c"screen_corner", c"screen_pixel"];
 
@@ -399,12 +418,14 @@ impl Pipelines {
         self.quads = quads.unwrap_or_default();
         self.picture = picture.unwrap_or_default();
         self.letters = letters.unwrap_or_default();
+        self.blurs = blurs.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
         self.deep_screen = deep_screen.unwrap_or_default();
 
         quads
             .and(picture)
             .and(letters)
+            .and(blurs)
             .and(screen)
             .and(deep_screen)
             .map(drop)
@@ -477,6 +498,7 @@ impl Drop for Pipelines {
             raw.destroy_pipeline(self.quads, None);
             raw.destroy_pipeline(self.picture, None);
             raw.destroy_pipeline(self.letters, None);
+            raw.destroy_pipeline(self.blurs, None);
             raw.destroy_pipeline(self.screen, None);
             raw.destroy_pipeline(self.deep_screen, None);
             raw.destroy_pipeline_layout(self.layout, None);

@@ -811,6 +811,12 @@ whole, which a test does with 160 made up ones. At 3840 by 2160 a line that chan
 out a window is not worth saving: it takes 0.1 to 0.3 ms. The same parts are told to
 the screen (`FB_DAMAGE_CLIPS`), so that a panel that refreshes itself reads no more, and to who films it by `ext-image-copy-capture`.
 
+**What is blurred is drawn small and kept.** A program that is seen through may ask for what lies behind it to be blurred, by
+`ext-background-effect-v1` or by the older way of KDE. All that lies below the asked area is drawn once more at a quarter of the size, blurred across
+and then down, and kept in a picture of its own. It is made anew only where something below it has changed, so typing in a terminal over a
+blurred wallpaper costs nothing more. A program that tells its rounded corners row by row, as most do, is understood as one card with
+round corners. A window that is captured alone, and its small picture in the overview, are shown without it: what lies behind is not theirs to give away.
+
 ## The toolkit
 
 Its look is vibeterm's, and its parts can be taken one by one.
@@ -1150,7 +1156,7 @@ Pure Rust, and few. What was chosen:
 - **`ash`** loads the Vulkan loader while running. It and the driver are the only C reached.
 - **`wayland-server`** and **`wayland-client`**, with their Rust backend: the wire format and nothing above it.
   libwayland is not linked. `wayland-protocols-misc`, of the same project, has the two protocols of input methods that
-  no standard body publishes.
+  no standard body publishes, and `wayland-protocols-plasma` the one by which programs made for KDE ask for a blur.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
 - **`png`**, **`zune-jpeg`**, **`gif`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.

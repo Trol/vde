@@ -37,6 +37,7 @@ vde-words.workspace = true
 wayland-backend.workspace = true
 wayland-protocols = { workspace = true, features = ["server", "staging", "unstable"] }
 wayland-protocols-misc = { workspace = true, features = ["server"] }
+wayland-protocols-plasma = { workspace = true, features = ["server"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
 wayland-server = { workspace = true, features = ["libwayland_1_23"] }
 xcursor.workspace = true
@@ -49,6 +50,7 @@ vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { workspace = true, features = ["client"] }
+wayland-protocols-plasma = { workspace = true, features = ["client"] }
 wayland-protocols-wlr = { workspace = true, features = ["client"] }
 
 [lints]

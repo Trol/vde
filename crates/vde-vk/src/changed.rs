@@ -79,6 +79,15 @@ impl Print {
 
                 Stroke::Quad(quad) => (Laid::quad(quad), None),
 
+                Stroke::Blurred {
+                    area,
+                    spread,
+                    opacity,
+                } => (
+                    Laid::blurred(*area, [0.0; 2], (*spread, *opacity), [0.0; 2]),
+                    None,
+                ),
+
                 Stroke::Picture {
                     area,
                     seen,

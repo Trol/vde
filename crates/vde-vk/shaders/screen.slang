@@ -392,6 +392,37 @@ float4 letter_pixel(Corner corner) : SV_Target
     return float4(quad.colour.rgb * shown, shown);
 }
 
+[shader("fragment")]
+float4 blurred_pixel(Corner corner) : SV_Target
+{
+    Quad quad = quads[corner.quad];
+    float2 along = quad.colour.xy;
+    float spread = quad.colour.z;
+    float reach = quad.colour.w;
+    float2 last = quad.origin - 0.5;
+    float2 at = corner.position.xy;
+    float2 texels;
+
+    picture.GetDimensions(texels.x, texels.y);
+
+    float4 found = picture.SampleLevel(clamp(at, 0.5, last) / texels, 0.0);
+    float whole = 1.0;
+
+    for (float beside = 1.0; beside <= reach; beside += 2.0)
+    {
+        float near = exp(-beside * beside / (2.0 * spread * spread));
+        float far = exp(-(beside + 1.0) * (beside + 1.0) / (2.0 * spread * spread));
+        float both = near + far;
+        float2 away = along * (beside + far / both);
+
+        found += both * picture.SampleLevel(clamp(at - away, 0.5, last) / texels, 0.0);
+        found += both * picture.SampleLevel(clamp(at + away, 0.5, last) / texels, 0.0);
+        whole += 2.0 * both;
+    }
+
+    return found / whole;
+}
+
 [shader("vertex")]
 float4 screen_corner(uint vertex : SV_VulkanVertexID) : SV_Position
 {

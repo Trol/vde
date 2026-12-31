@@ -273,6 +273,20 @@ impl Texture {
         Self::of(pipelines, image, Drawn::bits_of_a_code(drawn.format), None)
     }
 
+    pub(crate) fn of_light(pipelines: &Rc<Pipelines>, extent: vk::Extent2D) -> Result<Self> {
+        let image = Image::of_light(&pipelines.opened, extent)?;
+
+        Self::of(pipelines, image, None, None)
+    }
+
+    pub(crate) const fn image(&self) -> &Image {
+        &self.image
+    }
+
+    pub(crate) const fn extent(&self) -> vk::Extent2D {
+        self.image.extent
+    }
+
     pub const fn bits_of_a_code(&self) -> Option<u32> {
         self.bits
     }

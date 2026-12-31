@@ -9,6 +9,7 @@ use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Rect, Seen, Size, Turn};
 
 use crate::{
+    blurring::{Asked, Blur, LIGHT_AS_IT_IS, Sight},
     changed::{Areas, Content, Print, part_of},
     device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
@@ -42,6 +43,11 @@ impl Half {
 pub enum Stroke<'a> {
     Quad(Quad),
     Within(Option<[i32; 4]>),
+    Blurred {
+        area: [f32; 4],
+        spread: f32,
+        opacity: f32,
+    },
     Round(Option<Round>),
     Picture {
         area: [f32; 4],
@@ -66,10 +72,23 @@ impl<'a> Stroke<'a> {
         !matches!(self, Self::Within(_) | Self::Round(_))
     }
 
-    fn laid(&self, beside: &mut Beside) -> Option<Laid> {
+    fn laid(&self, beside: &mut Beside<'_>) -> Option<Laid> {
         let laid = match self {
             Self::Quad(quad) => Laid::quad(quad),
             Self::Within(_) => return None,
+
+            Self::Blurred { area, opacity, .. } => {
+                let seen = beside.blurs[beside.blurred].seen(*area);
+
+                beside.blurred += 1;
+                Laid::picture(
+                    *area,
+                    seen,
+                    *opacity,
+                    Stored::AS_USUAL,
+                    beside.place_of(Told::Colours(LIGHT_AS_IT_IS)),
+                )
+            }
 
             Self::Round(round) => {
                 beside.round = round.map_or(0, |round| beside.place_of(Told::Round(round)));
@@ -105,13 +124,15 @@ impl<'a> Stroke<'a> {
         match self {
             Self::Within(_) | Self::Round(_) => [0.0; 4],
             Self::Quad(quad) => quad.area,
-            Self::Picture { area, .. } | Self::Letter { area, .. } => *area,
+            Self::Picture { area, .. } | Self::Letter { area, .. } | Self::Blurred { area, .. } => {
+                *area
+            }
         }
     }
 
     pub(crate) fn shown(&self) -> Option<(u64, u64)> {
         match self {
-            Self::Quad(_) | Self::Within(_) | Self::Round(_) => None,
+            Self::Quad(_) | Self::Within(_) | Self::Round(_) | Self::Blurred { .. } => None,
             Self::Letter { sheet, .. } => Some((sheet.number, 0)),
 
             Self::Picture {
@@ -143,7 +164,7 @@ impl<'a> Stroke<'a> {
 
     const fn texture(&self) -> Option<&'a Rc<Texture>> {
         match self {
-            Self::Quad(_) | Self::Within(_) | Self::Round(_) => None,
+            Self::Quad(_) | Self::Within(_) | Self::Round(_) | Self::Blurred { .. } => None,
             Self::Picture { texture, .. } => Some(*texture),
             Self::Letter { sheet, .. } => Some(*sheet),
         }
@@ -168,10 +189,12 @@ enum Told {
     Round(Round),
 }
 
-struct Beside {
+struct Beside<'a> {
     first: usize,
     known: Vec<Told>,
     round: usize,
+    blurs: &'a [Blur],
+    blurred: usize,
 }
 
 impl Told {
@@ -183,7 +206,7 @@ impl Told {
     }
 }
 
-impl Beside {
+impl Beside<'_> {
     fn place_of(&mut self, told: Told) -> usize {
         let place = self
             .known
@@ -272,6 +295,7 @@ impl Onto {
 
 struct Known {
     prints: Vec<Print>,
+    blurs: Vec<usize>,
     cut: Cut,
     correction: Correction,
 }
@@ -289,6 +313,7 @@ struct Drawn<'a> {
     shown: &'a Areas,
     is_whole: bool,
     keeps_the_shown: bool,
+    first_of_the_blurs: usize,
 }
 
 pub struct Painter {
@@ -305,6 +330,7 @@ pub struct Painter {
     known: Option<Known>,
     behind: [Behind; 2],
     changed: Areas,
+    blurs: Vec<Blur>,
     is_drawing: bool,
     held: Vec<Rc<Texture>>,
     paper: Option<Rc<Paper>>,
@@ -335,6 +361,7 @@ impl Painter {
             known: None,
             behind: [Behind::default(), Behind::default()],
             changed: Areas::default(),
+            blurs: Vec::new(),
             is_drawing: false,
             held: Vec::new(),
             paper: None,
@@ -413,10 +440,20 @@ impl Painter {
 
         held.dedup_by(|first, second| Rc::ptr_eq(first, second));
 
+        let whole = whole_of(self.light.extent);
+        let asked = Asked::all_of(strokes, whole);
+
+        if !asked.is_empty() || !self.blurs.is_empty() {
+            self.wait()?;
+            Blur::fitted(&mut self.blurs, &asked, &self.pipelines)?;
+        }
+
         let mut beside = Beside {
             first: strokes.iter().filter(|stroke| stroke.is_drawn()).count(),
             known: Vec::new(),
             round: 0,
+            blurs: &self.blurs,
+            blurred: 0,
         };
 
         let mut quads: Vec<Laid> = strokes
@@ -426,6 +463,10 @@ impl Painter {
 
         quads.extend(beside.known.iter().map(Told::laid));
 
+        let first_of_the_blurs = quads.len();
+
+        quads.extend(self.blurs.iter().flat_map(Blur::laid));
+
         self.wait()?;
         self.hold(&quads)?;
         self.held = held;
@@ -434,17 +475,18 @@ impl Painter {
             Target::Paper(paper) => Some(Rc::clone(paper)),
         };
 
-        let prints = Print::all_of(strokes, whole_of(self.light.extent));
-        let whole = Areas::just(whole_of(self.light.extent));
+        let prints = Print::all_of(strokes, whole);
         let known = self.known.take().filter(|known| known.cut == *cut);
         let is_whole = known.is_none();
         let is_corrected_anew = known
             .as_ref()
             .is_some_and(|known| known.correction != *correction);
-        let changed = known.map_or_else(
-            || whole.clone(),
+        let mut changed = known.as_ref().map_or_else(
+            || Areas::just(whole),
             |known| Areas::between(&known.prints, &prints, strokes),
         );
+
+        self.spoil_the_blurs(known.as_ref(), &prints, strokes, &mut changed);
 
         for behind in &mut self.behind {
             behind.areas.add_all(&changed);
@@ -474,6 +516,7 @@ impl Painter {
                     shown: &shown,
                     is_whole,
                     keeps_the_shown: has_kept_it,
+                    first_of_the_blurs,
                 },
                 correction,
                 cut,
@@ -481,6 +524,7 @@ impl Painter {
             )
             .map_err(|error| {
                 self.behind = [Behind::default(), Behind::default()];
+                self.blurs.clear();
                 Op::Drawing.failed()(error)
             })?;
 
@@ -499,12 +543,62 @@ impl Painter {
             };
         }
 
+        for blur in &mut self.blurs {
+            blur.is_made = true;
+        }
+
         self.known = Some(Known {
             prints,
+            blurs: asked.iter().map(|asked| asked.drawn_before).collect(),
             cut: *cut,
             correction: *correction,
         });
         Ok(done)
+    }
+
+    fn spoil_the_blurs(
+        &mut self,
+        known: Option<&Known>,
+        prints: &[Print],
+        strokes: &[Stroke<'_>],
+        changed: &mut Areas,
+    ) {
+        let mut in_those_below = Areas::default();
+
+        for (place, blur) in self.blurs.iter_mut().enumerate() {
+            let asked = *blur.asked();
+            let lies = prints[asked.drawn_before].lies();
+            let before = known
+                .and_then(|known| known.prints.get(..*known.blurs.get(place)?))
+                .filter(|_| blur.is_made);
+
+            let spoiled = match before {
+                Some(before) => {
+                    let mut below = Areas::between(
+                        before,
+                        &prints[..asked.drawn_before],
+                        &strokes[..asked.place],
+                    );
+
+                    below.add_all(&in_those_below);
+                    below
+                        .all()
+                        .iter()
+                        .filter(|area| area.meets(&blur.lies()))
+                        .filter_map(|area| blur.spoiled_by(*area).shared_with(&lies))
+                        .collect()
+                }
+
+                None => vec![lies],
+            };
+
+            blur.is_made = spoiled.is_empty();
+
+            for area in spoiled {
+                changed.add(area);
+                in_those_below.add(area);
+            }
+        }
     }
 
     pub fn changed(&self) -> &[Rect] {
@@ -715,14 +809,16 @@ impl Painter {
 
         self.begin()?;
         self.constants(correction, cut);
-        self.look_at(self.light.extent);
         self.turn(&begins);
+        self.make_the_blurs(drawn_now, (nothing, drawn, read), cut);
+        self.look_at(self.light.extent);
+
         for area in drawn_now.changed.all() {
             self.pass(
                 (self.light.view, *area),
                 vk::AttachmentLoadOp::CLEAR,
                 if cut.is_see_through { 0.0 } else { 1.0 },
-                || self.stroke(strokes, drawn_now.prints, *area),
+                || self.stroke(strokes, drawn_now.prints, *area, Sight::PLAIN),
             );
         }
 
@@ -777,6 +873,60 @@ impl Painter {
         self.submit_and_export()
     }
 
+    fn make_the_blurs(&self, drawn: &Drawn<'_>, (nothing, onto, read): (Use, Use, Use), cut: &Cut) {
+        for (place, blur) in self.blurs.iter().enumerate() {
+            if blur.is_made {
+                continue;
+            }
+
+            let [first, second] = &blur.halves;
+            let sight = blur.sight();
+            let asked = blur.asked();
+            let lies = blur.lies();
+            let turned = |half: &Texture, from, to| Change {
+                image: half.image().raw,
+                from,
+                to,
+            };
+            let first_instance = (drawn.first_of_the_blurs + 2 * place) as u32;
+
+            self.see(sight.viewport(self.light.extent));
+            self.turn(&[turned(first, nothing, onto)]);
+            self.pass(
+                (first.image().view, sight.of(lies)),
+                vk::AttachmentLoadOp::CLEAR,
+                if cut.is_see_through { 0.0 } else { 1.0 },
+                || {
+                    self.stroke(
+                        &drawn.strokes[..asked.place],
+                        &drawn.prints[..asked.drawn_before],
+                        lies,
+                        sight,
+                    );
+                },
+            );
+
+            for (from, into, before, instance) in [
+                (first, second, nothing, first_instance),
+                (second, first, read, first_instance + 1),
+            ] {
+                self.turn(&[turned(from, onto, read), turned(into, before, onto)]);
+                self.pass(
+                    (into.image().view, sight.of(lies)),
+                    vk::AttachmentLoadOp::DONT_CARE,
+                    1.0,
+                    || {
+                        self.keep_within(sight.of(lies));
+                        self.show(from.set);
+                        self.fill(self.pipelines.blurs, 6, instance..instance + 1);
+                    },
+                );
+            }
+
+            self.turn(&[turned(first, onto, read)]);
+        }
+    }
+
     fn begin(&self) -> VkResult<()> {
         let raw = &self.opened().raw;
         let once = vk::CommandBufferBeginInfo::default()
@@ -789,17 +939,28 @@ impl Painter {
     }
 
     fn look_at(&self, extent: vk::Extent2D) {
-        let raw = &self.opened().raw;
-        let viewport = vk::Viewport {
-            width: extent.width as f32,
-            height: extent.height as f32,
-            max_depth: 1.0,
-            ..vk::Viewport::default()
-        };
+        self.see(Sight::PLAIN.viewport(extent));
+        self.keep_within(whole_of(extent));
+    }
 
+    fn see(&self, viewport: vk::Viewport) {
         unsafe {
-            raw.cmd_set_viewport(self.commands, 0, &[viewport]);
-            raw.cmd_set_scissor(self.commands, 0, &[extent.into()]);
+            self.opened()
+                .raw
+                .cmd_set_viewport(self.commands, 0, &[viewport]);
+        }
+    }
+
+    fn show(&self, picture: vk::DescriptorSet) {
+        unsafe {
+            self.opened().raw.cmd_bind_descriptor_sets(
+                self.commands,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.pipelines.layout,
+                1,
+                &[picture],
+                &[],
+            );
         }
     }
 
@@ -865,10 +1026,11 @@ impl Painter {
         unsafe { raw.cmd_end_rendering(self.commands) };
     }
 
-    fn stroke(&self, strokes: &[Stroke<'_>], prints: &[Print], area: Rect) {
+    fn stroke(&self, strokes: &[Stroke<'_>], prints: &[Print], area: Rect, sight: Sight) {
         let mut at = 0;
+        let mut blurs = self.blurs.iter();
 
-        self.keep_within(area);
+        self.keep_within(sight.of(area));
 
         for alike in strokes.chunk_by(Stroke::is_laid_with) {
             if let Stroke::Within(within) = alike[0] {
@@ -876,7 +1038,7 @@ impl Painter {
                     Rect::new(x, y, width, height).shared_with(&area)
                 });
 
-                self.keep_within(within.unwrap_or_default());
+                self.keep_within(within.map_or_else(Rect::default, |within| sight.of(within)));
             }
 
             if !alike[0].is_drawn() {
@@ -884,6 +1046,10 @@ impl Painter {
             }
 
             let first = at;
+            let blurred = matches!(alike[0], Stroke::Blurred { .. })
+                .then(|| blurs.next())
+                .flatten()
+                .map(|blur| blur.halves[0].set);
 
             at += alike.len();
 
@@ -903,22 +1069,13 @@ impl Painter {
                 continue;
             }
 
-            if let Some(texture) = alike[0].texture() {
-                unsafe {
-                    self.opened().raw.cmd_bind_descriptor_sets(
-                        self.commands,
-                        vk::PipelineBindPoint::GRAPHICS,
-                        self.pipelines.layout,
-                        1,
-                        &[texture.set],
-                        &[],
-                    );
-                }
+            if let Some(picture) = blurred.or_else(|| Some(alike[0].texture()?.set)) {
+                self.show(picture);
             }
 
             let pipeline = match alike[0] {
                 Stroke::Quad(_) | Stroke::Within(_) | Stroke::Round(_) => self.pipelines.quads,
-                Stroke::Picture { .. } => self.pipelines.picture,
+                Stroke::Picture { .. } | Stroke::Blurred { .. } => self.pipelines.picture,
                 Stroke::Letter { .. } => self.pipelines.letters,
             };
 
@@ -1173,6 +1330,53 @@ mod tests {
         let [red, green, blue] = pixel(&pixels, 16, 16);
 
         assert!(red.abs_diff(128) <= 1 && green == 0 && blue.abs_diff(128) <= 1);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_lies_behind_is_blurred_within_its_area_and_made_anew_only_when_it_changed() {
+        let mut painter = painter(&device());
+        let white = |width| quad([0.0, 0.0, width, 32.0], [1.0; 4], 0.0);
+        let blurred = Stroke::Blurred {
+            area: [0.0, 8.0, 64.0, 16.0],
+            spread: 4.0,
+            opacity: 1.0,
+        };
+        let above = |x| quad([x, 14.0, 2.0, 2.0], [0.0, 0.0, 1.0, 1.0], 0.0);
+        let mut paint = |strokes: &[Stroke<'_>]| {
+            painter
+                .paint(strokes, &AS_IT_IS, &WHOLE, Half::First)
+                .unwrap();
+
+            (
+                painter.changed().to_vec(),
+                painter.pixels().unwrap().unwrap(),
+            )
+        };
+
+        let (_, pixels) = paint(&[white(32.0), blurred, above(4.0)]);
+        let across: Vec<u8> = (0..64).map(|x| pixel(&pixels, x, 20)[0]).collect();
+
+        assert_eq!(pixel(&pixels, 31, 4), [255; 3]);
+        assert_eq!(pixel(&pixels, 32, 4), [0; 3]);
+        assert_eq!(pixel(&pixels, 4, 14), [0, 0, 255]);
+        assert!(across.is_sorted_by(|one, other| one >= other), "{across:?}");
+        assert!(across[0] > 250 && across[63] < 5, "{across:?}");
+        assert!((110..146).contains(&across[32]), "{across:?}");
+        assert!(across[26] < 245 && across[38] > 10, "{across:?}");
+
+        let (changed, again) = paint(&[white(32.0), blurred, above(40.0)]);
+
+        assert_eq!(changed, [Rect::new(4, 14, 2, 2), Rect::new(40, 14, 2, 2)]);
+        assert_eq!(pixel(&again, 4, 14), pixel(&pixels, 4, 20));
+        assert_eq!(pixel(&again, 40, 14), [0, 0, 255]);
+
+        let (changed, moved) = paint(&[white(48.0), blurred, above(40.0)]);
+        let middle = pixel(&moved, 48, 20)[0];
+
+        assert!((110..146).contains(&middle), "{middle}");
+        assert_eq!(changed.len(), 1);
+        assert_eq!(pixel(&moved, 60, 28), [0; 3]);
     }
 
     #[test]

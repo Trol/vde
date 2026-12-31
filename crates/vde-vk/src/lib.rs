@@ -1,4 +1,5 @@
 mod adapter;
+mod blurring;
 mod changed;
 mod device;
 mod error;

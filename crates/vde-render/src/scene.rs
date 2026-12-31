@@ -30,6 +30,13 @@ pub struct Sketched {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blurred {
+    pub area: Rect,
+    pub spread: f32,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Round {
     pub window: vde_widgets::Rect,
     pub corner: f32,
@@ -61,6 +68,7 @@ pub enum Item {
     Round(Option<Round>),
     Shadow(f32),
     Within(Option<Rect>),
+    Blurred(Blurred),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,6 +93,12 @@ impl Scene {
     pub fn shadow(&mut self, reach: f32) {
         if reach > 0.0 && self.round.is_some() {
             self.items.push(Item::Shadow(reach));
+        }
+    }
+
+    pub fn blurred(&mut self, blurred: Blurred) {
+        if !blurred.area.is_empty() && blurred.opacity > 0.0 {
+            self.items.push(Item::Blurred(blurred));
         }
     }
 

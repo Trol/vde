@@ -8,7 +8,7 @@ use std::{
 };
 
 use rustix::fs::makedev;
-use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
+use vde_core::{DeviceNumber, Layout, Point, Rect, Scale, Size};
 use vde_edid::Edid;
 use vde_render::{Content, Framed, Image, Picture, Renderer, Scene};
 use vde_widgets::Measure;
@@ -26,8 +26,8 @@ use crate::{
     screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Haste, Head, HeadMode, HeadShown, Laid, Look, Piece,
-        Placed, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
+        Attached, Beat, Blurred, Buffer, Drawn, Gpu, Haste, Head, HeadMode, HeadShown, Laid, Look,
+        Piece, Placed, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
     },
     titles::{Titles, cut_of},
 };
@@ -717,6 +717,20 @@ impl Graphics {
                     &mut scene,
                 );
             } else if let Some(kept) = self.kept.get(&surface) {
+                if !matches!(view.subject, Subject::Window(_)) && !placed.is_a_miniature {
+                    let blurred = shell.blurred_behind(surface);
+
+                    if !blurred.is_empty() {
+                        blur_behind(
+                            &blurred,
+                            (&placed, shell.size_of(surface).unwrap_or(area.size)),
+                            (cut, scale),
+                            on_screen,
+                            &mut scene,
+                        );
+                    }
+                }
+
                 let mut shown = in_pixels(area);
 
                 if let Some(size) = shell.pixels_as_drawn(surface, area.size, scale) {
@@ -1076,6 +1090,51 @@ fn after_clear(outcome: &kms::Result<()>, tries: usize) -> AfterClear {
         Err(_) if tries < MOST_TRIES => AfterClear::TryAgain,
         Err(_) => AfterClear::LetBe,
     }
+}
+
+fn blur_behind(
+    blurred: &[Blurred],
+    (placed, size): (&Placed, Size),
+    (cut, scale): (Option<vde_render::Round>, Scale),
+    on_screen: impl Fn(Rect) -> Rect,
+    scene: &mut Scene,
+) {
+    const SPREAD: f64 = 18.0;
+
+    let Placed { area, opacity, .. } = placed;
+    let along = |length: i32, of: i32, whole: i32| {
+        (i64::from(length) * i64::from(of) / i64::from(whole.max(1))) as i32
+    };
+
+    for part in blurred {
+        let left = along(part.area.origin.x, area.size.width, size.width);
+        let top = along(part.area.origin.y, area.size.height, size.height);
+        let shown = on_screen(Rect::new(
+            area.origin.x.saturating_add(left),
+            area.origin.y.saturating_add(top),
+            along(part.area.right(), area.size.width, size.width) - left,
+            along(part.area.bottom(), area.size.height, size.height) - top,
+        ));
+        let own = (cut.is_none() && part.corner > 0).then(|| vde_render::Round {
+            window: vde_widgets::Rect::new(
+                shown.origin.x as f32,
+                shown.origin.y as f32,
+                shown.size.width as f32,
+                shown.size.height as f32,
+            ),
+            corner: scale.to_physical(part.corner) as f32,
+            opacity: 1.0,
+        });
+
+        scene.round(own.or(cut));
+        scene.blurred(vde_render::Blurred {
+            area: shown,
+            spread: (SPREAD * scale.factor()) as f32,
+            opacity: *opacity,
+        });
+    }
+
+    scene.round(cut);
 }
 
 #[cfg(test)]

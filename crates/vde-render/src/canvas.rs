@@ -196,6 +196,12 @@ impl Canvas {
                     content: image.picture.content.as_deref(),
                 })),
 
+                Item::Blurred(blurred) => steps.push(Step::Stroke(Stroke::Blurred {
+                    area: sides_of(&blurred.area),
+                    spread: blurred.spread,
+                    opacity: blurred.opacity,
+                })),
+
                 Item::Sketched(sketched) => Drawing {
                     steps: &mut steps,
                     fonts: &mut self.letters.fonts().lock(),

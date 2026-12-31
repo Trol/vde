@@ -1,5 +1,6 @@
 mod answering;
 mod asked_keys;
+mod blurring;
 mod bounds;
 mod capture;
 mod clipboard;

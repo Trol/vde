@@ -75,7 +75,11 @@ impl Stretch {
                 quad.corner *= self.by.0.min(self.by.1);
             }
 
-            Step::Stroke(Stroke::Picture { area, .. } | Stroke::Letter { area, .. }) => {
+            Step::Stroke(
+                Stroke::Picture { area, .. }
+                | Stroke::Letter { area, .. }
+                | Stroke::Blurred { area, .. },
+            ) => {
                 *area = self.applied_to(*area);
             }
 
