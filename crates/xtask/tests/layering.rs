@@ -390,7 +390,8 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-words", &["vde-words-build"]),
     ("vde-words-build", &[]),
     ("vde-core", &[]),
-    ("xtask", &["vde-words", "vde-words-build"]),
+    ("vde-emoji", &["vde-config", "vde-words"]),
+    ("xtask", &["vde-emoji", "vde-words", "vde-words-build"]),
 ];
 const SMALL: Allowed<'static> = &[("vde-core", &[]), ("vde-vk", &["vde-core"])];
 

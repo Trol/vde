@@ -56,5 +56,5 @@ pub use crate::{
     },
     trial::Trial,
     watch::Watch,
-    written::state_file,
+    written::{replaced, state_file},
 };

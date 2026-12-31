@@ -321,6 +321,18 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_said_with_what_is_given_for_its_variables() {
+        let catalogue = told("en", "with-acute = { $letter } with acute").catalogue;
+
+        assert_eq!(
+            catalogue.said("with-acute", &[("letter", "a")]).as_deref(),
+            Some("a with acute")
+        );
+        assert_eq!(catalogue.said("with-acute", &[]), None);
+        assert_eq!(catalogue.said("with-grave", &[("letter", "a")]), None);
+    }
+
+    #[test]
     fn variables_are_taken_in_the_order_of_the_alphabet() {
         let written = module(
             &[told("en", "moved = { $name } to { $folder }, { $count }")],

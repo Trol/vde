@@ -15,6 +15,7 @@ members = [
     "crates/vde-document",
     "crates/vde-edid",
     "crates/vde-editor",
+    "crates/vde-emoji",
     "crates/vde-files",
     "crates/vde-film",
     "crates/vde-greet",
@@ -153,6 +154,7 @@ vde-core = { version = "0.1.0", path = "crates/vde-core" }
 vde-dates = { version = "0.1.0", path = "crates/vde-dates" }
 vde-document = { version = "0.1.0", path = "crates/vde-document" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
+vde-emoji = { version = "0.1.0", path = "crates/vde-emoji" }
 vde-greet = { version = "0.1.0", path = "crates/vde-greet" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kin = { version = "0.1.0", path = "crates/vde-kin" }

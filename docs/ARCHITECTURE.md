@@ -287,6 +287,16 @@ Keys that a program asks for by the portal `GlobalShortcuts` are kept in the sam
 person changes them like all others. The compositor strikes them for `vde-portal`, which says who listens: one that nobody
 hears goes to the window below, and each that is held is let go of when the session is locked.
 
+**What can be picked is data that is built in** (`vde-emoji`): every emoji of Unicode 18.0, all of which Noto Color Emoji draws, symbols
+and special letters, with their names and search words in the four languages. `assets/unicode/items.txt` holds them in the usual
+order, with the patterns by which tones are put on, and one file beside it for each language says one line for each of them; only that
+of the language in use and the English one, for the search, are read. They are made anew by `cargo xtask emoji <folder>`, from a folder
+that holds `emoji-test.txt` and `license.txt` of [unicode.org](https://www.unicode.org/Public/) (`license.txt` lies at its root, outside
+`Public`) and `annotations/` and `annotationsDerived/` with `en.xml`, `de.xml`, `pl.xml` and `ar.xml` as CLDR has them in
+[`common/`](https://github.com/unicode-org/cldr/tree/main/common). What CLDR does not name stands in `crates/vde-emoji/lang`.
+What was used lately and which tones are worn is a file in `$XDG_STATE_HOME/vde/emoji` (`Lately`), read and written by whoever
+draws the picker on a thread of its own.
+
 **What begins with the session is what every desktop begins**: the entries in the `autostart` folders, but for those meant for other
 desktops only. The panel starts them, once: the session names a file that says so and is gone with the display, and a panel that
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of

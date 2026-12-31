@@ -18,6 +18,8 @@ cargo xtask <task>
   vm-test a session in a virtual machine, its parts killed and its console switched
   pack    every program built for good and put where a system wants it, below
           `target/pack` or the folder named after it
+  emoji   the names of emoji and symbols made anew from the files of Unicode and CLDR in the
+          folder named after it
   help    this list
 ";
 
@@ -33,6 +35,7 @@ pub enum Task {
     VmLogin,
     VmTest,
     Pack,
+    Emoji,
     Help,
 }
 
@@ -125,7 +128,7 @@ impl Task {
     const fn takes(self) -> usize {
         match self {
             Self::Nested | Self::Vm => usize::MAX,
-            Self::Pack => 1,
+            Self::Pack | Self::Emoji => 1,
             _ => 0,
         }
     }
@@ -140,7 +143,7 @@ impl Task {
             Self::Nested => &[BUILD_FOR_A_WINDOW],
             Self::Vm | Self::VmLogin | Self::VmTest => &[BUILD],
             Self::Pack => &[RELEASE],
-            Self::Help => &[],
+            Self::Emoji | Self::Help => &[],
         }
     }
 }
@@ -161,6 +164,7 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
         "vm-login" => Task::VmLogin,
         "vm-test" => Task::VmTest,
         "pack" => Task::Pack,
+        "emoji" => Task::Emoji,
         "help" => Task::Help,
         _ => return Err(Error::UnknownTask { word: named }),
     };

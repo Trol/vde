@@ -2840,6 +2840,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-emoji"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "unicode-normalization",
+ "vde-config",
+ "vde-words",
+]
+
+[[package]]
 name = "vde-files"
 version = "0.1.0"
 dependencies = [
@@ -3767,6 +3777,8 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
  "toml",
+ "unicode-normalization",
+ "vde-emoji",
  "vde-words",
  "vde-words-build",
 ]

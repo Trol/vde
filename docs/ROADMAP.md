@@ -136,8 +136,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
-- [M] A picker of emoji, by a shortcut where one types (Super+. is free): searched in the person's language, those used lately first, with tones of skin, symbols and special
-  letters. What is picked goes into the field that was typed into, in programs of others and of X11 too, and is copied where that cannot be done. Designs to choose from come first.
+- [M] A picker of emoji over `vde-emoji`, by a shortcut where one types (Super+. is free), after the design that was chosen, A. What is
+  picked goes into the field that was typed into, in programs of others and of X11 too, and is copied where that cannot be done.
 - [S] The last page of the first start tells of the key for emoji, once there is one.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to

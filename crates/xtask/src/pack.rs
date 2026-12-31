@@ -33,11 +33,15 @@ pub const PROGRAMS: [&str; 23] = [
     "vde-wallpaper",
     "vde-x11",
 ];
-const PLACES: [(&str, &str); 15] = [
+const PLACES: [(&str, &str); 16] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
         "usr/share/licenses/vde/phosphor",
+    ),
+    (
+        "crates/vde-emoji/assets/unicode/LICENSE",
+        "usr/share/licenses/vde/unicode",
     ),
     ("packaging/vde.desktop", "usr/share/wayland-sessions"),
     ("packaging/vde-editor.desktop", "usr/share/applications"),

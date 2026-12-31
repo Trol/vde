@@ -131,6 +131,21 @@ impl Catalogue {
         self.messages.keys().map(String::as_str)
     }
 
+    pub fn said(&self, message: &str, given: &[(&str, &str)]) -> Option<String> {
+        self.messages
+            .get(message)?
+            .iter()
+            .map(|part| match part {
+                Part::Text(text) => Some(text.as_str()),
+                Part::Variable(variable) => given
+                    .iter()
+                    .find(|(name, _)| name == variable)
+                    .map(|(_, value)| *value),
+                Part::Choice { .. } => None,
+            })
+            .collect()
+    }
+
     pub fn variables_of(&self, message: &str) -> BTreeMap<&str, Uses> {
         let mut found = BTreeMap::new();
 

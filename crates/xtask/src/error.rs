@@ -56,6 +56,21 @@ pub enum Error {
     CheckFailed { check: String },
     #[error("the virtual machine stopped before its checks were done; {} may say why", boot_log.display())]
     MachineStopped { boot_log: PathBuf },
+    #[error("line {line} of emoji-test.txt cannot be read")]
+    EmojiLine { line: usize },
+    #[error("{name} wears a tone, but no emoji without one is listed before it")]
+    NoEmojiWithoutTone { name: String },
+    #[error("the tones of {text} are not put on by one pattern")]
+    TonesWithoutPattern { text: String },
+    #[error("{text} has no English name")]
+    NoEnglishName { text: String },
+    #[error("en.ftl does not say {message}")]
+    NoMessage { message: String },
+    #[error("could not read the words of the emoji")]
+    Words {
+        #[source]
+        source: Box<vde_words_build::Error>,
+    },
     #[error("{} is not a manifest cargo would read", path.display())]
     Manifest {
         path: PathBuf,

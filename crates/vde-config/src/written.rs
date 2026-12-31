@@ -1054,7 +1054,7 @@ pub fn state_file(name: &str) -> Option<PathBuf> {
         .map(|folder| folder.join(name))
 }
 
-pub(crate) fn replaced(path: &Path, text: &str) -> io::Result<()> {
+pub fn replaced(path: &Path, text: &str) -> io::Result<()> {
     let folder = path.parent().unwrap_or(Path::new("/"));
     let beside = beside(path);
 

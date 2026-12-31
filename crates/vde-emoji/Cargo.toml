@@ -1,0 +1,17 @@
+[package]
+name = "vde-emoji"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+thiserror.workspace = true
+unicode-normalization.workspace = true
+vde-config.workspace = true
+vde-words.workspace = true
+
+[lints]
+workspace = true
