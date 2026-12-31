@@ -12,6 +12,7 @@ mod dragging;
 mod drawn;
 mod family;
 mod filling;
+mod filmed;
 mod frames;
 mod gestures;
 mod heads;
@@ -77,7 +78,8 @@ use vde_input::Keys;
 use vde_kms::Timelines;
 use vde_protocol::{
     server::{
-        vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
+        vde_film_frames_v1::VdeFilmFramesV1, vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1,
+        vde_switching_v1::VdeSwitchingV1,
     },
     session_management::server::xdg_session_manager_v1::XdgSessionManagerV1,
     x11::server::vde_x11_v1::VdeX11V1,
@@ -178,6 +180,7 @@ use self::{
     dragging::Dragging,
     drawn::{Advised, Assembled},
     family::Families,
+    filmed::FilmFrame,
     frames::Frames,
     gestures::Gestures,
     heads::Heads,
@@ -338,6 +341,7 @@ pub struct Shell {
     corner: Corner,
     landing: Option<Landing>,
     indicator: Option<Indicator>,
+    film_frames: Vec<FilmFrame>,
     buttons: HashMap<(WindowId, String), Rect>,
     switching: Option<Switching>,
     listed: Vec<(WindowId, Rect)>,
@@ -466,6 +470,7 @@ impl Shell {
         offering.offer::<ZwlrOutputManagerV1>(&handle, HEADS);
         offering.offer::<ZwlrOutputPowerManagerV1>(&handle, INHIBITS);
         offering.offer::<VdeShellV1>(&handle, PARTS);
+        offering.offer::<VdeFilmFramesV1>(&handle, PARTS);
         offering.offer::<VdeX11V1>(&handle, PARTS);
         offering.offer::<XwaylandShellV1>(&handle, PARTS);
         offering.offer::<ZwpXwaylandKeyboardGrabManagerV1>(&handle, MANNERS);
@@ -513,6 +518,7 @@ impl Shell {
             corner: Corner::default(),
             landing: None,
             indicator: None,
+            film_frames: Vec::new(),
             buttons: HashMap::new(),
             switching: None,
             listed: Vec::new(),

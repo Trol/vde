@@ -10,6 +10,7 @@ mod compositor;
 mod copied;
 mod error;
 mod event;
+mod film_frame;
 mod gate;
 mod given;
 mod hearing;
@@ -49,6 +50,7 @@ pub use crate::{
     copied::{Copied, Copies, Giver, News, Pasting},
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
+    film_frame::FilmFrame,
     gate::{Gate, Gated, Latch},
     given::Files,
     icons::{IconsLookElse, IconsWanted},

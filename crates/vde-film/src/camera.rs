@@ -13,7 +13,7 @@ use rustix::{
 use vde_core::{DeviceNumber, Rect, Size};
 use vde_render::{Filmer, Sheet, Studio};
 use vde_status::Ear;
-use vde_wayland::{Cast, CastNews, Sheet as Lent, ToCast};
+use vde_wayland::{Cast, CastNews, FilmFrame, Sheet as Lent, ToCast};
 
 use crate::{
     door::Door,
@@ -32,6 +32,8 @@ pub struct Camera {
     studio: Studio,
     door: Door,
     part: Option<Rect>,
+    screen: Option<String>,
+    frame: Option<FilmFrame>,
     filmer: Filmer,
     sheets: Vec<(Lent, Sheet)>,
     under_way: Option<usize>,
@@ -57,6 +59,11 @@ impl Camera {
             studio,
             door,
             part,
+            screen: match what {
+                ToCast::Screen(name) => Some(name.clone()),
+                ToCast::Window(_) => None,
+            },
+            frame: None,
             filmer,
             sheets: Vec::new(),
             under_way: None,
@@ -85,6 +92,9 @@ impl Camera {
         self.microphones = microphones;
 
         let went = self.runs(&writer);
+
+        self.frame = None;
+
         let now = Instant::now();
         let lasted = self.time_of(now);
 
@@ -194,12 +204,28 @@ impl Camera {
         self.pictures += 1;
 
         if self.pictures == 1 {
+            self.frame_the_part();
+
             let _ = io::stdout()
                 .write_all(BEGAN)
                 .and_then(|()| io::stdout().flush());
         }
 
         Ok(())
+    }
+
+    fn frame_the_part(&mut self) {
+        let part = self
+            .part
+            .filter(|part| self.cast.size().is_some_and(|size| *part != whole(size)));
+
+        self.frame = self.screen.as_deref().zip(part).and_then(|(screen, part)| {
+            FilmFrame::around(screen, part)
+                .inspect_err(|error| {
+                    eprintln!("vde-film: what is filmed is not framed: {error}");
+                })
+                .ok()
+        });
     }
 
     fn time_of(&self, now: Instant) -> Duration {

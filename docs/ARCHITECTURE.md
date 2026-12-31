@@ -553,6 +553,8 @@ What the computer plays and what the microphone hears are laid over each other b
 `vde-reel` writes the MP4 in parts of a second, so that a film cut off by a crash still plays; at the end one table of the whole
 is added and the head of the file overwritten, after which it is a plain MP4. The film ends when the sign on the panel is clicked, when the
 shortcut is struck again, which knocks at the socket `vde-film` opens, or when the screen is gone.
+A part of the screen that is filmed has a frame around it (`vde_film_frames_v1`, offered to VDE's own programs), which the compositor draws onto the screen only and into no
+picture that is taken, so it is not in the film even where the part reaches the edge. A whole screen has none, so that what fills it is still shown as it is.
 
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a

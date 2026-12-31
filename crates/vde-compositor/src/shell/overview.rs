@@ -33,6 +33,7 @@ pub enum Fill {
     Title(SurfaceId),
     Close { is_pointed: bool },
     Landing,
+    AroundAFilm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

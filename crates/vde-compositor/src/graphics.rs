@@ -412,7 +412,7 @@ impl Graphics {
             let pointed = self
                 .pointed_on(monitor, shell, now)
                 .filter(|_| capture.has_the_pointer);
-            let scene = self.scene_of(monitor, shell, pointed.as_ref(), &capture.view);
+            let scene = self.scene_of(monitor, shell, (pointed.as_ref(), &[]), &capture.view);
 
             self.captures.take(capture, &scene, &self.renderer);
         }
@@ -616,14 +616,16 @@ impl Graphics {
             subject: Subject::AllAsItMoves,
         };
 
-        self.scene_of(monitor, shell, pointed, &whole)
+        let frames = shell.frames_on(monitor.name());
+
+        self.scene_of(monitor, shell, (pointed, &frames), &whole)
     }
 
     fn scene_of(
         &self,
         monitor: &Monitor,
         shell: &Shell,
-        pointed: Option<&Pointed>,
+        (pointed, frames): (Option<&Pointed>, &[(Rect, f32)]),
         view: &View,
     ) -> Scene {
         let mut scene = if matches!(view.subject, Subject::Window(_)) {
@@ -726,6 +728,16 @@ impl Graphics {
         }
 
         scene.round(None);
+
+        for (part, opacity) in frames {
+            self.titles.frame_a_film(
+                (*part, view.area.size),
+                *opacity,
+                (shell, self.renderer.letters()),
+                scale,
+                &mut scene,
+            );
+        }
 
         if let Some(pointed) = pointed {
             let image = pointed.image();

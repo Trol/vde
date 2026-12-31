@@ -44,7 +44,8 @@ impl Shell {
             .desktop
             .lowest_first()
             .any(|window| window.placement == Placement::Fullscreen);
-        let is_clear = self.indicator.is_none() && self.overview.is_none();
+        let is_clear =
+            self.indicator.is_none() && self.overview.is_none() && !self.is_a_film_frame_on(screen);
 
         let area = self.area_of(screen).filter(|_| is_filled && is_clear)?;
 

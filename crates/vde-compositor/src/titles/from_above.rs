@@ -1,4 +1,4 @@
-use vde_core::{Picture, Rect, Scale};
+use vde_core::{Picture, Rect, Scale, Size};
 use vde_render::{Letters, Round, Scene, Sketched};
 use vde_widgets::{Icon, Ink, Shape, Sketch};
 
@@ -6,6 +6,8 @@ use super::{Titles, at_rest, rect_of};
 use crate::shell::{
     CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Plate, RING, SIDE_OF_AN_ICON, Shell, SurfaceId,
 };
+
+const FRAME_OF_A_FILM: i32 = 4;
 
 pub struct Below {
     title: String,
@@ -39,6 +41,31 @@ impl Titles {
             stretched: (1.0, 1.0),
         });
         scene.round(None);
+    }
+
+    pub fn frame_a_film(
+        &self,
+        (part, screen): (Rect, Size),
+        opacity: f32,
+        drawn_with: (&Shell, &Letters),
+        scale: Scale,
+        scene: &mut Scene,
+    ) {
+        let whole = Rect {
+            size: screen,
+            ..Rect::default()
+        };
+        let around = part.inset(-scale.to_physical(FRAME_OF_A_FILM));
+
+        if let Some(area) = around.shared_with(&whole) {
+            let plate = Plate {
+                area,
+                fill: Fill::AroundAFilm,
+                opacity,
+            };
+
+            self.draw_a_plate(&plate, drawn_with, (area, scale), scene);
+        }
     }
 
     fn shapes_from_above(
@@ -110,6 +137,7 @@ impl Titles {
                 on.border(whole, wear.accent, on.of(CORNER), on.of(2.0));
             }
 
+            Fill::AroundAFilm => draw_the_frame(&mut on, whole),
             Fill::Title(_) => {}
         }
 
@@ -216,5 +244,44 @@ impl Titles {
             Ink::of(wear.text, wear.bar),
         );
         at_rest(&on.shapes, whole, scale.factor() as f32)
+    }
+}
+
+fn draw_the_frame(on: &mut Sketch<'_>, whole: vde_widgets::Rect) {
+    const LINE: f32 = 2.0;
+    const LONGEST_CORNER: f32 = 24.0;
+
+    let danger = on.wear.danger;
+    let thick = on.of(FRAME_OF_A_FILM as f32);
+    let line = on.of(LINE);
+
+    let inner = vde_widgets::Rect::new(
+        whole.x + thick - line,
+        whole.y + thick - line,
+        whole.width - 2.0 * (thick - line),
+        whole.height - 2.0 * (thick - line),
+    );
+    let long = on
+        .of(LONGEST_CORNER)
+        .min(whole.width.min(whole.height) / 3.0)
+        .round();
+
+    on.border(inner, danger, 0.0, line);
+
+    for (x, y, width, height) in [
+        (whole.x, whole.y, long, thick),
+        (whole.x, whole.y, thick, long),
+        (whole.right() - long, whole.y, long, thick),
+        (whole.right() - thick, whole.y, thick, long),
+        (whole.x, whole.bottom() - thick, long, thick),
+        (whole.x, whole.bottom() - long, thick, long),
+        (whole.right() - long, whole.bottom() - thick, long, thick),
+        (whole.right() - thick, whole.bottom() - long, thick, long),
+    ] {
+        on.fill(
+            vde_widgets::Rect::new(x, y, width, height),
+            danger,
+            thick / 2.0,
+        );
     }
 }

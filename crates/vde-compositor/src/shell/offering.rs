@@ -1,7 +1,9 @@
 use std::{collections::BTreeSet, fmt, time::Duration};
 
 use vde_config::{Kind, Offered, Permitted, Power, Protocol};
-use vde_protocol::x11::server::vde_x11_v1::VdeX11V1;
+use vde_protocol::{
+    server::vde_film_frames_v1::VdeFilmFramesV1, x11::server::vde_x11_v1::VdeX11V1,
+};
 use wayland_protocols::{
     ext::workspace::v1::server::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
     wp::security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
@@ -106,7 +108,9 @@ impl Audience {
             || interface == ZwpXwaylandKeyboardGrabManagerV1::interface().name
         {
             Self::X11
-        } else if Protocol::named(interface).is_none() {
+        } else if interface == VdeFilmFramesV1::interface().name
+            || Protocol::named(interface).is_none()
+        {
             Self::Own
         } else if interface == vde_protocol::server::vde_shell_v1::VdeShellV1::interface().name {
             Self::Parts

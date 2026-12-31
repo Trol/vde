@@ -3,6 +3,8 @@ use std::time::Duration;
 use vde_core::Rect;
 use vde_input::Input;
 use vde_protocol::client::{
+    vde_film_frame_v1::VdeFilmFrameV1,
+    vde_film_frames_v1::VdeFilmFramesV1,
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
     vde_shell_v1::{Edge, VdeShellV1},
 };
@@ -45,6 +47,8 @@ impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
     }
 }
 
+delegate_noop!(Heard: VdeFilmFrameV1);
+delegate_noop!(Heard: VdeFilmFramesV1);
 delegate_noop!(Heard: VdeShellV1);
 
 pub fn panel(
@@ -359,6 +363,45 @@ fn a_part_shows_the_desktop_and_all_windows_as_the_keys_do() {
     desk.talk(&mut shell);
 
     assert!(!desk.shell.is_seen_from_above());
+}
+
+#[test]
+fn what_is_filmed_is_framed_until_the_film_is_over() {
+    let mut desk = Desk::new();
+
+    let mut film = desk.let_in(Guest::Helper);
+
+    let ms = Duration::from_millis;
+    let part = Rect::new(10, 20, 300, 200);
+    let screen = desk.shell.screens[0].shown.name.clone();
+
+    let frame = film.global::<VdeFilmFramesV1>().get_frame(
+        screen.clone(),
+        10,
+        20,
+        300,
+        200,
+        &film.handle,
+        (),
+    );
+
+    desk.talk(&mut film);
+
+    assert_eq!(desk.shell.frames_on(&screen), [(part, 0.0)]);
+    assert!(desk.shell.frames_on("another").is_empty());
+
+    desk.shell.time_is(ms(1000));
+
+    assert_eq!(desk.shell.frames_on(&screen), [(part, 1.0)]);
+
+    frame.destroy();
+    desk.talk(&mut film);
+
+    assert_eq!(desk.shell.frames_on(&screen), [(part, 1.0)]);
+
+    desk.shell.time_is(ms(2000));
+
+    assert!(desk.shell.frames_on(&screen).is_empty());
 }
 
 #[test]

@@ -902,7 +902,8 @@ impl Shell {
     pub(super) fn keep_moving(&mut self) {
         let is_moving = self.moving.is_going_on(self.now)
             || self.is_the_landing_moving()
-            || self.is_what_is_carried_fading();
+            || self.is_what_is_carried_fading()
+            || self.is_a_film_frame_fading();
 
         if is_moving || self.moving.was_moving {
             self.stale.join(Stale::Everywhere);
@@ -914,6 +915,7 @@ impl Shell {
 
         self.give_the_panels_their_place();
         self.forget_the_landing_once_unseen();
+        self.forget_the_film_frames_once_unseen();
 
         self.moving.was_moving = is_moving;
     }

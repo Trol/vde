@@ -8,12 +8,17 @@ use super::{Shell, surface::SurfaceId};
 const SEEN_THROUGH_WHILE_TAKEN: f32 = 0.35;
 
 #[derive(Clone, Copy, Debug)]
+pub struct Fade {
+    pub from: f32,
+    pub to: f32,
+    pub began: Duration,
+    pub lasts: Duration,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Fading {
     window: Option<WindowId>,
-    from: f32,
-    to: f32,
-    began: Duration,
-    lasts: Duration,
+    fade: Fade,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -23,8 +28,8 @@ pub struct Lingering {
     until: Duration,
 }
 
-impl Fading {
-    fn at(&self, now: Duration) -> f32 {
+impl Fade {
+    pub fn at(self, now: Duration) -> f32 {
         let gone = now.saturating_sub(self.began);
 
         if gone >= self.lasts && now >= self.began {
@@ -36,7 +41,7 @@ impl Fading {
         self.from + (self.to - self.from) * share
     }
 
-    fn is_over(&self, now: Duration) -> bool {
+    pub fn is_over(self, now: Duration) -> bool {
         now >= self.began.saturating_add(self.lasts)
     }
 }
@@ -46,13 +51,13 @@ impl Shell {
         self.dragging
             .fading
             .filter(|fading| fading.window == window)
-            .map_or(1.0, |fading| fading.at(self.now))
+            .map_or(1.0, |fading| fading.fade.at(self.now))
     }
 
     pub(super) fn is_what_is_carried_fading(&self) -> bool {
         self.dragging
             .fading
-            .is_some_and(|fading| !fading.is_over(self.now))
+            .is_some_and(|fading| !fading.fade.is_over(self.now))
     }
 
     pub(super) fn fade_what_is_carried(&mut self) {
@@ -88,16 +93,22 @@ impl Shell {
             .fading
             .filter(|fading| fading.window == window);
 
-        if known.map_or(1.0, |fading| fading.to).total_cmp(&to).is_eq() {
+        if known
+            .map_or(1.0, |fading| fading.fade.to)
+            .total_cmp(&to)
+            .is_eq()
+        {
             return;
         }
 
         self.dragging.fading = Some(Fading {
             window,
-            from: self.seen_through(window),
-            to,
-            began: self.now.saturating_add(after),
-            lasts: self.moving.lasts(LASTS),
+            fade: Fade {
+                from: self.seen_through(window),
+                to,
+                began: self.now.saturating_add(after),
+                lasts: self.moving.lasts(LASTS),
+            },
         });
         self.is_stale = true;
     }

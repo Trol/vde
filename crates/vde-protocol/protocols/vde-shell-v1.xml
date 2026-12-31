@@ -230,6 +230,31 @@
       <description summary="lets the screens go dark again once nobody is here"/>
     </request>
   </interface>
+  <interface name="vde_film_frames_v1" version="1">
+    <description summary="frames what is filmed">
+      Offered to the parts of the shell and to what they start themselves, such as the program that films.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="is done with it, while the frames stay"/>
+    </request>
+    <request name="get_frame">
+      <description summary="frames the part of a screen that is filmed, for as long as the frame is there">
+        It is seen on the screen alone and in no picture taken of it. The part is counted in the pixels of the screen.
+      </description>
+      <arg name="id" type="new_id" interface="vde_film_frame_v1"/>
+      <arg name="screen" type="string" summary="the name of the output"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+  </interface>
+  <interface name="vde_film_frame_v1" version="1">
+    <description summary="a frame around the part of a screen that is filmed"/>
+    <request name="destroy" type="destructor">
+      <description summary="takes the frame away"/>
+    </request>
+  </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
     <enum name="error">
