@@ -106,11 +106,12 @@ pub struct News<M> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Level {
+pub struct Level<M> {
     pub key: u64,
     pub icon: Icon,
     pub percent: u8,
     pub told: String,
+    pub stops: Option<M>,
 }
 
 #[derive(Clone)]

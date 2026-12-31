@@ -417,7 +417,7 @@ fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
     })
 }
 
-fn level_of(notice: &Notice) -> Level {
+fn level_of(notice: &Notice) -> Level<Message> {
     let icon = match notice.icon.as_str() {
         "audio-volume-muted" => Icon::Silent,
         "audio-volume-low" => Icon::Quiet,
@@ -441,6 +441,9 @@ fn level_of(notice: &Notice) -> Level {
             Icon::Camera => notice.body.clone(),
             _ => words::level_share(percent),
         },
+        stops: notice
+            .has_a_default_action()
+            .then(|| Message::Choose(notice.id, DEFAULT.to_owned())),
     }
 }
 

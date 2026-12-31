@@ -157,7 +157,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-shot`: with or without the pointer, chosen in the tool before anything is taken, once the pointer can be captured apart from the screen.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
   and a helper of the shell is not told the windows at all.
-- [S] `vde-shot`: a wait for a picture is stopped by Escape or by a click on the seconds that are counted down.
 - [S] The language chosen for VDE handed to the other programs of the session too.
 - [S] The first day of the week chosen apart from the region of dates, which Linux has no setting of its own for.
 - [S] An icon of the panel carried by a finger, to put it behind the arrow, and VDE's own signs carried as programs' icons are.

@@ -135,8 +135,9 @@ fn done() -> Result<()> {
     }
 
     if arguments.next_if(|said| said == WAIT).is_some() {
-        waits(Settings::load().unwrap_or_default().pictures.delay);
-        return Ok(());
+        let delay = Settings::load().unwrap_or_default().pictures.delay;
+
+        return waits(delay).then_some(()).ok_or(Error::Stopped);
     }
 
     if arguments.next_if(|said| said == HOLD).is_some() {
@@ -208,8 +209,12 @@ fn done() -> Result<()> {
                         is_a_film = films;
                         pictures_to_take.delay = delay;
                         seen.clear();
-                        waits(delay);
-                        continue;
+
+                        if waits(delay) {
+                            continue;
+                        }
+
+                        None
                     }
 
                     None => None,

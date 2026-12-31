@@ -3,7 +3,7 @@ use vde_widgets::{
     Coming, Entrance, GrowsFrom, Icon, Ink, Measure, Moving, Rect, Size, TextField, Tint, Wear,
     contrast, draw_field, mixed, named, wrapped,
 };
-use vde_words::numbers;
+use vde_words::{common, numbers};
 
 use super::{Deed, Field, MOST_LINES, Pen, Typed};
 use crate::{
@@ -877,7 +877,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    pub(super) fn draw_a_level(&mut self, level: &Level, rect: Rect) {
+    pub(super) fn draw_a_level(&mut self, level: &Level<M>, rect: Rect) {
         let wear = *self.on.wear;
         let paper = Paper::of(&wear);
         let who = named(("level", level.key));
@@ -897,8 +897,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: side,
             ..rect
         };
+        let close = level.stops.as_ref().map_or(0.0, |_| self.on.of(CLOSE));
         let words = Rect {
-            x: rect.right() - around - told,
+            x: rect.right() - around - close - told,
             width: told,
             ..rect
         };
@@ -927,6 +928,23 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .right(words, &level.told, Ink::of(wear.faint, paper.card).small());
+
+        if let Some(stops) = &level.stops {
+            let at = Rect {
+                x: words.right() + around / 2.0,
+                width: close,
+                ..rect
+            };
+
+            self.close_button(
+                named(("stops", level.key)),
+                at.centered(close, close),
+                stops.clone(),
+                common::stop(),
+                &paper,
+            );
+        }
+
         self.on.entered();
         self.cards.push((who, rect, None));
     }

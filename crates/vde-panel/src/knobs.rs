@@ -76,12 +76,11 @@ pub fn watch(crew: Crew<Message>) {
 pub fn take_a_picture(what: &'static str) {
     thread::spawn(move || {
         let waits = Settings::load().unwrap_or_default().pictures.delay > 0;
+        let is_stopped = waits && !shoot(["wait".to_owned()]);
 
-        if waits {
-            shoot(["wait".to_owned()]);
+        if !is_stopped {
+            shoot_what_is_seen(what);
         }
-
-        shoot_what_is_seen(what);
     });
 }
 
@@ -104,16 +103,16 @@ fn shoot_what_is_seen(what: &str) {
     shoot([what.to_owned()].into_iter().chain(seen));
 }
 
-fn shoot(arguments: impl IntoIterator<Item = String>) {
+fn shoot(arguments: impl IntoIterator<Item = String>) -> bool {
     const SHOT: &str = "vde-shot";
 
     let begun = env::current_exe()
         .map(|program| program.with_file_name(SHOT))
         .and_then(|program| Command::new(program).args(arguments).spawn());
 
-    if let Ok(mut child) = begun {
-        let _ = child.wait();
-    }
+    begun
+        .and_then(|mut child| child.wait())
+        .is_ok_and(|ended| ended.success())
 }
 
 pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {

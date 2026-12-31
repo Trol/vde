@@ -671,7 +671,7 @@ pub enum Element<M> {
     Several(Way, Vec<Self>),
     Card(Box<Self>),
     News(Box<News<M>>),
-    Level(Level),
+    Level(Level<M>),
     Caption(Box<Caption<M>>),
     Waiting(u64, String),
     Hollow(Icon, String, String),

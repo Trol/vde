@@ -34,6 +34,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("the wait was stopped")]
+    Stopped,
     #[error("nothing is filmed")]
     NotFilmed,
     #[error(transparent)]
