@@ -243,6 +243,7 @@ pub struct Face<A: App> {
     hint: Option<Hint>,
     shows_the_focused: bool,
     brings_into_view: Option<u64>,
+    chosen_spots: Vec<u64>,
     afloat: Afloat,
     rests_at: Option<Instant>,
     rests_on: Option<(u64, Turned<A::Message, bool>)>,
@@ -392,6 +393,7 @@ impl<A: App> Face<A> {
             hint: None,
             shows_the_focused: false,
             brings_into_view: None,
+            chosen_spots: Vec::new(),
             afloat: Afloat::default(),
             rests_at: None,
             rests_on: None,
@@ -788,14 +790,29 @@ impl<A: App> Face<A> {
     }
 
     fn shows_who_has_the_keys(&mut self) -> bool {
-        const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
-
         let shows_the_focused = std::mem::take(&mut self.shows_the_focused);
         let brought = self.brings_into_view.take();
+        let brought = brought.or(self.focused.filter(|_| shows_the_focused));
 
-        let Some(who) = brought.or(self.focused.filter(|_| shows_the_focused)) else {
-            return false;
-        };
+        let before = std::mem::replace(&mut self.chosen_spots, self.page.chosen_spots.clone());
+        let newly_chosen: Vec<u64> = self
+            .chosen_spots
+            .iter()
+            .copied()
+            .filter(|who| !before.contains(who))
+            .collect();
+
+        brought
+            .into_iter()
+            .chain(newly_chosen)
+            .filter(|who| self.brings_to(*who))
+            .count()
+            > 0
+    }
+
+    fn brings_to(&mut self, who: u64) -> bool {
+        const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
+
         let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);
         let wanted = self.page.scrolled_to_show(who, margin);
         let is_shifted = self.shift_to_show(who, margin);

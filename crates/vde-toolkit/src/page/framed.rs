@@ -4,8 +4,8 @@ use vde_widgets::{
 };
 
 use super::{
-    ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, Widened, Widening, line_height,
-    table::GRIP, tall,
+    ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, Widened, Widening, ground_of_a_card,
+    line_height, table::GRIP, tall,
 };
 use crate::element::{Element, Frame, Shown, Spot};
 
@@ -221,7 +221,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(RADIUS + 4.0);
         let thin = self.on.thin();
         let line = self.on.wear.line;
-        let raised = mixed(self.on.wear.ground, self.on.wear.raised, 0.6);
+        let raised = ground_of_a_card(self.on.wear);
         let beside = self.on.of(BESIDE_A_ROW);
         let behind = std::mem::replace(&mut self.behind, raised);
 
@@ -294,6 +294,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             height: self.on.of(ROW).max(self.on.measure.plain.height),
             ..rect
         };
+
+        if spot.is_chosen {
+            self.chosen_spots.push(who);
+        }
 
         if self.is_seen(rect) {
             let wear = *self.on.wear;
@@ -416,7 +420,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let thick = self.on.of(2.0);
             let corner = self.on.of(4.0);
             let is_pointed = self.is_pointed(rect);
-            let raised = mixed(wear.ground, wear.raised, 0.6);
+            let raised = ground_of_a_card(&wear);
 
             let edge = match (shown.is_chosen, is_pointed) {
                 (true, _) => wear.accent,

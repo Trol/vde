@@ -292,6 +292,7 @@ pub struct Page<M> {
     pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
     pub holds: Vec<u64>,
     pub ticks: Vec<u64>,
+    pub chosen_spots: Vec<u64>,
     pub areas: Vec<(u64, String)>,
     pub scrolled: f32,
     pub most: f32,
@@ -326,6 +327,7 @@ struct Pen<'a, 'b, M> {
     is_in_a_block: bool,
     holds: Vec<u64>,
     ticks: Vec<u64>,
+    chosen_spots: Vec<u64>,
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
     targets: Vec<Target<M>>,
@@ -392,6 +394,7 @@ impl<M> Default for Page<M> {
             zooms: Vec::new(),
             holds: Vec::new(),
             ticks: Vec::new(),
+            chosen_spots: Vec::new(),
             areas: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
@@ -490,6 +493,7 @@ impl<M: Clone> Page<M> {
             is_in_a_block: false,
             holds: Vec::new(),
             ticks: Vec::new(),
+            chosen_spots: Vec::new(),
             cards: Vec::new(),
             begins: Vec::new(),
             targets: Vec::new(),
@@ -501,6 +505,7 @@ impl<M: Clone> Page<M> {
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
         let (cards, begins, ticks) = (pen.cards, pen.begins, pen.ticks);
         let (areas, miniatures) = (pen.areas, pen.miniatures);
+        let chosen_spots = pen.chosen_spots;
 
         on.clip_to(outer);
 
@@ -524,6 +529,7 @@ impl<M: Clone> Page<M> {
             zooms,
             holds,
             ticks,
+            chosen_spots,
             areas,
             scrolled,
             most,
@@ -1057,7 +1063,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let radius = self.on.of(RADIUS + 3.0);
                 let thin = self.on.thin();
                 let line = self.on.wear.line;
-                let raised = mixed(self.on.wear.ground, self.on.wear.raised, 0.6);
+                let raised = ground_of_a_card(self.on.wear);
                 let behind = std::mem::replace(&mut self.behind, raised);
 
                 self.on.fill(rect, raised, radius);
@@ -2023,6 +2029,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let is_an_icon = button.text.is_empty();
         let is_on_what_is_raised = self.behind == wear.raised;
+        let stands_out = is_on_what_is_raised || self.behind == ground_of_a_card(&wear);
 
         let (rest, over, ink) = match (button.is_main, is_an_icon) {
             (true, _) => (
@@ -2033,7 +2040,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             (false, true) if is_on_what_is_raised => (self.behind, wear.lifted, wear.text),
             (false, true) => (self.behind, wear.raised, wear.text),
 
-            (false, false) if is_on_what_is_raised => {
+            (false, false) if stands_out => {
                 (wear.lifted, mixed(wear.lifted, wear.text, 0.07), wear.text)
             }
 
@@ -2590,10 +2597,16 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.fill(rect, ground, radius);
 
-        if is_focused {
+        let edge = if is_focused {
+            Some(wear.accent_ink)
+        } else {
+            (self.behind == ground_of_a_card(&wear)).then_some(wear.line)
+        };
+
+        if let Some(edge) = edge {
             let thin = self.on.thin();
 
-            self.on.border(rect, wear.accent_ink, radius, thin);
+            self.on.border(rect, edge, radius, thin);
         }
 
         if let Some(icon) = icon {
@@ -3274,6 +3287,10 @@ fn is_an_item<M>(element: &Element<M>) -> bool {
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
+}
+
+fn ground_of_a_card(wear: &Wear) -> Rgb {
+    mixed(wear.ground, wear.raised, 0.6)
 }
 
 fn is_in_one_row(one: Rect, other: Rect) -> bool {

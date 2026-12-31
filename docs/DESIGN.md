@@ -39,7 +39,7 @@ keeps every text legible.
 | `ground` | the page of a window, a card that floats |
 | `bar` | title bars, the panel, a head or foot |
 | `raised` | a menu, a hint, a block on the ground, a field, a tile that is off |
-| `lifted` | a quiet button, what lies on `raised` |
+| `lifted` | a quiet button on a card or a menu, what lies on `raised` |
 | `line` | the outline of what floats, the few lines there are |
 | `text` | what is read first |
 | `faint` | second lines, labels, icons at rest |
@@ -140,6 +140,8 @@ thin rails, and lie flat.
   the edge of the screen glides there as well.
 - **A tile** turns one thing on and off, two beside one another. Its chevron leads deeper, to a page that slides in at the same place.
 - **A switch** acts at once. There is no "Apply" where a change can simply be taken back.
+- **What can be pressed or typed into is seen without looking for it.** On a card a button is `lifted`, and a field is `raised` with a thin `line` round it.
+- **What is chosen in a sidebar is in sight**, however the page was reached. The toolkit scrolls to it as it changes.
 - **Buttons**: one main button at most, last in the row, named after what it does ("Connect"). The way out stands before it and is quiet ("Not now").
   The answers to a question stand together at the end of their row, on the right (`Element::answers`), in every dialog, popup and question.
 - **A menu** is for actions on the one thing it was opened on. Groups lie apart, keys stand at the end, dangerous ones come last.

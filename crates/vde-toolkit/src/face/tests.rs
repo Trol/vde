@@ -879,6 +879,60 @@ fn what_is_brought_into_view_leaves_the_keys_where_they_are() {
     assert!(face.scrolled > 3000.0);
 }
 
+struct Places {
+    chosen: usize,
+}
+
+impl App for Places {
+    type Message = usize;
+
+    fn title(&self) -> String {
+        "Places".to_owned()
+    }
+
+    fn view(&self) -> Element<usize> {
+        let places = (0..90)
+            .map(|place| {
+                Element::Spot(crate::Spot {
+                    is_chosen: place == self.chosen,
+                    ..crate::Spot::of(Icon::Folder, "place", place)
+                })
+            })
+            .collect();
+
+        Element::scrolled("places", Element::column(places))
+    }
+
+    fn update(&mut self, chosen: usize, _: &mut Desk<usize>) {
+        self.chosen = chosen;
+    }
+}
+
+#[test]
+fn the_place_that_is_chosen_is_scrolled_to_and_then_left_alone() {
+    let mut face = face(Places { chosen: 0 });
+    let now = Instant::now();
+    let scrolled = |face: &Face<Places>| face.page.regions[0].scrolled;
+
+    assert_eq!(scrolled(&face), 0.0);
+
+    face.say(80, now);
+    face.settle(now);
+
+    let shown = scrolled(&face);
+    let view = face.page.regions[0].view;
+    let chosen = face.page.targets[80].rect;
+
+    assert!(shown > 0.0);
+    assert!(chosen.y >= view.y && chosen.bottom() <= view.bottom());
+
+    face.regions.insert("places".to_owned(), 0.0);
+    face.is_stale = true;
+    face.settle(now);
+
+    assert_eq!(scrolled(&face), 0.0);
+}
+
 #[test]
 fn a_section_of_a_book_holds_what_the_program_puts_there_and_is_typed_into() {
     let mut face = face(Sample {

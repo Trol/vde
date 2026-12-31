@@ -114,6 +114,8 @@ impl Beginning {
     }
 
     pub fn view(&self, faces: &Faces) -> Element<Message> {
+        const ABOVE_A_NAME: f32 = 4.0;
+
         let search = Element::Typing(Typing {
             key: "beginning".to_owned(),
             text: self.sought.clone(),
@@ -149,6 +151,7 @@ impl Beginning {
             parts.push(Element::Rows(found));
         }
 
+        parts.push(Element::gap(ABOVE_A_NAME));
         parts.push(heading(words::beginning_starts_by_itself()));
         parts.push(if self.all.is_empty() {
             Element::toned(common::none(), Tone::Faint)
