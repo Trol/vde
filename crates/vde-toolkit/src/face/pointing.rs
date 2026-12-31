@@ -799,7 +799,9 @@ impl<A: App> Face<A> {
                 });
             }
 
+            Holding::Picture { who, from } => self.carry_the_picture(who, from, (x, y)),
             Holding::Text { .. } => self.drag_the_selection(now),
+            Holding::Chosen { who, from, .. } => self.carry_the_text(who, from, (x, y)),
             Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
             Holding::Target(_) | Holding::Part(_) => {}
         }
@@ -1507,13 +1509,17 @@ impl<A: App> Face<A> {
                 self.slide(who, x, now);
             }
 
-            (PointerButton::Left, Deed::Look) => {
+            (PointerButton::Left, Deed::Look(gives)) => {
                 if let Some(easel) = self.page.easel_of(who) {
+                    let is_carried = gives.is_some() && !easel.is_larger_than_its_view();
+
                     if is_again {
                         let seeing = easel.between_fitted_and_whole((x, y));
 
                         self.canvases.insert(easel.key.clone(), seeing);
                         self.is_stale = true;
+                    } else if is_carried {
+                        self.holding = Some(Holding::Picture { who, from: (x, y) });
                     } else {
                         self.holding = Some(Holding::Canvas { who, from: (x, y) });
                     }
@@ -1817,6 +1823,9 @@ impl<A: App> Face<A> {
 
             Some(Holding::Stretched(held)) => self.let_go_of_the_leaf(held, now),
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
+            Some(Holding::Chosen { who, place, .. }) => {
+                self.let_go_of_what_was_chosen(who, place, now)
+            }
             Some(Holding::Letters(who)) => self.mark_as_primary(who),
 
             Some(Holding::Stroke(who)) => {

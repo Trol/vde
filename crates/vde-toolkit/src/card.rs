@@ -2,7 +2,11 @@ use vde_core::{Picture, Pixels, Size};
 use vde_render::Renderer;
 use vde_widgets::{Ink, Measure, Rect, Shape, Sketch, Tiles, Wear};
 
-use crate::{error::Result, mirror::Mirror, offscreen::drawn};
+use crate::{
+    error::Result,
+    mirror::Mirror,
+    offscreen::{drawn, unmixed},
+};
 
 const WIDE: f32 = 232.0;
 const HEAD: f32 = 34.0;
@@ -144,7 +148,7 @@ impl Card {
             shapes = Mirror::for_window(true, size.width as f32).shapes(&shapes, &measure);
         }
 
-        let mut pixels = drawn(
+        let pixels = drawn(
             renderer,
             &shapes,
             &Tiles::NONE,
@@ -152,16 +156,6 @@ impl Card {
             (size.width, size.height),
             FINER,
         )?;
-
-        for pixel in pixels.bytes.as_chunks_mut::<{ Pixels::BYTES_OF_ONE }>().0 {
-            let whole = u16::from(pixel[3]);
-
-            if whole > 0 && whole < 255 {
-                for part in &mut pixel[..3] {
-                    *part = (u16::from(*part) * 255 / whole).min(255) as u8;
-                }
-            }
-        }
 
         let grab = self.grab.clamp(measure.of(ASIDE) / FINER, WIDE - ASIDE);
         let from_the_left = (around / FINER + grab).round() as i32;
@@ -172,7 +166,7 @@ impl Card {
         };
         let down = ((around + head_of(&measure) / 2.0) / FINER).round() as i32;
 
-        Ok((pixels, (-across, -down)))
+        Ok((unmixed(pixels), (-across, -down)))
     }
 }
 

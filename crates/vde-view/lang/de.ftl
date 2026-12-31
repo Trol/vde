@@ -1,6 +1,7 @@
 pictures = Bilder
 about-sentence = Zeigt Bilder an
 no-pictures-in = In { $folder } sind keine Bilder
+not-a-picture = { $name } ist kein Bild
 could-not-start = { $program } konnte nicht gestartet werden
 could-not-hang-up = Der Hintergrund konnte nicht geändert werden
 moved-to-the-bin = In den Papierkorb verschoben. Strg+Z holt es zurück.

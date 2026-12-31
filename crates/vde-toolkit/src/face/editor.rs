@@ -4,7 +4,7 @@ use std::{
 };
 
 use vde_core::{Key, KeyEvent, Keypad, Modifiers};
-use vde_document::{Action, Rope, Selection};
+use vde_document::{Action, Dropped, Rope, Selection};
 use vde_wayland::PointerButton;
 use vde_widgets::named;
 
@@ -35,6 +35,12 @@ pub(super) struct Clicked {
     x: f32,
     y: f32,
     times: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CarriedText {
+    editor: String,
+    range: Range<usize>,
 }
 
 struct Writing<M> {
@@ -488,6 +494,22 @@ impl<A: App> Face<A> {
                 };
                 let around = unit.around(&text, place);
                 let extends = self.keys_held.has(Modifiers::SHIFT);
+                let chosen = editor.shown.selection.range();
+
+                let is_picked_up = times == 1
+                    && !extends
+                    && !is_of_the_numbers
+                    && chosen.contains(&place)
+                    && chosen.len() <= MOST_AS_PRIMARY;
+
+                if is_picked_up {
+                    self.holding = Some(Holding::Chosen {
+                        who,
+                        from: (x, y),
+                        place,
+                    });
+                    return;
+                }
 
                 let from = if extends {
                     let anchor = editor.shown.selection.anchor;
@@ -525,6 +547,131 @@ impl<A: App> Face<A> {
             }
 
             _ => {}
+        }
+    }
+
+    pub(super) fn let_go_of_what_was_chosen(&mut self, who: u64, place: usize, now: Instant) {
+        if let Some(Writing { editor, .. }) = self.written(who) {
+            self.select(&editor, (place, place), false, now);
+        }
+    }
+
+    pub(super) fn carry_the_text(&mut self, who: u64, from: (f32, f32), at: (f32, f32)) {
+        let Some(Writing { editor, .. }) = self.written(who) else {
+            return;
+        };
+
+        if self.is_far_enough_to_carry(from, at) {
+            self.holding = None;
+            self.carried_text = Some(CarriedText {
+                editor: editor.key.clone(),
+                range: editor.shown.selection.range(),
+            });
+            self.wish(Wish::CarryText(editor.shown.selected()));
+        }
+    }
+
+    pub(super) fn mark_where_it_lands(&mut self) {
+        let landing = self.hung.and_then(|who| self.landing_in(who));
+        let mut is_elsewhere = false;
+
+        for (key, view) in &mut self.editors {
+            let at = landing
+                .as_ref()
+                .filter(|(landing, _)| landing == key)
+                .map(|(_, at)| *at);
+
+            is_elsewhere |= view.landing != at;
+            view.landing = at;
+        }
+
+        self.is_stale |= is_elsewhere;
+    }
+
+    pub fn forget_what_it_carried(&mut self) {
+        self.carried_text = None;
+    }
+
+    pub fn moves_what_hangs(&self) -> bool {
+        let landing = self.hung.and_then(|who| self.landing_in(who));
+
+        !self.keys_held.has(Modifiers::CONTROL)
+            && self
+                .carried_text
+                .as_ref()
+                .zip(landing)
+                .is_some_and(|(carried, (editor, _))| carried.editor == editor)
+    }
+
+    fn landing_in(&self, who: u64) -> Option<(String, usize)> {
+        if self.is_brought_files {
+            return None;
+        }
+
+        let Writing { editor, board } = self.written(who)?;
+        let view = self.editors.get(&editor.key)?;
+        let at = board.place_at(view, &editor.shown.text, self.pointed?);
+
+        Some((editor.key, at))
+    }
+
+    pub(super) fn pull_of_the_editor(&self, who: u64) -> f32 {
+        let (Some(Writing { editor, board }), Some((_, y))) = (self.written(who), self.pointed)
+        else {
+            return 0.0;
+        };
+        let Some(view) = self.editors.get(&editor.key) else {
+            return 0.0;
+        };
+        let (can_go_up, can_go_down) = board.can_scroll(view, &editor.shown.text);
+
+        self.pull_near_the_edge(board.area, y, (can_go_up, can_go_down))
+    }
+
+    pub(super) fn scroll_the_editor_below(&mut self, who: u64, by: f32) -> bool {
+        let Some(Writing { editor, board }) = self.written(who) else {
+            return false;
+        };
+
+        self.viewport(&editor)
+            .scroll_down(&board, &editor.shown.text, by);
+        self.is_stale = true;
+        true
+    }
+
+    pub(super) fn drop_into_an_editor(&mut self, who: u64, text: &str, now: Instant) {
+        let (Some(Writing { editor, board }), Some(pointed)) = (self.written(who), self.pointed)
+        else {
+            return;
+        };
+        let view = *self.viewport(&editor);
+        let shown = &editor.shown;
+        let at = board.place_at(&view, &shown.text, pointed);
+
+        let carried = self.carried_text.take().filter(|carried| {
+            carried.editor == editor.key
+                && carried.range == shown.selection.range()
+                && shown.selected() == text
+        });
+
+        self.focused = Some(who);
+
+        if let Some(CarriedText { range, .. }) = carried {
+            let is_a_copy = self.keys_held.has(Modifiers::CONTROL);
+
+            self.act(
+                &editor,
+                Action::Drop(Dropped {
+                    from: range,
+                    at,
+                    is_a_copy,
+                }),
+                now,
+            );
+        } else {
+            self.select(&editor, (at, at), false, now);
+            self.settle(now);
+            self.paste(text, now);
         }
     }
 
@@ -813,7 +960,7 @@ mod tests {
     use vde_document::{Action, Document, Ending, Rope, Selection};
     use vde_syntax::{Colouring, Language};
     use vde_theme::CodeColours;
-    use vde_wayland::{Pointed, PointerButton, States};
+    use vde_wayland::{Arrived, Pointed, PointerButton, Source, States};
     use vde_widgets::{Icon, Measure, Rect, Shape};
 
     use super::Face;
@@ -1086,6 +1233,107 @@ mod tests {
 
         assert_eq!(chosen(&face), Selection::at(2));
         assert_eq!(face.wishes(), [Wish::PastePrimary]);
+    }
+
+    fn drop_at(face: &mut Face<Writer>, (x, y): (f32, f32), text: &str) {
+        let margins = face.extent.margins();
+        let (x, y) = (x + margins.left as f32, y + margins.top as f32);
+        let at = Some((f64::from(x), f64::from(y)));
+
+        face.is_brought_files(false);
+
+        assert!(face.hangs(at, Instant::now()));
+        assert!(face.editors["text"].landing.is_some());
+
+        face.hangs(None, Instant::now());
+
+        assert_eq!(face.editors["text"].landing, None);
+
+        face.dropped(
+            Arrived {
+                from: Source::Dropped {
+                    x: x as i32,
+                    y: y as i32,
+                },
+                text: text.to_owned(),
+                files: Vec::new(),
+                are_cut: false,
+            },
+            Instant::now(),
+        );
+        face.settle(Instant::now());
+    }
+
+    fn pick_up(face: &mut Face<Writer>, from: (f32, f32)) -> Vec<Wish> {
+        point(face, from);
+        face.point(
+            Pointed::Pressed {
+                button: PointerButton::Left,
+                at: 9000,
+            },
+            Instant::now(),
+        );
+        face.settle(Instant::now());
+        face.wishes();
+        point(face, (from.0 + 30.0, from.1));
+        face.wishes()
+    }
+
+    fn choose(face: &mut Face<Writer>, anchor: usize, head: usize) {
+        face.say(
+            Message::Edit(Action::Select {
+                selection: Selection { anchor, head },
+                follows: false,
+            }),
+            Instant::now(),
+        );
+        face.settle(Instant::now());
+    }
+
+    #[test]
+    fn what_is_chosen_is_carried_and_dropped_where_the_pointer_is() {
+        let mut face = face("one two\nthree", false);
+        let (inside, below) = (cell(&mut face, 0, 5), cell(&mut face, 1, 5));
+
+        choose(&mut face, 4, 7);
+
+        assert_eq!(
+            pick_up(&mut face, inside),
+            [Wish::CarryText("two".to_owned())]
+        );
+
+        drop_at(&mut face, below, "two");
+
+        assert_eq!(held(&face), "one \nthreetwo");
+        assert_eq!(
+            chosen(&face),
+            Selection {
+                anchor: 10,
+                head: 13
+            }
+        );
+
+        drop_at(&mut face, inside, "from elsewhere");
+
+        assert_eq!(held(&face), "one from elsewhere\nthreetwo");
+    }
+
+    #[test]
+    fn what_is_carried_with_control_is_copied_and_what_is_let_go_at_once_is_chosen_no_more() {
+        let mut face = face("one two\nthree", false);
+        let (inside, below) = (cell(&mut face, 0, 5), cell(&mut face, 1, 5));
+
+        choose(&mut face, 4, 7);
+        click(&mut face, inside, PointerButton::Left, 100);
+
+        assert_eq!(chosen(&face), Selection::at(5));
+
+        choose(&mut face, 4, 7);
+        pick_up(&mut face, inside);
+        face.holds(Modifiers::CONTROL);
+        drop_at(&mut face, below, "two");
+
+        assert_eq!(held(&face), "one two\nthreetwo");
     }
 
     #[test]

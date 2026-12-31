@@ -32,7 +32,7 @@ pub(crate) use self::tearing::Departure;
 use self::{
     afloat::Afloat,
     dialog::Front,
-    editor::{Clicked, Unit, is_for_an_editor},
+    editor::{CarriedText, Clicked, Unit, is_for_an_editor},
     hanging::{HeldOver, Pulled},
     peeking::Peeking,
     picking::Laid,
@@ -112,6 +112,15 @@ enum Holding {
     Bar {
         of: BarOf,
         aside: f32,
+    },
+    Picture {
+        who: u64,
+        from: (f32, f32),
+    },
+    Chosen {
+        who: u64,
+        from: (f32, f32),
+        place: usize,
     },
     Text {
         who: u64,
@@ -256,6 +265,8 @@ pub struct Face<A: App> {
     is_telling_of_a_key: bool,
     holding: Option<Holding>,
     hung: Option<u64>,
+    is_brought_files: bool,
+    carried_text: Option<CarriedText>,
     held_over: Option<(HeldOver, Option<Instant>)>,
     pulled: Option<Pulled>,
     tab_before_carrying: Option<TabId>,
@@ -399,6 +410,8 @@ impl<A: App> Face<A> {
             is_telling_of_a_key: false,
             holding: None,
             hung: None,
+            is_brought_files: true,
+            carried_text: None,
             held_over: None,
             pulled: None,
             tab_before_carrying: None,
@@ -1404,7 +1417,7 @@ impl<A: App> Face<A> {
                     regions: &self.regions,
                     canvases: &self.canvases,
                     band: self.band(),
-                    hung: self.hung,
+                    hung: self.hung_in_light(),
                     striking: self.striking,
                     shuffled: self.shuffled(),
                     bar_held: self.bar_held(),

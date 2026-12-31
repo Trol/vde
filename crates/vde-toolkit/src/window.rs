@@ -26,6 +26,7 @@ use crate::{
     picking,
     raised::Raised,
     sheets::Sheets,
+    slip::Slip,
     stage::{Picture, Stage},
     touch::{Surface, Touch},
 };
@@ -855,6 +856,15 @@ impl<A: App> Window<A> {
 
             Event::Offered { at } => {
                 let at = at.map(|(x, y)| self.to_face_surface(x, y));
+
+                if at.is_some() {
+                    self.face.is_brought_files(self.wire.is_brought_files());
+
+                    if !self.wire.is_brought_what_it_gave() {
+                        self.face.forget_what_it_carried();
+                    }
+                }
+
                 let takes = self.face.hangs(at, now);
 
                 if at.is_none() {
@@ -862,6 +872,7 @@ impl<A: App> Window<A> {
                 }
 
                 self.wire.take_what_hangs(takes);
+                self.wire.move_what_hangs(self.face.moves_what_hangs());
             }
 
             Event::Focused(false) => self.face.left_the_keys(now),
@@ -1031,6 +1042,24 @@ impl<A: App> Window<A> {
                         raised.wire.carry_files(&files, seen.as_deref());
                     } else {
                         self.wire.carry_files(&files, seen.as_deref());
+                    }
+                }
+
+                Wish::CarryText(text) => {
+                    let seen = Slip::of(&text)
+                        .pictured(&self.renderer, &self.face.wears(), self.mirror.is_leftward)
+                        .inspect_err(|error| {
+                            eprintln!("{}: the text is carried unseen: {error}", own_name());
+                        })
+                        .ok();
+                    let seen = seen.as_ref().map(|(pixels, from)| (pixels, *from));
+
+                    if let Some(raised) = &mut self.raised
+                        && raised.wire.is_pointed_at()
+                    {
+                        raised.wire.carry_text(&text, seen);
+                    } else {
+                        self.wire.carry_text(&text, seen);
                     }
                 }
 

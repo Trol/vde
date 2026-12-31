@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use vde_wayland::{Arrived, Files, PointerButton, Source};
-use vde_widgets::{Menu, Part, TabId};
+use vde_wayland::{Arrived, Files, Source};
+use vde_widgets::{Menu, Part, Rect, TabId};
 
 use super::{Face, Over, all_by_the_app};
 use crate::{
@@ -56,12 +56,16 @@ impl<A: App> Face<A> {
         let hung = self
             .pointed
             .filter(|_| !self.is_covered())
-            .and_then(|(x, y)| Some(self.page.taking_at(x, y)?.who));
+            .and_then(|(x, y)| self.page.taking_at(x, y))
+            .filter(|target| self.is_brought_files || target.takes_text())
+            .map(|target| target.who);
 
         if hung != self.hung {
             self.hung = hung;
             self.is_stale = true;
         }
+
+        self.mark_where_it_lands();
 
         let over = tab.filter(|_| is_another).map(HeldOver::Tab).or_else(|| {
             hung.filter(|who| {
@@ -82,6 +86,21 @@ impl<A: App> Face<A> {
         hung.is_some()
     }
 
+    pub const fn is_brought_files(&mut self, is_brought_files: bool) {
+        self.is_brought_files = is_brought_files;
+    }
+
+    pub(super) fn hung_in_light(&self) -> Option<u64> {
+        self.hung
+            .filter(|who| self.is_brought_files || !self.is_an_editor(*who))
+    }
+
+    fn is_an_editor(&self, who: u64) -> bool {
+        self.page
+            .of(who)
+            .is_some_and(|target| matches!(target.deed, Deed::Edit { .. }))
+    }
+
     pub const fn takes_what_hangs(&self) -> bool {
         self.hung.is_some()
     }
@@ -95,7 +114,12 @@ impl<A: App> Face<A> {
     }
 
     fn pull_of_what_hangs(&self) -> f32 {
-        const NEAR_THE_EDGE: f32 = 44.0;
+        if let Some(who) = self
+            .hung
+            .filter(|who| !self.is_brought_files && self.is_an_editor(*who))
+        {
+            return self.pull_of_the_editor(who);
+        }
 
         let Some((x, y)) = self
             .pointed
@@ -110,9 +134,20 @@ impl<A: App> Face<A> {
                 (region.view, region.scrolled, region.most)
             });
 
-        if !view.holds(x, y) {
-            return 0.0;
+        if view.holds(x, y) {
+            self.pull_near_the_edge(view, y, (scrolled > 0.0, scrolled < most))
+        } else {
+            0.0
         }
+    }
+
+    pub(super) fn pull_near_the_edge(
+        &self,
+        view: Rect,
+        y: f32,
+        (can_go_up, can_go_down): (bool, bool),
+    ) -> f32 {
+        const NEAR_THE_EDGE: f32 = 44.0;
 
         let near = self
             .measure_for_the_page()
@@ -121,9 +156,9 @@ impl<A: App> Face<A> {
         let above = 1.0 - (y - view.y) / near;
         let below = 1.0 - (view.bottom() - y) / near;
 
-        if above > 0.0 && scrolled > 0.0 {
+        if above > 0.0 && can_go_up {
             -above
-        } else if below > 0.0 && scrolled < most {
+        } else if below > 0.0 && can_go_down {
             below
         } else {
             0.0
@@ -149,7 +184,16 @@ impl<A: App> Face<A> {
             last: now,
             ..pulled
         });
-        self.scroll_what_is_below(self.measure_for_the_page().of(speed).copysign(pull) * step);
+
+        let by = self.measure_for_the_page().of(speed).copysign(pull) * step;
+        let editor = self
+            .hung
+            .filter(|who| !self.is_brought_files && self.is_an_editor(*who));
+
+        if !editor.is_some_and(|who| self.scroll_the_editor_below(who, by)) {
+            self.scroll_what_is_below(by);
+        }
+
         self.hangs(self.surface, now);
     }
 
@@ -203,11 +247,16 @@ impl<A: App> Face<A> {
             return;
         };
 
+        self.is_brought_files = !arrived.files.is_empty();
         self.hangs(Some((x.into(), y.into())), now);
         self.held_over = None;
         self.pulled = None;
 
-        let Some(who) = self.hung.take() else {
+        let hung = self.hung.take();
+
+        self.mark_where_it_lands();
+
+        let Some(who) = hung else {
             return;
         };
 
@@ -230,14 +279,7 @@ impl<A: App> Face<A> {
             }
 
             Some((Deed::Edit { .. }, _)) => {
-                if let Some(at) = self.pointed {
-                    self.press_an_editor(who, PointerButton::Left, at, 0, now);
-                    self.holding = None;
-                    self.clicked = None;
-                    self.settle(now);
-                }
-
-                self.paste(&arrived.text, now);
+                self.drop_into_an_editor(who, &arrived.text, now);
             }
 
             _ => {}
@@ -295,8 +337,23 @@ impl<A: App> Face<A> {
         self.over = Menu::of(all_by_the_app(offered.menu), at).map(Over::Menu);
     }
 
+    pub(super) fn is_far_enough_to_carry(&self, from: (f32, f32), (x, y): (f32, f32)) -> bool {
+        (x - from.0).hypot(y - from.1) >= self.measure_for_the_page().of(CARRIES_AFTER)
+    }
+
+    pub(super) fn carry_the_picture(&mut self, who: u64, from: (f32, f32), at: (f32, f32)) {
+        if !self.is_far_enough_to_carry(from, at) {
+            return;
+        }
+
+        if let Some(Deed::Look(Some(gives))) = self.deed(who) {
+            self.holding = None;
+            self.wish(Wish::Carry(gives()));
+        }
+    }
+
     pub(super) fn carry_what_is_chosen(&mut self, list: u64, from: (f32, f32), (x, y): (f32, f32)) {
-        if (x - from.0).hypot(y - from.1) < self.measure_for_the_page().of(CARRIES_AFTER) {
+        if !self.is_far_enough_to_carry(from, (x, y)) {
             return;
         }
 

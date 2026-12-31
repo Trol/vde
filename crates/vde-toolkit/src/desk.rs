@@ -17,6 +17,7 @@ pub enum Wish {
     ForgetTheCut,
     LeaveCut(Vec<PathBuf>),
     Carry(Carried),
+    CarryText(String),
     Paste,
     CopySecret(Secret),
     TakeBackTheSecret,

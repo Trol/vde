@@ -331,6 +331,7 @@ impl App for Gallery {
                 closer: None,
                 under: None,
                 hand: vde_toolkit::Hand::Draws(Rc::new(Message::Stroke)),
+                gives: None,
             }),
             Element::heading("Many of which some are chosen"),
             self.many(),

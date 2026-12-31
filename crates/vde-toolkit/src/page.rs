@@ -52,7 +52,7 @@ use crate::{
     },
     face::Band,
     news::Pile,
-    picking::Listed,
+    picking::{Gives, Listed},
     previews::Peek,
 };
 
@@ -231,7 +231,7 @@ pub enum Deed<M> {
         key: String,
         notches: Option<f32>,
     },
-    Look,
+    Look(Option<Gives>),
     Copy(String),
     LeaveTheAbout,
     Nothing,
@@ -393,6 +393,12 @@ impl<M> Default for Page<M> {
             most: 0.0,
             bar: None,
         }
+    }
+}
+
+impl<M> Target<M> {
+    pub const fn takes_text(&self) -> bool {
+        matches!(self.deed, Deed::Type { .. } | Deed::Edit { .. })
     }
 }
 

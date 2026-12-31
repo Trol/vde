@@ -1,7 +1,7 @@
 use std::{os::fd::AsFd, time::Duration};
 
 use vde_core::{Point, Rect};
-use vde_wm::WindowId;
+use vde_wm::{Order, WindowId};
 use wayland_protocols::xdg::toplevel_drag::v1::server::{
     xdg_toplevel_drag_manager_v1::{self, XdgToplevelDragManagerV1},
     xdg_toplevel_drag_v1::{self, XdgToplevelDragV1},
@@ -73,6 +73,7 @@ struct Attached {
 pub struct Dragging {
     attached: Vec<Attached>,
     pub now: Option<Drag>,
+    pub order_before_the_press: Option<Order>,
     dropped: Option<(WlDataSource, Over)>,
     carrying: Vec<WlDataSource>,
     let_go: Option<(WlDataSource, Point)>,
@@ -307,9 +308,23 @@ impl Shell {
             over: None,
             held: None,
         });
+        self.slip_back_to_where_it_was();
         self.look_below_the_pointer(0);
-        self.seat.look = Look::Shape(Shape::Grabbing);
+        self.seat.look = Look::Shape(Shape::Default);
         self.drag_over(0);
+    }
+
+    fn slip_back_to_where_it_was(&mut self) {
+        if let Some(order) = self
+            .dragging
+            .order_before_the_press
+            .take()
+            .filter(|_| self.window_carried().is_none())
+        {
+            self.desktop.put_in_order(&order);
+            self.is_stale = true;
+            self.tell_windows();
+        }
     }
 
     pub(super) fn drag_over(&mut self, time: u32) {
@@ -657,7 +672,7 @@ impl Shell {
         self.seat.look = Look::Shape(if action == DndAction::Copy {
             Shape::Copy
         } else {
-            Shape::Grabbing
+            Shape::Default
         });
         self.has_the_pointer_moved = true;
 

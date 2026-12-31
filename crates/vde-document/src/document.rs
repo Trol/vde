@@ -30,9 +30,17 @@ pub enum Action {
     Comment,
     Double,
     MoveLines { is_up: bool },
+    Drop(Dropped),
     Cut,
     Undo,
     Redo,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dropped {
+    pub from: Range<usize>,
+    pub at: usize,
+    pub is_a_copy: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -225,6 +233,7 @@ impl Document {
             Action::Comment => self.comment(),
             Action::Double => self.double(),
             Action::MoveLines { is_up } => self.move_lines(is_up),
+            Action::Drop(dropped) => self.drop_what_was_carried(dropped),
             Action::Cut => self.replace(self.selection.range(), ""),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
@@ -638,6 +647,47 @@ impl Document {
         self.followed += 1;
     }
 
+    fn drop_what_was_carried(&mut self, dropped: Dropped) {
+        let Dropped {
+            from,
+            at,
+            is_a_copy,
+        } = dropped;
+        let at = self.text.floor_to_a_shown_letter(at);
+
+        let lies_within = if is_a_copy {
+            from.start < at && at < from.end
+        } else {
+            from.start <= at && at <= from.end
+        };
+
+        if lies_within || from.is_empty() || from.end > self.text.len() {
+            self.select(Selection::at(at));
+            return;
+        }
+
+        let carried = self.text.slice(from.clone());
+
+        let (changed, with, start) = if is_a_copy {
+            (at..at, carried.clone(), at)
+        } else if at < from.start {
+            let between = self.text.slice(at..from.start);
+
+            (at..from.end, [carried.as_str(), &between].concat(), at)
+        } else {
+            let between = self.text.slice(from.end..at);
+            let start = from.start + between.len();
+
+            (from.start..at, [&between, carried.as_str()].concat(), start)
+        };
+
+        self.keep_a_step();
+        self.joins = None;
+        self.text = self.text.replaced(changed, &with);
+        self.selection = Selection::over(&(start..start + carried.len()));
+        self.followed += 1;
+    }
+
     fn each_line_chosen(&mut self, changed: impl Fn(&str) -> String) {
         let block = self.lines_chosen();
         let before = self.text.slice(block.clone());
@@ -720,7 +770,7 @@ const fn closer_of(opener: char) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Document, Selection};
+    use super::{Action, Document, Dropped, Selection};
     use crate::{
         format::Ending,
         manners::{Indentation, Manners},
@@ -1034,6 +1084,43 @@ mod tests {
         document.apply(Action::Double);
 
         assert_eq!(held(&document), "one\none\ntwo\none\none\ntwo");
+    }
+
+    #[test]
+    fn what_is_dropped_elsewhere_is_moved_or_copied_in_one_step_and_stays_chosen() {
+        let dropped = |at, is_a_copy| {
+            let mut document = document("one two three");
+
+            document.apply(Action::Drop(Dropped {
+                from: 4..8,
+                at,
+                is_a_copy,
+            }));
+            document
+        };
+        let said = |at, is_a_copy| {
+            let document = dropped(at, is_a_copy);
+
+            (held(&document), document.selection().range())
+        };
+
+        assert_eq!(said(0, false), ("two one three".to_owned(), 0..4));
+        assert_eq!(said(13, false), ("one threetwo ".to_owned(), 9..13));
+        assert_eq!(said(0, true), ("two one two three".to_owned(), 0..4));
+        assert_eq!(said(13, true), ("one two threetwo ".to_owned(), 13..17));
+        assert_eq!(said(8, true), ("one two two three".to_owned(), 8..12));
+
+        for (at, is_a_copy) in [(4, false), (6, false), (8, false), (6, true)] {
+            assert_eq!(said(at, is_a_copy), ("one two three".to_owned(), at..at));
+            assert!(!dropped(at, is_a_copy).can_undo());
+        }
+
+        let mut moved = dropped(0, false);
+
+        moved.apply(Action::Undo);
+
+        assert_eq!(held(&moved), "one two three");
+        assert!(!moved.can_undo());
     }
 
     #[test]

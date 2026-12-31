@@ -457,6 +457,7 @@ impl Editor {
                 under: None,
                 over: self.over(),
                 hand: Hand::Draws(Rc::new(Message::Stroke)),
+                gives: None,
             };
             let (beside, above) = AROUND;
 

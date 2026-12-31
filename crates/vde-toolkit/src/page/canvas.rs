@@ -267,7 +267,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Hand::Looks(turned) => {
-                self.target(who, rect, Deed::Look, None);
+                self.target(who, rect, Deed::Look(canvas.gives.clone()), None);
 
                 if let Some(target) = self.targets.last_mut() {
                     target.wheeled = Some(turned.clone());

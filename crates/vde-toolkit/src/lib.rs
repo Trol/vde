@@ -27,6 +27,7 @@ mod raised;
 mod resting;
 pub mod sheet;
 mod sheets;
+mod slip;
 mod stage;
 mod starting;
 mod touch;
@@ -67,7 +68,7 @@ pub use crate::{
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Pile, Reply, Weight},
     offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen},
     own::{Neighbour, OwnAsked, OwnSettings, Rows},
-    picking::{Carried, Chosen, Pick, Picks},
+    picking::{Carried, Chosen, Gives, Pick, Picks},
     plea::{Plea, darkened},
     previews::{Peek, Preview, Previews, Spread},
     quick::{

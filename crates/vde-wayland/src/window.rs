@@ -1015,17 +1015,38 @@ impl Window {
     }
 
     pub fn carry_files(&mut self, files: &Files, seen: Option<&Pixels>) {
+        self.carry(Given::of_files(files), seen.map(|pixels| (pixels, (0, 0))));
+    }
+
+    pub fn carry_text(&mut self, text: &str, seen: Option<(&Pixels, (i32, i32))>) {
+        self.carry(Given::of_text(text), seen);
+    }
+
+    pub fn is_brought_files(&self) -> bool {
+        self.state.clerk.is_brought_files(self.surface())
+    }
+
+    pub fn is_brought_what_it_gave(&self) -> bool {
+        self.state.clerk.is_brought_what_it_gave(self.surface())
+    }
+
+    pub fn move_what_hangs(&mut self, is_moved: bool) {
+        self.state.clerk.move_what_hangs(self.surface(), is_moved);
+    }
+
+    fn carry(&mut self, given: Given, seen: Option<(&Pixels, (i32, i32))>) {
         let Some(serial) = self.state.pressed.pointed() else {
             return;
         };
+        let from = seen.map_or((0, 0), |(_, from)| from);
 
         self.carried = seen
             .zip(self.shm.as_ref())
-            .and_then(|(pixels, shm)| Seen::of(pixels, shm, &self.canvas));
+            .and_then(|((pixels, _), shm)| Seen::of(pixels, shm, &self.canvas));
 
         self.state.clerk.carry(
             &self.data_manager,
-            files,
+            given,
             (
                 self.surface(),
                 self.carried.as_ref().map(|seen| &seen.surface),
@@ -1034,7 +1055,7 @@ impl Window {
         );
 
         if let Some(seen) = &self.carried {
-            seen.show();
+            seen.show_from(from);
         }
     }
 

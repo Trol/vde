@@ -18,6 +18,8 @@ use wayland_protocols::xdg::{
 
 use crate::Canvas;
 
+const FINER: i32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carried {
     Taken,
@@ -75,7 +77,12 @@ impl Carrier {
 impl Seen {
     pub fn of(pixels: &Pixels, shm: &WlShm, canvas: &Canvas) -> Option<Self> {
         let Size { width, height } = pixels.size;
-        let bytes = in_the_order_of_the_screen(&pixels.bytes);
+
+        if width % FINER != 0 || height % FINER != 0 {
+            return None;
+        }
+
+        let bytes = as_seen_through(&pixels.bytes);
         let name = "vde-carried";
         let mut file = File::from(memfd_create(name, MemfdFlags::CLOEXEC).ok()?);
 
@@ -103,13 +110,7 @@ impl Seen {
         })
     }
 
-    pub fn show(&self) {
-        self.show_from((0, 0));
-    }
-
     pub fn show_from(&self, (x, y): (i32, i32)) {
-        const FINER: i32 = 2;
-
         self.surface.set_buffer_scale(FINER);
 
         if self.surface.version() >= wl_surface::REQ_OFFSET_SINCE {
@@ -131,7 +132,7 @@ impl Drop for Seen {
     }
 }
 
-fn in_the_order_of_the_screen(bytes: &[u8]) -> Vec<u8> {
+fn as_seen_through(bytes: &[u8]) -> Vec<u8> {
     bytes
         .as_chunks::<{ Pixels::BYTES_OF_ONE }>()
         .0
@@ -140,7 +141,7 @@ fn in_the_order_of_the_screen(bytes: &[u8]) -> Vec<u8> {
             let whole = u16::from(pixel[3]);
             let of = |part: u8| ((u16::from(part) * whole + 127) / 255) as u8;
 
-            [of(pixel[2]), of(pixel[1]), of(pixel[0]), pixel[3]]
+            [of(pixel[0]), of(pixel[1]), of(pixel[2]), pixel[3]]
         })
         .collect()
 }
@@ -151,13 +152,13 @@ pub(crate) fn kind_of_a_tab() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::in_the_order_of_the_screen;
+    use super::as_seen_through;
 
     #[test]
     fn a_picture_that_is_carried_is_seen_through_where_it_was() {
         assert_eq!(
-            in_the_order_of_the_screen(&[200, 100, 50, 255, 200, 100, 50, 0]),
-            [50, 100, 200, 255, 0, 0, 0, 0]
+            as_seen_through(&[200, 100, 50, 255, 200, 100, 50, 0]),
+            [200, 100, 50, 255, 0, 0, 0, 0]
         );
     }
 }

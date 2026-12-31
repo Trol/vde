@@ -1,6 +1,7 @@
 pictures = Pictures
 about-sentence = Looks at pictures
 no-pictures-in = There are no pictures in { $folder }
+not-a-picture = { $name } is not a picture
 could-not-start = { $program } could not be started
 could-not-hang-up = The wallpaper could not be changed
 moved-to-the-bin = Moved to the bin. Ctrl+Z brings it back.

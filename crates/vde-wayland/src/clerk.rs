@@ -51,6 +51,7 @@ struct Drop {
     is_a_tab: bool,
     is_accepted: bool,
     is_wanted: bool,
+    is_moved: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -295,12 +296,12 @@ impl Clerk {
     pub fn carry(
         &self,
         from: &WlDataDeviceManager,
-        files: &Files,
+        given: Given,
         (window, icon): (&WlSurface, Option<&WlSurface>),
         serial: u32,
     ) {
         let office = self.office.lock();
-        let given = Arc::new(Given::of_files(files));
+        let given = Arc::new(given);
 
         let source = from.create_data_source(&office.queue.handle(), Arc::clone(&given));
 
@@ -397,6 +398,18 @@ impl Clerk {
         self.office.lock().desk.take_what_hangs(on, takes);
     }
 
+    pub fn is_brought_files(&self, on: &WlSurface) -> bool {
+        self.office.lock().desk.is_brought_files(on)
+    }
+
+    pub fn is_brought_what_it_gave(&self, on: &WlSurface) -> bool {
+        self.office.lock().desk.is_brought_what_it_gave(on)
+    }
+
+    pub fn move_what_hangs(&self, on: &WlSurface, is_moved: bool) {
+        self.office.lock().desk.move_what_hangs(on, is_moved);
+    }
+
     pub fn took_a_drop(&self, on: &WlSurface) -> bool {
         self.office
             .lock()
@@ -459,6 +472,42 @@ impl Desk {
         drop.offer.set_actions(actions, actions);
     }
 
+    fn kinds_brought(&self, on: &WlSurface) -> &[String] {
+        self.drop
+            .as_ref()
+            .filter(|drop| drop.surface == *on)
+            .and_then(|drop| self.arriving.get(&drop.offer.id().protocol_id()))
+            .map_or(&[], |offered| &offered.kinds)
+    }
+
+    fn is_brought_files(&self, on: &WlSurface) -> bool {
+        transfer::preferred_for_a_drop(self.kinds_brought(on)) == Some(FILES)
+    }
+
+    fn is_brought_what_it_gave(&self, on: &WlSurface) -> bool {
+        self.kinds_brought(on).contains(&kind_of_ours())
+    }
+
+    fn move_what_hangs(&mut self, on: &WlSurface, is_moved: bool) {
+        let is_its_own = self.is_brought_what_it_gave(on);
+
+        if let Some(drop) = self
+            .drop
+            .as_mut()
+            .filter(|drop| is_its_own && drop.is_accepted && drop.is_moved != is_moved)
+        {
+            let preferred = if is_moved {
+                DndAction::Move
+            } else {
+                DndAction::Copy
+            };
+
+            drop.is_moved = is_moved;
+            drop.offer
+                .set_actions(DndAction::Copy | DndAction::Move, preferred);
+        }
+    }
+
     fn take_what_hangs(&mut self, on: &WlSurface, takes: bool) {
         let Self { drop, arriving, .. } = self;
         let Some(drop) = drop
@@ -480,6 +529,7 @@ impl Desk {
         };
 
         drop.is_accepted = takes;
+        drop.is_moved = false;
         drop.offer.accept(drop.serial, kind);
         drop.offer.set_actions(actions, preferred);
     }
@@ -578,6 +628,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                     is_a_tab,
                     is_accepted: is_wanted,
                     is_wanted,
+                    is_moved: false,
                 };
 
                 desk.tell_where_it_hangs(&drop);

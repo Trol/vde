@@ -21,6 +21,12 @@ pub struct Desktop {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Order {
+    lowest_first: Vec<WindowId>,
+    used_last: Vec<WindowId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Parted {
     screen: String,
     desk: u32,
@@ -359,6 +365,27 @@ impl Desktop {
             .unwrap_or(id);
 
         self.was_used(asks_first);
+        self.keep_the_families_together();
+    }
+
+    pub fn order(&self) -> Order {
+        Order {
+            lowest_first: self.lowest_first.iter().map(|window| window.id).collect(),
+            used_last: self.used_last.clone(),
+        }
+    }
+
+    pub fn put_in_order(&mut self, order: &Order) {
+        let place = |all: &[WindowId], id: WindowId| {
+            all.iter()
+                .position(|known| *known == id)
+                .unwrap_or(usize::MAX)
+        };
+
+        self.lowest_first
+            .sort_by_key(|window| place(&order.lowest_first, window.id));
+        self.used_last
+            .sort_by_key(|id| place(&order.used_last, *id));
         self.keep_the_families_together();
     }
 
@@ -768,6 +795,37 @@ mod tests {
 
     fn focused(desktop: &Desktop) -> Option<WindowId> {
         desktop.focused().map(|window| window.id)
+    }
+
+    #[test]
+    fn windows_are_put_back_in_the_order_they_had_and_what_came_since_stays_above() {
+        let ids = |desktop: &Desktop| {
+            desktop
+                .lowest_first
+                .iter()
+                .map(|window| window.id.0)
+                .collect::<Vec<_>>()
+        };
+        let mut desktop = with_windows([1, 2, 3]);
+        let before = desktop.order();
+
+        desktop.raise(WindowId(1));
+        desktop.open(Window {
+            id: WindowId(4),
+            floating: Rect::new(0, 0, 10, 10),
+            ..Window::default()
+        });
+
+        assert_eq!(ids(&desktop), [2, 3, 1, 4]);
+
+        desktop.close(WindowId(2));
+        desktop.put_in_order(&before);
+
+        assert_eq!(ids(&desktop), [1, 3, 4]);
+
+        desktop.close(WindowId(4));
+
+        assert_eq!(focused(&desktop), Some(WindowId(3)));
     }
 
     #[test]

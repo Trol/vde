@@ -19,6 +19,7 @@ pub struct Viewport {
     pub followed: Option<u64>,
     pub pushed: f32,
     pub kept_from: Option<Rect>,
+    pub landing: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,6 +118,15 @@ impl Board {
         }
 
         (row, whole as f32 * self.row - self.text.height)
+    }
+
+    pub fn can_scroll(&self, view: &Viewport, text: &Rope) -> (bool, bool) {
+        let (furthest, below) = self.furthest(text);
+
+        (
+            view.top > 0 || view.below > 0.0,
+            view.top < furthest.start || view.top == furthest.start && view.below < below,
+        )
     }
 
     pub fn furthest_across(&self, text: &Rope) -> f32 {

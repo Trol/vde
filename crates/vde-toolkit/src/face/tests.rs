@@ -2120,6 +2120,10 @@ fn what_is_dropped_goes_to_the_item_that_takes_it_or_to_the_list() {
 
     assert!(face.hangs(Some(row(Rack::TAKES)), now));
     assert!(!face.hangs(None, now));
+
+    face.is_brought_files(false);
+
+    assert!(!face.hangs(Some(row(Rack::TAKES)), now));
     assert_eq!(
         drop_at(&mut face, row(Rack::TAKES)),
         Some(Pick::Letter('i'))
@@ -2883,6 +2887,7 @@ impl App for Drawing {
             under: None,
             over: None,
             hand: Hand::Draws(Rc::new(|stroke| stroke)),
+            gives: None,
         });
 
         Element::column(
@@ -3969,6 +3974,7 @@ impl App for Workbench {
                 under: None,
                 over: None,
                 hand: Hand::Draws(Rc::new(|_| "Stroked")),
+                gives: None,
             }),
         ])
     }

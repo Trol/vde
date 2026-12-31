@@ -215,7 +215,7 @@ impl<A: App> Face<A> {
                 regions: &self.regions,
                 canvases: &self.canvases,
                 band: self.band(),
-                hung: self.hung,
+                hung: self.hung_in_light(),
                 striking: self.striking,
                 shuffled: self.shuffled(),
                 bar_held: self.bar_held(),

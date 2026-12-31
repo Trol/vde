@@ -424,6 +424,39 @@ fn dragging_to(taken_by: impl Fn(&Program) -> (WlDataDeviceManager, WlDataDevice
 }
 
 #[test]
+fn a_window_that_a_press_brought_forward_slips_back_when_something_is_dragged_from_it() {
+    let mut desk = Desk::new();
+
+    let mut gives = desk.enter();
+    let mut takes = desk.enter();
+
+    let _seat = gives.seat();
+    let (manager, device) = gives.clipboard();
+    let below = gives.opened(&mut desk, 400, 400);
+    let _above = takes.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&gives.handle, ());
+    let front = desk.shell.placed().last().unwrap().surface;
+    let edge = desk.areas()[0].origin;
+
+    desk.point_at(edge.x + 5, edge.y + 5);
+    desk.press(LEFT);
+
+    assert_ne!(desk.shell.placed().last().unwrap().surface, front);
+
+    source.offer(TEXT.to_owned());
+    device.start_drag(Some(&source), &below.surface, None, 0);
+    desk.talk(&mut gives);
+
+    assert_eq!(desk.shell.placed().last().unwrap().surface, front);
+
+    desk.release(LEFT);
+    desk.press(LEFT);
+    desk.release(LEFT);
+
+    assert_ne!(desk.shell.placed().last().unwrap().surface, front);
+}
+
+#[test]
 fn what_is_dragged_from_one_program_is_dropped_into_another() {
     let Dragging {
         mut desk,
@@ -506,7 +539,7 @@ fn a_program_that_forgets_what_it_gave_before_it_says_that_it_took_it_goes_on() 
 
     assert_eq!(
         desk.shell.pointer().unwrap().look,
-        Look::Shape(Shape::Grabbing)
+        Look::Shape(Shape::Default)
     );
 
     desk.point_at(350, 300);

@@ -419,6 +419,16 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.fill(caret, wear.accent_ink, 0.0);
         }
 
+        if let Some(at) = view.landing.and_then(|at| board.caret_of(view, text, at)) {
+            let wide = self.on.of(2.0).max(1.0);
+
+            self.on.fill(
+                Rect::new(at.x.round(), at.y.round() + 1.0, wide, board.row - 2.0),
+                wear.text,
+                0.0,
+            );
+        }
+
         self.on.clip_to(outer);
 
         if editor.is_numbered {

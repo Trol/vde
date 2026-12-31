@@ -551,7 +551,7 @@ impl<A: App> Face<A> {
                     | Deed::Raise(_)
                     | Deed::Strike(_)
                     | Deed::Zoom { .. }
-                    | Deed::Look
+                    | Deed::Look(_)
                     | Deed::Copy(_)
                     | Deed::LeaveTheAbout
                     | Deed::Card { .. },

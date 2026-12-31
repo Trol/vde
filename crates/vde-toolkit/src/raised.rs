@@ -309,6 +309,11 @@ impl Raised {
 
             Event::Offered { at } => {
                 let at = at.map(|(x, y)| self.on_window(face.extent, x, y));
+
+                if at.is_some() {
+                    face.is_brought_files(self.wire.is_brought_files());
+                }
+
                 let takes = face.hangs(at, now);
 
                 self.wire.take_what_hangs(takes);

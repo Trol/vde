@@ -65,15 +65,58 @@ pub fn first_in(folder: &Path, by: &config::Files, mimes: &Mimes) -> Result<Path
         })
 }
 
+pub fn first_of_the_dropped(
+    paths: &[PathBuf],
+    by: &config::Files,
+    mimes: &Mimes,
+) -> Result<Option<PathBuf>> {
+    let is_a_picture = |path: &&PathBuf| LOOKED_AT.contains(&mimes.of_a_file(path).as_str());
+
+    if let Some(picture) = paths.iter().find(is_a_picture) {
+        return Ok(Some(picture.clone()));
+    }
+
+    match paths.first() {
+        Some(folder) if folder.is_dir() => first_in(folder, by, mimes).map(Some),
+        Some(path) => Err(Error::NotAPicture { path: path.clone() }),
+        None => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
     use vde_programs::Mimes;
     use vde_toolkit::config;
 
-    use super::{Listed, first_in, pictures_beside, pictures_in};
+    use super::{Listed, first_in, first_of_the_dropped, pictures_beside, pictures_in};
     use crate::{error::Error, scratch::Scratch};
+
+    #[test]
+    fn of_what_is_dropped_the_first_picture_is_shown_or_the_first_in_a_folder() {
+        let scratch = Scratch::new("dropped");
+        let (by, mimes) = (config::Files::default(), Mimes::load());
+        let folder = scratch.at("");
+        let there = |name: &str| scratch.at(name);
+
+        fs::write(there("words.txt"), "words").unwrap();
+        fs::write(there("b.png"), "").unwrap();
+        fs::write(there("a.png"), "").unwrap();
+
+        let shown = |paths: &[PathBuf]| first_of_the_dropped(paths, &by, &mimes);
+
+        assert_eq!(
+            shown(&[there("words.txt"), there("b.png")]).unwrap(),
+            Some(there("b.png"))
+        );
+        assert_eq!(shown(&[folder]).unwrap(), Some(there("a.png")));
+        assert_eq!(shown(&[]).unwrap(), None);
+        assert!(matches!(
+            shown(&[there("words.txt")]),
+            Err(Error::NotAPicture { path }) if path == there("words.txt")
+        ));
+    }
 
     #[test]
     fn only_pictures_are_gone_through_and_in_the_order_of_the_files() {

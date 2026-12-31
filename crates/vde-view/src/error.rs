@@ -12,6 +12,8 @@ pub enum Error {
     NoneNamed,
     #[error("{}", words::no_pictures_in(folder.display()))]
     NoneThere { folder: PathBuf },
+    #[error("{}", words::not_a_picture(vde_work::name_of(path)))]
+    NotAPicture { path: PathBuf },
     #[error("the working folder is not known")]
     NoFolder {
         #[source]

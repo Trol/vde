@@ -340,6 +340,13 @@ launch can only ask for what its command line says. It costs that a panic ends e
 from a terminal stays a process of its own, so that whoever started it can wait for it, as for `$EDITOR`, and so does `vde-files`
 when it is asked to choose a file.
 
+**A window that a press brought forward slips back when something is dragged from it** (`order_before_the_press`), so that a
+picture can be taken from a folder that lies below the window it is meant for. The order and who has the keys are as they were before.
+
+**Text is dragged as files are.** What is chosen in the editor is picked up by a press on it. Within the same text it is moved in one step
+(`Action::Drop`), with Control and everywhere else it is copied. Whether something dragged is the window's own is known by the kind only this
+process offers, never by what it says. A picture in `vde-view` that fits its window is picked up in the same way (`Canvas::gives`).
+
 **A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
 and history it had before the first one opened, and the toolkit turns back to the tab.

@@ -12,8 +12,8 @@ use vde_core::{Chord, Key, Keypad, Modifiers, Picture, Rgb, Size};
 use vde_dates::Dates;
 use vde_programs::{Dress, Mimes, own_icons};
 use vde_toolkit::{
-    About, App, Area, Canvas, Closer, Command, Desk, Drawn, Element, Ground, Hand, Heeded, Input,
-    Leaf, Look, Looking, Piece, TitleButton, Tone, Wide,
+    About, App, Area, Canvas, Carried, Closer, Command, Desk, Drawn, Element, Gives, Ground, Hand,
+    Heeded, Input, Leaf, Look, Looking, Piece, TitleButton, Tone, Wide,
     config::Settings,
     is_leftward_now,
     theme::Appearance,
@@ -50,6 +50,8 @@ pub enum Message {
     SomethingChanged,
     Step(i32),
     Show(PathBuf),
+    Dropped(Vec<PathBuf>),
+    Open(PathBuf),
     First,
     Last,
     Look(Look),
@@ -230,6 +232,43 @@ impl Viewer {
     fn is_broken(&self) -> bool {
         self.shown()
             .is_some_and(|path| matches!(self.loader.held(path), Some(Held::Broken)))
+    }
+
+    fn watch_the_folder(&self) {
+        if let (Some(watch), Some(folder)) =
+            (&self.watch, self.shown().and_then(|path| path.parent()))
+        {
+            watch.look_at_soon(&[folder.to_path_buf()]);
+        }
+    }
+
+    fn look_at_what_was_dropped(&self, paths: Vec<PathBuf>, desk: &Desk<Message>) {
+        let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
+        let by = self.settings.files.clone();
+
+        thread::spawn(
+            move || match folder::first_of_the_dropped(&paths, &by, &mimes) {
+                Ok(Some(path)) => post.send(Message::Open(path)),
+                Ok(None) => true,
+                Err(error) => post.send(Message::Failed(Arc::new(error))),
+            },
+        );
+    }
+
+    fn open(&mut self, path: PathBuf, desk: &Desk<Message>) {
+        if let Some(at) = self.all.iter().position(|there| *there == path) {
+            self.go_to(at);
+            return;
+        }
+
+        self.all = vec![path];
+        self.at = 0;
+        self.number += 1;
+        self.crop = None;
+        self.changed.clear();
+        self.watch_the_folder();
+        self.gather();
+        self.look_for_what_lies_beside(desk);
     }
 
     fn look_for_what_lies_beside(&self, desk: &Desk<Message>) {
@@ -696,6 +735,10 @@ impl Viewer {
             });
 
         let crop = self.crop.as_ref().filter(|crop| crop.path == path);
+        let carried = Carried {
+            paths: vec![path.to_path_buf()],
+            seen: self.thumbs.of(path),
+        };
 
         Canvas {
             key: if crop.is_some() {
@@ -720,6 +763,9 @@ impl Viewer {
             } else {
                 Hand::Looks(Rc::new(Message::Step))
             },
+            gives: crop
+                .is_none()
+                .then(|| Rc::new(move || carried.clone()) as Gives),
         }
     }
 
@@ -733,7 +779,7 @@ impl Viewer {
                 let canvas = Element::Canvas(self.piece_of(path, &shown));
 
                 self.last.replace(Some(canvas.clone()));
-                vec![canvas]
+                vec![canvas.takes(Message::Dropped)]
             }
 
             Some(Held::Broken) => vec![
@@ -1196,12 +1242,7 @@ impl App for Viewer {
             .begin(move |file| turned.send(Message::Turned(file)));
         self.watch = Watch::new(move |_| changed.send(Message::SomethingChanged));
 
-        if let (Some(watch), Some(folder)) =
-            (&self.watch, self.shown().and_then(|path| path.parent()))
-        {
-            watch.look_at_soon(&[folder.to_path_buf()]);
-        }
-
+        self.watch_the_folder();
         self.gather();
         self.look_for_what_lies_beside(desk);
     }
@@ -1292,6 +1333,8 @@ impl App for Viewer {
                 }
             }
 
+            Message::Dropped(paths) => self.look_at_what_was_dropped(paths, desk),
+            Message::Open(path) => self.open(path, desk),
             Message::Look(look) => desk.look(self.canvas(), look),
 
             Message::Turn(side) => {

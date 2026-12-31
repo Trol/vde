@@ -76,7 +76,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
-- [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
+- [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
+- [S] `vde-toolkit`: chosen text dragged out of a field of one line, and what is dropped in one put where the pointer is.
 - [S] The way a wheel is turned told by `wl_seat` 9.
 - [S] Windows told to rest (`suspended`) while the session is on another console too.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).

@@ -619,7 +619,7 @@ impl<A: App> Face<A> {
                         canvases: &self.canvases,
                         band: None,
                         widened: None,
-                        hung: self.hung,
+                        hung: self.hung_in_light(),
                         striking: self.striking,
                         shuffled: self.shuffled(),
                         raised: None,

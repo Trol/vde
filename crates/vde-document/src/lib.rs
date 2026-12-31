@@ -9,7 +9,7 @@ mod span;
 mod walking;
 
 pub use crate::{
-    document::{Action, Document, Selection, Snapshot},
+    document::{Action, Document, Dropped, Selection, Snapshot},
     format::{
         Encoding, Ending, Error, Format, Result, decoded, decoded_as, encoded, first_unwritable,
         is_of_another_encoding,

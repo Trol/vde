@@ -152,8 +152,8 @@ thin rails, and lie flat.
 
 A right click opens a menu wherever something can be done. What a right click offers can be reached in another way as well.
 
-The pointer stays an arrow. It is a hand only over a link, a bar over text and a double arrow over an edge that can be dragged, and a closed hand
-while something is dragged.
+The pointer stays an arrow. It is a hand only over a link, a bar over text and a double arrow over an edge that can be dragged. While something is
+dragged it stays an arrow, with a plus where it would be copied, as a hand hides the place it would land.
 
 ## Movement
 

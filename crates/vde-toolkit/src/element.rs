@@ -9,7 +9,7 @@ use crate::{
     dock::Dock,
     greeting::Greeting,
     news::{Caption, Level, News, Pile},
-    picking::Picks,
+    picking::{Gives, Picks},
     previews::Previews,
     quick::Quick,
 };
@@ -568,6 +568,7 @@ pub struct Canvas<M> {
     pub under: Option<Pen>,
     pub over: Option<Pen>,
     pub hand: Hand<M>,
+    pub gives: Option<Gives>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

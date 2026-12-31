@@ -178,6 +178,20 @@ impl<A: App> Offscreen<A> {
     }
 }
 
+pub(crate) fn unmixed(mut pixels: Pixels) -> Pixels {
+    for pixel in pixels.bytes.as_chunks_mut::<{ Pixels::BYTES_OF_ONE }>().0 {
+        let whole = u16::from(pixel[3]);
+
+        if whole > 0 && whole < 255 {
+            for part in &mut pixel[..3] {
+                *part = (u16::from(*part) * 255 / whole).min(255) as u8;
+            }
+        }
+    }
+
+    pixels
+}
+
 pub(crate) fn drawn(
     renderer: &Renderer,
     shapes: &[Shape],

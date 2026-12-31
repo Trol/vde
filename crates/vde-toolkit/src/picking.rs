@@ -32,6 +32,8 @@ pub struct Chosen {
     stands_at: Option<usize>,
 }
 
+pub type Gives = Rc<dyn Fn() -> Carried>;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Carried {
     pub paths: Vec<PathBuf>,
@@ -44,7 +46,7 @@ pub struct Picks<M> {
     pub has_the_keys: bool,
     pub said: Turned<M, Pick>,
     pub menu: Option<Menus<M>>,
-    pub gives: Option<Rc<dyn Fn() -> Carried>>,
+    pub gives: Option<Gives>,
 }
 
 #[derive(Clone)]
