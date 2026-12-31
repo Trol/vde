@@ -407,6 +407,11 @@ impl Shell {
         let mut cast = Cast::default();
 
         self.cast_parts(layer, &mut cast);
+
+        if layer == Layer::Edge {
+            self.cast_what_the_panels_opened(&mut cast);
+        }
+
         placed.append(&mut cast.placed);
     }
 
@@ -438,10 +443,26 @@ impl Shell {
                 );
             }
 
-            for popup in self.popups.iter().filter(|popup| popup.is_shown) {
-                if self.root_of(popup.surface) == part.surface {
-                    self.cast_a_popup(popup, screen, cast);
-                }
+            if layer != Layer::Edge {
+                self.cast_the_popups_of(part, screen, cast);
+            }
+        }
+    }
+
+    pub(super) fn cast_what_the_panels_opened(&self, cast: &mut Cast) {
+        for part in &self.parts {
+            if part.is_shown && !part.bearing.is_away && part.station.layer() == Layer::Edge {
+                let screen = self.area_of(&part.screen).unwrap_or_default();
+
+                self.cast_the_popups_of(part, screen, cast);
+            }
+        }
+    }
+
+    fn cast_the_popups_of(&self, part: &ShellPart, screen: Rect, cast: &mut Cast) {
+        for popup in self.popups.iter().filter(|popup| popup.is_shown) {
+            if self.root_of(popup.surface) == part.surface {
+                self.cast_a_popup(popup, screen, cast);
             }
         }
     }

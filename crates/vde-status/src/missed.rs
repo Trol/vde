@@ -217,7 +217,13 @@ fn follow(
                     let _ = block_on(warn(connection, &of));
                 }
 
-                Ask::Look(looks) => *is_looking = looks,
+                Ask::Look(looks) => {
+                    if looks {
+                        let _ = block_on(gather(connection));
+                    }
+
+                    *is_looking = looks;
+                }
 
                 Ask::Clear(ids) => {
                     let _ = block_on(clear(connection, ids));
@@ -229,6 +235,13 @@ fn follow(
             }
         }
     }
+}
+
+async fn gather(connection: &Connection) -> zbus::Result<Option<()>> {
+    Proxy::new(connection, SERVICE, AT, CENTRE)
+        .await?
+        .call_with_flags("Gather", UNASKED, &())
+        .await
 }
 
 async fn say(connection: &Connection, said: Said, before: u32) -> zbus::Result<Option<u32>> {

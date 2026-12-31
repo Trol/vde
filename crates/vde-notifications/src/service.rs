@@ -326,6 +326,16 @@ impl Centre {
         self.board.how_many_were_missed() as u32
     }
 
+    async fn gather(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.admits(&header, bus).await?;
+        self.board.gather();
+        Ok(())
+    }
+
     async fn missed(
         &self,
         #[zbus(header)] header: Header<'_>,

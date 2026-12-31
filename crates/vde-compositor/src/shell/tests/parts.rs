@@ -455,6 +455,17 @@ fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
     assert_eq!(desk.areas().last(), Some(&Rect::new(10, 32, 60, 80)));
     assert!(shell.heard.typed.contains(&Typed::Enter));
 
+    let part = shell.part(notices);
+
+    desk.talk(&mut shell);
+
+    let (serial, ..) = *shell.heard.told_sizes.last().unwrap();
+
+    shell.show_part(&part, serial, (300, 90));
+    desk.talk(&mut shell);
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(10, 32, 60, 80)));
+
     let _another = program.opened(&mut desk, 100, 100);
 
     desk.talk(&mut shell);

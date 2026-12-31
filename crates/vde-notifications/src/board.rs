@@ -315,6 +315,16 @@ impl Board {
         self.tell(&pinned);
     }
 
+    pub fn gather(&self) {
+        let mut pinned = self.pinned.lock();
+        let gone: Vec<Notice> = pinned.notices.drain(..).map(|shown| shown.notice).collect();
+
+        if !gone.is_empty() {
+            self.set_aside(&mut pinned, gone);
+            self.tell(&pinned);
+        }
+    }
+
     #[cfg(test)]
     fn expire_at(&self, at: Instant) -> Option<Instant> {
         let mut pinned = self.pinned.lock();
@@ -602,6 +612,23 @@ mod tests {
 
     fn notice(summary: &str) -> Notice {
         Notice::new("Program", summary, "", &[])
+    }
+
+    #[test]
+    fn what_is_on_the_screen_is_among_the_missed_once_it_is_looked_for_there() {
+        let (says, _heard) = channel();
+        let board = Board::new(says);
+
+        board.pin(notice("First"), 0, None);
+        board.pin(
+            notice("Second"),
+            0,
+            Some(Instant::now() + Duration::from_secs(9)),
+        );
+        board.gather();
+
+        assert!(board.notices().is_empty());
+        assert_eq!(board.how_many_were_missed(), 2);
     }
 
     #[test]

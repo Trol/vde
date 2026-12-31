@@ -700,6 +700,7 @@ impl Shell {
 
         if self.covers_the_panels() {
             self.cast_parts(Layer::Edge, &mut cast);
+            self.cast_what_the_panels_opened(&mut cast);
         }
 
         for window in self.desktop.lowest_first() {
@@ -712,6 +713,11 @@ impl Shell {
 
         self.cast_the_loose(&mut cast);
         self.cast_parts(Layer::Corner, &mut cast);
+
+        if !self.covers_the_panels() {
+            self.cast_what_the_panels_opened(&mut cast);
+        }
+
         self.cast_parts(Layer::Above, &mut cast);
         self.cast_input_popups(&mut cast);
 
