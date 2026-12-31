@@ -534,8 +534,9 @@ the sound and hands it to the sound server as an event; what comes while one pla
 **How sound is played is changed while PipeWire runs**, never by a file of its own and never by restarting it. What was chosen
 lies under `[sound]` in the settings file, and `vde-panel`, which is always there, holds PipeWire to it (`tuning.rs` of
 `vde-status`): the rates and the buffer in the `settings` metadata, resampling on each node, the bits and rate of a device on
-its ALSA node, and a program's own rate and buffer for all sound while it plays and three seconds after, as a change of either
-stops its stream for a moment. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
+its ALSA node, and a program's own resampling on every stream it has, playing or recording, with its own rate and buffer for all
+sound while one of them runs and three seconds after, as a change of either stops its stream for a moment. A stream that only
+meters a level (`stream.monitor`, `resample.peaks`) or is half of a loopback is nobody's. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
 and comes back once a choice is as usual again. With nothing chosen it lets go of PipeWire and waits for a choice. The settings watch the graph only while that part of the page is unfolded.
 
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a

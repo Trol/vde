@@ -266,12 +266,18 @@ fn for_programs(sheet: &mut Sheet, app: &SettingsApp, tuned: &Tuned) {
     }
 
     let mut shown = BTreeSet::new();
-    let others = tuned.sounding.iter().filter(|sounding| {
-        !sound
-            .programs
-            .iter()
-            .any(|(id, program)| is_called(id, program, &sounding.called))
-    });
+    let mut others: Vec<&Sounding> = tuned
+        .sounding
+        .iter()
+        .filter(|sounding| {
+            !sound
+                .programs
+                .iter()
+                .any(|(id, program)| is_called(id, program, &sounding.called))
+        })
+        .collect();
+
+    others.sort_by_key(|sounding| sounding.is_recording);
 
     for sounding in others {
         let entry = entry_of(installed, &sounding.called);
@@ -313,7 +319,8 @@ fn rows_of_a_program(
     let about = tuned
         .sounding
         .iter()
-        .find(|sounding| is_called(id, program, &sounding.called))
+        .filter(|sounding| is_called(id, program, &sounding.called))
+        .min_by_key(|sounding| (sounding.now.is_none(), sounding.is_recording))
         .map_or_else(|| words::quality_program_quiet().to_owned(), line_of);
     let is_unfolded = app.quality.unfolded.as_ref() == Some(id);
     let control = Setting::Folds {
@@ -489,10 +496,20 @@ fn line_of(sounding: &Sounding) -> String {
     };
     let form = told(now);
 
-    match sounding.played_at {
-        Some(rate) if rate != now.rate => words::quality_plays_resampled(form, kilohertz(rate)),
-        Some(_) => words::quality_plays_as_it_is(form),
-        None => form,
+    match (sounding.is_recording, sounding.played_at) {
+        (false, Some(rate)) if rate != now.rate => {
+            words::quality_plays_resampled(form, kilohertz(rate))
+        }
+
+        (false, Some(_)) => words::quality_plays_as_it_is(form),
+        (false, None) => form,
+
+        (true, Some(rate)) if rate != now.rate => {
+            words::quality_records_resampled(form, kilohertz(rate))
+        }
+
+        (true, Some(_)) => words::quality_records_as_it_is(form),
+        (true, None) => words::quality_records(form),
     }
 }
 
@@ -682,6 +699,7 @@ mod tests {
                     rate: 44_100,
                 }),
                 played_at: Some(48_000),
+                is_recording: false,
             }],
         }
     }
@@ -765,8 +783,49 @@ mod tests {
 
         assert_eq!(
             (program.name.as_str(), program.about.as_str()),
-            ("Music", "Not playing now")
+            ("Music", "Not playing or recording now")
         );
+    }
+
+    #[test]
+    fn a_program_that_records_is_told_so_and_one_that_also_plays_has_one_row() {
+        let mut tuned = heard();
+
+        let playing = tuned.sounding[0].clone();
+        let recording = Sounding {
+            id: 10,
+            is_recording: true,
+            ..playing.clone()
+        };
+
+        tuned.sounding = vec![recording.clone()];
+
+        let app = open(Settings::default(), tuned.clone());
+
+        assert_eq!(
+            rows(&app)[3].1[0].about,
+            "Recorded at 16 bit, 44.1 kHz, resampled from 48 kHz"
+        );
+
+        tuned.sounding = vec![recording, playing];
+
+        let mut set_apart = Settings::default();
+
+        set_apart.sound.programs.insert(
+            "org.example.Music".to_owned(),
+            ProgramSound {
+                heard_as: vec!["music-player".to_owned()],
+                ..ProgramSound::default()
+            },
+        );
+
+        for settings in [Settings::default(), set_apart] {
+            let app = open(settings, tuned.clone());
+            let programs = &rows(&app)[3].1;
+
+            assert_eq!(programs.len(), 2);
+            assert_eq!(programs[0].about, "16 bit, 44.1 kHz, resampled to 48 kHz");
+        }
     }
 
     #[test]
@@ -792,9 +851,9 @@ mod tests {
             names,
             [
                 "Music",
-                "Rate while it plays",
+                "Rate while in use",
                 "Resampling",
-                "Buffer while it plays",
+                "Buffer while in use",
                 "",
                 "Settings for one program"
             ]

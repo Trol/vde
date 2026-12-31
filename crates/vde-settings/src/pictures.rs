@@ -261,6 +261,7 @@ fn tuned() -> Tuned {
         called: vec![program.to_owned()],
         now,
         played_at: Some(played_at),
+        is_recording: false,
     };
 
     Tuned {

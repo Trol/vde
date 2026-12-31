@@ -71,6 +71,7 @@ pub struct Sounding {
     pub called: Vec<String>,
     pub now: Option<Shape>,
     pub played_at: Option<u32>,
+    pub is_recording: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,7 +105,7 @@ struct Graph {
     clients: BTreeMap<u32, Dictionary>,
     links: BTreeMap<u32, (u32, u32)>,
     metadata: BTreeMap<(u32, String), String>,
-    playing: BTreeMap<u32, Option<Instant>>,
+    running: BTreeMap<u32, Option<Instant>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -158,6 +159,22 @@ impl Node {
 
     fn plays(&self) -> bool {
         self.class() == "Stream/Output/Audio" && self.said("node.link-group").is_none()
+    }
+
+    fn records(&self) -> bool {
+        self.class() == "Stream/Input/Audio"
+            && self.said("node.link-group").is_none()
+            && !self.only_meters()
+    }
+
+    fn only_meters(&self) -> bool {
+        ["stream.monitor", "resample.peaks"]
+            .into_iter()
+            .any(|key| matches!(self.said(key), Some("true" | "1")))
+    }
+
+    fn is_of_a_program(&self) -> bool {
+        self.plays() || self.records()
     }
 
     fn serial(&self) -> &str {
@@ -394,7 +411,7 @@ impl Graph {
     }
 
     fn apart<'a>(&self, node: &Node, wanted: &'a Sound) -> Option<&'a ProgramSound> {
-        if wanted.programs.is_empty() || !node.plays() {
+        if wanted.programs.is_empty() || !node.is_of_a_program() {
             return None;
         }
 
@@ -407,21 +424,21 @@ impl Graph {
             .map(|(_, program)| program)
     }
 
-    fn mark_who_plays(&mut self, now: Instant) -> Option<Duration> {
+    fn mark_who_runs(&mut self, now: Instant) -> Option<Duration> {
         const QUIET_FOR: Duration = Duration::from_secs(3);
 
         for (&id, node) in &self.nodes {
-            if node.plays() && node.state == Some(State::Running) {
-                self.playing.insert(id, None);
-            } else if let Some(quiet @ None) = self.playing.get_mut(&id) {
+            if node.is_of_a_program() && node.state == Some(State::Running) {
+                self.running.insert(id, None);
+            } else if let Some(quiet @ None) = self.running.get_mut(&id) {
                 *quiet = Some(now + QUIET_FOR);
             }
         }
 
-        self.playing.retain(|id, quiet| {
+        self.running.retain(|id, quiet| {
             self.nodes.contains_key(id) && quiet.is_none_or(|until| until > now)
         });
-        self.playing
+        self.running
             .values()
             .flatten()
             .map(|until| until.duration_since(now))
@@ -431,8 +448,8 @@ impl Graph {
     fn deeds(&self, wanted: &Sound) -> Vec<Deed> {
         let mut deeds = Vec::new();
 
-        let playing: Vec<&ProgramSound> = self
-            .playing
+        let running: Vec<&ProgramSound> = self
+            .running
             .keys()
             .filter_map(|id| self.apart(self.nodes.get(id)?, wanted))
             .collect();
@@ -442,8 +459,8 @@ impl Graph {
             .iter()
             .find(|rate| **rate == USUAL_RATE)
             .or_else(|| wanted.rates.first());
-        let forced_rate = playing.iter().filter_map(|program| program.rate).max();
-        let buffer = playing
+        let forced_rate = running.iter().filter_map(|program| program.rate).max();
+        let buffer = running
             .iter()
             .filter_map(|program| program.buffer)
             .min()
@@ -653,6 +670,22 @@ impl Graph {
             .unwrap_or(USUAL_RATE)
     }
 
+    fn rate_across(&self, id: u32, node: &Node) -> Option<u32> {
+        self.links
+            .values()
+            .filter_map(|&(from, into)| {
+                let (near, far) = if node.records() {
+                    (into, from)
+                } else {
+                    (from, into)
+                };
+
+                (near == id).then_some(far)
+            })
+            .find_map(|far| self.nodes.get(&far)?.now())
+            .map(|shape| shape.rate)
+    }
+
     fn tuned(&self) -> Tuned {
         let usual = self
             .kept(EVERYTHING, &format!("vde.was.{ALLOWED_RATES}"))
@@ -704,26 +737,18 @@ impl Graph {
         let sounding = self
             .nodes
             .iter()
-            .filter(|(_, node)| node.plays())
-            .map(|(&id, node)| {
-                let played_at = self
-                    .links
-                    .values()
-                    .filter(|(from, _)| *from == id)
-                    .find_map(|(_, into)| self.nodes.get(into)?.now())
-                    .map(|shape| shape.rate);
-
-                Sounding {
-                    id,
-                    program: node
-                        .said("application.name")
-                        .or_else(|| node.said("node.name"))
-                        .unwrap_or_default()
-                        .to_owned(),
-                    called: self.called(node),
-                    now: node.now(),
-                    played_at,
-                }
+            .filter(|(_, node)| node.is_of_a_program())
+            .map(|(&id, node)| Sounding {
+                id,
+                program: node
+                    .said("application.name")
+                    .or_else(|| node.said("node.name"))
+                    .unwrap_or_default()
+                    .to_owned(),
+                called: self.called(node),
+                now: node.now(),
+                played_at: self.rate_across(id, node),
+                is_recording: node.records(),
             })
             .collect();
 
@@ -883,7 +908,7 @@ fn follow(
             graph.take(event);
         }
 
-        let quiet_in = graph.mark_who_plays(Instant::now());
+        let quiet_in = graph.mark_who_runs(Instant::now());
 
         if graph.is_ready {
             let deeds = wishes
@@ -1264,20 +1289,20 @@ mod tests {
         };
         let both = |rate: &str, buffer: &str| (rate.to_owned(), buffer.to_owned());
 
-        assert_eq!(graph.mark_who_plays(start), None);
+        assert_eq!(graph.mark_who_runs(start), None);
         assert_eq!(forced(&mut graph, &wanted), both("0", "1024"));
 
         graph.take(state(50, State::Running));
 
-        assert_eq!(graph.mark_who_plays(start), None);
+        assert_eq!(graph.mark_who_runs(start), None);
         assert_eq!(forced(&mut graph, &wanted), both("96000", "128"));
 
         graph.take(state(50, State::Suspended));
 
-        let quiet_for = graph.mark_who_plays(start).unwrap();
+        let quiet_for = graph.mark_who_runs(start).unwrap();
 
         assert_eq!(forced(&mut graph, &wanted), both("96000", "128"));
-        assert_eq!(graph.mark_who_plays(start + quiet_for), None);
+        assert_eq!(graph.mark_who_runs(start + quiet_for), None);
         assert_eq!(forced(&mut graph, &wanted), both("0", "1024"));
     }
 
@@ -1431,16 +1456,101 @@ mod tests {
         assert!(!is_called("com.spotify.Client", &program, &[]));
     }
 
+    fn recorder(graph: &mut Graph, props: &[(&str, &str)]) {
+        graph.take(Event::Gone { id: 50 });
+        graph.take(node(
+            50,
+            &[
+                &[
+                    ("media.class", "Stream/Input/Audio"),
+                    ("application.process.binary", "player-bin"),
+                    ("application.name", "Player"),
+                    ("object.serial", "60"),
+                ],
+                props,
+            ]
+            .concat(),
+        ));
+        graph.take(param(50, PROPS, props_of(&["resample.quality"], "4")));
+        graph.take(state(50, State::Running));
+    }
+
+    #[test]
+    fn a_program_that_only_records_is_set_apart_and_let_go_once_no_longer_wished() {
+        let mut graph = server();
+        let wanted = player();
+        let start = Instant::now();
+        let quality = |quality: &str| Deed::Param {
+            node: 50,
+            of: PROPS,
+            param: props_of(&["resample.quality"], quality),
+        };
+        let held = |graph: &Graph| {
+            ["clock.force-rate", "clock.force-quantum"]
+                .map(|key| graph.kept(0, key).unwrap().to_owned())
+        };
+
+        recorder(&mut graph, &[]);
+        graph.mark_who_runs(start);
+
+        assert!(graph.deeds(&wanted).contains(&quality("14")));
+
+        told(&mut graph, &wanted);
+
+        assert_eq!(held(&graph), ["96000", "128"]);
+        assert!(graph.deeds(&Sound::default()).contains(&quality("4")));
+
+        told(&mut graph, &Sound::default());
+
+        assert_eq!(held(&graph), ["0", "0"]);
+    }
+
+    #[test]
+    fn a_level_meter_is_left_alone() {
+        for key in ["stream.monitor", "resample.peaks"] {
+            let mut graph = server();
+
+            recorder(&mut graph, &[(key, "true")]);
+
+            assert_eq!(graph.mark_who_runs(Instant::now()), None);
+            assert!(graph.running.is_empty(), "{key}");
+            assert_eq!(graph.deeds(&player()), [], "{key}");
+            assert_eq!(graph.tuned().sounding, [], "{key}");
+        }
+    }
+
+    #[test]
+    fn what_records_is_told_with_the_rate_it_is_resampled_from() {
+        let mut graph = server();
+
+        recorder(&mut graph, &[]);
+        graph.take(Event::Came {
+            id: 70,
+            kind: Kind::Link,
+            props: said(&[("link.output.node", "30"), ("link.input.node", "50")]),
+        });
+        graph.take(param(
+            30,
+            FORMAT,
+            format_of(Pod::Id(0x10B), Pod::Int(48_000)),
+        ));
+
+        let sounding = &graph.tuned().sounding[0];
+
+        assert!(sounding.is_recording);
+        assert_eq!(sounding.played_at, Some(48_000));
+    }
+
     #[test]
     fn a_program_that_is_gone_is_no_longer_waited_for() {
         let mut graph = server();
         let start = Instant::now();
 
         graph.take(state(50, State::Running));
-        graph.mark_who_plays(start);
+        graph.mark_who_runs(start);
         graph.take(Event::Gone { id: 50 });
 
-        assert_eq!(graph.mark_who_plays(start + Duration::from_secs(1)), None);
-        assert!(graph.playing.is_empty());
+        assert_eq!(graph.mark_who_runs(start + Duration::from_secs(1)), None);
+        assert!(graph.running.is_empty());
     }
 }
