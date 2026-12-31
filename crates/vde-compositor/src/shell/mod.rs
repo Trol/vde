@@ -424,6 +424,8 @@ pub struct Shell {
     stale: Stale,
     advised: Vec<Advised>,
     filling: HashMap<String, SurfaceId>,
+    raised: HashMap<String, SurfaceId>,
+    shown_above: HashMap<String, Vec<(u32, u64)>>,
     shown_as_they_are: HashMap<String, Vec<(u32, u64)>>,
     has_the_pointer_moved: bool,
     coloured_screens: Vec<WpColorManagementOutputV1>,
@@ -615,6 +617,8 @@ impl Shell {
             stale: Stale::Nowhere,
             advised: Vec::new(),
             filling: HashMap::new(),
+            raised: HashMap::new(),
+            shown_above: HashMap::new(),
             shown_as_they_are: HashMap::new(),
             has_the_pointer_moved: false,
             coloured_screens: Vec::new(),
@@ -1324,6 +1328,7 @@ impl Shell {
         self.drags_without(id);
         self.holds_without(id);
         self.forgotten.push(id);
+        self.raised.retain(|_, raised| *raised != id);
         self.is_stale = true;
         self.look_at_the_miniatures();
     }

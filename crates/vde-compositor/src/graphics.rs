@@ -9,7 +9,7 @@ use std::{
 
 use rustix::fs::makedev;
 use vde_color::Filter;
-use vde_core::{DeviceNumber, Layout, Point, Rect, Rgba, Scale, Size};
+use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Rgba, Scale, Seen, Size};
 use vde_edid::Edid;
 use vde_render::{Content, Framed, Image, Picture, Quad, Renderer, Scene};
 use vde_widgets::Measure;
@@ -25,12 +25,14 @@ use crate::{
         kms::{self, Card, Connector, Found, Mode, Output, Picture as Shown},
         seat::{Control, DeviceId, Taken},
     },
+    raised::{Covers, Layer, Pace, Raise, Rounded, Spot, Up, drawn_in_order, in_the_open},
     screen::best_mode,
     shapes::Shaped,
     shell::{
         Attached, Beat, Blurred, Buffer, Drawn, Fill, Gpu, Haste, Head, HeadMode, HeadShown, Laid,
         Look, Piece, Placed, Plate, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
     },
+    stage::Stage,
     titles::{Titles, cut_of},
 };
 
@@ -67,6 +69,8 @@ pub struct Graphics {
     former: HashMap<SurfaceId, Picture>,
     imported: HashMap<u64, Option<Picture>>,
     as_they_are: HashMap<u64, Option<Rc<Shown>>>,
+    to_raise: HashMap<u64, Option<Rc<Shown>>>,
+    paces: HashMap<SurfaceId, Pace>,
     captures: Captures,
     dark: Vec<Connector>,
     refused: HashMap<String, Vec<Mode>>,
@@ -221,8 +225,14 @@ impl Graphics {
 
     pub fn has_changed(&mut self, stale: &Stale) {
         for monitor in &mut self.monitors {
-            if stale.is_on(&monitor.stage.of) {
-                monitor.has_changed();
+            match stale.is_only_in(&monitor.stage.of) {
+                None => monitor.has_changed(),
+
+                Some(surfaces) => {
+                    for surface in surfaces {
+                        monitor.has_changed_only_in(surface);
+                    }
+                }
             }
         }
     }
@@ -277,7 +287,18 @@ impl Graphics {
         }
     }
 
-    pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>, rows: &Rows) -> Result<()> {
+    pub fn keep_a_new_one(
+        &mut self,
+        surface: SurfaceId,
+        attached: &Rc<Attached>,
+        rows: &Rows,
+        now: Duration,
+    ) -> Result<()> {
+        self.paces.entry(surface).or_default().had_a_picture(now);
+        self.keep(surface, attached, rows)
+    }
+
+    fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>, rows: &Rows) -> Result<()> {
         self.last_number += 1;
 
         let kind = PictureKind::of(&attached.buffer);
@@ -423,6 +444,7 @@ impl Graphics {
         self.imported.clear();
         self.former.clear();
         self.as_they_are.clear();
+        self.to_raise.clear();
         self.titles = self.titles.written_with(renderer.letters());
 
         for monitor in &mut self.monitors {
@@ -471,6 +493,7 @@ impl Graphics {
     pub fn discard(&mut self, drawn: u64) {
         self.imported.remove(&drawn);
         self.as_they_are.remove(&drawn);
+        self.to_raise.remove(&drawn);
         self.captures.forget(drawn);
     }
 
@@ -530,6 +553,7 @@ impl Graphics {
         self.kept.remove(&surface);
         self.former.remove(&surface);
         self.missed.remove(&surface);
+        self.paces.remove(&surface);
         self.titles.forget(surface);
     }
 
@@ -639,8 +663,13 @@ impl Graphics {
         pointed: Option<&Pointed>,
         now: Duration,
     ) -> Result<()> {
-        if !monitor.needs_the_whole(pointed) {
-            return monitor.draw(None, pointed, now).map(|_| ());
+        let needs_the_whole = monitor.needs_the_whole(pointed);
+
+        if !needs_the_whole
+            && !monitor.is_the_raised_stale()
+            && monitor.draw(None, Raise::AsBefore, pointed, now)? == Course::Taken
+        {
+            return Ok(());
         }
 
         let is_above = monitor.is_whole_without_the_pointer(pointed);
@@ -652,7 +681,7 @@ impl Graphics {
         {
             let drawn = theirs.lender.drawn().map(|drawn| drawn.number);
 
-            match monitor.draw(Some(Whole::AsItIs(theirs)), pointed, now)? {
+            match monitor.draw(Some(Whole::AsItIs(theirs)), Raise::Nothing, pointed, now)? {
                 Course::Taken => return Ok(()),
 
                 Course::Refused => {
@@ -663,11 +692,150 @@ impl Graphics {
             }
         }
 
-        let scene = self.scene_on(monitor, shell, pointed.filter(|_| !is_above));
+        let drawn_in = pointed.filter(|_| !is_above);
+        let raised = self
+            .raised_on(monitor, shell, drawn_in.map(|pointed| pointed.area), now)
+            .map(|up| {
+                let is_drawn_beneath = needs_the_whole || !monitor.raising().needs_no_drawing(&up);
+
+                (up, is_drawn_beneath)
+            });
+
+        drawn_in_order(raised, |is_drawn, raise| {
+            let scene = is_drawn.then(|| self.scene_on(monitor, shell, drawn_in));
+
+            monitor.draw(scene.as_ref().map(Whole::Drawn), raise, pointed, now)
+        })
+    }
+
+    fn raised_on(
+        &mut self,
+        monitor: &mut Monitor,
+        shell: &mut Shell,
+        pointed: Option<Rect>,
+        now: Duration,
+    ) -> Option<Up<AsItIs>> {
+        let is_at_rest = monitor.can_raise()
+            && monitor.stage.area.size == monitor.size()
+            && self.may_anything_be_raised(monitor, now)
+            && shell.is_at_rest_on(&monitor.stage.of);
+
+        if !is_at_rest {
+            return None;
+        }
+
+        let open = in_the_open(&self.layers_on(monitor, shell), monitor.size(), pointed);
+        let (surface, area) =
+            monitor
+                .raising()
+                .chosen(&open, |surface| self.paces.get(&surface), now)?;
+
+        shell.may_be_raised(monitor.name(), surface);
+
+        let lender = self.kept.get(&surface)?.attached.clone()?;
+        let drawn = lender.drawn()?;
+        let picture = self
+            .to_raise
+            .entry(drawn.number)
+            .or_insert_with(|| {
+                monitor
+                    .output()
+                    .picture_to_raise(&drawn.memory)
+                    .ok()
+                    .map(Rc::new)
+            })
+            .clone()?;
+
+        let spot = Spot {
+            format: DmaBuf::opaque(drawn.memory.format),
+            modifier: drawn.memory.modifier,
+            pixels: drawn.memory.size,
+            area,
+        };
+        let lent = AsItIs {
+            surface,
+            picture,
+            lender,
+        };
 
         monitor
-            .draw(Some(Whole::Drawn(&scene)), pointed, now)
-            .map(|_| ())
+            .may_raise(spot, &lent, (self.paces.get(&surface)?, now))
+            .then_some(Up {
+                surface,
+                spot,
+                lent,
+            })
+    }
+
+    fn may_anything_be_raised(&self, monitor: &Monitor, now: Duration) -> bool {
+        monitor.raising().surface().is_some() || self.paces.values().any(|pace| pace.is_lively(now))
+    }
+
+    fn layers_on(&self, monitor: &Monitor, shell: &Shell) -> Vec<Layer> {
+        let stage = &monitor.stage;
+        let screen = shell.area_of(&stage.of).unwrap_or_default();
+        let whole_pixels = |length: f64| (length * stage.scale.factor()).ceil() as i32;
+
+        let layer = |area| Layer {
+            area: in_pixels(stage, screen, area),
+            covers: Covers::All,
+            rounded: None,
+            raises: None,
+        };
+
+        shell
+            .laid(Subject::AllAsItMoves)
+            .into_iter()
+            .map(|laid| match laid {
+                Laid::Plate(plate) => layer(plate.area),
+
+                Laid::Picture(placed) if placed.piece == Piece::Line => Layer {
+                    covers: Covers::ItsEdge {
+                        thickness: whole_pixels(1.0) + 1,
+                    },
+                    ..layer(placed.area)
+                },
+
+                Laid::Picture(placed) => {
+                    let plain = layer(placed.area);
+
+                    Layer {
+                        area: shown_at(shell, &placed, stage.scale, plain.area),
+                        rounded: placed
+                            .round
+                            .filter(|round| round.corner > 0.0)
+                            .map(|round| Rounded {
+                                area: in_pixels(stage, screen, round.area),
+                                corner: whole_pixels(f64::from(round.corner)),
+                            }),
+                        raises: self
+                            .may_be_shown_as_it_is(monitor, shell, &placed)
+                            .then_some(placed.surface),
+                        ..plain
+                    }
+                }
+            })
+            .collect()
+    }
+
+    fn may_be_shown_as_it_is(&self, monitor: &Monitor, shell: &Shell, placed: &Placed) -> bool {
+        let is_plain = placed.piece == Piece::Picture
+            && placed.seen == Seen::WHOLE
+            && placed.opacity >= 1.0
+            && !placed.is_a_miniature
+            && !placed.is_former;
+        let is_lent = self
+            .kept
+            .get(&placed.surface)
+            .is_some_and(|kept| kept.attached.is_some());
+        let screen = monitor.described();
+
+        is_plain
+            && is_lent
+            && placed.stored.is_as_a_screen_takes_it()
+            && placed.colours.is_written_like(&screen)
+            && !placed.colours.is_said_to_be_brighter_than(&screen)
+            && shell.is_an_opaque_window(placed.surface)
     }
 
     fn shown_as_it_is(&mut self, monitor: &Monitor, shell: &Shell) -> Option<AsItIs> {
@@ -710,7 +878,11 @@ impl Graphics {
             })
             .clone()?;
 
-        Some(AsItIs { picture, lender })
+        Some(AsItIs {
+            surface: filling,
+            picture,
+            lender,
+        })
     }
 
     pub fn hear_flips(&mut self, mut measures: Option<&mut Measures>) -> Result<()> {
@@ -770,15 +942,7 @@ impl Graphics {
             ..area
         };
 
-        let in_pixels = |area: Rect| {
-            stage.placed(scale.area(Rect {
-                origin: Point {
-                    x: area.origin.x.saturating_sub(screen.origin.x),
-                    y: area.origin.y.saturating_sub(screen.origin.y),
-                },
-                size: area.size,
-            }))
-        };
+        let in_pixels = |area: Rect| in_pixels(stage, screen, area);
 
         for laid in shell.laid(view.subject) {
             let placed = match laid {
@@ -873,13 +1037,11 @@ impl Graphics {
                 }
 
                 let former = self.former.get(&surface).filter(|_| placed.is_former);
-                let mut shown = in_pixels(area);
-
-                if former.is_none()
-                    && let Some(size) = shell.pixels_as_drawn(surface, area.size, scale)
-                {
-                    shown.size = size;
-                }
+                let shown = if former.is_none() {
+                    shown_at(shell, &placed, scale, in_pixels(area))
+                } else {
+                    in_pixels(area)
+                };
 
                 scene.image(Image {
                     area: moved(shown),
@@ -1021,6 +1183,7 @@ impl Graphics {
 
         if has_changed {
             self.as_they_are.clear();
+            self.to_raise.clear();
             self.clear_tries = 0;
             self.clear();
         } else if self.needs_clear {
@@ -1129,6 +1292,8 @@ impl Graphics {
             former: HashMap::new(),
             imported: HashMap::new(),
             as_they_are: HashMap::new(),
+            to_raise: HashMap::new(),
+            paces: HashMap::new(),
             captures: Captures::default(),
             dark,
             refused: HashMap::new(),
@@ -1148,6 +1313,25 @@ impl Graphics {
         }
 
         Ok(graphics)
+    }
+}
+
+fn in_pixels(stage: &Stage, screen: Rect, area: Rect) -> Rect {
+    stage.placed(stage.scale.area(Rect {
+        origin: Point {
+            x: area.origin.x.saturating_sub(screen.origin.x),
+            y: area.origin.y.saturating_sub(screen.origin.y),
+        },
+        size: area.size,
+    }))
+}
+
+fn shown_at(shell: &Shell, placed: &Placed, scale: Scale, area: Rect) -> Rect {
+    Rect {
+        size: shell
+            .pixels_as_drawn(placed.surface, placed.area.size, scale)
+            .unwrap_or(area.size),
+        ..area
     }
 }
 
@@ -1221,7 +1405,14 @@ fn tell_of(monitor: &Monitor, shell: &mut Shell) {
         &[]
     };
 
+    let above: &[(u32, u64)] = if monitor.takes_pictures_as_they_are() {
+        &monitor.output().taken_above
+    } else {
+        &[]
+    };
+
     shell.shows_as_they_are(monitor.name(), layouts);
+    shell.shows_above(monitor.name(), above);
     shell.shows_colours(monitor.name(), monitor.described());
 }
 

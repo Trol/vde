@@ -14,7 +14,7 @@ use crate::{
     card::{Connector, Mode},
     error::{Error, Result},
     glow::Glow,
-    node::{NOTHING, Node, Properties},
+    node::{HEIGHT, NOTHING, Node, Properties},
     picture::Picture,
 };
 
@@ -45,6 +45,16 @@ pub(crate) struct PointerPlane {
     pub layouts: Option<Vec<u64>>,
 }
 
+pub(crate) struct RaisedPlane {
+    pub plane: plane::Handle,
+    pub told: Properties,
+    pub height: Option<u64>,
+    pub height_beneath: Option<u64>,
+    pub height_of_the_pointer: Option<u64>,
+    pub takes: Vec<(u32, u64)>,
+    pub takes_modifiers: bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct Laid<'a> {
     pub picture: &'a Picture,
@@ -61,6 +71,24 @@ pub enum Pointing<'a> {
         laid: Laid<'a>,
         origin: Point,
     },
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Raised<'a> {
+    #[default]
+    AsBefore,
+    Nowhere,
+    At {
+        laid: Laid<'a>,
+        area: Rect,
+    },
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Layers<'a> {
+    pub whole: Option<Laid<'a>>,
+    pub raised: Raised<'a>,
+    pub pointing: Pointing<'a>,
 }
 
 pub(crate) struct Read {
@@ -99,6 +127,7 @@ pub struct Output {
     pub modifiers: Vec<u64>,
     pub deep_modifiers: Vec<u64>,
     pub taken_as_they_are: Vec<(u32, u64)>,
+    pub taken_above: Vec<(u32, u64)>,
     pub(crate) route: Route,
     of_connector: Properties,
     of_crtc: Properties,
@@ -111,6 +140,8 @@ pub struct Output {
     is_lit: bool,
     varies: Option<bool>,
     pointer: Option<PointerPlane>,
+    pub(crate) above: Option<RaisedPlane>,
+    has_one_raised: bool,
     bright: Option<Bright>,
     range: Option<u64>,
     table: u64,
@@ -126,6 +157,7 @@ impl Output {
         (place, mode): (usize, &drm::control::Mode),
         read: Read,
         pointer: Option<PointerPlane>,
+        above: Option<RaisedPlane>,
     ) -> io::Result<Self> {
         Ok(Self {
             connector,
@@ -137,12 +169,18 @@ impl Output {
             of_plane: Properties::of(node, route.plane)?,
             deep_modifiers: read.deeply,
             taken_as_they_are: read.as_they_are,
+            taken_above: above
+                .as_ref()
+                .map(|above| above.takes.clone())
+                .unwrap_or_default(),
             size: mode.size(),
             place,
             mode: node.create_property_blob(mode)?.into(),
             is_lit: false,
             varies: None,
             pointer,
+            above,
+            has_one_raised: false,
             bright: None,
             range: None,
             table: NOTHING,
@@ -183,6 +221,17 @@ impl Output {
         }
 
         Picture::of_format(&self.node, buffer, format, self.takes_modifiers)
+    }
+
+    pub fn picture_to_raise(&self, buffer: &DmaBuf) -> Result<Picture> {
+        let above = self.above.as_ref().ok_or(Error::NoPlaneAbove)?;
+        let format = DmaBuf::opaque(buffer.format);
+
+        if !above.takes.contains(&(format, buffer.modifier)) {
+            return Err(Error::Format { format });
+        }
+
+        Picture::of_format(&self.node, buffer, format, above.takes_modifiers)
     }
 
     pub fn largest_pointer(&self) -> Option<Size> {
@@ -347,9 +396,57 @@ impl Output {
 
     pub const fn was_taken_away(&mut self) {
         self.is_lit = false;
+        self.has_one_raised = false;
     }
 
-    pub fn show(&mut self, whole: Option<Laid<'_>>, pointing: Pointing<'_>) -> Result<()> {
+    pub fn would_raise(&self, laid: Laid<'_>, area: Rect) -> bool {
+        let mut request = AtomicModeReq::new();
+
+        self.is_lit
+            && self.raise(&mut request, laid, area).is_ok()
+            && self
+                .node
+                .commit(AtomicCommitFlags::TEST_ONLY, request)
+                .is_ok()
+    }
+
+    fn raise(&self, request: &mut AtomicModeReq, laid: Laid<'_>, area: Rect) -> Result<()> {
+        const AS_USUAL: u64 = 0;
+
+        let above = self.above.as_ref().ok_or(Error::NoPlaneAbove)?;
+        let crtc = u64::from(u32::from(self.route.crtc));
+
+        lay(&above.told, request, crtc, laid, laid.picture.size, area)?;
+        above.told.set_if_known(
+            request,
+            &[
+                ("alpha", WHOLLY_OPAQUE),
+                ("rotation", UPRIGHT),
+                ("SCALING_FILTER", AS_USUAL),
+            ],
+        );
+
+        let of_the_pointer = self.pointer.as_ref().map(|pointer| &pointer.told);
+
+        for (plane, height) in [
+            (Some(&above.told), above.height),
+            (Some(&self.of_plane), above.height_beneath),
+            (of_the_pointer, above.height_of_the_pointer),
+        ] {
+            if let (Some(plane), Some(height)) = (plane, height) {
+                plane.set(request, &[(HEIGHT, height)])?;
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn show(&mut self, layers: Layers<'_>) -> Result<()> {
+        let Layers {
+            whole,
+            raised,
+            pointing,
+        } = layers;
         let mut request = AtomicModeReq::new();
         let crtc = u64::from(u32::from(self.route.crtc));
 
@@ -359,7 +456,18 @@ impl Output {
                 ..Rect::default()
             };
 
-            lay(&self.of_plane, &mut request, crtc, laid, area)?;
+            lay(&self.of_plane, &mut request, crtc, laid, area.size, area)?;
+        }
+
+        let raised = match raised {
+            Raised::AsBefore if !self.is_lit => Raised::Nowhere,
+            raised => raised,
+        };
+
+        match (&self.above, raised) {
+            (_, Raised::At { laid, area }) => self.raise(&mut request, laid, area)?,
+            (Some(above), Raised::Nowhere) => take_off(&above.told, &mut request)?,
+            (None, Raised::Nowhere) | (_, Raised::AsBefore) => {}
         }
 
         let changed = whole.map_or(NOTHING, |laid| self.told_of(laid.changed));
@@ -371,9 +479,7 @@ impl Output {
 
         match (&self.pointer, pointing) {
             (Some(pointer), Pointing::Nowhere) => {
-                pointer
-                    .told
-                    .set(&mut request, &[("FB_ID", NOTHING), ("CRTC_ID", NOTHING)])?;
+                take_off(&pointer.told, &mut request)?;
             }
 
             (Some(pointer), Pointing::At { laid, origin }) => {
@@ -382,7 +488,7 @@ impl Output {
                     size: pointer.size,
                 };
 
-                lay(&pointer.told, &mut request, crtc, laid, area)?;
+                lay(&pointer.told, &mut request, crtc, laid, area.size, area)?;
                 pointer.told.set_if_known(
                     &mut request,
                     &[("alpha", WHOLLY_OPAQUE), ("rotation", UPRIGHT)],
@@ -419,6 +525,11 @@ impl Output {
 
         shown?;
         self.is_lit = true;
+        self.has_one_raised = match raised {
+            Raised::AsBefore => self.has_one_raised,
+            Raised::Nowhere => false,
+            Raised::At { .. } => true,
+        };
         self.varies = None;
         self.has_new_table = false;
 
@@ -465,9 +576,14 @@ impl Output {
         let mut request = AtomicModeReq::new();
 
         self.of_crtc.set(&mut request, &[("ACTIVE", NOTHING)])?;
+
+        if let Some(above) = self.above.as_ref().filter(|_| self.has_one_raised) {
+            take_off(&above.told, &mut request)?;
+        }
+
         self.node
             .commit(AtomicCommitFlags::ALLOW_MODESET, request)?;
-        self.is_lit = false;
+        self.was_taken_away();
         Ok(())
     }
 
@@ -521,15 +637,27 @@ const fn sides_of(Rect { origin, size }: Rect) -> [i32; 4] {
     ]
 }
 
+fn take_off(plane: &Properties, request: &mut AtomicModeReq) -> Result<()> {
+    plane.set(request, &[("FB_ID", NOTHING), ("CRTC_ID", NOTHING)])
+}
+
 fn lay(
     onto: &Properties,
     request: &mut AtomicModeReq,
     crtc: u64,
     Laid { picture, ready, .. }: Laid<'_>,
+    seen: Size,
     Rect { origin, size }: Rect,
 ) -> Result<()> {
-    let [left, top, width, height] = [origin.x, origin.y, size.width, size.height]
-        .map(|length| i64::from(length).cast_unsigned());
+    let [left, top, width, height, across, down] = [
+        origin.x,
+        origin.y,
+        size.width,
+        size.height,
+        seen.width,
+        seen.height,
+    ]
+    .map(|length| i64::from(length).cast_unsigned());
 
     onto.set(
         request,
@@ -537,8 +665,8 @@ fn lay(
             ("CRTC_ID", crtc),
             ("SRC_X", 0),
             ("SRC_Y", 0),
-            ("SRC_W", width << FRACTION_BITS),
-            ("SRC_H", height << FRACTION_BITS),
+            ("SRC_W", across << FRACTION_BITS),
+            ("SRC_H", down << FRACTION_BITS),
             ("CRTC_X", left),
             ("CRTC_Y", top),
             ("CRTC_W", width),
@@ -599,7 +727,15 @@ pub(crate) fn clear_for(node: &Node, outputs: &[&Output]) -> Result<()> {
 
         if let Some(output) = stays {
             let pointer = output.pointer.as_ref().map(|pointer| pointer.plane);
-            let planes = [Some(output.route.plane), pointer].into_iter().flatten();
+            let above = output
+                .above
+                .as_ref()
+                .filter(|_| output.has_one_raised)
+                .map(|above| above.plane);
+
+            let planes = [Some(output.route.plane), pointer, above]
+                .into_iter()
+                .flatten();
 
             kept.extend(planes.map(|plane| (output.route.crtc, plane)));
         } else {

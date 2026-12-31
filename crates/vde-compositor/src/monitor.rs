@@ -18,11 +18,12 @@ use vde_render::{Canvas, Depth, Glass, Half, Onto, Quad, Renderer, Scene};
 use crate::{
     above::{Above, Next, Pointed},
     error::{Error, Result},
-    outside::kms::{self, Crtc, Glow, Laid, Output, Picture, Pointing},
+    outside::kms::{self, Crtc, Glow, Laid, Layers, Output, Picture, Pointing, Raised},
+    raised::{Pace, Raise, Raising, Spot, Up},
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Filling, Haste, HeadShown, Shown, Table},
+    shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
     titles::Letterhead,
 };
@@ -146,6 +147,7 @@ enum Comes {
 
 #[derive(Clone)]
 pub struct AsItIs {
+    pub surface: SurfaceId,
     pub picture: Rc<Picture>,
     pub lender: Rc<Attached>,
 }
@@ -155,6 +157,7 @@ pub enum Whole<'a> {
     AsItIs(AsItIs),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Course {
     Taken,
     Refused,
@@ -167,6 +170,7 @@ enum Blamed {
     Range,
     Pointer,
     Varying,
+    Raised,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,6 +239,9 @@ pub struct Monitor {
     was_varying_refused: bool,
     above_at_rest: Option<Above>,
     patience: Patience,
+    raising: Raising<AsItIs>,
+    is_the_raised_stale: bool,
+    patience_with_the_raised: Patience,
     output: Output,
 }
 
@@ -257,6 +264,7 @@ impl Blamed {
             Self::Range => "the screen goes without a chosen colour range from now on",
             Self::Pointer => "the pointer is drawn with the rest from now on",
             Self::Varying => "the refresh stays fixed from now on",
+            Self::Raised => "every program's picture is drawn with the rest from now on",
         }
     }
 }
@@ -269,6 +277,7 @@ impl Tried {
             Blamed::Range => self.range,
             Blamed::Pointer => self.pointer,
             Blamed::Varying => self.varying,
+            Blamed::Raised => false,
         };
 
         Blamed::ALL.into_iter().find(is_to_blame)
@@ -372,6 +381,9 @@ impl Monitor {
             was_varying_refused: false,
             above_at_rest: None,
             patience: Patience::default(),
+            raising: Raising::new(),
+            is_the_raised_stale: false,
+            patience_with_the_raised: Patience::default(),
             output,
         };
 
@@ -693,6 +705,49 @@ impl Monitor {
         self.rhythm.has_changed();
     }
 
+    pub fn has_changed_only_in(&mut self, surface: SurfaceId) {
+        if self.raising.surface() == Some(surface) {
+            self.is_the_raised_stale = true;
+            self.rhythm.has_changed();
+        } else {
+            self.has_changed();
+        }
+    }
+
+    pub const fn is_the_raised_stale(&self) -> bool {
+        self.is_the_raised_stale
+    }
+
+    pub fn can_raise(&self) -> bool {
+        !self.output.taken_above.is_empty()
+            && self.output.is_lit()
+            && !self.raising.is_given_up()
+            && !self.rhythm.is_in_haste()
+            && self.takes_pictures_as_they_are()
+    }
+
+    pub const fn raising(&self) -> &Raising<AsItIs> {
+        &self.raising
+    }
+
+    pub fn may_raise(
+        &mut self,
+        spot: Spot,
+        theirs: &AsItIs,
+        (pace, now): (&Pace, Duration),
+    ) -> bool {
+        let laid = Laid {
+            picture: &theirs.picture,
+            ready: None,
+            changed: &[],
+        };
+
+        self.raising
+            .may_raise(theirs.surface, spot, (pace, now), || {
+                self.output.would_raise(laid, spot.area)
+            })
+    }
+
     pub const fn is_whole_without_the_pointer(&self, pointed: Option<&Pointed>) -> bool {
         match (&self.above, pointed) {
             _ if self.glass.is_some() => false,
@@ -796,15 +851,19 @@ impl Monitor {
     pub fn draw(
         &mut self,
         whole: Option<Whole<'_>>,
+        raise: Raise<AsItIs>,
         pointed: Option<&Pointed>,
         now: Duration,
     ) -> Result<Course> {
+        let raise = self.raising.step(raise);
         let is_above = self.is_whole_without_the_pointer(pointed);
         let is_told_anew = !self.output.is_lit();
 
         if is_told_anew {
             self.varies_now = None;
             self.choose_a_refresh();
+            self.raising.is_lit_anew();
+            self.patience_with_the_raised = Patience::default();
         }
 
         let next = match &mut self.above {
@@ -813,7 +872,9 @@ impl Monitor {
         };
         let has_moved = next.as_ref().is_some_and(Next::has_changed);
 
-        if whole.is_none() && !has_moved && !self.output.has_new_table() {
+        let keeps_the_raised = matches!(raise, Raise::AsBefore);
+
+        if whole.is_none() && keeps_the_raised && !has_moved && !self.output.has_new_table() {
             self.rhythm.had_nothing_to_show();
             return Ok(Course::Taken);
         }
@@ -849,11 +910,26 @@ impl Monitor {
             .zip(next.as_ref())
             .map_or_else(Pointing::default, |(above, next)| above.pointing(next));
 
+        let raised = match &raise {
+            Raise::AsBefore => Raised::AsBefore,
+            Raise::Nothing => Raised::Nowhere,
+
+            Raise::Picture(Up { spot, lent, .. }) => Raised::At {
+                laid: Laid {
+                    picture: &lent.picture,
+                    ready: None,
+                    changed: &[],
+                },
+                area: spot.area,
+            },
+        };
+
         let tried_at_once = laid
             .filter(|_| {
                 self.rhythm.is_in_haste()
                     && self.output.has_only_the_picture_to_change()
                     && matches!(pointing, Pointing::AsBefore)
+                    && matches!(raised, Raised::AsBefore)
             })
             .map(|laid| self.output.show_at_once(laid));
         let haste = match tried_at_once {
@@ -862,7 +938,12 @@ impl Monitor {
         };
         let taken = match haste {
             Haste::AtOnce => Ok(()),
-            Haste::AtTheBeat => self.output.show(laid, pointing),
+
+            Haste::AtTheBeat => self.output.show(Layers {
+                whole: laid,
+                raised,
+                pointing,
+            }),
         };
 
         self.refused_at_once = match tried_at_once {
@@ -877,6 +958,11 @@ impl Monitor {
 
             Err(error) if error.is_for_want_of_the_screen() => return Err(error.into()),
             Err(_) if matches!(whole, Some(Whole::AsItIs(_))) => return Ok(Course::Refused),
+
+            Err(error) if self.raising.is_up_with(&raise) => {
+                self.lowers(&raise, &error);
+                return Ok(Course::Refused);
+            }
 
             Err(error) => {
                 let blamed = self.blamed(has_moved);
@@ -899,6 +985,10 @@ impl Monitor {
 
         self.patience = Patience::default();
 
+        if matches!(raise, Raise::Picture(_)) {
+            self.patience_with_the_raised = Patience::default();
+        }
+
         if let (Some(above), Some(next)) = (&mut self.above, &next) {
             above.went_to(next);
         }
@@ -913,9 +1003,27 @@ impl Monitor {
         });
         self.was_ever_lit = true;
         self.is_stale &= self.comes.is_none();
+        self.is_the_raised_stale &= keeps_the_raised && self.comes.is_none();
+        self.raising.was_taken(raise);
         self.rhythm.begins(now, haste);
         self.drawing = ready;
         Ok(Course::Taken)
+    }
+
+    fn lowers(&mut self, raise: &Raise<AsItIs>, error: &kms::Error) {
+        tracing::debug!(
+            screen = self.name(),
+            error = error as &dyn std::error::Error,
+            "a program's picture is not shown above the rest"
+        );
+        self.raising.was_refused(raise);
+
+        if let Then::GoWithout(blamed) = self
+            .patience_with_the_raised
+            .after(self.was_ever_lit, Some(Blamed::Raised))
+        {
+            self.goes_without(blamed, error);
+        }
     }
 
     fn blamed(&self, has_moved: bool) -> Option<Blamed> {
@@ -966,11 +1074,17 @@ impl Monitor {
                 self.choose_a_refresh();
                 self.has_changed();
             }
+
+            Blamed::Raised => {
+                self.raising.gives_up();
+                self.has_changed();
+            }
         }
     }
 
     fn gets_another_chance(&mut self) {
         self.patience = Patience::default();
+        self.patience_with_the_raised = Patience::default();
         self.above = self.above.take().or_else(|| self.above_at_rest.take());
 
         if std::mem::take(&mut self.was_varying_refused) {
@@ -996,13 +1110,29 @@ impl Monitor {
     pub fn was_shown(&mut self, at: Duration) -> Option<Underway> {
         let frame = self.rhythm.under_way();
         let haste = self.rhythm.was_shown(at)?;
+        let had_one_raised = self.raising.shown().is_some();
+        let has_raised = self.raising.was_shown();
+        let has_one_raised = self.raising.shown().is_some();
+
+        if had_one_raised != has_one_raised {
+            tracing::debug!(
+                screen = self.name(),
+                has_one_raised,
+                "a program's picture goes above the rest or comes back"
+            );
+        }
 
         self.shown = match self.comes.take() {
-            None => return frame,
+            None if !has_raised => return frame,
+            None => self.shown.take(),
 
             Some(Comes::Drawn) => {
                 if self.shown.is_some() {
                     tracing::debug!(screen = self.name(), "pictures are drawn again");
+                }
+
+                if has_one_raised {
+                    self.easel.canvas.gives_back_what_was_lent();
                 }
 
                 self.front = self.front.other();
@@ -1021,6 +1151,14 @@ impl Monitor {
                 Some(theirs)
             }
         };
+
+        let filling = self.shown.as_ref().map(|theirs| theirs.surface);
+        let as_they_are: Vec<SurfaceId> = filling
+            .into_iter()
+            .chain(self.raising.shown().map(|up| up.surface))
+            .collect();
+
+        self.waiting.are_shown_as_they_are(as_they_are);
         self.waiting.was_shown(at, self.period, haste);
         frame
     }
@@ -1038,6 +1176,8 @@ impl Monitor {
         self.comes = None;
         self.follows_what_was_drawn = false;
         self.shown = None;
+        self.raising.was_taken_away();
+        self.is_the_raised_stale = false;
         self.rhythm.was_taken_away();
 
         if let Some(above) = &mut self.above {
@@ -1331,6 +1471,26 @@ mod tests {
         assert_eq!(after(true, None), Then::GiveUp);
         assert_eq!(after(false, hdr), Then::GoWithout(Blamed::Hdr));
         assert_eq!(after(false, None), Then::GiveUp);
+    }
+
+    #[test]
+    fn a_plane_above_the_rest_is_given_up_after_three_refusals_and_never_the_screen() {
+        let mut patience = Patience::default();
+
+        let raised = [(); 6].map(|()| patience.after(true, Some(Blamed::Raised)));
+        let blamed_for_all_else = Tried {
+            table: true,
+            hdr: true,
+            range: true,
+            pointer: true,
+            varying: true,
+        };
+
+        assert_eq!(raised[..2], [Then::TryAgain; 2]);
+        assert_eq!(raised[2], Then::GoWithout(Blamed::Raised));
+        assert_eq!(raised[5], Then::GoWithout(Blamed::Raised));
+        assert_ne!(blamed_for_all_else.blamed(), Some(Blamed::Raised));
+        assert_eq!(Tried::default().blamed(), None);
     }
 
     #[test]

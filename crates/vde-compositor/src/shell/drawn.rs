@@ -367,13 +367,8 @@ impl Dispatch<ZwpLinuxDmabufV1, Arc<Gpu>> for Shell {
                 let Some(&surface) = surface.data::<SurfaceId>() else {
                     return;
                 };
-                let screen = shell
-                    .filling
-                    .iter()
-                    .find(|(_, filling)| **filling == surface)
-                    .map(|(screen, _)| screen.clone());
 
-                gpu.tell(&raw, shell.shown_as_they_are_on(screen.as_deref()));
+                gpu.tell(&raw, shell.shown_as_it_is(Some(surface)));
                 shell.advised.push(Advised {
                     surface: Some(surface),
                     raw,
@@ -409,11 +404,41 @@ impl Shell {
             .insert(screen.to_owned(), layouts.to_vec());
     }
 
-    fn shown_as_they_are_on(&self, screen: Option<&str>) -> &[(u32, u64)] {
-        screen
-            .and_then(|screen| self.shown_as_they_are.get(screen))
+    pub fn shows_above(&mut self, screen: &str, layouts: &[(u32, u64)]) {
+        self.shown_above.insert(screen.to_owned(), layouts.to_vec());
+    }
+
+    pub fn may_be_raised(&mut self, screen: &str, surface: SurfaceId) {
+        if self.raised.get(screen) == Some(&surface) {
+            return;
+        }
+
+        let before = self.raised.insert(screen.to_owned(), surface);
+
+        self.advise(|known| known == surface || Some(known) == before);
+    }
+
+    fn shown_as_it_is(&self, surface: Option<SurfaceId>) -> &[(u32, u64)] {
+        let on = |known: &HashMap<String, SurfaceId>| {
+            known
+                .iter()
+                .find(|(_, known)| Some(**known) == surface)
+                .map(|(screen, _)| screen.clone())
+        };
+
+        on(&self.filling)
+            .and_then(|screen| self.shown_as_they_are.get(&screen))
+            .or_else(|| self.shown_above.get(&on(&self.raised)?))
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+
+    fn advise(&self, is_meant: impl Fn(SurfaceId) -> bool) {
+        for Advised { surface, raw, gpu } in &self.advised {
+            if surface.is_some_and(&is_meant) {
+                gpu.tell(raw, self.shown_as_it_is(*surface));
+            }
+        }
     }
 
     pub(super) fn is_advised_by(&mut self, gpu: &Arc<Gpu>) {
@@ -426,13 +451,7 @@ impl Shell {
 
     pub fn advise_all_anew(&self) {
         for Advised { surface, raw, gpu } in &self.advised {
-            let screen = self
-                .filling
-                .iter()
-                .find(|(_, filling)| Some(**filling) == *surface)
-                .and_then(|(screen, _)| self.shown_as_they_are.get(screen));
-
-            gpu.tell(raw, screen.map_or(&[], Vec::as_slice));
+            gpu.tell(raw, self.shown_as_it_is(*surface));
         }
     }
 
@@ -451,22 +470,15 @@ impl Shell {
             return;
         }
 
-        let screen_of = |filling: &HashMap<String, SurfaceId>, surface: Option<SurfaceId>| {
+        let screen_of = |filling: &HashMap<String, SurfaceId>, surface: SurfaceId| {
             filling
                 .iter()
-                .find(|(_, known)| Some(**known) == surface)
+                .find(|(_, known)| **known == surface)
                 .map(|(screen, _)| screen.clone())
         };
+        let before = std::mem::replace(&mut self.filling, filling);
 
-        for Advised { surface, raw, gpu } in &self.advised {
-            let screen = screen_of(&filling, *surface);
-
-            if screen != screen_of(&self.filling, *surface) {
-                gpu.tell(raw, self.shown_as_they_are_on(screen.as_deref()));
-            }
-        }
-
-        self.filling = filling;
+        self.advise(|surface| screen_of(&self.filling, surface) != screen_of(&before, surface));
     }
 
     fn drawn(

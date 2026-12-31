@@ -30,6 +30,8 @@ pub enum Error {
     },
     #[error("the graphics card has no property {name}")]
     NoProperty { name: &'static str },
+    #[error("the screen has no plane above the rest")]
+    NoPlaneAbove,
     #[error("a picture in the format {format:#010x} is not known")]
     Format { format: u32 },
     #[error("{} did not take a picture", path.display())]

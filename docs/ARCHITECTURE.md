@@ -1491,6 +1491,25 @@ keys from the keyboard.
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other, and so is a film that is said to be
   brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do. Nothing is shown as it is past a correction
   it needs: a chosen white, with HDR too, or a calibration the card's table cannot hold.
+- **A picture that does not fill the screen may lie on a plane of its own above the rest**, one for each screen (`raised.rs`): the largest opaque,
+  upright picture of a window that lies wholly on the screen with nothing over it but the pointer on its plane, neither a line nor a round
+  corner, while nothing moves there and its colours are written as the screen reads them. It has to change often: four pictures within
+  half a second in the same place bring it up, and only a frame drawn after two still seconds takes it down, so a still window never
+  goes on and off. A game that does not wait for the beat is drawn, as such a plane always waits.
+  - `vde-kms` gives every CRTC at most one overlay plane, for good, whichever screens are lit, so that screens that come and go never
+    take one from another (`stacking.rs`). It must lie above the primary and below the pointer by `zpos`, which is told again with every
+    commit where it can be chosen. A card that does not say `zpos` has no such plane.
+  - Under it the primary holds the whole scene with the window in it, so there is never a hole. Going up and coming down is one
+    commit with that scene; between them a new picture of that surface alone changes only the plane. `Stale` says in which surface
+    alone something changed. What else changes is drawn as ever, and pictures taken of the screen are always drawn.
+  - The card is asked first (`TEST_ONLY`). What it refused, there or in earnest, is kept by layout, sizes and place (the last 16) until the
+    screen is lit anew. A commit refused while the plane is up, be it for a pointer over it, is drawn without it in the same
+    frame, and is never blamed on the pointer or the screen. Three in a row refused in earnest end it until the screen is lit anew.
+  - A buffer is held until the flip that replaced it. The program is told the layouts the plane takes, and keeps that advice until
+    another takes its place, so that a menu over it does not have it make its buffers anew. `presentation-time` says `zero_copy` for what
+    is shown as it is, on either plane, and for nothing else.
+  - The commits are tried by an ignored test of `vde-kms` on any card with overlay planes that nobody uses, such as `vkms` in a
+    virtual machine (which says no `zpos`, so the test chooses the plane itself).
 - **A program whose window nobody can see is told to rest** (`suspended` of `xdg-shell` 6): put away, on a desktop that is not shown,
   off every screen, or while the screens are locked or dark or another console is shown at once, and covered by opaque windows once that has lasted a second.
   It is told otherwise in the same message that brings it back. What is filmed on its own, or shown in the list of windows or

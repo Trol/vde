@@ -167,6 +167,7 @@ struct Heard {
     selected: Vec<Option<clipboard::Selected>>,
     held: Vec<pointers::Held>,
     presented: Vec<Option<u64>>,
+    was_copied: Vec<bool>,
     tokens: Vec<String>,
     decorated: Vec<manners::Decorated>,
     logical: Vec<(i32, i32)>,

@@ -18,13 +18,22 @@ use crate::{
     error::{Error, Result},
     layouts::modifiers_of,
     node::{NOTHING, Node, Properties},
-    output::{Output, PointerPlane, Read, Route, clear_for},
+    output::{Output, PointerPlane, RaisedPlane, Read, Route, clear_for},
     pairing::paired,
+    stacking::{Height, Rises, Stacked, raised_for_each},
     timeline::Timelines,
 };
 
 const FOLDER: &str = "/dev/dri";
 const PRIMARY_NODE: &str = "card";
+const AS_THEY_ARE: [u32; 6] = [
+    DmaBuf::XRGB8888,
+    DmaBuf::XBGR8888,
+    DmaBuf::XRGB2101010,
+    DmaBuf::XBGR2101010,
+    DmaBuf::XRGB16161616F,
+    DmaBuf::XBGR16161616F,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mode {
@@ -63,6 +72,23 @@ pub struct Connector {
 pub struct Flip {
     pub crtc: crtc::Handle,
     pub at: Duration,
+}
+
+#[derive(Default)]
+struct Stack {
+    planes: Vec<plane::Handle>,
+    stacked: Vec<Stacked>,
+}
+
+impl Stack {
+    fn height_told_of(&self, wanted: plane::Handle) -> Option<u64> {
+        self.planes
+            .iter()
+            .zip(&self.stacked)
+            .find(|(plane, _)| **plane == wanted)
+            .and_then(|(_, stacked)| stacked.height)
+            .and_then(Height::told)
+    }
 }
 
 struct Screen {
@@ -207,6 +233,8 @@ impl Card {
 
         let mut planes = self.planes(&handles, PlaneType::Primary)?;
         let mut pointers = self.planes(&handles, PlaneType::Cursor)?;
+        let stack = self.stack(&handles)?;
+        let raised = raised_for_each(crtcs.len(), &stack.stacked);
         let mut outputs = Vec::new();
         let at_once = self
             .node
@@ -216,6 +244,7 @@ impl Card {
         for ((screen, mode), place) in screens.into_iter().zip(modes).zip(paired(&possible)) {
             let mode = mode.and_then(|at| Some((at, screen.info.modes().get(at)?)));
             let crtc = place.map(|place| crtcs[place]);
+            let rises = place.and_then(|place| raised[place]);
             let plane = planes
                 .iter()
                 .position(|(_, lies_on)| crtc.is_some_and(|crtc| lies_on.contains(&crtc)));
@@ -248,6 +277,9 @@ impl Card {
                     at_once,
                 },
                 pointer.map(|plane| self.pointer_on(plane)).transpose()?,
+                rises
+                    .map(|rises| self.raised_plane(rises, &stack, (plane, pointer)))
+                    .transpose()?,
             )?);
         }
 
@@ -317,6 +349,74 @@ impl Card {
         })
     }
 
+    fn stack(&self, handles: &drm::control::ResourceHandles) -> io::Result<Stack> {
+        const KINDS: [PlaneType; 3] = [PlaneType::Primary, PlaneType::Overlay, PlaneType::Cursor];
+
+        let mut stack = Stack::default();
+
+        for handle in self.node.plane_handles()? {
+            let told = Properties::of(&self.node, handle)?;
+            let lies_on = handles.filter_crtcs(self.node.get_plane(handle)?.possible_crtcs());
+
+            let Some(kind) = KINDS
+                .into_iter()
+                .find(|kind| told.knows("type") && *kind as u64 == told.value("type"))
+            else {
+                continue;
+            };
+
+            stack.planes.push(handle);
+            stack.stacked.push(Stacked {
+                kind,
+                height: told.height(&self.node),
+                lies_on: (0..handles.crtcs().len())
+                    .filter(|place| lies_on.contains(&handles.crtcs()[*place]))
+                    .collect(),
+            });
+        }
+
+        Ok(stack)
+    }
+
+    fn raised_plane(
+        &self,
+        rises: Rises,
+        stack: &Stack,
+        (primary, pointer): (plane::Handle, Option<plane::Handle>),
+    ) -> io::Result<RaisedPlane> {
+        let plane = stack.planes[rises.plane];
+        let (takes, takes_modifiers) = self.taken_above_by(plane)?;
+
+        Ok(RaisedPlane {
+            plane,
+            told: Properties::of(&self.node, plane)?,
+            height: stack.height_told_of(plane).map(|_| rises.to),
+            height_beneath: stack.height_told_of(primary),
+            height_of_the_pointer: pointer.and_then(|pointer| stack.height_told_of(pointer)),
+            takes,
+            takes_modifiers,
+        })
+    }
+
+    fn taken_above_by(&self, plane: plane::Handle) -> io::Result<(Vec<(u32, u64)>, bool)> {
+        let known = self.node.get_plane(plane)?.formats().to_vec();
+        let mut taken = Vec::new();
+        let mut takes_modifiers = false;
+
+        for format in AS_THEY_ARE {
+            if let Some(layouts) = self.layouts_of(plane, format)? {
+                takes_modifiers = true;
+                taken.extend(layouts.into_iter().map(|modifier| (format, modifier)));
+            }
+        }
+
+        if !takes_modifiers && known.contains(&DmaBuf::XRGB8888) {
+            taken.push((DmaBuf::XRGB8888, DmaBuf::LINEAR));
+        }
+
+        Ok((taken, takes_modifiers))
+    }
+
     fn planes(
         &self,
         handles: &drm::control::ResourceHandles,
@@ -338,18 +438,9 @@ impl Card {
     }
 
     fn taken_as_they_are_by(&self, plane: plane::Handle) -> io::Result<Vec<(u32, u64)>> {
-        const FORMATS: [u32; 6] = [
-            DmaBuf::XRGB8888,
-            DmaBuf::XBGR8888,
-            DmaBuf::XRGB2101010,
-            DmaBuf::XBGR2101010,
-            DmaBuf::XRGB16161616F,
-            DmaBuf::XBGR16161616F,
-        ];
-
         let mut taken = Vec::new();
 
-        for format in FORMATS {
+        for format in AS_THEY_ARE {
             let Some(layouts) = self.layouts_of(plane, format)? else {
                 return Ok(vec![(DmaBuf::XRGB8888, DmaBuf::LINEAR)]);
             };
@@ -446,7 +537,221 @@ fn is_primary_node(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_primary_node;
+    use drm::{
+        Device as _,
+        buffer::{Buffer, DrmFourcc},
+        control::{Device as _, PlaneType, plane},
+    };
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use vde_core::{DmaBuf, PlaneLayout, Rect, Size};
+
+    use super::{Card, is_primary_node};
+    use crate::{
+        cards,
+        node::Properties,
+        output::{Laid, Layers, Output, Raised},
+        stacking::Rises,
+    };
+
+    const PLACE: Rect = Rect::new(100, 60, 320, 200);
+
+    fn filled(card: &Card, size: Size, value: u8) -> DmaBuf {
+        const READ_AND_WRITE: u32 = 0o2_000_002;
+
+        let whole = (size.width.unsigned_abs(), size.height.unsigned_abs());
+        let mut buffer = card
+            .node
+            .create_dumb_buffer(whole, DrmFourcc::Xrgb8888, 32)
+            .unwrap();
+
+        card.node
+            .map_dumb_buffer(&mut buffer)
+            .unwrap()
+            .as_mut()
+            .fill(value);
+
+        DmaBuf {
+            memory: card
+                .node
+                .buffer_to_prime_fd(buffer.handle(), READ_AND_WRITE)
+                .unwrap(),
+            memory_of_colour: None,
+            size,
+            format: DmaBuf::XRGB8888,
+            modifier: DmaBuf::LINEAR,
+            planes: vec![PlaneLayout {
+                offset: 0,
+                stride: buffer.pitch(),
+            }],
+        }
+    }
+
+    fn waits_for_the_flip(card: &Card, output: &Output) {
+        let patience = Timespec {
+            tv_sec: 5,
+            tv_nsec: 0,
+        };
+        let mut polled = [PollFd::new(card, PollFlags::IN)];
+
+        assert_eq!(poll(&mut polled, Some(&patience)), Ok(1));
+
+        let flips = card.flips().unwrap();
+
+        assert_eq!(flips.len(), 1);
+        assert_eq!(flips[0].crtc, output.crtc());
+    }
+
+    #[test]
+    #[ignore = "needs a card with overlay planes that nobody uses, such as vkms"]
+    fn a_picture_goes_above_the_rest_changes_alone_and_comes_down_again() {
+        let path = cards().unwrap().pop().unwrap();
+        let card = Card::open(&path).unwrap();
+
+        card.node.acquire_master_lock().unwrap();
+
+        let mut output = card.outputs(&|_| Some(0)).unwrap().outputs.remove(0);
+        let handles = card.node.resource_handles().unwrap();
+        let stack = card.stack(&handles).unwrap();
+        let at = |kind| {
+            stack
+                .stacked
+                .iter()
+                .position(|plane| plane.kind == kind && plane.lies_on.contains(&0))
+                .unwrap()
+        };
+        let overlay = at(PlaneType::Overlay);
+
+        println!("the planes are {:?}", stack.stacked);
+
+        if stack.stacked[overlay].height.is_none() {
+            assert!(output.above.is_none());
+
+            let rises = Rises {
+                plane: overlay,
+                to: 1,
+            };
+            let below = (stack.planes[at(PlaneType::Primary)], None);
+
+            output.above = Some(card.raised_plane(rises, &stack, below).unwrap());
+        }
+
+        let above = output.above.as_ref().unwrap().plane;
+        let lies_on = |plane: plane::Handle| {
+            let told = Properties::of(&card.node, plane).unwrap();
+
+            ["CRTC_ID", "FB_ID", "CRTC_X", "CRTC_W"].map(|name| told.value(name))
+        };
+        let crtc = u64::from(u32::from(output.crtc()));
+
+        let scene = output.picture(&filled(&card, output.size(), 0x20)).unwrap();
+        let [first, second] =
+            [0x80, 0xc0].map(|value| output.picture_to_raise(&filled(&card, PLACE.size, value)));
+
+        let (first, second) = (first.unwrap(), second.unwrap());
+        let laid = |picture| Laid {
+            picture,
+            ready: None,
+            changed: &[],
+        };
+        let raised = |picture| Raised::At {
+            laid: laid(picture),
+            area: PLACE,
+        };
+
+        let [_, first_number, second_number] =
+            [&scene, &first, &second].map(|picture| u64::from(u32::from(picture.handle)));
+
+        assert!(!output.would_raise(laid(&first), PLACE));
+
+        output
+            .show(Layers {
+                whole: Some(laid(&scene)),
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+
+        assert_eq!(lies_on(above)[..2], [0, 0]);
+        assert!(output.would_raise(laid(&first), PLACE));
+        assert_eq!(lies_on(above)[..2], [0, 0]);
+
+        output
+            .show(Layers {
+                whole: Some(laid(&scene)),
+                raised: raised(&first),
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+
+        assert_eq!(lies_on(above), [crtc, first_number, 100, 320]);
+
+        output
+            .show(Layers {
+                raised: raised(&second),
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+
+        assert_eq!(lies_on(above), [crtc, second_number, 100, 320]);
+
+        let scaled = Rect::new(0, 0, 640, 400);
+        let takes_scaled = output.would_raise(laid(&first), scaled);
+        let is_shown_scaled = output.show(Layers {
+            raised: Raised::At {
+                laid: laid(&first),
+                area: scaled,
+            },
+            ..Layers::default()
+        });
+
+        println!("a scaled picture is taken: {takes_scaled}");
+
+        assert_eq!(is_shown_scaled.is_ok(), takes_scaled);
+
+        if takes_scaled {
+            waits_for_the_flip(&card, &output);
+        } else {
+            assert_eq!(lies_on(above), [crtc, second_number, 100, 320]);
+        }
+
+        card.clear_for(&[&output]).unwrap();
+
+        assert_eq!(lies_on(above)[0], crtc);
+
+        output
+            .show(Layers {
+                whole: Some(laid(&scene)),
+                raised: Raised::Nowhere,
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+
+        assert_eq!(lies_on(above)[..2], [0, 0]);
+
+        output
+            .show(Layers {
+                raised: raised(&first),
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+        output.darken().unwrap();
+
+        assert_eq!(lies_on(above)[..2], [0, 0]);
+
+        output
+            .show(Layers {
+                whole: Some(laid(&scene)),
+                ..Layers::default()
+            })
+            .unwrap();
+        waits_for_the_flip(&card, &output);
+
+        assert_eq!(lies_on(above)[..2], [0, 0]);
+    }
 
     #[test]
     fn only_a_primary_node_shows_pictures() {

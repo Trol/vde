@@ -7,7 +7,7 @@ use wayland_client::delegate_noop;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{Desk, Heard, Menu, Pane, Program, Stale, locking::Locker, parts, parts::PART, screen};
-use crate::shell::{Laid, Piece, Placed, Subject, toplevels::identifier_of};
+use crate::shell::{Laid, Piece, Placed, Subject, filling::Spoilt, toplevels::identifier_of};
 
 const LEAF: Size = Size {
     width: 500,
@@ -473,7 +473,13 @@ fn a_window_put_away_draws_anew_only_where_it_is_seen_small() {
     leaf.shows(&mut desk, &[(&names[0], Rect::new(0, 0, 100, 100))]);
     desk.shell.was_stale(Duration::ZERO);
 
-    assert_eq!(draws(&mut desk), Stale::On(vec!["DP-1".to_owned()]));
+    assert_eq!(
+        draws(&mut desk),
+        Stale::On(vec![Spoilt {
+            screen: "DP-1".to_owned(),
+            only_in: None,
+        }])
+    );
 
     leaf.made.destroy();
     desk.talk(&mut leaf.shell);

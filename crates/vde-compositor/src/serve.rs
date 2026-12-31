@@ -596,11 +596,13 @@ impl Server {
             }
         }
 
+        let at = now();
+
         for (surface, Unread { attached, rows }) in shell.unread() {
             let attached = Rc::new(attached);
 
             for graphics in &mut self.graphics {
-                if let Err(error) = graphics.keep(surface, &attached, &rows) {
+                if let Err(error) = graphics.keep_a_new_one(surface, &attached, &rows, at) {
                     graphics.forget(surface);
                     tracing::warn!(
                         error = &error as &dyn std::error::Error,

@@ -14,8 +14,9 @@ use super::{Shell, locking::Told, offering::Audience, pacing::Haste, surface::Su
 #[derive(Debug, Default)]
 pub struct Due {
     callbacks: Vec<WlCallback>,
-    feedbacks: Vec<(WpPresentationFeedback, Vec<WlOutput>)>,
+    feedbacks: Vec<(SurfaceId, WpPresentationFeedback, Vec<WlOutput>)>,
     locks: Vec<Rc<Told>>,
+    as_they_are: Vec<SurfaceId>,
 }
 
 impl Due {
@@ -28,6 +29,10 @@ impl Due {
         self.callbacks.extend(other.callbacks);
         self.feedbacks.extend(other.feedbacks);
         self.locks.extend(other.locks);
+    }
+
+    pub fn are_shown_as_they_are(&mut self, surfaces: Vec<SurfaceId>) {
+        self.as_they_are = surfaces;
     }
 
     pub fn was_shown(&mut self, at: Duration, period: Duration, haste: Haste) {
@@ -43,7 +48,13 @@ impl Due {
             callback.done(at.as_millis() as u32);
         }
 
-        for (feedback, outputs) in self.feedbacks.drain(..) {
+        for (surface, feedback, outputs) in self.feedbacks.drain(..) {
+            let how = if self.as_they_are.contains(&surface) {
+                how | Kind::ZeroCopy
+            } else {
+                how
+            };
+
             for output in &outputs {
                 feedback.sync_output(output);
             }
@@ -65,7 +76,7 @@ impl Due {
             callback.done(0);
         }
 
-        discard(self.feedbacks.drain(..).map(|(feedback, _)| feedback));
+        discard(self.feedbacks.drain(..).map(|(_, feedback, _)| feedback));
     }
 }
 
@@ -106,7 +117,7 @@ impl Shell {
                     .cloned()
                     .collect();
 
-                due.feedbacks.push((feedback, theirs));
+                due.feedbacks.push((*id, feedback, theirs));
             }
         }
 

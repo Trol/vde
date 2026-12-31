@@ -27,6 +27,8 @@ pub enum Error {
     Timelines(vde_kms::Error),
     #[error("the desktop takes no pictures in the format {format:#010x}")]
     Format { format: u32 },
+    #[error("a window has nothing above the rest")]
+    NoPlaneAbove,
     #[error("a window shows nothing before the desktop is ready for it")]
     NeverAtOnce,
 }
@@ -58,11 +60,30 @@ pub enum Pointing<'a> {
     },
 }
 
+#[derive(Clone, Copy, Default)]
+pub enum Raised<'a> {
+    #[default]
+    AsBefore,
+    Nowhere,
+    At {
+        laid: Laid<'a>,
+        area: Rect,
+    },
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Layers<'a> {
+    pub whole: Option<Laid<'a>>,
+    pub raised: Raised<'a>,
+    pub pointing: Pointing<'a>,
+}
+
 pub struct Output {
     pub connector: Connector,
     pub modifiers: Vec<u64>,
     pub deep_modifiers: Vec<u64>,
     pub taken_as_they_are: Vec<(u32, u64)>,
+    pub taken_above: Vec<(u32, u64)>,
     crtc: Crtc,
     window: usize,
     place: usize,
@@ -147,6 +168,7 @@ impl Card {
                     modifiers: modifiers.clone(),
                     deep_modifiers: Vec::new(),
                     taken_as_they_are: told.layouts.clone(),
+                    taken_above: Vec::new(),
                     crtc: self.0.next_showing(),
                     window: at,
                     place,
@@ -230,6 +252,14 @@ impl Output {
         Ok(Picture(picture))
     }
 
+    pub const fn picture_to_raise(&self, _: &DmaBuf) -> Result<Picture> {
+        Err(Error::NoPlaneAbove)
+    }
+
+    pub const fn would_raise(&self, _: Laid<'_>, _: Rect) -> bool {
+        false
+    }
+
     pub const fn largest_pointer(&self) -> Option<Size> {
         None
     }
@@ -291,7 +321,11 @@ impl Output {
         self.is_lit = false;
     }
 
-    pub fn show(&mut self, whole: Option<Laid<'_>>, _: Pointing<'_>) -> Result<()> {
+    pub fn show(&mut self, Layers { whole, raised, .. }: Layers<'_>) -> Result<()> {
+        if matches!(raised, Raised::At { .. }) {
+            return Err(Error::NoPlaneAbove);
+        }
+
         if let Some(Laid { picture, ready, .. }) = whole {
             let ready = ready
                 .map(|ready| ready.try_clone_to_owned())

@@ -2,9 +2,13 @@ use std::time::Duration;
 
 use vde_core::DmaBuf;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_region::WlRegion};
-use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1;
+use wayland_protocols::wp::{
+    linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+    presentation_time::client::wp_presentation::WpPresentation,
+};
 
 use super::{Desk, Pane, Program, Stale, screen};
+use crate::shell::{Haste, SurfaceId};
 
 const WHOLE: (i32, i32) = (1000, 800);
 
@@ -146,6 +150,133 @@ fn what_fills_a_screen_is_told_which_pictures_are_shown_as_they_are() {
     desk.talk(&mut program);
 
     assert_eq!(program.heard.is_direct, [false, true, false, false]);
+}
+
+fn surface_at_the_top(desk: &Desk) -> SurfaceId {
+    desk.shell.placed().last().unwrap().surface
+}
+
+#[test]
+fn a_new_picture_says_that_it_alone_changed_and_anything_else_says_that_all_did() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 10, 10);
+    let surface = surface_at_the_top(&desk);
+
+    assert_eq!(settle(&mut desk).is_only_in("DP-1"), None);
+    assert_eq!(settle(&mut desk).is_only_in("DP-1"), Some(Vec::new()));
+
+    program.show(&pane, 10, 10);
+    desk.talk(&mut program);
+
+    let stale = settle(&mut desk);
+
+    assert_eq!(stale.is_only_in("DP-1"), Some(vec![surface]));
+    assert_eq!(stale.is_only_in("DP-2"), Some(Vec::new()));
+
+    program.show(&pane, 12, 10);
+    desk.talk(&mut program);
+
+    assert_eq!(settle(&mut desk).is_only_in("DP-1"), None);
+}
+
+#[test]
+fn a_picture_that_may_be_raised_is_told_its_layouts_once_until_another_takes_its_place() {
+    const PLAIN: [(u32, u64); 1] = [(DmaBuf::XRGB8888, DmaBuf::LINEAR)];
+
+    let mut desk = Desk::with_a_gpu(None);
+
+    let mut program = desk.enter();
+
+    let first = program.opened(&mut desk, 10, 10);
+    let film = surface_at_the_top(&desk);
+    let _second = program.opened(&mut desk, 10, 10);
+    let other = surface_at_the_top(&desk);
+
+    program
+        .global::<ZwpLinuxDmabufV1>()
+        .get_surface_feedback(&first.surface, &program.handle, ());
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.is_direct, [false]);
+
+    desk.shell.shows_above("DP-1", &PLAIN);
+
+    for _ in 0..3 {
+        desk.shell.may_be_raised("DP-1", film);
+    }
+
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.is_direct, [false, true, false]);
+
+    desk.shell.may_be_raised("DP-1", other);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.is_direct, [false, true, false, false]);
+}
+
+#[test]
+fn only_a_picture_shown_as_it_is_is_told_to_be_shown_without_a_copy() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 10, 10);
+    let surface = surface_at_the_top(&desk);
+
+    for as_they_are in [vec![surface], vec![SurfaceId(u64::MAX)], Vec::new()] {
+        program
+            .global::<WpPresentation>()
+            .feedback(&pane.surface, &program.handle, ());
+        program.show(&pane, 10, 10);
+        desk.talk(&mut program);
+
+        let mut due = desk.shell.due_on("DP-1");
+
+        due.are_shown_as_they_are(as_they_are);
+        due.was_shown(Duration::ZERO, Duration::ZERO, Haste::AtTheBeat);
+        desk.talk(&mut program);
+    }
+
+    assert_eq!(program.heard.was_copied, [false, true, true]);
+}
+
+#[test]
+fn only_an_opaque_window_may_be_raised_and_only_while_the_screen_is_at_rest() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 10, 10);
+    let surface = surface_at_the_top(&desk);
+
+    settle(&mut desk);
+    pane.surface.set_opaque_region(None);
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert!(!desk.shell.is_an_opaque_window(surface));
+
+    let whole = region(&program, |region| region.add(0, 0, 10, 10));
+
+    pane.surface.set_opaque_region(Some(&whole));
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert!(desk.shell.is_an_opaque_window(surface));
+    assert!(!desk.shell.is_an_opaque_window(SurfaceId(u64::MAX)));
+    assert!(desk.shell.is_at_rest_on("DP-1"));
+    assert!(!desk.shell.is_at_rest_on("DP-9"));
+
+    desk.shell.show_all_windows_or_not();
+
+    assert!(!desk.shell.is_at_rest_on("DP-1"));
 }
 
 #[test]
