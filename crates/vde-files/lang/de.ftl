@@ -46,7 +46,7 @@ drive-password-of = Passwort von { $name }
 drive-open-it = Öffnen
 
 share-on = { $share } auf { $host }
-share-connect = Mit einer Freigabe verbinden
+share-connect = Freigabe verbinden
 share-waiting = Warte auf Antwort …
 share-asks-who = { $host } fragt, wer du bist
 share-empty = Es gibt keine Freigaben für dich.

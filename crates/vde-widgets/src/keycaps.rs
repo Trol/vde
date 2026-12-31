@@ -1,16 +1,44 @@
 use std::borrow::Cow;
 
-use crate::{Ink, Measure, Rect, Size, Sketch};
+use crate::{Ink, Measure, Rect, Size, Sketch, words};
 
-const SHOWN_AS: [(&str, &str); 8] = [
+type Said = fn() -> &'static str;
+
+const SHOWN_AS: [(&str, &str); 6] = [
     ("up", "↑"),
     ("down", "↓"),
     ("left", "←"),
     ("right", "→"),
-    ("page-up", "PgUp"),
-    ("page-down", "PgDn"),
     ("plus", "+"),
     ("minus", "-"),
+];
+const WRITTEN_AS: [(&str, Said); 26] = [
+    ("ctrl", words::key_ctrl),
+    ("shift", words::key_shift),
+    ("enter", words::key_enter),
+    ("backspace", words::key_backspace),
+    ("escape", words::key_escape),
+    ("insert", words::key_insert),
+    ("delete", words::key_delete),
+    ("home", words::key_home),
+    ("end", words::key_end),
+    ("page-up", words::key_page_up),
+    ("page-down", words::key_page_down),
+    ("menu", words::key_menu),
+    ("space", words::key_space),
+    ("print", words::key_print),
+    ("pause", words::key_pause),
+    ("volume-up", words::key_volume_up),
+    ("volume-down", words::key_volume_down),
+    ("mute", words::key_mute),
+    ("microphone", words::key_microphone),
+    ("brightness-up", words::key_brightness_up),
+    ("brightness-down", words::key_brightness_down),
+    ("play-pause", words::key_play_pause),
+    ("stop", words::key_stop),
+    ("next", words::key_next),
+    ("previous", words::key_previous),
+    ("record", words::key_record),
 ];
 const ASIDE: f32 = 5.0;
 const GAP: f32 = 2.0;
@@ -19,11 +47,27 @@ const TALL: f32 = 18.0;
 
 fn keys_of(chord: &str) -> impl Iterator<Item = Cow<'_, str>> {
     chord.split('+').map(|key| {
-        SHOWN_AS
+        let is_named = |name: &str| name.eq_ignore_ascii_case(key);
+        let sign = SHOWN_AS
             .iter()
-            .find(|(name, _)| *name == key)
-            .map_or_else(|| capped(key).into(), |(_, shown)| (*shown).into())
+            .find(|(name, _)| is_named(name))
+            .map(|(_, sign)| *sign);
+
+        sign.or_else(|| {
+            let (_, said) = WRITTEN_AS.iter().find(|(name, _)| is_named(name))?;
+
+            Some(said())
+        })
+        .map_or_else(|| capped(key).into(), Cow::from)
     })
+}
+
+pub fn keys_in_words(chord: &str) -> String {
+    keys_of(chord).collect::<Vec<_>>().join(" + ")
+}
+
+pub fn keys_in_short(chord: &str) -> String {
+    keys_of(chord).collect::<Vec<_>>().join("+")
 }
 
 fn capped(key: &str) -> String {
@@ -77,5 +121,19 @@ pub fn draw_chords<S: AsRef<str>>(
         }
 
         left += on.of(BETWEEN - GAP);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keys_in_words;
+
+    #[test]
+    fn keys_are_called_as_they_are_on_a_keyboard_however_they_are_written() {
+        assert_eq!(keys_in_words("ctrl+shift+page-up"), "Ctrl + Shift + PgUp");
+        assert_eq!(keys_in_words("Ctrl+R"), "Ctrl + R");
+        assert_eq!(keys_in_words("escape"), "Esc");
+        assert_eq!(keys_in_words("super+plus"), "Super + +");
+        assert_eq!(keys_in_words("f5"), "F5");
     }
 }

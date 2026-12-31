@@ -5,7 +5,7 @@ use vde_toolkit::{
     App, Command, Desk, Element, Place, Plea, Setting, Tone,
     config::{Bindings, Settings},
     darkened,
-    widgets::{Icon, Rect, Sketch},
+    widgets::{Icon, Rect, Sketch, keys_in_words},
 };
 use vde_words::common;
 use vde_work::{GivenKeys, WantsKeys};
@@ -48,7 +48,7 @@ impl Giving {
             if chord.is_needed_to_type() {
                 Some(words::key_needed_to_write().to_owned())
             } else if is_wanted_twice || self.taken.taken(chord).is_some() {
-                Some(words::chord_is_used(chord.told()))
+                Some(words::chord_is_used(keys_in_words(&chord.to_string())))
             } else {
                 None
             }

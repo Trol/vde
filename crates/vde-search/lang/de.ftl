@@ -11,4 +11,4 @@ log-out-also = ausloggen, logout, Sitzung beenden
 sleep-also = Energie sparen, Standby, schlafen
 restart-also = Neustart, reboot, Computer neu starten
 turn-off-also = herunterfahren, abschalten, shutdown, runterfahren, Computer ausschalten
-enter-copies-it = Enter kopiert es
+enter-copies-it = Eingabe kopiert es

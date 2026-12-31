@@ -28,7 +28,7 @@ pub use crate::{
     field::{SecretField, TextField},
     geometry::{HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, wrapped},
     host::Host,
-    keycaps::{draw_chords, width_of_chords},
+    keycaps::{draw_chords, keys_in_words, width_of_chords},
     mover::{COMES, GrowsFrom, Moment, Mover, Seen, Spring, Stand, Tile, Tiled, Tiles},
     naming::Name,
     overlay::{

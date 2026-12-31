@@ -556,7 +556,7 @@ impl Face<'_> {
 
         let page = self.page;
         let sought = match self.panel.struck {
-            Some(struck) => words::nothing_is_bound_to(struck),
+            Some(struck) => words::nothing_is_bound_to(crate::keys_in_words(&struck.to_string())),
             None => words::no_setting_has(self.panel.seek.text.trim()),
         };
 

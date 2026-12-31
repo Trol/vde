@@ -5,7 +5,7 @@ use vde_core::{Chord, Holding};
 use vde_programs::Entry;
 use vde_toolkit::{
     Drops, Element, Setting, Tone,
-    widgets::{self, Icon, Question},
+    widgets::{self, Icon, Question, keys_in_words},
 };
 use vde_words::common;
 
@@ -154,7 +154,7 @@ impl Shortcuts {
 
             Some(taken) => {
                 let question = Question::new(
-                    words::shortcuts_taken_title(chord.told()),
+                    words::shortcuts_taken_title(keys_in_words(&chord.to_string())),
                     words::shortcuts_taken_body(self.told(&taken)),
                     words::shortcuts_use_here(),
                     Message::Bind(wanted, Some(chord)),
@@ -443,7 +443,7 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
         if held.0.is_empty() {
             common::none().to_owned()
         } else {
-            format!("{} + 1 … 9", held.told())
+            format!("{} + 1 … 9", keys_in_words(&held.to_string()))
         }
     };
     let now = keys.numbers.of(numbered);

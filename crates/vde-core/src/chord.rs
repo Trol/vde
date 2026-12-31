@@ -156,12 +156,6 @@ impl FromStr for Chord {
     }
 }
 
-impl Holding {
-    pub fn told(self) -> String {
-        in_capitals(&self.to_string())
-    }
-}
-
 impl fmt::Display for Holding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = HELD

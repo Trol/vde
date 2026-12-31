@@ -3,7 +3,10 @@ use std::hash::Hash;
 use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
 use super::{Entry, Picked};
-use crate::{Entrance, Icon, Ink, Measure, Rect, Size, Sketch, overlay::behind_the_chosen};
+use crate::{
+    Entrance, Icon, Ink, Measure, Rect, Size, Sketch, keycaps::keys_in_short,
+    overlay::behind_the_chosen,
+};
 
 const ROW: f32 = 30.0;
 const PICTURE: f32 = 18.0;
@@ -294,7 +297,7 @@ impl<T: Clone> Menu<T> {
                     0.0
                 };
 
-                measure.width_in(Size::Small, &in_words(chord))
+                measure.width_in(Size::Small, &keys_in_short(chord))
                     + measure.of(BEFORE_THE_CHORD)
                     + turn
             })
@@ -534,7 +537,7 @@ impl<T> Entry<T> {
         let taken = self.key().map_or(0.0, |chord| {
             on.right(
                 before_the_turn,
-                &in_words(chord),
+                &keys_in_short(chord),
                 Ink::of(wear.faint, behind).small(),
             ) + on.of(ASIDE)
         });
@@ -550,28 +553,12 @@ impl<T> Entry<T> {
     }
 }
 
-fn in_words(chord: &str) -> String {
-    let word = |key: &str| {
-        let mut letters = key.chars();
-
-        letters.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(letters).collect()
-        })
-    };
-
-    chord
-        .split('+')
-        .map(word)
-        .collect::<Vec<String>>()
-        .join("+")
-}
-
 #[cfg(test)]
 mod tests {
     use vde_core::{Key, KeyEvent, Keypad, Modifiers, Stroke};
     use vde_theme::{Appearance, Theme};
 
-    use super::{Entry, Menu, Picked, in_words};
+    use super::{Entry, Menu, Picked, keys_in_short};
     use crate::{
         Icon, Rect, Shape, Sketch, Wear,
         overlay::tests::{WINDOW, measure},
@@ -785,7 +772,7 @@ mod tests {
             assert!(written.contains(&text), "{written:?}");
         }
 
-        assert_eq!(in_words("ctrl+page-up"), "Ctrl+Page-up");
+        assert_eq!(keys_in_short("ctrl+page-up"), "Ctrl+PgUp");
         assert!(written.contains(&"Ctrl+Shift+C"));
     }
 

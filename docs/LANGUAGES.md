@@ -34,6 +34,8 @@ deleted =
 - Functions, attributes and comments are refused, and so is a translation with a message or a variable that English does not have.
 - **A sentence is one message.** It is never put together from pieces in the code, and no ending is added to a word: each language orders and bends its
   own. Two sentences that differ in one word are two messages, unless that word is a name.
+- Keys are called as they stand on a keyboard of the language, `Strg` and `Entf` in German. `keycaps.rs` of `vde-widgets` names every key that is drawn or
+  told, and sentences use the same names. The file of settings keeps the English ones.
 - Text that begins or ends with a space is written `{ " " }`.
 
 A table in the code names a message without saying it, so that it follows the language: `const SIZES: [(fn() -> &'static str, u32); 2] =

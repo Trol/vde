@@ -2860,6 +2860,7 @@ pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
 
 fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &'a str) {
     const PARTS: [char; 5] = [' ', '-', '_', '.', ','];
+    const FEWEST_ALONE: usize = 4;
 
     if measure.width_in(Size::Small, name) <= width {
         return (name, "");
@@ -2868,21 +2869,40 @@ fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &
     let most = measure
         .start_that_fits(Size::Small, false, name, width)
         .len();
-    let after_a_part = name
-        .char_indices()
-        .filter(|(at, letter)| *at > 0 && PARTS.contains(letter))
-        .map(|(at, letter)| {
-            if letter == '.' {
-                at
-            } else {
-                at + letter.len_utf8()
-            }
-        })
-        .take_while(|at| *at <= most)
-        .last()
-        .filter(|at| *at * 5 >= most * 2);
+    let parts = || {
+        name.char_indices()
+            .filter(|(at, letter)| *at > 0 && PARTS.contains(letter))
+            .map(|(at, letter)| {
+                if letter == '.' {
+                    at
+                } else {
+                    at + letter.len_utf8()
+                }
+            })
+            .take_while(|at| *at <= most)
+    };
+    let left_over = name.get(most..).unwrap_or_default().chars().count();
+    let fits_below = |at: &usize| measure.width_in(Size::Small, &name[*at..]) <= width;
+    let with_company = || {
+        let letters = name.chars().count();
+        let first = letters - FEWEST_ALONE.min(letters / 2);
 
-    let (first, second) = name.split_at(after_a_part.unwrap_or(most));
+        name.char_indices().nth(first).map(|(at, _)| at)
+    };
+
+    let broken_at = parts()
+        .last()
+        .filter(|at| *at * 5 >= most * 2)
+        .or_else(|| {
+            if left_over >= FEWEST_ALONE {
+                return None;
+            }
+
+            parts().last().filter(fits_below).or_else(with_company)
+        })
+        .unwrap_or(most);
+
+    let (first, second) = name.split_at(broken_at);
 
     (first.trim_end(), second.trim_start())
 }
@@ -3920,6 +3940,8 @@ mod tests {
         assert_eq!(broken("a picture.png"), ("a picture", ".png"));
         assert_eq!(broken("holiday-2026.jpg"), ("holiday-", "2026.jpg"));
         assert_eq!(broken("a-verylongnamehere"), ("a-verylong", "namehere"));
+        assert_eq!(broken("my-documents"), ("my-", "documents"));
+        assert_eq!(broken("Einstellungen"), ("Einstellu", "ngen"));
     }
 
     #[test]

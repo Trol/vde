@@ -27,7 +27,7 @@ files-counted =
     }
 plain-text = Reiner Text
 left-closes = ← schließt
-enter-saves = Ctrl+Enter speichert
+enter-saves = Strg+Eingabe speichert
 nothing-copied = Noch nichts kopiert
 what-you-copy = Was du kopierst, erscheint hier.
 passwords-never-kept = Passwörter werden nie behalten.
