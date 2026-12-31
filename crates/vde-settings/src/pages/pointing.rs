@@ -61,6 +61,11 @@ fn of_the_mouse(sheet: &mut Sheet) -> Vec<Row> {
             |settings| &mut settings.pointer.scrolls_naturally,
         ),
         sheet.switch(
+            words::pointing_middle_scrolls(),
+            words::pointing_middle_scrolls_about(),
+            |settings| &mut settings.pointer.scrolls_with_the_middle_held,
+        ),
+        sheet.switch(
             words::pointing_left_handed(),
             words::pointing_left_handed_about(),
             |settings| &mut settings.pointer.is_left_handed,

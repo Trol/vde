@@ -1,7 +1,7 @@
 use std::{collections::HashSet, fs::File, os::unix::fs::FileExt, time::Duration};
 
 use vde_core::Size;
-use vde_input::Input;
+use vde_input::{Drives, Input};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     globals::GlobalListContents,
@@ -104,11 +104,12 @@ impl Turned {
         if (right, down) != (0, 0) {
             Some(Input::Scrolled { right, down })
         } else if ends {
-            Some(Input::GlideEnds)
+            Some(Input::GlideEnds(Drives::Fingers))
         } else if !by_a_wheel && glided != (0.0, 0.0) {
             Some(Input::Glided {
                 right: glided.0,
                 down: glided.1,
+                by: Drives::Fingers,
             })
         } else {
             None
@@ -567,7 +568,7 @@ fn layouts_in(table: &[u8]) -> Vec<(u32, u64)> {
 
 #[cfg(test)]
 mod tests {
-    use vde_input::Input;
+    use vde_input::{Drives, Input};
 
     use super::{Told, Turned, layouts_in};
 
@@ -627,7 +628,8 @@ mod tests {
             fingers.told(),
             Some(Input::Glided {
                 right: 0.0,
-                down: 3.5
+                down: 3.5,
+                by: Drives::Fingers,
             })
         );
         assert_eq!(wheel.told(), None);

@@ -10,7 +10,7 @@ use std::{
 
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use vde_core::{Key, Point, Rect, Size};
-use vde_input::{Change, Input, Keys, Lights, Modifiers};
+use vde_input::{Change, Drives, Input, Keys, Lights, Modifiers};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::{
     wp::{
@@ -235,6 +235,13 @@ pub(super) fn sealed(text: &[u8]) -> io::Result<File> {
     Ok(keymap)
 }
 
+const fn source_of(by: Drives) -> AxisSource {
+    match by {
+        Drives::Fingers => AxisSource::Finger,
+        Drives::Button => AxisSource::Continuous,
+    }
+}
+
 fn edges_near(at: Point, area: Rect) -> Edges {
     let sides = |at: i32, start: i32, size: i32| {
         let (gone, size) = (i64::from(at - start), i64::from(size));
@@ -372,8 +379,8 @@ impl Shell {
             }
 
             Input::Scrolled { right, down } => self.scroll(right, down, time),
-            Input::Glided { right, down } => self.glide(right, down, time),
-            Input::GlideEnds => self.stop_gliding(time),
+            Input::Glided { right, down, by } => self.glide((right, down), by, time),
+            Input::GlideEnds(by) => self.stop_gliding(by, time),
             Input::Gesture(gesture) => self.gestured(gesture, time),
             Input::Touch(touch) => self.touched(touch, time),
             Input::Pen(pen) => self.penned(pen),
@@ -1066,14 +1073,14 @@ impl Shell {
         }
     }
 
-    fn glide(&self, right: f64, down: f64, time: u32) {
+    fn glide(&self, (right, down): (f64, f64), by: Drives, time: u32) {
         let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
             return;
         };
 
         for pointer in self.pointers_of(&surface.raw) {
             if pointer.version() >= FRAMED_SINCE {
-                pointer.axis_source(AxisSource::Finger);
+                pointer.axis_source(source_of(by));
             }
 
             for (axis, by) in [
@@ -1089,14 +1096,14 @@ impl Shell {
         }
     }
 
-    fn stop_gliding(&self, time: u32) {
+    fn stop_gliding(&self, by: Drives, time: u32) {
         let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
             return;
         };
 
         for pointer in self.pointers_of(&surface.raw) {
             if pointer.version() >= FRAMED_SINCE {
-                pointer.axis_source(AxisSource::Finger);
+                pointer.axis_source(source_of(by));
                 pointer.axis_stop(time, Axis::HorizontalScroll);
                 pointer.axis_stop(time, Axis::VerticalScroll);
                 pointer.frame();

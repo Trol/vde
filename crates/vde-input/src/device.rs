@@ -13,6 +13,7 @@ use evdev::{
 use crate::{
     Kind, Traits,
     error::{Error, Result},
+    held::{Held, MIDDLE},
     motion::{Haste, Manner, mouse_factor},
     pad::{Lamps, Pad, Reader},
     stylus::{Pen, Stylus, Told},
@@ -50,12 +51,19 @@ pub enum Input {
     Glided {
         right: f64,
         down: f64,
+        by: Drives,
     },
-    GlideEnds,
+    GlideEnds(Drives),
     Gesture(Gesture),
     Touch(Touch),
     Pen(Pen),
     Pad(Pad),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drives {
+    Fingers,
+    Button,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +147,8 @@ struct Reading {
     gathered: Gathered,
     manner: Manner,
     haste: Haste,
+    held: Held,
+    is_a_stick: bool,
     touchpad: Option<Touchpad>,
     touchscreen: Option<Touchscreen>,
     stylus: Option<Stylus>,
@@ -240,7 +250,7 @@ impl Reading {
                     let code = self.manner.button(code);
 
                     self.finish(at, inputs);
-                    inputs.push(Input::Button { code, is_pressed });
+                    self.pressed(code, is_pressed, inputs);
                 } else if KEYS.contains(&code) || MORE_KEYS.contains(&code) {
                     inputs.push(Input::Key { code, is_pressed });
                 }
@@ -283,6 +293,23 @@ impl Reading {
         }
     }
 
+    fn pressed(&mut self, code: u16, is_pressed: bool, inputs: &mut Vec<Input>) {
+        let scrolls_when_held = self.is_a_stick || self.manner.scrolls_with_the_middle_held;
+
+        if code == MIDDLE {
+            if is_pressed && scrolls_when_held {
+                self.held.is_pressed();
+                return;
+            }
+
+            if !is_pressed && self.held.is_released(inputs) {
+                return;
+            }
+        }
+
+        inputs.push(Input::Button { code, is_pressed });
+    }
+
     fn finish(&mut self, at: Duration, inputs: &mut Vec<Input>) {
         let Gathered {
             moved,
@@ -293,13 +320,19 @@ impl Reading {
         if moved != (0, 0) {
             let bare = (f64::from(moved.0), f64::from(moved.1));
             let haste = self.haste.after(bare.0.hypot(bare.1), at);
-            let factor = mouse_factor(&self.manner, haste);
 
-            inputs.push(Input::Moved {
-                right: bare.0 * factor,
-                down: bare.1 * factor,
-                bare,
-            });
+            if !self
+                .held
+                .takes_the_motion(bare, haste, &self.manner, inputs)
+            {
+                let factor = mouse_factor(&self.manner, haste);
+
+                inputs.push(Input::Moved {
+                    right: bare.0 * factor,
+                    down: bare.1 * factor,
+                    bare,
+                });
+            }
         }
 
         if let Some((across, down)) = self.places.filter(|_| has_pointed) {
@@ -418,6 +451,7 @@ impl Device {
                 scrolls_finely: raw
                     .supported_relative_axes()
                     .is_some_and(|axes| axes.contains(RelativeAxisCode::REL_WHEEL_HI_RES)),
+                is_a_stick: raw.properties().contains(PropType::POINTING_STICK),
                 touchpad,
                 touchscreen,
                 ..Reading::default()
@@ -654,7 +688,7 @@ mod tests {
 
     use evdev::{EventType, InputEvent};
 
-    use super::{Axis, Input, Reading};
+    use super::{Axis, Drives, Input, MIDDLE, Manner, Reading};
 
     const KEY: u16 = EventType::KEY.0;
     const REL: u16 = EventType::RELATIVE.0;
@@ -699,6 +733,72 @@ mod tests {
                 Input::moved(1.0, 0.0),
             ]
         );
+    }
+
+    fn held_down(moves: &[(u16, u16, i32)]) -> Vec<Input> {
+        let stick = Reading {
+            is_a_stick: true,
+            ..Reading::default()
+        };
+        let pressed = [(KEY, MIDDLE, 1), DONE];
+        let released = [(KEY, MIDDLE, 0), DONE];
+
+        read(stick, &[&pressed, moves, &released].concat())
+    }
+
+    #[test]
+    fn the_middle_button_held_scrolls_the_way_the_mouse_goes_and_moves_no_pointer() {
+        let down = |down| Input::Glided {
+            right: 0.0,
+            down,
+            by: Drives::Button,
+        };
+
+        assert_eq!(
+            held_down(&[
+                (REL, 1, 8),
+                DONE,
+                (REL, 1, 3),
+                (REL, 0, 1),
+                DONE,
+                (REL, 1, -2),
+                DONE
+            ]),
+            [down(3.0), down(-2.0), Input::GlideEnds(Drives::Button)]
+        );
+    }
+
+    #[test]
+    fn a_middle_button_that_is_only_pressed_still_clicks_even_if_the_hand_slips() {
+        let click = [true, false].map(|is_pressed| Input::Button {
+            code: MIDDLE,
+            is_pressed,
+        });
+
+        assert_eq!(held_down(&[]), click);
+        assert_eq!(held_down(&[(REL, 0, 2), DONE, (REL, 1, -1), DONE]), click);
+    }
+
+    #[test]
+    fn the_middle_button_of_a_mouse_is_a_button_unless_it_is_to_scroll() {
+        let events = [(KEY, MIDDLE, 1), (REL, 1, 9), DONE, (KEY, MIDDLE, 0), DONE];
+        let scrolls = Reading {
+            manner: Manner {
+                scrolls_with_the_middle_held: true,
+                ..Manner::default()
+            },
+            ..Reading::default()
+        };
+        let button = |is_pressed| Input::Button {
+            code: MIDDLE,
+            is_pressed,
+        };
+
+        assert_eq!(
+            read(Reading::default(), &events),
+            [button(true), Input::moved(0.0, 9.0), button(false)]
+        );
+        assert_eq!(read(scrolls, &events), [Input::GlideEnds(Drives::Button)]);
     }
 
     #[test]

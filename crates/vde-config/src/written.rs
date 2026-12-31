@@ -276,6 +276,13 @@ impl Settings {
                 unless_usual(&self.pointer.is_left_handed, &usual.pointer.is_left_handed),
             ),
             (
+                ["pointer", "middle-button-scrolls"],
+                unless_usual(
+                    &self.pointer.scrolls_with_the_middle_held,
+                    &usual.pointer.scrolls_with_the_middle_held,
+                ),
+            ),
+            (
                 ["touchpad", "on"],
                 unless_usual(&self.touchpad.is_on, &usual.touchpad.is_on),
             ),
@@ -1202,6 +1209,7 @@ mod tests {
                 scroll_speed: 1.5,
                 scrolls_naturally: true,
                 is_left_handed: true,
+                scrolls_with_the_middle_held: true,
             },
             touchpad: Touchpad {
                 is_on: false,

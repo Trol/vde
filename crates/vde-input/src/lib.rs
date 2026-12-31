@@ -1,5 +1,6 @@
 mod device;
 mod error;
+mod held;
 mod keys;
 mod motion;
 mod pad;
@@ -15,7 +16,7 @@ use std::{fs, path::PathBuf};
 use evdev::{AbsoluteAxisCode, KeyCode, PropType, RelativeAxisCode};
 
 pub use crate::{
-    device::{Device, Gesture, Input, Lights, Manners},
+    device::{Device, Drives, Gesture, Input, Lights, Manners},
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},
     motion::{Manner, Pace},

@@ -1,4 +1,4 @@
-use vde_input::{Gesture, Input};
+use vde_input::{Drives, Gesture, Input};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     protocol::wl_pointer::{Axis, AxisSource},
@@ -169,35 +169,44 @@ fn four_fingers_go_through_the_windows() {
 }
 
 #[test]
-fn fingers_that_scroll_say_so_and_when_they_stop() {
+fn what_scrolls_says_so_and_when_it_stops_and_only_fingers_let_a_page_coast() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
 
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
-    let finger = Glided::From(WEnum::Value(AxisSource::Finger));
     let (across, down) = (
         WEnum::Value(Axis::HorizontalScroll),
         WEnum::Value(Axis::VerticalScroll),
     );
 
     desk.point_at(450, 380);
-    desk.hear(Input::Glided {
-        right: 0.0,
-        down: 2.5,
-    });
-    desk.hear(Input::GlideEnds);
-    desk.talk(&mut program);
 
-    assert_eq!(
-        program.heard.glided,
-        [
-            finger,
-            Glided::By(down, 2.5),
-            finger,
-            Glided::Stops(across),
-            Glided::Stops(down),
-        ]
-    );
+    for (by, source) in [
+        (Drives::Fingers, AxisSource::Finger),
+        (Drives::Button, AxisSource::Continuous),
+    ] {
+        let source = Glided::From(WEnum::Value(source));
+
+        program.heard.glided.clear();
+        desk.hear(Input::Glided {
+            right: 0.0,
+            down: 2.5,
+            by,
+        });
+        desk.hear(Input::GlideEnds(by));
+        desk.talk(&mut program);
+
+        assert_eq!(
+            program.heard.glided,
+            [
+                source,
+                Glided::By(down, 2.5),
+                source,
+                Glided::Stops(across),
+                Glided::Stops(down),
+            ]
+        );
+    }
 }

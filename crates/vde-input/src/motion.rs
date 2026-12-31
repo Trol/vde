@@ -14,6 +14,7 @@ pub struct Manner {
     pub scrolls_naturally: bool,
     pub scroll_speed: f64,
     pub is_left_handed: bool,
+    pub scrolls_with_the_middle_held: bool,
 }
 
 impl Default for Manner {
@@ -24,6 +25,7 @@ impl Default for Manner {
             scrolls_naturally: false,
             scroll_speed: 1.0,
             is_left_handed: false,
+            scrolls_with_the_middle_held: false,
         }
     }
 }

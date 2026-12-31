@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::{
-    device::{Gesture, Input},
+    device::{Drives, Gesture, Input},
     motion::{Haste, Manner, Pace, touchpad_factor},
 };
 
@@ -396,6 +396,7 @@ impl Touchpad {
                     inputs.push(Input::Glided {
                         right: scrolled(mean.0),
                         down: scrolled(mean.1),
+                        by: Drives::Fingers,
                     });
                 }
             }
@@ -473,7 +474,7 @@ impl Touchpad {
         match std::mem::take(&mut self.does) {
             Does::Nothing => return,
             Does::Undecided | Does::Moves => {}
-            Does::Scrolls => inputs.push(Input::GlideEnds),
+            Does::Scrolls => inputs.push(Input::GlideEnds(Drives::Fingers)),
 
             Does::Swipes { .. } => {
                 inputs.push(Input::Gesture(Gesture::SwipeEnds { is_cancelled }));
@@ -564,7 +565,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{Clicks, LEFT, MIDDLE, RIGHT, Sheet, Touchpad};
-    use crate::device::{Gesture, Input};
+    use crate::device::{Drives, Gesture, Input};
 
     struct Stand {
         pad: Touchpad,
@@ -661,7 +662,7 @@ mod tests {
             self.heard
                 .iter()
                 .fold((0.0, 0.0), |sum, input| match input {
-                    Input::Glided { right, down } => (sum.0 + right, sum.1 + down),
+                    Input::Glided { right, down, .. } => (sum.0 + right, sum.1 + down),
                     _ => sum,
                 })
         }
@@ -754,7 +755,7 @@ mod tests {
         stand.slide(&[(300, 200), (500, 200)], (0, 15), 10).lift(2);
 
         assert!(stand.glided().1 < -100.0, "{:?}", stand.glided());
-        assert_eq!(stand.heard.last(), Some(&Input::GlideEnds));
+        assert_eq!(stand.heard.last(), Some(&Input::GlideEnds(Drives::Fingers)));
         assert_eq!(stand.moved(), (0.0, 0.0));
         assert_eq!(stand.buttons(), []);
 
@@ -773,7 +774,7 @@ mod tests {
         stand.heard.clear();
         stand.put(&[(1, None)]).put(&[(0, Some((301, 351)))]);
 
-        assert_eq!(stand.heard, [Input::GlideEnds]);
+        assert_eq!(stand.heard, [Input::GlideEnds(Drives::Fingers)]);
     }
 
     #[test]

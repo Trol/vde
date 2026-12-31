@@ -1190,7 +1190,7 @@ impl Server {
 
                 Input::Moved { .. }
                 | Input::PointedAt { .. }
-                | Input::GlideEnds
+                | Input::GlideEnds(_)
                 | Input::Pen(_) => None,
             };
 
@@ -1720,6 +1720,7 @@ fn manners_of(settings: &Settings) -> Manners {
         scroll_speed,
         scrolls_naturally,
         is_left_handed,
+        scrolls_with_the_middle_held,
         ..
     } = settings.pointer;
     let speed_of = |speed: f64| if speed.is_finite() { speed } else { 0.0 };
@@ -1743,6 +1744,7 @@ fn manners_of(settings: &Settings) -> Manners {
             scrolls_naturally,
             scroll_speed: scrolls_by(scroll_speed),
             is_left_handed,
+            scrolls_with_the_middle_held,
         },
         touchpad: TouchManner {
             is_on: touchpad.is_on,
@@ -1752,6 +1754,7 @@ fn manners_of(settings: &Settings) -> Manners {
                 scrolls_naturally: touchpad.scrolls_naturally,
                 scroll_speed: scrolls_by(touchpad.scroll_speed),
                 is_left_handed: false,
+                scrolls_with_the_middle_held: false,
             },
             taps: touchpad.taps,
             drags_after_a_tap: touchpad.drags_after_a_tap,

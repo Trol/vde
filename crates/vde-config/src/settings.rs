@@ -270,6 +270,8 @@ pub struct Pointer {
     pub scrolls_naturally: bool,
     #[serde(rename = "left-handed")]
     pub is_left_handed: bool,
+    #[serde(rename = "middle-button-scrolls")]
+    pub scrolls_with_the_middle_held: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -683,6 +685,7 @@ impl Default for Pointer {
             scroll_speed: 1.0,
             scrolls_naturally: false,
             is_left_handed: false,
+            scrolls_with_the_middle_held: false,
         }
     }
 }

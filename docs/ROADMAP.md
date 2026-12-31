@@ -72,7 +72,7 @@ the settings say so. For one in a sandbox it is a wall.
   nobody swaps a folder of theirs for a link while that goes on.
 - [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.
 - [M] A headset for virtual reality lent to a program by `drm-lease-v1`.
-- [S] A wheel of a mouse held down to scroll, and the stick of a laptop's keyboard.
+- [S] The stick of a laptop's keyboard, which scrolls while the middle button is held, felt on a real one.
 - [S] The screen a touchscreen belongs to chosen in the settings, where it is not the built-in one.
 - [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
