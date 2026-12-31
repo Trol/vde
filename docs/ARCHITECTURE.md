@@ -72,7 +72,9 @@ neither the GPU, nor Wayland, nor the toolkit.
 whoever was told it knows. They lie in `window-sessions` in the state folder of the person, for them alone, written by a thread of its
 own; the least used make way beyond 256 sessions or 1024 windows, and a line that is broken is not read. A program started anew opens
 on the desktop that is shown; one that is restored goes to its own. Two that ask under one name are one after the other, as the
-protocol has it: the earlier one is told and does nothing more.
+protocol has it: the earlier one is told and does nothing more. Files, the editor, the settings and the keyring ask for it (`places.rs` of `vde-wayland`): each window
+takes the first number that no other window of its program has, by a lock on a small file under `vde/windows` in the state folder, so a second one is never put
+right over the first. One that hung over the edge of the screen when it was closed opens whole.
 
 **A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
 the others go on. A card that refuses to be cleared of what it showed before is drawn on all the same and asked a few times more, and

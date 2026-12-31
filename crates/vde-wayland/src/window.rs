@@ -62,6 +62,7 @@ use crate::{
     hearing::{Globals, Queue},
     keyboard::SetTo,
     miniatures::Miniatures,
+    places::KnownPlace,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
     state::{Pressed, State},
@@ -192,7 +193,7 @@ impl Wire {
 }
 
 enum Role<'a> {
-    Window,
+    Window(Option<KnownPlace>),
     Station(Station, Option<Screen>),
     Popup(&'a Window, Spot),
 }
@@ -223,11 +224,19 @@ pub struct Window {
 
 impl Window {
     pub fn open(wire: &Wire, opening: Opening<'_>) -> Result<Self> {
-        Self::open_as(wire, opening, Role::Window, None)
+        Self::open_as(wire, opening, Role::Window(None), None)
+    }
+
+    pub fn open_where_it_was(
+        wire: &Wire,
+        opening: Opening<'_>,
+        place: Option<KnownPlace>,
+    ) -> Result<Self> {
+        Self::open_as(wire, opening, Role::Window(place), None)
     }
 
     pub fn open_anew(wire: &Wire, opening: Opening<'_>, wakes: Waker) -> Result<Self> {
-        Self::open_as(wire, opening, Role::Window, Some(wakes))
+        Self::open_as(wire, opening, Role::Window(None), Some(wakes))
     }
 
     pub fn station(
@@ -342,7 +351,7 @@ impl Window {
 
         let pressed = match &role {
             Role::Popup(of, _) => of.state.pressed.clone(),
-            Role::Window | Role::Station(_, _) => Pressed::default(),
+            Role::Window(_) | Role::Station(_, _) => Pressed::default(),
         };
         let mut state = State::new(arrived, waker, wire.set_to, wire.clerk.clone(), pressed);
 
@@ -389,7 +398,7 @@ impl Window {
                 (Frame::Popup(raised), None)
             }
 
-            Role::Window => {
+            Role::Window(place) => {
                 let base = based()?;
                 let window = base.get_xdg_surface(&surface, &handle, ());
                 let top = window.get_toplevel(&handle, ());
@@ -400,6 +409,14 @@ impl Window {
 
                 if let Some(hung) = hung {
                     hung.from.hang(&top, hung.at);
+                }
+
+                if let Some(place) = place {
+                    if let Some(leaves) = place.asked_for(&top, &globals, &handle) {
+                        farewell.push(Box::new(leaves));
+                    }
+
+                    state.known_place = Some(place);
                 }
 
                 (Frame::Window(window), Some(top))

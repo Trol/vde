@@ -98,6 +98,7 @@ use crate::{
     clerk::Clerk,
     hearing::Offers,
     keyboard::{Keys, SetTo, Weights},
+    places::KnownPlace,
     touch::Touch,
     window::SCALE_ONE,
 };
@@ -194,6 +195,7 @@ pub struct State {
     pub(crate) is_wanted: bool,
     pub(crate) is_pointed_at: bool,
     pub(crate) has_the_keys: bool,
+    pub(crate) known_place: Option<KnownPlace>,
 }
 
 impl State {
@@ -239,6 +241,7 @@ impl State {
             is_wanted: false,
             is_pointed_at: false,
             has_the_keys: false,
+            known_place: None,
         }
     }
 

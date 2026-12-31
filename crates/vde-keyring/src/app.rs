@@ -1793,6 +1793,10 @@ impl Drop for Keyring {
 impl App for Keyring {
     type Message = Message;
 
+    fn is_found_where_it_was(&self) -> bool {
+        true
+    }
+
     fn title(&self) -> String {
         words::keyring().to_owned()
     }

@@ -80,8 +80,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 4. Nothing brings it down
 
-- [S] The programs of `vde-toolkit` asking by `xdg-session-management-v1` to find their windows where they were, and their order on top of one
-  another kept too.
+- [S] The order of windows on top of one another kept for a program that finds them where they were, and a window of `vde-toolkit` followed on after the
+  compositor was started again, which is found where it was before that.
 
 ## 5. Right colours, on time
 

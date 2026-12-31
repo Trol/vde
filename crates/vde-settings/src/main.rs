@@ -606,6 +606,10 @@ impl SettingsApp {
 impl App for SettingsApp {
     type Message = Message;
 
+    fn is_found_where_it_was(&self) -> bool {
+        true
+    }
+
     fn title(&self) -> String {
         common::settings().to_owned()
     }

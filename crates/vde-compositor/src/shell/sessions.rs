@@ -1,5 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
+use vde_core::{Point, Rect, Size};
 use vde_protocol::session_management::server::{
     xdg_session_manager_v1::{self, Reason, XdgSessionManagerV1},
     xdg_session_v1::{self, XdgSessionV1},
@@ -166,16 +167,18 @@ impl Shell {
             .screens
             .iter()
             .any(|screen| screen.area.meets(&place.floating));
-        let floating = if is_on_a_screen {
-            place.floating
-        } else {
-            self.desktop
-                .place_for(place.floating.size, self.free_in_use())
+        let keeps_its_desk = reason != Reason::Launch;
+        let floating = match self.screen_below(place.floating) {
+            Some(_) if is_on_a_screen && keeps_its_desk => place.floating,
+            Some(screen) if is_on_a_screen => whole_within(place.floating, self.free_on(screen)),
+
+            _ => self
+                .desktop
+                .place_for(place.floating.size, self.free_in_use()),
         };
         let screen = self
             .screen_below(floating)
             .map(|screen| screen.shown.name.clone());
-        let keeps_its_desk = reason != Reason::Launch;
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
@@ -490,5 +493,26 @@ impl Dispatch<XdgToplevelSessionV1, ()> for Shell {
         if let xdg_toplevel_session_v1::Request::Rename { name } = request {
             shell.renamed(raw, name);
         }
+    }
+}
+
+fn whole_within(window: Rect, free: Rect) -> Rect {
+    let size = Size {
+        width: window.size.width.min(free.size.width),
+        height: window.size.height.min(free.size.height),
+    };
+
+    Rect {
+        origin: Point {
+            x: window
+                .origin
+                .x
+                .clamp(free.origin.x, free.right() - size.width),
+            y: window
+                .origin
+                .y
+                .clamp(free.origin.y, free.bottom() - size.height),
+        },
+        size,
     }
 }

@@ -1,10 +1,12 @@
 use std::{env, rc::Rc, sync::mpsc::channel, thread};
 
-use vde_config::Settings;
+use vde_config::{Settings, state_file};
 use vde_core::{Chord, DeviceNumber, Edge, KeyEvent, Modifiers, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
-use vde_wayland::{Bearing, Files, Hung, Opening, PointerButton, Screen, Station, Wire};
+use vde_wayland::{
+    Bearing, Files, Hung, KnownPlace, Opening, PointerButton, Screen, Station, Wire,
+};
 use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
 
 use crate::{
@@ -140,6 +142,10 @@ pub trait App {
 
     fn screen(&self) -> Option<String> {
         None
+    }
+
+    fn is_found_where_it_was(&self) -> bool {
+        false
     }
 
     fn view(&self) -> Element<Self::Message>;
@@ -607,7 +613,9 @@ impl Ready {
             token,
             hung,
         };
-        let window = vde_wayland::Window::open(&self.wire, opening)?;
+        let is_new_here = opening.hung.is_none() && size.is_none() && views.is_none();
+        let place = known_place(&app).filter(|_| is_new_here);
+        let window = vde_wayland::Window::open_where_it_was(&self.wire, opening, place)?;
 
         Window::new(
             app,
@@ -640,7 +648,9 @@ impl Ready {
 
             vde_wayland::Window::station(&self.wire, opening, station, screen)?
         } else {
-            vde_wayland::Window::open(&self.wire, opening)?
+            let place = known_place(&app);
+
+            vde_wayland::Window::open_where_it_was(&self.wire, opening, place)?
         };
 
         let ended = Window::new(
@@ -675,6 +685,14 @@ pub fn once_there_is_a_screen(name: String, told: impl FnOnce() + Send + 'static
         }
     });
     Ok(())
+}
+
+fn known_place(app: &impl App) -> Option<KnownPlace> {
+    const FOLDER: &str = "vde/windows";
+
+    app.is_found_where_it_was()
+        .then(|| KnownPlace::free_in(&state_file(FOLDER)?, &own_name()))
+        .flatten()
 }
 
 pub fn own_name() -> String {

@@ -1026,6 +1026,10 @@ impl From<Change> for Message {
 impl App for Files {
     type Message = Message;
 
+    fn is_found_where_it_was(&self) -> bool {
+        self.chooser.is_none()
+    }
+
     fn title(&self) -> String {
         if self.own.is_in_front() {
             return common::files().to_owned();

@@ -22,6 +22,7 @@ mod knobs;
 mod main_device;
 mod miniatures;
 mod open_windows;
+mod places;
 mod pointer;
 mod popup;
 mod screens;
@@ -59,6 +60,7 @@ pub use crate::{
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
+    places::KnownPlace,
     popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},
     seeing::{Answering, Seer, Seers},

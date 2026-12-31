@@ -259,6 +259,28 @@ fn a_window_that_stood_off_every_screen_is_put_on_one() {
 }
 
 #[test]
+fn a_window_that_hung_over_the_edge_opens_whole_and_is_left_alone_after_a_crash() {
+    let hung = Rect::new(900, -50, 300, 200);
+
+    for (reason, lies) in [
+        (Reason::Launch, Rect::new(700, 0, 300, 200)),
+        (Reason::Recover, hung),
+    ] {
+        let folder = Folder::new(&format!("over-{reason:?}"));
+        let id = left_behind(&folder, |desk, window| {
+            desk.shell.desktop.lies_at(window, hung);
+        });
+
+        let mut desk = desk_keeping_at(&folder);
+        let mut again = started(&mut desk, reason, Some(&id));
+
+        shown(&mut desk, &mut again, (300, 200));
+
+        assert_eq!(desk.areas(), [lies]);
+    }
+}
+
+#[test]
 fn where_a_window_was_is_kept_as_it_closes_and_written_once_windows_rest() {
     let folder = Folder::new("closes");
     let mut desk = desk_keeping_at(&folder);

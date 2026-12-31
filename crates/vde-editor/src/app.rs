@@ -1855,6 +1855,10 @@ impl From<Change> for Message {
 impl App for Editor {
     type Message = Message;
 
+    fn is_found_where_it_was(&self) -> bool {
+        true
+    }
+
     fn title(&self) -> String {
         if self.is_at_the_start() || self.own.is_in_front() {
             return words::text_editor().to_owned();

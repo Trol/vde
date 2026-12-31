@@ -5,6 +5,7 @@ use vde_widgets::{ChromeLook, Rect};
 const SHADOW: u32 = 24;
 const GRIP: u32 = 8;
 const CORNER: f64 = 18.0;
+const LINE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Extent {
@@ -154,23 +155,29 @@ impl Extent {
         let width = f64::from(self.width);
         let height = f64::from(self.height);
 
-        let is_past = Sides {
-            left: margins.left > 0 && x < 0.0,
-            right: margins.right > 0 && x >= width,
-            top: margins.top > 0 && y < 0.0,
-            bottom: margins.bottom > 0 && y >= height,
+        let within = |reach: f64| Sides {
+            left: margins.left > 0 && x < reach,
+            right: margins.right > 0 && x >= width - reach,
+            top: margins.top > 0 && y < reach,
+            bottom: margins.bottom > 0 && y >= height - reach,
         };
 
-        if is_past == Sides::default() {
-            return None;
-        }
+        let is_at_the_line = within(LINE) != Sides::default();
 
-        Some(Sides {
-            left: margins.left > 0 && x < CORNER,
-            right: margins.right > 0 && x >= width - CORNER,
-            top: margins.top > 0 && y < CORNER,
-            bottom: margins.bottom > 0 && y >= height - CORNER,
-        })
+        (is_at_the_line || self.is_cut_off_by_a_corner(x, y))
+            .then(|| within(CORNER))
+            .filter(|sides| *sides != Sides::default())
+    }
+
+    fn is_cut_off_by_a_corner(&self, x: f64, y: f64) -> bool {
+        let radius = f64::from(self.logical_radius()) - LINE;
+        let beyond = |at: f64, length: u32| {
+            (radius + LINE - at)
+                .max(at - f64::from(length) + radius + LINE)
+                .max(0.0)
+        };
+
+        beyond(x, self.width).hypot(beyond(y, self.height)) > radius
     }
 
     pub fn chrome_look(&self) -> ChromeLook {
@@ -262,11 +269,25 @@ mod tests {
     }
 
     #[test]
-    fn a_window_is_resized_by_its_outside_and_near_a_corner_by_both_sides() {
+    fn a_window_is_resized_by_its_line_and_outside_and_near_a_corner_by_both_sides() {
         let extent = floating(120);
         let edge = f64::from(SHADOW);
+        let bottom_right = Some(Sides {
+            right: true,
+            bottom: true,
+            ..Sides::default()
+        });
 
-        assert_eq!(extent.edges_at(edge + 1.0, edge + 1.0), None);
+        assert_eq!(extent.edges_at(edge + 5.0, edge + 200.0), None);
+        assert_eq!(extent.edges_at(edge + 8.0, edge + 8.0), None);
+        assert_eq!(extent.edges_at(edge + 797.0, edge + 497.0), bottom_right);
+        assert_eq!(
+            extent.edges_at(edge + 1.0, edge + 200.0),
+            Some(Sides {
+                left: true,
+                ..Sides::default()
+            })
+        );
         assert_eq!(
             extent.edges_at(edge - 3.0, edge + 200.0),
             Some(Sides {
