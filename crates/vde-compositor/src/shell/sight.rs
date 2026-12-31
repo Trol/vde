@@ -207,7 +207,7 @@ impl Shell {
             .map(|screen| screen.area)
             .collect();
 
-        if !self.is_locked() && !lit.is_empty() {
+        if !self.is_locked() && !self.is_asleep() && !lit.is_empty() {
             let mut hidden = Vec::new();
 
             for window in self.desktop.lowest_first().rev() {

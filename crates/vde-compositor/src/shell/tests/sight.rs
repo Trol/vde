@@ -79,6 +79,43 @@ fn a_window_that_was_put_away_rests_and_is_told_to_go_on_as_it_comes_back() {
 }
 
 #[test]
+fn windows_rest_while_the_session_is_on_another_console() {
+    let mut desk = Desk::new();
+
+    let (mut program, _pane) = a_window(&mut desk, (200, 100));
+
+    desk.shell.sleep();
+
+    assert_eq!(told(&mut desk, &mut program), [true]);
+
+    desk.shell.sleep();
+
+    assert!(told(&mut desk, &mut program).is_empty());
+
+    desk.shell.wake();
+
+    assert_eq!(told(&mut desk, &mut program), [false]);
+}
+
+#[test]
+fn a_window_that_opens_while_the_session_is_on_another_console_rests_at_once() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    desk.shell.sleep();
+    program.opened(&mut desk, 200, 100);
+
+    assert!(
+        program
+            .heard
+            .configured
+            .last()
+            .is_some_and(|(.., states)| states.contains(&State::Suspended))
+    );
+}
+
+#[test]
 fn a_window_on_a_desktop_that_is_not_shown_rests() {
     let mut desk = Desk::new();
 

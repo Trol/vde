@@ -78,7 +78,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
 - [S] `vde-toolkit`: chosen text dragged out of a field of one line, and what is dropped in one put where the pointer is.
-- [S] Windows told to rest (`suspended`) while the session is on another console too.
 - [S] The window below the pointer typed into without a click, as a choice.
 - [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a left click, and text there marked by dragging. Only keys do that
   now.

@@ -489,6 +489,7 @@ impl Shell {
         self.drop_the_grab();
         self.focus();
         self.look_below_the_pointer(0);
+        self.look_who_is_seen();
     }
 
     pub fn wake(&mut self) {
@@ -496,6 +497,7 @@ impl Shell {
         self.is_stale = true;
         self.focus();
         self.look_below_the_pointer(0);
+        self.look_who_is_seen();
     }
 
     pub fn let_go_of_keys(&mut self) {

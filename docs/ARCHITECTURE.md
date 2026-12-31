@@ -1107,7 +1107,7 @@ keys from the keyboard.
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other, and so is a film that is said to be
   brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do.
 - **A program whose window nobody can see is told to rest** (`suspended` of `xdg-shell` 6): put away, on a desktop that is not shown,
-  off every screen, or while the screens are locked or dark at once, and covered by opaque windows once that has lasted a second.
+  off every screen, or while the screens are locked or dark or another console is shown at once, and covered by opaque windows once that has lasted a second.
   It is told otherwise in the same message that brings it back. What is filmed on its own, or shown in the list of windows or
   from above, counts as seen. It is decided when windows, desktops or screens change and never while drawing (`shell/sight.rs`).
 - **A serial is not looked at**, as most programs hand on any they have. What it would prove is known better: a window is moved, resized or dragged from only while
