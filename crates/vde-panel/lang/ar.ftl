@@ -219,3 +219,21 @@ nothing-called-that = لا يوجد شيء بهذا الاسم
 everything-else = كل ما عدا ذلك
 keep-at-top = إبقاء في الأعلى
 no = لا
+still-going-on = ما زال جاريًا
+things-going-on =
+    { $count ->
+        [one] عملية واحدة ما زالت جارية
+        [two] عمليتان ما زالتا جاريتين
+        [few] { $count } عمليات ما زالت جارية
+       *[other] { $count } عملية ما زالت جارية
+    }
+plugged-in = الأجهزة الموصولة
+take-out = إخراج
+being-written-to = ما زالت الكتابة عليه جارية
+do-not-pull-it-out = ما زالت الكتابة عليه جارية، لا تنزعه بعد
+still-being-written = ما زالت الكتابة جارية على { $name }
+can-be-taken-out = يمكن إخراجه الآن
+drive-can-be-taken-out = يمكن إخراج { $name } الآن
+drive-stays = لا يمكن إخراج { $name } بعد
+locked-drive = مقفل، اضغط لفتحه
+free-of = { $free } فارغ من { $whole }

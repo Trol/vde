@@ -286,6 +286,7 @@ panel-icons-on-the-right = Ikony po prawej
 panel-icon-always = Zawsze
 panel-icon-behind = Za strzałką
 panel-icon-never = Nigdy
+panel-icon-drives = Podłączone dyski
 panel-icon-power = Bateria i zasilanie
 
 delay-2s = 2 s

@@ -12,3 +12,14 @@ sleep-also = suspend, standby, stand by
 restart-also = reboot, start again
 turn-off-also = shut down, shutdown, power off, poweroff, switch off, halt
 enter-copies-it = Enter copies it
+one-is-unfinished = “{ $what }” is not finished.
+things-are-unfinished =
+    { $count ->
+        [one] 1 thing is not finished.
+       *[other] { $count } things are not finished.
+    }
+stop-and-log-out = Stop it and log out?
+stop-and-restart = Stop it and restart?
+stop-and-turn-off = Stop it and turn off?
+cannot-be-stopped = “{ $what }” cannot be stopped halfway. Wait until it is done.
+did-not-stop = “{ $what }” did not stop, so nothing was closed.

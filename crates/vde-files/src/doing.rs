@@ -17,12 +17,13 @@ use vde_toolkit::{
 };
 use vde_words::common;
 use vde_work::{
-    About, Allowed, Bin, Clash, Done, Going, May, One, Outcome, Told, Trouble, Way, Weight, Whose,
-    Why, Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
+    About, Allowed, Bin, Clash, Done, Going, Helper, May, One, Outcome, Told, Trouble, Way, Weight,
+    Whose, Why, Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
 };
 
 use crate::{
     admin::Pending,
+    behind::{self, Line},
     checksum::Sums,
     files::{Files, Message},
     properties::{Asked, Properties},
@@ -61,6 +62,7 @@ pub enum Deed {
     AllowInside,
     Properties(Asked),
     LeaveAnyway,
+    GoOnBehind,
     NotNow,
 }
 
@@ -102,6 +104,8 @@ pub struct Running {
     going: Option<Arc<Going>>,
     cut: Option<Cut>,
     was_stopped: bool,
+    pub(crate) line: Line,
+    pub(crate) goes_on_alone: bool,
 }
 
 #[derive(Default)]
@@ -125,7 +129,43 @@ pub struct Doing {
     undone: Vec<Vec<Done>>,
     last: u64,
     leaves: bool,
+    leaves_it_behind: bool,
+    pub(crate) line: Option<Line>,
     progress: Progress,
+}
+
+impl Running {
+    #[cfg(test)]
+    pub fn of(number: u64, work: Work, going: Option<Arc<Going>>, line: Line) -> Self {
+        Self {
+            number,
+            told: None,
+            work,
+            going,
+            cut: None,
+            was_stopped: false,
+            line,
+            goes_on_alone: false,
+        }
+    }
+
+    pub fn is_by_the_helper(&self) -> bool {
+        self.going.is_none()
+    }
+
+    pub fn was_stopped(&self) -> bool {
+        self.was_stopped || self.going.as_ref().is_some_and(|going| going.is_stopped())
+    }
+
+    pub fn stops(&mut self, helper: Option<&Helper>) {
+        self.was_stopped = true;
+
+        match (&self.going, helper) {
+            (Some(going), _) => going.stop(),
+            (None, Some(helper)) => helper.stop(self.number),
+            (None, None) => {}
+        }
+    }
 }
 
 impl Naming {
@@ -327,6 +367,11 @@ impl Files {
                 self.leave_once_done(desk);
             }
 
+            Deed::GoOnBehind => {
+                self.doing.leaves_it_behind = true;
+                self.leave_it_behind_once_looked(desk);
+            }
+
             Deed::NotNow => {
                 self.doing.clashing = None;
                 self.doing.naming = None;
@@ -474,15 +519,43 @@ impl Files {
             return;
         }
 
+        if self.doing.looking.is_empty()
+            && self
+                .doing
+                .running
+                .iter()
+                .all(|running| running.goes_on_alone)
+        {
+            self.goes_on_behind(desk);
+            return;
+        }
+
         desk.ask(
             Question::new(
                 words::leave_title().to_owned(),
                 words::leave_about().to_owned(),
-                words::leave_accept(),
-                Message::Do(Deed::LeaveAnyway),
+                words::leave_going_on(),
+                Message::Do(Deed::GoOnBehind),
             )
-            .or(common::not_now()),
+            .or(common::not_now())
+            .or_else(words::leave_accept(), Message::Do(Deed::LeaveAnyway)),
         );
+    }
+
+    fn leave_it_behind_once_looked(&mut self, desk: &mut Desk<Message>) {
+        if self.doing.clashing.is_some() {
+            self.doing.leaves_it_behind = false;
+        }
+
+        if !self.doing.leaves_it_behind || !self.doing.looking.is_empty() {
+            return;
+        }
+
+        if self.doing.running.is_empty() {
+            desk.close();
+        } else {
+            self.goes_on_behind(desk);
+        }
     }
 
     fn leave_once_done(&self, desk: &mut Desk<Message>) {
@@ -595,6 +668,7 @@ impl Files {
 
         if there.is_empty() {
             self.start_now_for(work, cut, desk);
+            self.leave_it_behind_once_looked(desk);
             return;
         }
 
@@ -603,6 +677,7 @@ impl Files {
         }
 
         self.doing.clashing = Some(Clashing { work, cut, there });
+        self.leave_it_behind_once_looked(desk);
         desk.answer_a_press();
         desk.raise(view::CLASHING);
     }
@@ -632,20 +707,10 @@ impl Files {
     }
 
     fn stop(&mut self, number: u64) {
-        let going = self
-            .doing
-            .running
-            .iter_mut()
-            .find(|running| running.number == number)
-            .and_then(|running| {
-                running.was_stopped = true;
-                running.going.clone()
-            });
+        let helper = self.admin.helper().cloned();
 
-        match (going, self.admin.helper()) {
-            (Some(going), _) => going.stop(),
-            (None, Some(helper)) => helper.stop(number),
-            (None, None) => {}
+        if let Some(running) = self.running(number) {
+            running.stops(helper.as_ref());
         }
     }
 
@@ -654,36 +719,49 @@ impl Files {
     }
 
     pub(crate) fn start_now_for(&mut self, work: Work, cut: Option<Cut>, desk: &Desk<Message>) {
-        self.doing.last += 1;
+        let number = behind::next_number();
 
-        let number = self.doing.last;
-
-        if let Some(helper) = self.admin.helper() {
-            helper.does(number, work.clone());
-            self.doing.running.push(Running {
+        if let (Some(helper), Some(line)) = (self.admin.helper(), self.admin.line.clone()) {
+            let running = Running {
                 number,
                 told: None,
-                work,
+                work: work.clone(),
                 going: None,
                 cut,
                 was_stopped: false,
-            });
+                line,
+                goes_on_alone: false,
+            };
+
+            behind::is_begun(&running);
+            helper.does(number, work);
+            self.doing.running.push(running);
             return;
         }
 
-        let (says, ends) = (desk.post(), desk.post());
+        let line = self
+            .doing
+            .line
+            .get_or_insert_with(|| Line::to(desk.post()))
+            .clone();
+        let (says, ends) = (line.clone(), line.clone());
         let going = Arc::new(Going::new(move |told| {
             says.send(Message::Do(Deed::GoesOn(number, told)));
         }));
 
-        self.doing.running.push(Running {
+        let running = Running {
             number,
             told: None,
             work: work.clone(),
             going: Some(Arc::clone(&going)),
             cut,
             was_stopped: false,
-        });
+            line,
+            goes_on_alone: false,
+        };
+
+        behind::is_begun(&running);
+        self.doing.running.push(running);
 
         thread::spawn(move || {
             let outcome = work.done_by(&Bin::of_the_person(), &going);
@@ -711,13 +789,7 @@ impl Files {
 
         self.doing.tell_how_far_it_is();
 
-        let was_stopped = finished.as_ref().is_some_and(|running| {
-            running.was_stopped
-                || running
-                    .going
-                    .as_ref()
-                    .is_some_and(|going| going.is_stopped())
-        });
+        let was_stopped = finished.as_ref().is_some_and(Running::was_stopped);
         let (work, cut) = match finished {
             Some(running) => (Some(running.work), running.cut),
             None => (None, None),
@@ -1598,13 +1670,10 @@ mod tests {
 
     #[test]
     fn several_copies_are_told_as_one_by_their_size() {
+        let line = crate::behind::Line::to(Desk::default().post());
         let copy = |told| Running {
-            number: 0,
             told,
-            work: Work::Bin(Vec::new()),
-            going: None,
-            cut: None,
-            was_stopped: false,
+            ..Running::of(0, Work::Bin(Vec::new()), None, line.clone())
         };
         let at = |done, whole| {
             Some(Told {

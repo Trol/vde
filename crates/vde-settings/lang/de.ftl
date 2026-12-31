@@ -285,6 +285,7 @@ panel-icons-on-the-right = Symbole rechts
 panel-icon-always = Immer
 panel-icon-behind = Hinter dem Pfeil
 panel-icon-never = Nie
+panel-icon-drives = Eingesteckte Laufwerke
 panel-icon-power = Akku und Energie
 
 delay-2s = 2 s

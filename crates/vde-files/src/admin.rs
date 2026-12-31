@@ -8,6 +8,7 @@ use vde_words::common;
 use vde_work::{Answer, Helper, Work, name_of};
 
 use crate::{
+    behind::{Line, next_number},
     doing::{Cut, Deed},
     files::{Files, Message},
     words,
@@ -32,6 +33,7 @@ pub struct Admin {
     is_ready: bool,
     pending: Option<Pending>,
     number: u64,
+    pub line: Option<Line>,
 }
 
 impl Admin {
@@ -39,9 +41,20 @@ impl Admin {
         self.helper.as_ref().filter(|_| self.is_ready)
     }
 
+    pub fn given_away(&mut self) -> Option<(Helper, u64)> {
+        self.is_ready = false;
+        self.helper.take().map(|helper| (helper, self.number))
+    }
+
+    pub fn is_given(&mut self, (helper, number): (Helper, u64)) {
+        self.helper = Some(helper);
+        self.number = number;
+        self.is_ready = true;
+    }
+
     fn ends(&mut self) {
         *self = Self {
-            number: self.number + 1,
+            number: next_number(),
             ..Self::default()
         };
     }
@@ -146,12 +159,15 @@ impl Files {
             return;
         }
 
-        self.admin.number += 1;
+        self.admin.number = next_number();
 
         let number = self.admin.number;
+        let line = Line::to(post);
+
+        self.admin.line = Some(line.clone());
 
         match Helper::started(move |answer| {
-            post.send(Message::Admin(Asking::Said(number, Box::new(answer))))
+            line.send(Message::Admin(Asking::Said(number, Box::new(answer))))
         }) {
             Ok(helper) => self.admin.helper = Some(helper),
             Err(error) => desk.say(error.told()),

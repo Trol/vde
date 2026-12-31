@@ -600,6 +600,27 @@ its own in the settings (`put-away`, `never-shown`, `icon-order`). One that is d
 it goes, and written down once it is let go. Only the panel sees which programs have an icon, so it keeps their names and pictures
 in the state folder (`taskbar-icons`), where `vde-settings` reads them while they are not running.
 
+**What a program is in the middle of is told on the session bus for as long as it lasts** (`ongoing.rs` of `vde-status`). There is
+no service that keeps it: whoever is at work owns a name of its own, `vde.Ongoing1.p<PID>`, answers what goes on, how far it is and
+whether it can be stopped, and says when that changed, at most four times a second. The name is given up once all is done, and is
+gone with a program that fails, so nothing is ever left standing. Work that is done within 0.4 seconds is not told at all. While
+something is told, logind is held back from sleeping by itself and from turning off (`idle:shutdown`).
+
+The panel listens to these names, shows an icon with how far all of it is, and a leaf with each and its "Stop". Work of `vde-files`
+goes through a `Line` (`behind.rs`), which leads to its window for as long as there is one, and else to what is kept behind it: a
+process without a window stays for as long as somebody holds a `Stay` of its house. The next window takes up what goes on. What
+needs an answer is kept until the notice about it is pressed or put away. Copying begins at once, and what there is to copy is
+weighed beside it, so how far it is comes a moment later.
+
+**Nothing is cut off by leaving.** The start menu and the launcher ask about what is not finished before logging out, restarting and
+turning off, and `Ending::once_nothing_goes_on` stops it and waits for it to be cleared away before anything is closed. What cannot
+be stopped halfway, such as formatting, keeps the session open. A copy that is cut off all the same, by a power cut, leaves no half
+file under a real name, since each is written beside its place and renamed once it is whole.
+
+**Drives that can be taken out have an icon while there are any** (`plugged.rs` of `vde-panel`). "Take out" closes every part of the
+drive and turns it off (`Drives::take_out`), and says that it can be pulled out only once UDisks has written everything. While the
+leaf is open, and only then, the counters of the kernel for each drive are read, which tell that something is written to it.
+
 **The panel is arranged on itself.** Its parts are drawn as blocks that are carried along it, and a leaf beside it holds those that
 are off. It is the one leaf under which the surface that raised it stays live (`App::leaves_below_live`): the targets of both are one
 page, so a part can be carried from either onto the other, and Tab goes through them all. What is carried is written down to

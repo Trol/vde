@@ -285,6 +285,7 @@ panel-icons-on-the-right = Icons on the right
 panel-icon-always = Always
 panel-icon-behind = Behind the arrow
 panel-icon-never = Never
+panel-icon-drives = Drives you plugged in
 panel-icon-power = Battery and power
 
 delay-2s = 2 s

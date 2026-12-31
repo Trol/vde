@@ -12,3 +12,15 @@ sleep-also = wstrzymaj, usypianie, stan wstrzymania
 restart-also = restart, zrestartuj, ponowne uruchomienie, reboot
 turn-off-also = zamknij system, zamknij komputer, wyłączenie, shutdown
 enter-copies-it = Enter kopiuje wynik
+one-is-unfinished = „{ $what }” jeszcze trwa.
+things-are-unfinished =
+    { $count ->
+        [one] 1 zadanie jeszcze trwa.
+        [few] { $count } zadania jeszcze trwają.
+       *[other] { $count } zadań jeszcze trwa.
+    }
+stop-and-log-out = Zatrzymać i wylogować?
+stop-and-restart = Zatrzymać i uruchomić ponownie?
+stop-and-turn-off = Zatrzymać i wyłączyć?
+cannot-be-stopped = Nie można przerwać w połowie: „{ $what }”. Zaczekaj, aż się skończy.
+did-not-stop = „{ $what }” nie dało się zatrzymać, więc niczego nie zamknięto.

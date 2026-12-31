@@ -91,11 +91,21 @@ struct Rooms {
 }
 
 type Opens = dyn Fn(&House, Newcomer) -> bool + Send + Sync;
+type Keeps = dyn Fn() -> Option<Leaving> + Send + Sync;
 
 #[derive(Clone)]
 pub(crate) struct House {
     rooms: Arc<Mutex<Rooms>>,
     opens: Arc<Opens>,
+    keeps: Arc<Keeps>,
+}
+
+#[derive(Clone)]
+pub struct Door(House);
+
+#[derive(Debug)]
+pub struct Stay {
+    _leaving: Leaving,
 }
 
 pub(crate) struct Lodger {
@@ -109,6 +119,7 @@ struct Tenancy {
     open: usize,
 }
 
+#[derive(Debug)]
 struct Leaving {
     ends: Sender<Result<()>>,
     end: Option<Result<()>>,
@@ -130,12 +141,44 @@ impl fmt::Debug for Parcel {
     }
 }
 
+impl Door {
+    pub fn opens(&self, said: String, token: Option<String>) -> bool {
+        self.0.open(Newcomer {
+            said,
+            token,
+            ..Newcomer::default()
+        })
+    }
+
+    pub fn stays_without_a_window(&self) -> Option<Stay> {
+        (self.0.keeps)().map(|leaving| Stay { _leaving: leaving })
+    }
+}
+
+impl fmt::Debug for Door {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Door")
+    }
+}
+
 impl House {
     pub fn opening_by(opens: impl Fn(&Self, Newcomer) -> bool + Send + Sync + 'static) -> Self {
         Self {
             rooms: Arc::default(),
             opens: Arc::new(opens),
+            keeps: Arc::new(|| None),
         }
+    }
+
+    fn keeping_by(self, keeps: impl Fn() -> Option<Leaving> + Send + Sync + 'static) -> Self {
+        Self {
+            keeps: Arc::new(keeps),
+            ..self
+        }
+    }
+
+    pub fn door(&self) -> Door {
+        Door(self.clone())
     }
 
     pub fn open(&self, newcomer: Newcomer) -> bool {
@@ -280,6 +323,7 @@ pub fn run_in_a_house<A: App + 'static>(
     let (ends, ended) = channel();
 
     let counted = Arc::clone(&tenancy);
+    let (kept, ends_of_the_kept) = (Arc::clone(&tenancy), ends.clone());
     let house = House::opening_by(move |house, newcomer| {
         let mut tenancy = counted.lock();
 
@@ -301,6 +345,20 @@ pub fn run_in_a_house<A: App + 'static>(
             leaving.end = Some(shown(&house, newcomer, &*made));
         });
         true
+    })
+    .keeping_by(move || {
+        let mut tenancy = kept.lock();
+
+        if tenancy.is_closed {
+            return None;
+        }
+
+        tenancy.open += 1;
+
+        Some(Leaving {
+            ends: ends_of_the_kept.clone(),
+            end: None,
+        })
     });
 
     house.open(Newcomer {

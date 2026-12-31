@@ -1193,6 +1193,7 @@ impl App for Files {
         let begun = desk.post();
 
         self.keeper = Some(kept_by(kept_at.clone(), desk));
+        self.takes_up_what_goes_on_behind(desk);
         self.plugged = Plugged::watched(self.plugged.wanted.take(), desk);
         self.shares = Shares::watched(desk);
 

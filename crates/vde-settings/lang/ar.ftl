@@ -289,6 +289,7 @@ panel-icons-on-the-right = أيقونات طرف الشريط
 panel-icon-always = دائمًا
 panel-icon-behind = خلف السهم
 panel-icon-never = أبدًا
+panel-icon-drives = الأقراص الموصولة
 panel-icon-power = البطارية والطاقة
 
 delay-2s = 2 ث

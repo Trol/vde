@@ -10,9 +10,10 @@ use vde_connections::{
 };
 use vde_core::{Edge, Picture, Pixels, Secret, Size};
 use vde_picture::write_a_png;
+use vde_search::Ending;
 use vde_status::{
-    Around, Battery, Device, Emblem, Image, Link, Lock, Missed, Nearby, Network, Notice, Power,
-    Radios, Sound,
+    Around, Battery, Device, Drive, Emblem, Image, Link, Lock, Missed, Nearby, Network, Notice,
+    OfADrive, Ongoing, Power, Radios, Sound,
 };
 use vde_toolkit::{
     App, BESIDE_WHAT_IS_RAISED, Crew, Desk, Dock, Docked, Element, Leaf, Offscreen, Peek, Place,
@@ -25,7 +26,7 @@ use vde_toolkit::{
 };
 use vde_words::Language;
 
-use crate::{Message, Panel, arranging, missed, status::News, words};
+use crate::{Message, Panel, arranging, missed, ongoing, plugged, start, status::News, words};
 
 const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/h/pictures");
 const LONG: u32 = 900;
@@ -1016,5 +1017,79 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
 
             write_a_png(&pixels, File::create(path).unwrap()).unwrap();
         }
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn what_goes_on_and_what_is_plugged_in_are_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    for (name, appearance, language) in [
+        ("dark", Appearance::Dark, Language::English),
+        ("light", Appearance::Light, Language::English),
+        ("german", Appearance::Dark, Language::German),
+        ("arabic", Appearance::Dark, Language::Arabic),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance,
+                language,
+                edge: Edge::Bottom,
+                thickness: 48,
+            },
+        };
+        let copying = Ongoing {
+            number: 1,
+            what: vde_words::common::files().to_owned(),
+            about: "2.1 GB / 4.8 GB".to_owned(),
+            share: Some(0.42),
+            can_be_stopped: true,
+            ..Ongoing::default()
+        };
+        let formatting = Ongoing {
+            number: 2,
+            share: None,
+            about: String::new(),
+            can_be_stopped: false,
+            ..copying.clone()
+        };
+        let sticks = [("/dev/sdy1", 32_000_000_000), ("/dev/sdz1", 8_000_000_000)]
+            .map(|(device, size)| Drive::stick(device, size));
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Ongoing(ongoing::Asked::Told(vec![
+            copying.clone(),
+            formatting,
+        ])));
+        bar.raises(ongoing::NAME);
+        bar.waits(Duration::from_secs(2));
+        stage.takes("going-on", &mut bar);
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Plugged(plugged::Asked::Told(OfADrive::All(
+            sticks.clone().into(),
+        ))));
+
+        bar.raises(plugged::NAME);
+        bar.waits(Duration::from_secs(2));
+        bar.says(Message::Plugged(plugged::Asked::Told(OfADrive::LetGo(
+            sticks[1].clone(),
+        ))));
+        stage.takes("plugged-in", &mut bar);
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Ongoing(ongoing::Asked::Told(vec![copying])));
+        bar.raises(start::NAME);
+        bar.says(Message::Start(start::Asked::End(Some(Ending::LogOut))));
+        bar.waits(Duration::from_secs(2));
+        stage.takes("leaving", &mut bar);
     }
 }

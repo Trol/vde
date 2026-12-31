@@ -110,7 +110,7 @@ impl Files {
             Plug::Filled(full) => self.plugged.full = full,
             Plug::Told(OfADrive::Opened(path)) => self.go(path, desk),
             Plug::Told(OfADrive::Failed(why)) if why.is_empty() => {}
-            Plug::Told(OfADrive::Failed(why)) => desk.say(why),
+            Plug::Told(OfADrive::Failed(why) | OfADrive::Stays(_, why)) => desk.say(why),
 
             Plug::Told(OfADrive::LetGo(drive)) => {
                 let name = drive.called();

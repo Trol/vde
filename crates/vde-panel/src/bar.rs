@@ -135,6 +135,7 @@ impl Panel {
             OwnSign::Bluetooth => has_signs && self.teeth.sign::<Message>().is_some(),
             OwnSign::Network => has_signs && self.status.network().is_some(),
             OwnSign::Sound => has_signs && self.status.sound().and_then(Sound::output).is_some(),
+            OwnSign::Drives => has_signs && self.plugged.is_there(),
             OwnSign::Power => has_signs && self.status.has_a_sign_of_power(),
 
             OwnSign::Notifications => {
@@ -146,6 +147,8 @@ impl Panel {
     fn alerts(&self) -> impl Iterator<Item = Docked<Message>> {
         [
             self.what_is_filmed(),
+            self.at_work.sign(),
+            self.what_is_plugged_in(),
             self.status.sign_of_the_listener(),
             self.what_keeps_the_screens_lit(),
         ]
@@ -339,6 +342,16 @@ impl Panel {
             leaf: None,
             order: None,
         })
+    }
+
+    fn what_is_plugged_in(&self) -> Option<Small<Message>> {
+        let is_awaited =
+            self.plugged.is_letting_go() || self.open_leaf == Some(crate::plugged::NAME);
+
+        self.arrow()
+            .shows(OwnSign::Drives.id(), is_awaited)
+            .then(|| self.plugged.sign())
+            .flatten()
     }
 
     fn what_keeps_the_screens_lit(&self) -> Option<Small<Message>> {

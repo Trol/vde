@@ -187,3 +187,19 @@ nothing-called-that = Nothing is called that
 everything-else = Everything else
 keep-at-top = Keep at the top
 no = No
+still-going-on = Still going on
+things-going-on =
+    { $count ->
+        [one] 1 thing is still going on
+       *[other] { $count } things are still going on
+    }
+plugged-in = Plugged in
+take-out = Take out
+being-written-to = Still being written to
+do-not-pull-it-out = Still being written to, do not pull it out yet
+still-being-written = { $name } is still being written to
+can-be-taken-out = Can be taken out now
+drive-can-be-taken-out = { $name } can be taken out now
+drive-stays = { $name } cannot be taken out yet
+locked-drive = Locked, press to open it
+free-of = { $free } free of { $whole }

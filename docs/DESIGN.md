@@ -161,6 +161,8 @@ thin rails, and lie flat.
 - **A colour** is picked from dots in one row, those made from a picture or by the person parted from the ready ones.
 - **Nothing here yet**: an icon, a bold line, and a quiet one that says what will come here or what to do.
 - **A message** of a program stands at the foot of its window, in the middle, over nothing that is pressed. A click on it puts it away.
+- **What takes long** goes on without its window. Closing it offers "Keep going" first, then "Stop and close", then "Not now". The end of the taskbar shows how far it is,
+  and a notice says when it is done. Leaving says what is not finished by its name.
 - **What went wrong** is said where it happened, in one sentence and with what to do, and leaves what was typed as it was.
 
 A right click opens a menu wherever something can be done. What a right click offers can be reached in another way as well.

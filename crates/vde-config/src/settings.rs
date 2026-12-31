@@ -129,6 +129,7 @@ pub enum Shows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnSign {
     Clipboard,
+    Drives,
     Bluetooth,
     Network,
     Sound,
@@ -863,8 +864,9 @@ impl Part {
 }
 
 impl OwnSign {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Clipboard,
+        Self::Drives,
         Self::Bluetooth,
         Self::Network,
         Self::Sound,
@@ -875,6 +877,7 @@ impl OwnSign {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Clipboard => "vde:clipboard",
+            Self::Drives => "vde:drives",
             Self::Bluetooth => "vde:bluetooth",
             Self::Network => "vde:network",
             Self::Sound => "vde:sound",

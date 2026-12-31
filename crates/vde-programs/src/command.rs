@@ -75,6 +75,19 @@ pub fn open(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) ->
     Ok(())
 }
 
+pub fn open_the_drive(device: &Path, environment: &[(&str, String)]) -> Result<()> {
+    const OPENS_THE_DRIVE: &str = "--drive";
+
+    let Some(mut files) = programs::own("vde-files") else {
+        return Ok(());
+    };
+
+    files.command = files
+        .command
+        .replace("%f", &format!("{OPENS_THE_DRIVE} %f"));
+    open(&files, &[device.to_owned()], environment)
+}
+
 pub fn visit(entry: &Entry, address: &str, environment: &[(&str, String)]) -> Result<()> {
     let takes_an_address = entry.command.contains("%u") || entry.command.contains("%U");
     let command = if takes_an_address {

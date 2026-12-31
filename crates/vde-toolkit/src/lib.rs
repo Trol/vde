@@ -66,7 +66,7 @@ pub use crate::{
     error::{Error, Result},
     extent::Extent,
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
-    house::{Arrival, Parcel, paths_as_said, paths_heard, run_in_a_house},
+    house::{Arrival, Door, Parcel, Stay, paths_as_said, paths_heard, run_in_a_house},
     mirror::is_leftward_now,
     news::{Act, Art, Caption, Cut, Left, Level, Lies, Lift, Lifting, News, Pile, Reply, Weight},
     offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen, Walked},

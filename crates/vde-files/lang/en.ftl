@@ -235,9 +235,27 @@ undo-nothing = There is nothing to undo
 redo-nothing = There is nothing to do again
 gone-now = That is not there any more
 
-leave-title = Stop what is going on and close?
-leave-about = What is half done is taken back.
+leave-title = Something is still going on
+leave-about = It can go on without this window. What is half done is taken back if you stop it.
+leave-going-on = Keep going
 leave-accept = Stop and close
+behind-copied = Copied to { $folder }
+behind-moved = Moved to { $folder }
+behind-unpacked = Unpacked to { $folder }
+behind-packed = Packed in { $folder }
+behind-deleted = Deleted for good
+behind-done = Done
+behind-items = { $count ->
+    [one] 1 item
+   *[other] { $count } items
+}
+behind-failed = Not everything went well
+behind-needs-an-answer = Files needs an answer
+behind-look = Look
+behind-of = { $done } of { $whole }
+behind-left-a-moment = Less than a minute left
+behind-left-minutes = { $count } min left
+behind-left-hours = { $count } h left
 
 unbinned-one = { $name } cannot be put in the bin
 unbinned-many = { $count } things cannot be put in the bin

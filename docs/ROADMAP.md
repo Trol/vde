@@ -132,6 +132,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
+- [S] What `vde-files` goes on with behind a closed window loses its place in "Undo", and something cut that was brought that way stays in the clipboard.
+- [S] Many small files are copied one after the other. From a drive that has not read them yet, a few at once would be a good deal sooner.
 - [S] Settings → Window rules: the list scrolls along while a rule is dragged beyond what is seen of it. Alt with Up and Down moves it there already.
 - [S] Settings → Window rules: when the settings are started by hand from a terminal and by no part of the shell, they are not told which windows are open,
   and the page says nothing about it: "Open now" is missing and "Pick a window" picks nothing.
@@ -252,6 +254,7 @@ the settings say so. For one in a sandbox it is a wall.
   is found opened in `vde-files` or put in the bin.
 - [L] `vde-disks`: drives and their partitions, as GNOME Disks does: made, resized, formatted, encrypted and mounted at start through UDisks, the health
   of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
+  What it starts goes on without its window, as UDisks does it, and is told as all other work is.
 - [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
   What it shows is read by `vde-load` already; the network of each program and the window, in the design that is chosen, are left.

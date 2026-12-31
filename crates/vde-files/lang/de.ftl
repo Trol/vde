@@ -235,9 +235,27 @@ undo-nothing = Es gibt nichts rückgängig zu machen
 redo-nothing = Es gibt nichts zu wiederholen
 gone-now = Das ist nicht mehr da
 
-leave-title = Laufende Arbeit anhalten und schließen?
-leave-about = Halbfertiges wird rückgängig gemacht.
+leave-title = Es läuft noch etwas
+leave-about = Es kann ohne dieses Fenster weiterlaufen. Hältst du es an, wird das halb Fertige zurückgenommen.
+leave-going-on = Weiterlaufen lassen
 leave-accept = Anhalten und schließen
+behind-copied = Nach { $folder } kopiert
+behind-moved = Nach { $folder } verschoben
+behind-unpacked = Nach { $folder } entpackt
+behind-packed = In { $folder } gepackt
+behind-deleted = Endgültig gelöscht
+behind-done = Fertig
+behind-items = { $count ->
+    [one] 1 Element
+   *[other] { $count } Elemente
+}
+behind-failed = Nicht alles hat geklappt
+behind-needs-an-answer = Dateien braucht eine Antwort
+behind-look = Ansehen
+behind-of = { $done } von { $whole }
+behind-left-a-moment = Weniger als eine Minute
+behind-left-minutes = noch { $count } min
+behind-left-hours = noch { $count } h
 
 unbinned-one = { $name } kann nicht in den Papierkorb gelegt werden
 unbinned-many = { $count } Einträge können nicht in den Papierkorb gelegt werden

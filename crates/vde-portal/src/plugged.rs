@@ -90,7 +90,10 @@ impl Plugged {
                 return;
             }
 
-            OfADrive::Opened(_) | OfADrive::LetGo(_) | OfADrive::Failed(_) => return,
+            OfADrive::Opened(_)
+            | OfADrive::LetGo(_)
+            | OfADrive::Stays(..)
+            | OfADrive::Failed(_) => return,
         };
         let (comers, gone) = self.held.lock().become_known(now);
 
@@ -171,20 +174,12 @@ impl Plugged {
 }
 
 fn opens(device: &Path, token: Option<String>) {
-    const OPENS_THE_DRIVE: &str = "--drive";
-
     let environment: Vec<_> = token
         .map(|token| ("XDG_ACTIVATION_TOKEN", token))
         .into_iter()
         .collect();
-    let opened = vde_programs::own("vde-files").map(|mut files| {
-        files.command = files
-            .command
-            .replace("%f", &format!("{OPENS_THE_DRIVE} %f"));
-        vde_programs::open(&files, &[device.to_owned()], &environment)
-    });
 
-    if let Some(Err(error)) = opened {
+    if let Err(error) = vde_programs::open_the_drive(device, &environment) {
         eprintln!("vde-portal: a drive is not opened: {error}");
     }
 }

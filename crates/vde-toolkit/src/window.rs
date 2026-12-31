@@ -148,6 +148,7 @@ impl<A: App> Window<A> {
         size: Option<(u32, u32)>,
         views: Option<Views>,
     ) -> Self {
+        self.face.desk.door = Some(house.door());
         self.face.lodger = Some(house.lodges(&self.title, Some(self.wire.waker())));
         self.face.carries_windows = self.wire.can_carry_windows();
 

@@ -18,12 +18,14 @@ pub struct Question<T> {
     pub means: T,
     pub(crate) no: String,
     pub(crate) lines: Vec<String>,
-    says_yes: bool,
+    other: Option<(String, T)>,
+    chosen: Answer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Yes,
+    Other,
     No,
 }
 
@@ -34,6 +36,7 @@ struct Laid {
     about: Rect,
     lines: Rect,
     yes: Rect,
+    other: Option<Rect>,
     no: Rect,
 }
 
@@ -46,7 +49,8 @@ impl<T> Question<T> {
             means,
             no: words::keep().to_owned(),
             lines: Vec::new(),
-            says_yes: true,
+            other: None,
+            chosen: Answer::Yes,
         }
     }
 
@@ -54,6 +58,21 @@ impl<T> Question<T> {
         Self {
             no: no.to_owned(),
             ..self
+        }
+    }
+
+    pub fn or_else(self, other: &str, means: T) -> Self {
+        Self {
+            other: Some((other.to_owned(), means)),
+            ..self
+        }
+    }
+
+    pub fn answered(self, answer: Answer) -> Option<T> {
+        match answer {
+            Answer::Yes => Some(self.means),
+            Answer::Other => self.other.map(|(_, means)| means),
+            Answer::No => None,
         }
     }
 
@@ -73,13 +92,13 @@ impl<T> Question<T> {
 
     pub fn unless_sure(self) -> Self {
         Self {
-            says_yes: false,
+            chosen: Answer::No,
             ..self
         }
     }
 
     pub(crate) const fn is_about_to_say_yes(&self) -> bool {
-        self.says_yes
+        matches!(self.chosen, Answer::Yes)
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> Option<Answer> {
@@ -93,15 +112,27 @@ impl<T> Question<T> {
         match event.key {
             Key::Escape | Key::Letter('n') => Some(Answer::No),
             Key::Letter('y') => Some(Answer::Yes),
-            Key::Enter | Key::Letter(' ') if self.says_yes => Some(Answer::Yes),
-            Key::Enter | Key::Letter(' ') => Some(Answer::No),
+            Key::Enter | Key::Letter(' ') => Some(self.chosen),
 
-            Key::Tab | Key::Left | Key::Right => {
-                self.says_yes = !self.says_yes;
+            Key::Left => {
+                self.chosen = self.beside_the_chosen(false);
+                None
+            }
+
+            Key::Tab | Key::Right => {
+                self.chosen = self.beside_the_chosen((held & Modifiers::SHIFT).is_empty());
                 None
             }
 
             _ => None,
+        }
+    }
+
+    const fn beside_the_chosen(&self, is_onward: bool) -> Answer {
+        match (self.chosen, self.other.is_some(), is_onward) {
+            (Answer::Yes, true, false) | (Answer::No, true, true) => Answer::Other,
+            (Answer::Yes, _, _) | (Answer::Other, _, false) => Answer::No,
+            (Answer::No | Answer::Other, _, _) => Answer::Yes,
         }
     }
 
@@ -110,6 +141,8 @@ impl<T> Question<T> {
 
         if laid.yes.holds(x, y) {
             Some(Answer::Yes)
+        } else if laid.other.is_some_and(|other| other.holds(x, y)) {
+            Some(Answer::Other)
         } else if laid.no.holds(x, y) || !laid.card.holds(x, y) {
             Some(Answer::No)
         } else {
@@ -125,13 +158,20 @@ impl<T> Question<T> {
         self.laid_out(room, measure).card
     }
 
-    pub fn answers(&self, room: &Room, measure: &Measure) -> [(Answer, &str, Rect, bool); 2] {
+    pub fn answers(&self, room: &Room, measure: &Measure) -> Vec<(Answer, &str, Rect, bool)> {
         let laid = self.laid_out(room, measure);
+        let other = self
+            .other
+            .as_ref()
+            .zip(laid.other)
+            .map(|((name, _), rect)| (Answer::Other, name.as_str(), rect));
 
-        [
-            (Answer::Yes, &self.yes, laid.yes, self.says_yes),
-            (Answer::No, &self.no, laid.no, !self.says_yes),
-        ]
+        [(Answer::Yes, self.yes.as_str(), laid.yes)]
+            .into_iter()
+            .chain(other)
+            .chain([(Answer::No, self.no.as_str(), laid.no)])
+            .map(|(answer, name, rect)| (answer, name, rect, answer == self.chosen))
+            .collect()
     }
 
     pub fn draw(&self, room: &Room, on: &mut Sketch<'_>) {
@@ -163,8 +203,11 @@ impl<T> Question<T> {
             Ink::of(wear.faint, wear.raised).small(),
         );
         self.draw_the_lines(laid.lines, on);
-        draw_choice(laid.yes, &self.yes, true, self.says_yes, radius, on);
-        draw_choice(laid.no, &self.no, false, !self.says_yes, radius, on);
+
+        for (answer, name, rect, is_chosen) in self.answers(room, on.measure) {
+            draw_choice(rect, name, answer == Answer::Yes, is_chosen, radius, on);
+        }
+
         on.entered();
     }
 
@@ -203,6 +246,9 @@ impl<T> Question<T> {
         let gap = measure.of(8.0);
         let yes = button(&self.yes);
         let no = button(&self.no);
+        let between = (tall / 4.0).round();
+        let other = self.other.as_ref().map(|(name, _)| button(name));
+        let beside_both = other.map_or(0.0, |other| other + between);
         let widest = self
             .lines
             .iter()
@@ -220,7 +266,7 @@ impl<T> Question<T> {
             .max(measure.width_in(Size::Small, &self.about) + 2.0 * padding)
             .max(measure.width_as(Size::Plain, true, &self.asked) + 2.0 * padding)
             .max(widest + 2.0 * padding)
-            .max(no + (tall / 4.0).round() + yes + 2.0 * padding)
+            .max(no + between + beside_both + yes + 2.0 * padding)
             .min(room.window.width - 2.0 * gap)
             .round();
         let below = if lines > 0.0 {
@@ -253,7 +299,8 @@ impl<T> Question<T> {
 
         let told = (first + line + about + padding * 0.5).round();
         let buttons = (told + below).round();
-        let (right, between) = (card.right() - padding, (tall / 4.0).round());
+        let right = card.right() - padding;
+        let left_of_yes = right - yes - between;
 
         Laid {
             card,
@@ -261,7 +308,8 @@ impl<T> Question<T> {
             about: Rect::new(inner, first + line, across, about),
             lines: Rect::new(inner, told, across, lines),
             yes: Rect::new(right - yes, buttons, yes, tall),
-            no: Rect::new(right - yes - between - no, buttons, no, tall),
+            other: other.map(|other| Rect::new(left_of_yes - other, buttons, other, tall)),
+            no: Rect::new(left_of_yes - beside_both - no, buttons, no, tall),
         }
     }
 }
@@ -297,6 +345,45 @@ mod tests {
 
     fn press(key: Key) -> KeyEvent {
         KeyEvent::pressed(key, Modifiers::NONE)
+    }
+
+    #[test]
+    fn a_question_with_a_third_answer_is_walked_through_and_pressed_like_any_other() {
+        let measure = measure();
+        let room = room(&Tabs::with_one("one".to_owned()), None);
+        let mut question = Question::new(
+            "Close?".to_owned(),
+            "It is still copying.".to_owned(),
+            "Keep going",
+            1,
+        )
+        .or("Not now")
+        .or_else("Stop and close", 2);
+
+        let laid = question.laid_out(&room, &measure);
+        let other = laid.other.unwrap();
+
+        assert!(laid.no.right() < other.x && other.right() < laid.yes.x);
+        assert_eq!(
+            question.answer_at(other.x + 1.0, other.y + 1.0, &room, &measure),
+            Some(Answer::Other)
+        );
+
+        for (key, answer) in [
+            (Key::Left, Answer::Other),
+            (Key::Left, Answer::No),
+            (Key::Right, Answer::Other),
+            (Key::Tab, Answer::Yes),
+            (Key::Tab, Answer::No),
+            (Key::Tab, Answer::Other),
+        ] {
+            assert_eq!(question.typed(&press(key)), None);
+            assert_eq!(question.typed(&press(Key::Enter)), Some(answer));
+        }
+
+        assert_eq!(question.clone().answered(Answer::Yes), Some(1));
+        assert_eq!(question.clone().answered(Answer::Other), Some(2));
+        assert_eq!(question.answered(Answer::No), None);
     }
 
     #[test]

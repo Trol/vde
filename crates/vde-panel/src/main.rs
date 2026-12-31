@@ -11,9 +11,11 @@ mod keeping;
 mod knobs;
 mod menus;
 mod missed;
+mod ongoing;
 #[cfg(test)]
 mod pictures;
 mod playing;
+mod plugged;
 mod power;
 mod previews;
 mod quick;
@@ -43,8 +45,8 @@ use vde_dates::{Dates, Place as OnEarth, is_light_at};
 use vde_programs::{Dress, Entry as Program, Used, WereOpen};
 use vde_search::{Ending, Typed};
 use vde_status::{
-    Around, Clock, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Tallies,
-    Tally, Told, Tuner,
+    Around, Clock, Drive, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
+    Tallies, Tally, Told, Tuner,
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
@@ -73,6 +75,8 @@ use crate::{
     knobs::Turning,
     menus::{menu_of_a_window, menu_of_the_desktop, menu_of_the_panel},
     missed::Basket,
+    ongoing::AtWork,
+    plugged::Plugged,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Start, Who},
@@ -123,6 +127,8 @@ struct Panel {
     playing: Vec<Playing>,
     calendar: Calendar,
     turning: Turning,
+    at_work: AtWork,
+    plugged: Plugged,
     hung: Hung,
     quick: Quick,
     stands: Option<OnEarth>,
@@ -190,6 +196,7 @@ enum Message {
     Arrange(Arranged),
     OpenTheFile(PathBuf),
     End(Ending),
+    Leave(Ending),
     Lock,
     ASecondIsFilmed,
     StopTheFilms,
@@ -224,6 +231,8 @@ enum Message {
     Emblem(emblems::Asked),
     Turned(i32),
     Quick(quick::Asked),
+    Ongoing(ongoing::Asked),
+    Plugged(plugged::Asked),
     StretchTheStart(Option<(f32, f32)>),
 }
 
@@ -384,6 +393,8 @@ impl App for Panel {
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.basket.watch(&desk.post());
+        self.at_work.watch(&desk.post());
+        self.plugged.watch(&desk.post());
         self.air.watch(false, &desk.post());
         remember_the_flight(desk.post());
         look_where_the_computer_stands(desk.post());
@@ -427,7 +438,7 @@ impl App for Panel {
             start::NAME => {
                 let today = self.dates.day_in_short(self.now.date());
 
-                Some(self.start.leaf(&self.settings, today))
+                Some(self.start.leaf(&self.settings, today, self.at_work.all()))
             }
 
             missed::NAME => {
@@ -441,6 +452,17 @@ impl App for Panel {
             }
 
             quick::NAME => Some(self.quick.leaf(&self.seen())),
+            plugged::NAME => Some(self.plugged.leaf()),
+
+            ongoing::NAME => {
+                let faces = self.faces.as_ref();
+
+                Some(
+                    self.at_work
+                        .leaf(|program| faces?.of(program)?.picture.clone()),
+                )
+            }
+
             arranging::NAME => self.arranging_leaf(),
             previews::NAME => self.windows_leaf(),
             _ => None,
@@ -514,6 +536,7 @@ impl App for Panel {
 
             quick::NAME if is_open => self.open_the_quick_settings(desk),
             quick::NAME => self.close_the_quick_settings(),
+            plugged::NAME => self.plugged.turned(is_open, &desk.post()),
 
             missed::NAME => {
                 self.basket.turned(is_open);
@@ -616,6 +639,8 @@ impl Panel {
             players: None,
             playing: Vec::new(),
             calendar: Calendar::default(),
+            at_work: AtWork::default(),
+            plugged: Plugged::default(),
             turning: Turning::default(),
             hung: Hung::default(),
             quick: Quick::default(),
@@ -740,7 +765,20 @@ impl Panel {
                 .iter()
                 .filter_map(|playing| playing.icon.as_deref());
 
-            faces.look_for(pinned.chain(open).chain(players).chain(playing).chain(lit));
+            let at_work = self
+                .at_work
+                .all()
+                .iter()
+                .map(|ongoing| ongoing.program.as_str());
+
+            faces.look_for(
+                pinned
+                    .chain(open)
+                    .chain(players)
+                    .chain(playing)
+                    .chain(lit)
+                    .chain(at_work),
+            );
             faces.look_for_drawings(
                 self.shelf
                     .drawings()
@@ -1401,6 +1439,36 @@ impl Panel {
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => self.warn(why, desk),
 
+            Message::Ongoing(asked) => {
+                if matches!(asked, ongoing::Asked::Show(_)) {
+                    desk.leave_the_leaf();
+                }
+
+                let had = self.at_work.all().len();
+
+                self.at_work.take(asked);
+
+                if self.at_work.all().len() != had {
+                    self.look_for_faces();
+                }
+
+                if self.at_work.all().is_empty() && self.open_leaf == Some(ongoing::NAME) {
+                    desk.leave_the_leaf();
+                }
+            }
+
+            Message::Plugged(plugged::Asked::Open(drive)) => open_the_drive(&drive, desk),
+
+            Message::Plugged(asked) => {
+                let is_open = self.open_leaf == Some(plugged::NAME);
+
+                self.plugged.take(asked, is_open, &desk.post());
+
+                if is_open && !self.plugged.is_there() {
+                    desk.leave_the_leaf();
+                }
+            }
+
             Message::Begin(program) => {
                 self.wait_for_its_window(&program.id, desk);
                 begin_the(*program, desk);
@@ -1460,17 +1528,22 @@ impl Panel {
             Message::End(ending) => {
                 desk.leave_the_leaf();
 
-                match ending {
-                    Ending::LogOut => self.ring(Bell::leave),
+                let post = desk.post();
 
-                    Ending::Machine(leaving) => {
-                        let post = desk.post();
+                thread::spawn(move || match ending.once_nothing_goes_on() {
+                    Ok(()) => post.send(Message::Leave(ending)),
+                    Err(error) => post.send(Message::Failed(error.to_string())),
+                });
+            }
 
-                        leaving.begin(move |why| {
-                            post.send(Message::Failed(why));
-                        });
-                    }
-                }
+            Message::Leave(Ending::LogOut) => self.ring(Bell::leave),
+
+            Message::Leave(Ending::Machine(leaving)) => {
+                let post = desk.post();
+
+                leaving.begin(move |why| {
+                    post.send(Message::Failed(why));
+                });
             }
 
             Message::Pin(program, is_pinned) => {
@@ -1728,6 +1801,15 @@ fn keep_the_flight(before: Option<Aeroplane>) {
         if let Err(error) = Aeroplane::keep_at(&path, before) {
             eprintln!("vde-panel: what aeroplane mode turned off is not remembered: {error}");
         }
+    });
+}
+
+fn open_the_drive(drive: &Drive, desk: &mut Desk<Message>) {
+    let device = drive.device.clone();
+
+    desk.leave_the_leaf();
+    begin_apart(desk, move |environment| {
+        vde_programs::open_the_drive(&device, environment)
     });
 }
 

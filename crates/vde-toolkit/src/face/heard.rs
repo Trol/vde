@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use vde_aloud::{Act, Acts, Node, Role, State, Urgency, Written};
 use vde_document::{Action, Selection};
-use vde_widgets::{Answer, Around, Kind, Menu, Palette, Part, Question, TabId, named};
+use vde_widgets::{Around, Kind, Menu, Palette, Part, Question, TabId, named};
 use vde_words::common;
 
 use super::{Face, Meant, Over, dialog::who_closes_the_dialog, titlebar};
@@ -464,7 +464,7 @@ impl<A: App> Face<A> {
             .answers(&self.room, &self.measure)
             .into_iter()
             .map(|(answer, name, rect, is_chosen)| {
-                let mut node = Node::of(named(("answer", answer == Answer::Yes)), Role::Button)
+                let mut node = Node::of(named(("answer", name)), Role::Button)
                     .named(name)
                     .lying_at(bounds_of(rect));
 
