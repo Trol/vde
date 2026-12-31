@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rustix::fs::OFlags;
+use rustix::fs::{Gid, OFlags, Uid};
 use vde_core::Secret;
 
 use crate::{
@@ -24,8 +24,15 @@ use crate::{
     zipped,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub person: u32,
+    pub group: u32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Reading<'a> {
+    pub owner: Option<Owner>,
     pub password: Option<&'a Secret>,
     pub limits: Limits,
     pub watching: &'a dyn Watching,
@@ -48,9 +55,19 @@ pub struct Listed {
     pub is_locked: bool,
 }
 
+impl Owner {
+    pub(crate) fn ids(self) -> (Option<Uid>, Option<Gid>) {
+        (
+            Some(Uid::from_raw(self.person)),
+            Some(Gid::from_raw(self.group)),
+        )
+    }
+}
+
 impl Default for Reading<'_> {
     fn default() -> Self {
         Self {
+            owner: None,
             password: None,
             limits: Limits::default(),
             watching: &Unwatched,
@@ -87,7 +104,7 @@ pub fn unpack(path: &Path, into: &Path, reading: &Reading) -> Result<Unpacked> {
 
     fs::create_dir(into).map_err(|source| Error::written(into, source))?;
 
-    let unpacked = Tree::new(path, into, reading.limits, reading.watching).and_then(|mut tree| {
+    let unpacked = Tree::new(path, into, reading).and_then(|mut tree| {
         match kind {
             Kind::Zip => zipped::unpack(&mut tree, path, file, reading)?,
             Kind::SevenZip => seven::unpack(&mut tree, path, file, reading)?,

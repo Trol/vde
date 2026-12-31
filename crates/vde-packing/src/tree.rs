@@ -11,13 +11,19 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use rustix::fs::{
-    AtFlags, CWD, Mode, OFlags, ResolveFlags, Timespec, Timestamps, UTIME_OMIT, fstatvfs, futimens,
-    linkat, mkdirat, openat2, symlinkat, unlinkat, utimensat,
+use rustix::{
+    fs::{
+        AtFlags, CWD, Mode, OFlags, ResolveFlags, Timespec, Timestamps, UTIME_OMIT, chownat,
+        fchown, fstat, fstatvfs, futimens, linkat, mkdirat, openat2, symlinkat, unlinkat,
+        utimensat,
+    },
+    io::Errno,
+    process::geteuid,
 };
 
 use crate::{
     error::{Error, Result},
+    unpacking::{Owner, Reading},
     watching::Watching,
 };
 
@@ -29,6 +35,7 @@ const ONLY_BENEATH: ResolveFlags = ResolveFlags::BENEATH.union(ResolveFlags::NO_
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub most_entries: u64,
+    pub longest_names: u64,
     pub keeps_free: u64,
     pub free_share: u64,
 }
@@ -83,6 +90,8 @@ pub(crate) struct Tree<'a> {
     left_out: Vec<LeftOut>,
     entries: u64,
     unlooked: Option<u64>,
+    named: u64,
+    owner: Option<Owner>,
     limits: Limits,
     watching: &'a dyn Watching,
 }
@@ -91,6 +100,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             most_entries: 1_000_000,
+            longest_names: 256 << 20,
             keeps_free: 256 << 20,
             free_share: 20,
         }
@@ -98,20 +108,26 @@ impl Default for Limits {
 }
 
 impl<'a> Tree<'a> {
-    pub(crate) fn new(
-        archive: &'a Path,
-        at: &'a Path,
-        limits: Limits,
-        watching: &'a dyn Watching,
-    ) -> Result<Self> {
+    pub(crate) fn new(archive: &'a Path, at: &'a Path, reading: &Reading<'a>) -> Result<Self> {
+        let failed = |errno: Errno| Error::written(at, errno.into());
+        let above = if reading.owner.is_some() {
+            ResolveFlags::NO_SYMLINKS
+        } else {
+            ResolveFlags::empty()
+        };
         let root = openat2(
             CWD,
             at,
             OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
-            ResolveFlags::empty(),
+            above,
         )
-        .map_err(|errno| Error::written(at, errno.into()))?;
+        .map_err(failed)?;
+        let is_ours = fstat(&root).map_err(failed)?.st_uid == geteuid().as_raw();
+
+        if reading.owner.is_some() && !is_ours {
+            return Err(failed(Errno::PERM));
+        }
 
         Ok(Self {
             archive,
@@ -123,13 +139,15 @@ impl<'a> Tree<'a> {
             left_out: Vec::new(),
             entries: 0,
             unlooked: None,
-            limits,
-            watching,
+            named: 0,
+            owner: reading.owner,
+            limits: reading.limits,
+            watching: reading.watching,
         })
     }
 
     pub(crate) fn folder(&mut self, place: &Path, changed: Option<i64>) -> Result<()> {
-        self.count()?;
+        self.count(place)?;
         self.make_folders(place)?;
 
         if let Some(changed) = changed {
@@ -150,7 +168,7 @@ impl<'a> Tree<'a> {
         const PLAIN: Mode = Mode::from_raw_mode(0o666);
         const RUNNABLE: Mode = Mode::from_raw_mode(0o777);
 
-        self.count()?;
+        self.count(place)?;
 
         let (folder, name) = self.make_room_for(place)?;
 
@@ -184,6 +202,10 @@ impl<'a> Tree<'a> {
                 .map_err(|source| self.not_written(place, source))?;
         }
 
+        if let Some((person, group)) = self.owner.map(Owner::ids) {
+            fchown(&into, person, group).map_err(|errno| self.not_written(place, errno.into()))?;
+        }
+
         if let Some(changed) = changed {
             futimens(&into, &times(changed))
                 .map_err(|errno| self.not_written(place, errno.into()))?;
@@ -198,13 +220,13 @@ impl<'a> Tree<'a> {
         target: Vec<u8>,
         changed: Option<i64>,
     ) -> Result<()> {
-        self.count()?;
+        self.count(&place)?;
         self.links.insert(place, Linked { target, changed });
         Ok(())
     }
 
     pub(crate) fn hard_link(&mut self, place: &Path, target: Option<&Path>) -> Result<()> {
-        self.count()?;
+        self.count(place)?;
 
         let Some(target) = target
             .filter(|target| *target != place && self.nodes.get(*target) == Some(&Node::File))
@@ -223,7 +245,7 @@ impl<'a> Tree<'a> {
     }
 
     pub(crate) fn leave_out(&mut self, place: &Path, why: Why) -> Result<()> {
-        self.count()?;
+        self.count(place)?;
         self.note_left_out(place, why);
         Ok(())
     }
@@ -236,7 +258,7 @@ impl<'a> Tree<'a> {
             self.make_link(place, link)?;
         }
 
-        self.date_the_folders()?;
+        self.date_and_give_the_folders()?;
 
         let tops: BTreeSet<&OsStr> = self
             .nodes
@@ -322,6 +344,11 @@ impl<'a> Tree<'a> {
         symlinkat(target, &folder, &name).map_err(|errno| self.not_written(place, errno.into()))?;
         self.nodes.insert(place.to_path_buf(), Node::Link);
 
+        if let Some((person, group)) = self.owner.map(Owner::ids) {
+            chownat(&folder, &name, person, group, AtFlags::SYMLINK_NOFOLLOW)
+                .map_err(|errno| self.not_written(place, errno.into()))?;
+        }
+
         if let Some(changed) = link.changed {
             utimensat(&folder, &name, &times(changed), AtFlags::SYMLINK_NOFOLLOW)
                 .map_err(|errno| self.not_written(place, errno.into()))?;
@@ -330,16 +357,36 @@ impl<'a> Tree<'a> {
         Ok(())
     }
 
-    fn date_the_folders(&mut self) -> Result<()> {
-        let mut dated: Vec<(PathBuf, i64)> = self.folder_times.drain().collect();
+    fn date_and_give_the_folders(&self) -> Result<()> {
+        let owner = self.owner.map(Owner::ids);
+        let mut folders: Vec<&PathBuf> = self
+            .nodes
+            .iter()
+            .filter(|(place, node)| {
+                **node == Node::Folder
+                    && (owner.is_some() || self.folder_times.contains_key(*place))
+            })
+            .map(|(place, _)| place)
+            .collect();
 
-        dated.sort_by_key(|(place, _)| Reverse(place.components().count()));
+        folders.sort_by_cached_key(|place| Reverse(place.components().count()));
 
-        for (place, changed) in dated {
-            let folder = self.opened(&place, OFlags::RDONLY)?;
+        for place in folders {
+            let folder = self.opened(place, OFlags::RDONLY)?;
+            let failed = |errno: Errno| self.not_written(place, errno.into());
 
-            futimens(&folder, &times(changed))
-                .map_err(|errno| self.not_written(&place, errno.into()))?;
+            if let Some(changed) = self.folder_times.get(place) {
+                futimens(&folder, &times(*changed)).map_err(failed)?;
+            }
+
+            if let Some((person, group)) = owner {
+                fchown(&folder, person, group).map_err(failed)?;
+            }
+        }
+
+        if let Some((person, group)) = owner {
+            chownat(&self.root, "", person, group, AtFlags::EMPTY_PATH)
+                .map_err(|errno| Error::written(self.at, errno.into()))?;
         }
 
         Ok(())
@@ -378,7 +425,7 @@ impl<'a> Tree<'a> {
                 Some(Node::Folder) => {}
                 Some(Node::File | Node::Link) => return Err(self.twice(&made)),
                 None => {
-                    self.count()?;
+                    self.count(&made)?;
                     self.has_room(0)?;
 
                     let (above, name) = self.folder_of(&made)?;
@@ -417,10 +464,11 @@ impl<'a> Tree<'a> {
         .map_err(|errno| self.not_written(place, errno.into()))
     }
 
-    fn count(&mut self) -> Result<()> {
+    fn count(&mut self, place: &Path) -> Result<()> {
         self.entries += 1;
+        self.named += place.as_os_str().len() as u64;
 
-        if self.entries > self.limits.most_entries {
+        if self.entries > self.limits.most_entries || self.named > self.limits.longest_names {
             return Err(Error::TooMany {
                 path: self.archive.to_path_buf(),
                 most: self.limits.most_entries,

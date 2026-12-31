@@ -5,10 +5,13 @@ use std::{
 };
 
 use vde_core::Secret;
-use vde_packing::{Format, Limits, Reading, Top, Watching, name_without_ending};
+use vde_packing::{Format, Limits, Owner, Reading, Top, Watching, name_without_ending};
 
 use crate::{
-    copying::{Going, LONGEST_NAME, checked_name, gone, is_there, moved, numbered_names, part_in},
+    copying::{
+        Going, LONGEST_NAME, checked_name, gone, is_there, moved_past_no_links, numbered_names,
+        part_in,
+    },
     error::{Error, Result},
     words,
 };
@@ -40,11 +43,14 @@ pub fn unpacked(
     archive: &Path,
     into: &Path,
     password: Option<&Secret>,
+    owner: Option<Owner>,
     going: &Going,
 ) -> Result<Made> {
     let name = archive.file_name().unwrap_or_default();
-    let part = part_in(into);
+    let folder = &whole(into)?;
+    let part = part_in(folder);
     let reading = Reading {
+        owner,
         password,
         limits: Limits::default(),
         watching: going,
@@ -58,14 +64,14 @@ pub fn unpacked(
         Top::One(top) => (part.join(top), top.clone()),
         Top::Several => (part.clone(), name_without_ending(name)),
     };
-    let put = put_where_free(&from, into, &wanted);
+    let put = put_where_free(&from, folder, &wanted);
 
     if put.is_err() || matches!(unpacked.top, Top::One(_)) {
         let _ = gone(&part);
     }
 
     Ok(Made {
-        path: put?,
+        path: into.join(put?),
         left_out: unpacked.left_out.len() as u64,
     })
 }
@@ -75,21 +81,23 @@ pub fn packed(
     into: &Path,
     name: &OsStr,
     format: Format,
+    owner: Option<Owner>,
     going: &Going,
 ) -> Result<Made> {
     checked_name(name)?;
 
-    let part = part_in(into);
-    let left_out = vde_packing::pack(paths, &part, format, going)
+    let folder = &whole(into)?;
+    let part = part_in(folder);
+    let left_out = vde_packing::pack(paths, &part, format, owner, going)
         .map_err(|error| Error::packing(error, into))?;
-    let put = put_where_free(&part, into, name);
+    let put = put_where_free(&part, folder, name);
 
     if put.is_err() {
         let _ = gone(&part);
     }
 
     Ok(Made {
-        path: put?,
+        path: into.join(put?),
         left_out: left_out.len() as u64,
     })
 }
@@ -123,20 +131,24 @@ pub fn told(error: &vde_packing::Error) -> String {
     }
 }
 
-fn put_where_free(from: &Path, folder: &Path, name: &OsStr) -> Result<PathBuf> {
+fn whole(folder: &Path) -> Result<PathBuf> {
+    fs::canonicalize(folder).map_err(|source| Error::written(folder, source))
+}
+
+fn put_where_free(from: &Path, folder: &Path, name: &OsStr) -> Result<OsString> {
     let is_a_folder = fs::symlink_metadata(from).is_ok_and(|about| about.is_dir());
     let wanted = folder.join(name);
-    let to = if is_there(&wanted) {
+    let free = if is_there(&wanted) {
         numbered_names(name, is_a_folder, LONGEST_NAME)
-            .map(|numbered: OsString| folder.join(numbered))
-            .find(|path| !is_there(path))
-            .unwrap_or(wanted)
+            .find(|numbered| !is_there(&folder.join(numbered)))
+            .unwrap_or_else(|| name.to_os_string())
     } else {
-        wanted
+        name.to_os_string()
     };
+    let to = folder.join(&free);
 
-    moved(from, &to).map_err(|source| Error::written(&to, source))?;
-    Ok(to)
+    moved_past_no_links(from, &to).map_err(|source| Error::written(&to, source))?;
+    Ok(free)
 }
 
 #[cfg(test)]

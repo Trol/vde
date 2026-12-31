@@ -13,7 +13,7 @@ use std::{
 use flate2::{Compression, write::GzEncoder};
 use jiff::{Timestamp, tz::TimeZone};
 use lzma_rust2::{XzOptions, XzWriter};
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, fchown, openat2};
 use serde::{Deserialize, Serialize};
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime};
 use zip::{CompressionMethod, ZipWriter, result::ZipError, write::FullFileOptions};
@@ -22,6 +22,7 @@ use crate::{
     error::{Error, Result},
     tar::{TarEntry, TarSort, TarWriter},
     tree::{LeftOut, PIECE, Why},
+    unpacking::Owner,
     watching::{HeldUp, Watching},
 };
 
@@ -236,12 +237,19 @@ pub fn pack(
     sources: &[PathBuf],
     to: &Path,
     format: Format,
+    owner: Option<Owner>,
     watching: &dyn Watching,
 ) -> Result<Vec<LeftOut>> {
     let written = |source| Error::written(to, source);
     let made = File::create_new(to).map_err(written)?;
 
-    let packed = packed_into(made, sources, to, format, watching);
+    let given = match owner.map(Owner::ids) {
+        Some((person, group)) => {
+            fchown(&made, person, group).map_err(|errno| written(errno.into()))
+        }
+        None => Ok(()),
+    };
+    let packed = given.and_then(|()| packed_into(made, sources, to, format, watching));
 
     if packed.is_err() {
         let _ = fs::remove_file(to);

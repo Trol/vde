@@ -424,28 +424,29 @@ impl Worker<'_> {
     }
 
     fn unpack(&mut self, archive: &Path, into: &Path, password: Option<&Secret>) {
-        let unpacked = packed::unpacked(archive, into, password, self.going);
+        let unpacked = packed::unpacked(archive, into, password, self.owner_for(into), self.going);
 
-        self.keep_what_was_made(unpacked, into);
+        self.keep_what_was_made(unpacked);
     }
 
     fn pack(&mut self, paths: &[PathBuf], into: &Path, name: &OsStr, format: Format) {
-        let packed = packed::packed(paths, into, name, format, self.going);
+        let packed = packed::packed(paths, into, name, format, self.owner_for(into), self.going);
 
-        self.keep_what_was_made(packed, into);
+        self.keep_what_was_made(packed);
     }
 
-    fn keep_what_was_made(&mut self, made: Result<Made>, into: &Path) {
+    fn owner_for(&self, folder: &Path) -> Option<vde_packing::Owner> {
+        match self.owner_in(folder) {
+            Owner::These { person, group } => Some(vde_packing::Owner { person, group }),
+            Owner::WhoeverCopies | Owner::AsBefore => None,
+        }
+    }
+
+    fn keep_what_was_made(&mut self, made: Result<Made>) {
         let Made { path, left_out } = match made {
             Ok(made) => made,
             Err(error) => return self.note(Err(error)),
         };
-
-        if self.is_the_machine
-            && let Ok(whole) = without_links_above(&path)
-        {
-            give_all_to(self.owner_in(into), &whole);
-        }
 
         if left_out > 0 {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -785,18 +786,6 @@ impl Worker<'_> {
             self.note(undone);
             self.going.advance(1);
         }
-    }
-}
-
-fn give_all_to(owner: Owner, path: &Path) {
-    if is_a_folder(path) {
-        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
-            give_all_to(owner, &entry.path());
-        }
-    }
-
-    if let Ok(about) = fs::symlink_metadata(path) {
-        let _ = owner.takes(path, &about);
     }
 }
 

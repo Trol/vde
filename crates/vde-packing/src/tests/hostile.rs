@@ -1,11 +1,14 @@
-use std::{fs, os::unix::fs::MetadataExt};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, symlink},
+};
 
 use super::{
     Heard, InZip, everything_below, file_in_tar, folder_in_tar, gzipped, in_tar, link_in_tar,
     seven_of, tar_of, xzipped, zip_of,
 };
 use crate::{
-    Error, LeftOut, Limits, Reading, Top, Why, list, scratch::Scratch, tar::TarSort, unpack,
+    Error, LeftOut, Limits, Owner, Reading, Top, Why, list, scratch::Scratch, tar::TarSort, unpack,
 };
 
 fn refused(scratch: &Scratch, bytes: &[u8], limits: Limits) -> Error {
@@ -428,4 +431,63 @@ fn a_stop_leaves_nothing_behind_in_any_kind() {
         assert!(!scratch.at("out").exists());
         assert!(matches!(list(&archive, &reading), Err(Error::Stopped)));
     }
+}
+
+#[test]
+fn names_that_fill_the_memory_and_sizes_past_all_counting_are_refused() {
+    let scratch = Scratch::new("long-names");
+    let deep = "a/".repeat(100);
+    let limits = Limits {
+        longest_names: 8000,
+        ..Limits::default()
+    };
+
+    let error = refused(&scratch, &tar_of(&[file_in_tar(&deep, "")]), limits);
+
+    assert!(matches!(error, Error::TooMany { .. }), "{error:?}");
+
+    let mut endless = file_in_tar("a", "");
+
+    endless.0.size = u64::MAX;
+    endless.0.sort = TarSort::Device;
+
+    let error = refused(&scratch, &tar_of(&[endless]), Limits::default());
+
+    assert!(matches!(error, Error::Damaged { .. }), "{error:?}");
+}
+
+#[test]
+fn what_an_administrator_unpacks_is_given_away_and_goes_past_no_link() {
+    let scratch = Scratch::new("given");
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[
+            folder_in_tar("a"),
+            file_in_tar("a/b", "1"),
+            link_in_tar("a/c", "b"),
+        ]),
+    );
+    let ours = fs::metadata(&archive).unwrap();
+    let reading = Reading {
+        owner: Some(Owner {
+            person: ours.uid(),
+            group: ours.gid(),
+        }),
+        ..Reading::default()
+    };
+
+    unpack(&archive, &scratch.at("out"), &reading).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(scratch.at("out").join("a/c")).unwrap(),
+        "1"
+    );
+
+    fs::create_dir(scratch.at("elsewhere")).unwrap();
+    symlink(scratch.at("elsewhere"), scratch.at("here")).unwrap();
+
+    let error = unpack(&archive, &scratch.at("here/out"), &reading).unwrap_err();
+
+    assert!(matches!(error, Error::Written { .. }), "{error:?}");
+    assert_eq!(fs::read_dir(scratch.at("elsewhere")).unwrap().count(), 0);
 }

@@ -122,7 +122,7 @@ impl<R: Read> TarReader<R> {
     pub(crate) fn next_entry(&mut self) -> io::Result<Option<TarEntry>> {
         let mut extended = Extended::default();
 
-        self.pass_over(self.unread + self.padding)?;
+        self.pass_over(self.unread.saturating_add(self.padding))?;
         self.unread = 0;
         self.padding = 0;
 

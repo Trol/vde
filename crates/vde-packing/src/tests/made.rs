@@ -70,7 +70,7 @@ fn what_is_packed_in_every_format_comes_back_with_its_times_links_and_bits() {
             ..Reading::default()
         };
 
-        let left_out = pack(std::slice::from_ref(&tree), &archive, format, &packs).unwrap();
+        let left_out = pack(std::slice::from_ref(&tree), &archive, format, None, &packs).unwrap();
         let unpacked = unpack(&archive, &out, &reading).unwrap();
 
         assert!(left_out.is_empty(), "{format:?}");
@@ -409,6 +409,7 @@ fn packing_leaves_out_what_is_no_file_and_never_takes_itself_in() {
         std::slice::from_ref(&tree),
         &archive,
         Format::Zip,
+        None,
         &Heard::default(),
     )
     .unwrap();
@@ -439,7 +440,7 @@ fn two_things_of_one_name_from_different_folders_are_both_packed() {
         let out = scratch.at(&format!("out{}", format.ending()));
         let sources = [scratch.at("one/a.txt"), scratch.at("two/a.txt")];
 
-        pack(&sources, &archive, format, &Heard::default()).unwrap();
+        pack(&sources, &archive, format, None, &Heard::default()).unwrap();
         unpack(&archive, &out, &Reading::default()).unwrap();
 
         assert_eq!(fs::read_to_string(out.join("a.txt")).unwrap(), "one");
@@ -456,7 +457,13 @@ fn packing_that_is_stopped_or_cannot_be_done_leaves_no_archive() {
         let archive = scratch.at(&format!("made{}", format.ending()));
         let stopped = Heard::stopping_after(1);
 
-        let packed = pack(std::slice::from_ref(&tree), &archive, format, &stopped);
+        let packed = pack(
+            std::slice::from_ref(&tree),
+            &archive,
+            format,
+            None,
+            &stopped,
+        );
 
         assert!(
             matches!(packed, Err(Error::Stopped)),
@@ -467,7 +474,7 @@ fn packing_that_is_stopped_or_cannot_be_done_leaves_no_archive() {
         let missing = [scratch.at("nowhere")];
 
         assert!(matches!(
-            pack(&missing, &archive, format, &Heard::default()),
+            pack(&missing, &archive, format, None, &Heard::default()),
             Err(Error::Read { .. })
         ));
         assert!(!archive.exists());
@@ -476,7 +483,7 @@ fn packing_that_is_stopped_or_cannot_be_done_leaves_no_archive() {
     let taken = scratch.written("taken.zip", b"kept");
 
     assert!(matches!(
-        pack(&[tree], &taken, Format::Zip, &Heard::default()),
+        pack(&[tree], &taken, Format::Zip, None, &Heard::default()),
         Err(Error::Written { .. })
     ));
     assert_eq!(fs::read(taken).unwrap(), b"kept");

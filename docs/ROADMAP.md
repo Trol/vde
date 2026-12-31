@@ -234,6 +234,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
 - [S] `vde-files`: what is written in documents (ODT, DOCX, PDF) found by the search, which reads plain text only.
+- [S] `vde-work`: archives an administrator unpacks are read by a process without root, and what an administrator puts into a folder of another
+  person refuses that person's links on the way there.
 - [L] `vde-archive`: a program that looks into archives by `vde-packing`, as Ark does, with files dragged out without unpacking the rest.
 - [S] `vde-packing`: RAR read, tar archives that hold files with holes (as `bsdtar` writes them) unpacked, ZIP entries squeezed by LZMA, xz or
   zstd read where they are locked too, and archives made with a password.

@@ -20,6 +20,6 @@ pub use crate::{
     names::name_without_ending,
     packing::{Format, pack},
     tree::{LeftOut, Limits, Top, Unpacked, Why},
-    unpacking::{Listed, Reading, Sort, list, unpack},
+    unpacking::{Listed, Owner, Reading, Sort, list, unpack},
     watching::{Unwatched, Watching},
 };

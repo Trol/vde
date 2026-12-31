@@ -2,9 +2,12 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, Permissions},
     io::{self, Read, Write},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::{FileExt, PermissionsExt, symlink},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{FileExt, PermissionsExt, symlink},
+        },
     },
     path::{Path, PathBuf},
     process,
@@ -16,8 +19,8 @@ use parking_lot::Mutex;
 use rustix::{
     fs::{
         CWD, OFlags, RenameFlags, SeekFrom, XattrFlags, copy_file_range, fgetxattr,
-        fgetxattr_query, flistxattr, flistxattr_query, fsetxattr, ioctl_ficlone, renameat_with,
-        seek,
+        fgetxattr_query, flistxattr, flistxattr_query, fsetxattr, ioctl_ficlone, renameat,
+        renameat_with, seek,
     },
     io::Errno,
 };
@@ -259,8 +262,46 @@ fn shortened(bytes: &[u8], limit: usize) -> &[u8] {
 }
 
 pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) if !is_there(to) => fs::rename(from, to),
+    moved_within((CWD, from), (CWD, to), to)
+}
+
+pub fn moved_past_no_links(from: &Path, to: &Path) -> io::Result<()> {
+    let ((from_folder, from_name), (to_folder, to_name)) = (held_folder(from)?, held_folder(to)?);
+
+    moved_within(
+        (from_folder.as_fd(), from_name),
+        (to_folder.as_fd(), to_name),
+        to,
+    )
+}
+
+fn moved_over(from: &Path, to: &Path) -> io::Result<()> {
+    let ((from_folder, from), (to_folder, to)) = (held_folder(from)?, held_folder(to)?);
+
+    Ok(renameat(from_folder, from, to_folder, to)?)
+}
+
+fn held_folder(path: &Path) -> io::Result<(File, &Path)> {
+    let (folder, name) = path
+        .parent()
+        .zip(path.file_name())
+        .ok_or(io::ErrorKind::InvalidInput)?;
+
+    Ok((
+        opened(folder, OFlags::PATH | OFlags::DIRECTORY)?,
+        Path::new(name),
+    ))
+}
+
+fn moved_within(
+    (from_folder, from): (BorrowedFd<'_>, &Path),
+    (to_folder, to): (BorrowedFd<'_>, &Path),
+    goal: &Path,
+) -> io::Result<()> {
+    match renameat_with(from_folder, from, to_folder, to, RenameFlags::NOREPLACE) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) if !is_there(goal) => {
+            Ok(renameat(from_folder, from, to_folder, to)?)
+        }
 
         Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
             Err(io::ErrorKind::AlreadyExists.into())
@@ -283,9 +324,9 @@ pub fn brought(
 
     let brought = copied(from, &part, keeps, going, failed).and_then(|()| {
         if overwrites {
-            fs::rename(&part, to)
+            moved_over(&part, to)
         } else {
-            moved(&part, to)
+            moved_past_no_links(&part, to)
         }
         .map_err(|source| Error::written(to, source))
     });
@@ -753,7 +794,7 @@ mod tests {
         fs::{self, File},
         os::unix::{
             ffi::{OsStrExt, OsStringExt},
-            fs::{FileExt, MetadataExt},
+            fs::{FileExt, MetadataExt, symlink},
         },
         path::Path,
     };
@@ -761,8 +802,8 @@ mod tests {
     use rustix::fs::{SeekFrom, XattrFlags, fgetxattr, fsetxattr, seek};
 
     use super::{
-        Going, Keeps, another_name, brought, is_a_part_of, is_our_comm, part_in, part_owner,
-        pour_pieces,
+        Going, Keeps, another_name, brought, is_a_part_of, is_our_comm, moved_past_no_links,
+        part_in, part_owner, pour_pieces,
     };
     use crate::{held::Owner, scratch::Scratch};
 
@@ -781,6 +822,31 @@ mod tests {
         let meta = file.metadata().unwrap();
 
         seek(&file, SeekFrom::Data(0)).is_ok() && meta.blocks() * 512 < meta.len()
+    }
+
+    #[test]
+    fn what_is_put_in_place_goes_past_no_link_on_the_way() {
+        let scratch = Scratch::new("past-no-links");
+        let [real, link] = ["real", "link"].map(|name| scratch.at(name));
+
+        fs::create_dir(&real).unwrap();
+        fs::write(scratch.at("a"), "a").unwrap();
+        symlink(&real, &link).unwrap();
+
+        assert!(moved_past_no_links(&scratch.at("a"), &link.join("a")).is_err());
+
+        moved_past_no_links(&scratch.at("a"), &real.join("a")).unwrap();
+
+        assert_eq!(fs::read_to_string(real.join("a")).unwrap(), "a");
+
+        fs::write(scratch.at("a"), "b").unwrap();
+
+        assert_eq!(
+            moved_past_no_links(&scratch.at("a"), &real.join("a"))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
     }
 
     #[test]
