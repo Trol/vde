@@ -19,7 +19,7 @@ use vde_color::{Filter, Sight};
 use vde_config::{
     Bindings, Clicks, Colours, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
     Settings, Stands, SuperAlone, THE_TASK_MANAGER, Text, TitleBars, TitleButtons, Trial, Varies,
-    Watch, When, WishedMode, X11Scale,
+    Watch, When, WishedMode, X11Scale, repeated_by,
 };
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, ZoneWatch, warmth_changes_after};
@@ -48,6 +48,7 @@ use crate::{
     rules::Rules,
     shapes::Pointers,
     shell::{Bars, Stale, Unread},
+    stage::Stage,
     titles::Letterhead,
     wayland::Wayland,
 };
@@ -698,13 +699,43 @@ impl Server {
             .sum()
     }
 
-    fn tell_screens(&mut self) {
-        let shown = self
+    fn set_the_stages(&mut self) {
+        let stages: Vec<Stage> = self
             .graphics
             .iter()
             .flat_map(|graphics| &graphics.monitors)
-            .map(Monitor::shown)
-            .collect::<Vec<_>>();
+            .map(Monitor::own_stage)
+            .collect();
+        let stage_of = |name: &str| stages.iter().find(|stage| stage.of == name);
+
+        for monitor in self
+            .graphics
+            .iter_mut()
+            .flat_map(|graphics| &mut graphics.monitors)
+        {
+            let repeated = repeated_by(&self.settings.screens, monitor.name(), |name| {
+                stage_of(name).is_some()
+            })
+            .and_then(stage_of)
+            .and_then(|stage| stage.repeated(monitor.size()));
+
+            monitor.shows(repeated.unwrap_or_else(|| monitor.own_stage()));
+        }
+    }
+
+    fn tell_screens(&mut self) {
+        self.set_the_stages();
+
+        let (repeating, on_their_own): (Vec<_>, Vec<_>) = self
+            .graphics
+            .iter()
+            .flat_map(|graphics| &graphics.monitors)
+            .partition(|monitor| monitor.is_repeating());
+        let repeating = repeating
+            .into_iter()
+            .map(|monitor| monitor.name().to_owned())
+            .collect();
+        let shown: Vec<_> = on_their_own.into_iter().map(Monitor::shown).collect();
 
         self.wayland
             .shell
@@ -715,6 +746,7 @@ impl Server {
         }
 
         self.wayland.shell.show_on(shown);
+        self.wayland.shell.repeats_on(repeating);
 
         for graphics in &self.graphics {
             graphics.tell_what_is_shown_as_it_is(&mut self.wayland.shell);

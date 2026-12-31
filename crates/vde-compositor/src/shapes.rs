@@ -83,6 +83,12 @@ impl Shapes {
         }
     }
 
+    pub fn are_scaled(&mut self, scale: Scale) {
+        let theme = self.theme.clone();
+
+        self.heed(&theme, scale);
+    }
+
     pub fn forget_what_is_drawn(&mut self) {
         self.kept.clear();
     }

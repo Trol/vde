@@ -146,7 +146,7 @@ impl Graphics {
 
         for monitor in &mut self.monitors {
             let name = monitor.name().to_owned();
-            let wants_dark = is_dark(&name);
+            let wants_dark = is_dark(&monitor.stage.of);
             let was_dark = self.darkened.contains(&name);
 
             if wants_dark && !was_dark {
@@ -213,7 +213,7 @@ impl Graphics {
 
     pub fn has_changed(&mut self, stale: &Stale) {
         for monitor in &mut self.monitors {
-            if stale.is_on(monitor.name()) {
+            if stale.is_on(&monitor.stage.of) {
                 monitor.has_changed();
             }
         }
@@ -227,7 +227,7 @@ impl Graphics {
 
     pub fn look_at_what_fills(&mut self, shell: &Shell) {
         for monitor in &mut self.monitors {
-            let filling = shell.what_fills(monitor.name());
+            let filling = shell.what_fills(&monitor.stage.of);
 
             monitor.is_filled(filling.map(|surface| shell.haste_of(surface)));
         }
@@ -242,9 +242,10 @@ impl Graphics {
     pub fn look_through(&mut self, looked: Option<Looked>, shell: &mut Shell) {
         for monitor in &mut self.monitors {
             let glass = looked.and_then(|looked| {
-                let screen = shell.area_of(monitor.name())?;
+                let stage = &monitor.stage;
+                let glass = looked.glass_on(shell.area_of(&stage.of)?, stage.scale)?;
 
-                looked.glass_on(screen, monitor.scale)
+                Some(stage.seen_through(glass))
             });
 
             if monitor.is_seen_through(glass) {
@@ -649,7 +650,10 @@ impl Graphics {
             return None;
         }
 
-        let filling = shell.what_fills(monitor.name())?;
+        let stage = &monitor.stage;
+        let filling = shell
+            .what_fills(&stage.of)
+            .filter(|_| stage.area.size == monitor.size())?;
 
         let (written, screen) = (shell.colours_of(filling)?, monitor.described());
         let is_too_bright = shell.haste_of(filling) == Haste::AtTheBeat
@@ -725,8 +729,9 @@ impl Graphics {
         } else {
             monitor.ground()
         };
-        let screen = shell.area_of(monitor.name()).unwrap_or_default();
-        let scale = monitor.scale;
+        let stage = &monitor.stage;
+        let screen = shell.area_of(&stage.of).unwrap_or_default();
+        let scale = stage.scale;
         let moved = |area: Rect| Rect {
             origin: Point {
                 x: area.origin.x.saturating_sub(view.area.origin.x),
@@ -735,38 +740,31 @@ impl Graphics {
             ..area
         };
 
+        let in_pixels = |area: Rect| {
+            stage.placed(scale.area(Rect {
+                origin: Point {
+                    x: area.origin.x.saturating_sub(screen.origin.x),
+                    y: area.origin.y.saturating_sub(screen.origin.y),
+                },
+                size: area.size,
+            }))
+        };
+
         for laid in shell.laid(view.subject) {
             let placed = match laid {
                 Laid::Picture(placed) => *placed,
 
                 Laid::Plate(plate) => {
-                    let within = Rect {
-                        origin: Point {
-                            x: plate.area.origin.x.saturating_sub(screen.origin.x),
-                            y: plate.area.origin.y.saturating_sub(screen.origin.y),
-                        },
-                        size: plate.area.size,
-                    };
-
                     self.titles.draw_a_plate(
                         &plate,
                         (shell, self.renderer.letters()),
-                        (moved(scale.area(within)), scale),
+                        (moved(in_pixels(plate.area)), scale),
                         &mut scene,
                     );
                     continue;
                 }
             };
 
-            let in_pixels = |area: Rect| {
-                scale.area(Rect {
-                    origin: Point {
-                        x: area.origin.x.saturating_sub(screen.origin.x),
-                        y: area.origin.y.saturating_sub(screen.origin.y),
-                    },
-                    size: area.size,
-                })
-            };
             let on_screen = |area: Rect| moved(in_pixels(area));
             let Placed {
                 surface,
@@ -858,6 +856,7 @@ impl Graphics {
             });
         }
 
+        stage.darken_around(monitor.size(), &mut scene);
         scene
     }
 
@@ -869,8 +868,8 @@ impl Graphics {
             look,
             ..
         } = shell.pointer()?;
-        let screen = shell.area_of(monitor.name())?;
-        let scale = monitor.scale;
+        let screen = shell.area_of(&monitor.stage.of)?;
+        let scale = monitor.stage.scale;
 
         let Shaped {
             number,
@@ -903,19 +902,15 @@ impl Graphics {
             pixel.saturating_sub(tip)
         };
 
-        let area = Rect {
+        let area = monitor.stage.placed(Rect {
             origin: Point {
                 x: pixel(x, screen.origin.x, tip.x),
                 y: pixel(y, screen.origin.y, tip.y),
             },
             size,
-        };
-        let whole = Rect {
-            size: monitor.size(),
-            ..Rect::default()
-        };
+        });
 
-        if area.is_empty() || !area.meets(&whole) {
+        if area.is_empty() || !area.meets(&monitor.stage.area) {
             monitor.shapes.rests();
             return None;
         }

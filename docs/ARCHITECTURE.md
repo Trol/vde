@@ -515,6 +515,13 @@ and comes back once a choice is as usual again. With nothing chosen it lets go o
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 
+**A screen can show the same as another**, for talks or a television, and is then no part of the desktop: the shell does not know it,
+so no window, bar or `wl_output` is on it. Each `Monitor` has a `Stage` that says whose desktop it shows, at which scale and where on
+it, and what is laid on that desktop is drawn a second time for it, in its own pixels, rate, colours and turn. So nothing is copied,
+letters stay sharp on a larger screen, the pointer keeps its plane, and a game that fills a screen of the same size is shown there as
+it is. What does not fit its shape is black. When the other screen is unplugged it is a screen of its own again, and a session counts
+as locked only once such a screen shows the lock too.
+
 **A screen that may have gone black goes back by itself.** The settings write how the screens were beside the settings before they
 change what might not be seen, and start a program of its own that asks whether to keep it. It needs neither the settings nor an
 answer: after fifteen seconds without one it puts everything back, and so does the compositor as it starts, should the machine have

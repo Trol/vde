@@ -35,6 +35,7 @@ pub struct Locking {
     locker: Option<VdeLockerV1>,
     holder: Option<Holder>,
     untold: Vec<(String, Rc<Told>)>,
+    repeats_on: Vec<String>,
     open_while_at: Option<PathBuf>,
     has_ours: bool,
     was_anothers: bool,
@@ -98,6 +99,21 @@ impl Shell {
         self.locking.open_while_at = Some(path);
     }
 
+    pub fn repeats_on(&mut self, screens: Vec<String>) {
+        self.locking.repeats_on = screens;
+
+        let is_here = |name: &String| {
+            self.locking.repeats_on.contains(name)
+                || self.screens.iter().any(|screen| screen.shown.name == *name)
+        };
+        let (kept, gone) = std::mem::take(&mut self.locking.untold)
+            .into_iter()
+            .partition(|(name, _)| is_here(name));
+
+        self.locking.untold = kept;
+        drop::<Vec<_>>(gone);
+    }
+
     pub fn ask_to_lock(&mut self) {
         let Some(locker) = self.locking.locker.clone() else {
             tracing::warn!("the session is locked as soon as something here can unlock it");
@@ -155,7 +171,9 @@ impl Shell {
         self.locking.untold = self
             .screens
             .iter()
-            .map(|screen| (screen.shown.name.clone(), Rc::clone(&told)))
+            .map(|screen| &screen.shown.name)
+            .chain(&self.locking.repeats_on)
+            .map(|name| (name.clone(), Rc::clone(&told)))
             .collect();
         self.locking.was_anothers = matches!(holder, Holder::Another(_));
         self.locking.holder = Some(holder);

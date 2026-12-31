@@ -46,7 +46,7 @@ pub use crate::{
     pictures::{Afterwards, Backing, Filling, LastPart, Marking, PictureFile, Pictures, Stroked},
     powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
-    screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
+    screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by, turning},
     seen::SeenIcon,
     settings::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,

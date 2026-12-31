@@ -206,6 +206,35 @@ fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
 }
 
 #[test]
+fn a_session_counts_as_locked_once_the_screens_that_repeat_another_show_it_or_are_gone() {
+    for is_unplugged in [false, true] {
+        let mut desk = Desk::new();
+        let mut locker = Locker::enters(&mut desk);
+
+        desk.shell.repeats_on(vec!["HDMI-A-1".to_owned()]);
+        desk.shell.ask_to_lock();
+        shown(&mut desk);
+        desk.talk(&mut locker.program);
+
+        assert_eq!(locker.program.heard.locks, [Locked::Asked]);
+
+        if is_unplugged {
+            desk.shell.repeats_on(Vec::new());
+        } else {
+            desk.shell.due_on("HDMI-A-1").was_shown(
+                Duration::ZERO,
+                Duration::from_millis(10),
+                Haste::AtTheBeat,
+            );
+        }
+
+        desk.talk(&mut locker.program);
+
+        assert_eq!(locker.program.heard.locks, [Locked::Asked, Locked::Covered]);
+    }
+}
+
+#[test]
 fn a_locker_that_dies_opens_nothing_and_the_next_one_is_asked() {
     let mut desk = Desk::new();
 

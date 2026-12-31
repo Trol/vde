@@ -1,4 +1,4 @@
-use std::{fmt, str::FromStr};
+use std::{collections::BTreeMap, fmt, str::FromStr};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use vde_core::{Point, Turn};
@@ -12,6 +12,7 @@ pub struct Screen {
     pub is_main: bool,
     pub mode: Option<WishedMode>,
     pub stands: Option<Stands>,
+    pub repeats: Option<String>,
     #[serde(with = "turning")]
     pub turned: Turn,
     pub scale: Option<f64>,
@@ -84,6 +85,7 @@ impl Default for Screen {
             is_main: false,
             mode: None,
             stands: None,
+            repeats: None,
             turned: Turn::default(),
             scale: None,
             varies: Varies::default(),
@@ -187,6 +189,30 @@ impl FromStr for Stands {
     }
 }
 
+pub fn repeated_by<'a>(
+    screens: &'a BTreeMap<String, Screen>,
+    name: &str,
+    is_here: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let repeats = |name: &str| {
+        screens
+            .get(name)
+            .and_then(|screen| screen.repeats.as_deref())
+            .filter(|of| is_here(of))
+    };
+
+    let mut last = repeats(name)?;
+
+    for _ in 0..screens.len() {
+        match repeats(last) {
+            Some(next) => last = next,
+            None => return (last != name).then_some(last),
+        }
+    }
+
+    None
+}
+
 macro_rules! written_as_text {
     ($($kind:ty),*) => {
         $(
@@ -233,9 +259,39 @@ pub mod turning {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use vde_core::Point;
 
-    use super::{NoMode, NoPlace, Side, Stands, WishedMode};
+    use super::{NoMode, NoPlace, Screen, Side, Stands, WishedMode, repeated_by};
+
+    #[test]
+    fn a_screen_repeats_the_last_of_a_row_that_is_here_and_never_itself() {
+        let wished = |pairs: &[(&str, &str)]| -> BTreeMap<String, Screen> {
+            pairs
+                .iter()
+                .map(|(name, of)| {
+                    let screen = Screen {
+                        repeats: Some((*of).to_owned()),
+                        ..Screen::default()
+                    };
+
+                    ((*name).to_owned(), screen)
+                })
+                .collect()
+        };
+        let row = wished(&[("A", "B"), ("B", "C")]);
+        let circle = wished(&[("A", "B"), ("B", "A"), ("C", "A"), ("D", "D")]);
+
+        assert_eq!(repeated_by(&row, "A", |_| true), Some("C"));
+        assert_eq!(repeated_by(&row, "A", |name| name != "C"), Some("B"));
+        assert_eq!(repeated_by(&row, "A", |name| name != "B"), None);
+        assert_eq!(repeated_by(&row, "C", |_| true), None);
+
+        for name in ["A", "B", "C", "D"] {
+            assert_eq!(repeated_by(&circle, name, |_| true), None, "{name}");
+        }
+    }
 
     #[test]
     fn a_mode_is_read_as_it_is_written() {

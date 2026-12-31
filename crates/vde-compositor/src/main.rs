@@ -14,6 +14,7 @@ mod screen;
 mod serve;
 mod shapes;
 mod shell;
+mod stage;
 mod titles;
 mod wayland;
 mod words;

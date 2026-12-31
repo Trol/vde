@@ -1,6 +1,6 @@
 use std::{fs, rc::Rc, thread, time::Duration};
 
-use vde_config::{Screen, Settings, Stands, Varies, WishedMode, X11Scale};
+use vde_config::{Screen, Settings, Stands, Varies, WishedMode, X11Scale, repeated_by};
 use vde_core::{Point, Rect as Area, Size as Covered, Turn};
 use vde_edid::Edid;
 use vde_toolkit::{
@@ -123,23 +123,72 @@ impl Screens {
             .or_else(|| (!self.here.is_empty()).then_some(0))
     }
 
-    fn areas(&self) -> Vec<Area> {
-        self.here.iter().map(|known| known.here.area()).collect()
+    fn repeated<'a>(&self, name: &str, settings: &'a Settings) -> Option<&'a str> {
+        repeated_by(&settings.screens, name, |name| {
+            self.here
+                .iter()
+                .any(|known| known.here.is_on && known.name() == name)
+        })
+    }
+
+    fn standing(&self, settings: &Settings) -> Vec<usize> {
+        let stands =
+            |known: &Known| known.here.is_on && self.repeated(known.name(), settings).is_none();
+
+        (0..self.here.len())
+            .filter(|at| stands(&self.here[*at]))
+            .collect()
+    }
+
+    fn numbers_shown_on(&self, at: usize, settings: &Settings) -> String {
+        let name = self.here[at].name();
+
+        self.here
+            .iter()
+            .enumerate()
+            .filter(|(other, known)| {
+                *other == at
+                    || known.here.is_on && self.repeated(known.name(), settings) == Some(name)
+            })
+            .map(|(at, _)| (at + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    fn main(&self, settings: &Settings) -> Option<usize> {
+        let standing = self.standing(settings);
+        let is_main = |at: &usize| {
+            settings
+                .screens
+                .get(self.here[*at].name())
+                .is_some_and(|screen| screen.is_main)
+        };
+
+        standing
+            .iter()
+            .copied()
+            .find(is_main)
+            .or_else(|| standing.first().copied())
     }
 
     fn map(&self, settings: &Settings) -> Option<Map> {
         let picked = self.picked()?;
-        let main = main_of(settings, &self.here);
-        let areas = self.areas();
-        let whole = areas.iter().copied().reduce(joined)?;
-
-        let screens = self
-            .here
+        let main = self.main(settings);
+        let standing = self.standing(settings);
+        let whole = standing
             .iter()
-            .zip(areas)
-            .enumerate()
-            .filter(|(_, (known, _))| known.here.is_on)
-            .map(|(at, (known, area))| {
+            .map(|at| self.here[*at].here.area())
+            .reduce(joined)?;
+        let picked = self
+            .repeated(self.here[picked].name(), settings)
+            .and_then(|name| self.here.iter().position(|known| known.name() == name))
+            .unwrap_or(picked);
+
+        let screens = standing
+            .iter()
+            .map(|at| (*at, &self.here[*at]))
+            .map(|(at, known)| {
+                let area = known.here.area();
                 let mode = known.here.current.unwrap_or_default();
                 let area = match self.held {
                     Some(held) if held.at == at => moved(area, held.moved),
@@ -148,7 +197,7 @@ impl Screens {
 
                 (
                     area,
-                    (at + 1).to_string(),
+                    self.numbers_shown_on(at, settings),
                     format!("{} · {} × {}", known.name(), mode.width, mode.height),
                     main == Some(at),
                 )
@@ -157,12 +206,7 @@ impl Screens {
 
         Some(Map {
             screens,
-            picked: self.here[picked].here.is_on.then(|| {
-                self.here[..picked]
-                    .iter()
-                    .filter(|known| known.here.is_on)
-                    .count()
-            }),
+            picked: standing.iter().position(|at| *at == picked),
             whole,
         })
     }
@@ -173,13 +217,7 @@ impl Screens {
         match stroke {
             Stroke::Begins { across, down } => {
                 let at = map.at(across, down)?;
-                let at = self
-                    .here
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, known)| known.here.is_on)
-                    .nth(at)
-                    .map(|(at, _)| at)?;
+                let at = self.standing(settings).get(at).copied()?;
 
                 self.picked = Some(self.here[at].here.name.clone());
                 self.held = Some(Held {
@@ -204,30 +242,29 @@ impl Screens {
             Stroke::Ends => {
                 let held = self.held.take()?;
 
-                (held.moved != Point::default() && self.here.len() > 1).then(|| self.put(held))
+                (held.moved != Point::default() && map.screens.len() > 1)
+                    .then(|| self.put(held, settings))
             }
 
             Stroke::Over { .. } => None,
         }
     }
 
-    fn put(&self, held: Held) -> Change {
-        let mut areas = self.areas();
-
-        let others: Vec<Area> = areas
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| *at != held.at && self.here[*at].here.is_on)
-            .map(|(_, area)| *area)
+    fn put(&self, held: Held, settings: &Settings) -> Change {
+        let others: Vec<(String, Area)> = self
+            .standing(settings)
+            .into_iter()
+            .filter(|at| *at != held.at)
+            .map(|at| (self.here[at].name().to_owned(), self.here[at].here.area()))
             .collect();
+        let around: Vec<Area> = others.iter().map(|(_, area)| *area).collect();
 
-        areas[held.at].origin = beside(moved(areas[held.at], held.moved), &others);
-
-        let stands: Vec<(String, Point)> = self
-            .here
-            .iter()
-            .zip(areas)
-            .map(|(known, area)| (known.here.name.clone(), area.origin))
+        let known = &self.here[held.at];
+        let at = beside(moved(known.here.area(), held.moved), &around);
+        let stands: Vec<(String, Point)> = others
+            .into_iter()
+            .map(|(name, area)| (name, area.origin))
+            .chain([(known.name().to_owned(), at)])
             .collect();
 
         Change::by(move |settings| {
@@ -366,10 +403,12 @@ impl Map {
             height,
             ..rect
         };
+        let aside = on.of(8.0);
         let below = Rect {
+            x: rect.x + aside,
             y: rect.y + half,
+            width: rect.width - 2.0 * aside,
             height,
-            ..rect
         };
 
         on.fill(rect, ground, radius);
@@ -479,19 +518,6 @@ fn beside(area: Area, others: &[Area]) -> Point {
             x * x + y * y
         })
         .unwrap_or(area.origin)
-}
-
-fn main_of(settings: &Settings, here: &[Known]) -> Option<usize> {
-    let is_main = |known: &Known| {
-        settings
-            .screens
-            .get(known.name())
-            .is_some_and(|screen| screen.is_main)
-    };
-
-    here.iter()
-        .position(is_main)
-        .or_else(|| (!here.is_empty()).then_some(0))
 }
 
 fn of_the_screen<T: 'static>(name: &str, part: fn(&mut Screen) -> &mut T) -> impl Lens<T> + use<T> {
@@ -605,10 +631,15 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
 
     let name = known.name();
     let several = app.screens.here.len() > 1;
+    let repeats = app.screens.repeated(name, &app.settings).is_some();
     let mut rows = Vec::new();
 
     if several {
-        let is_main = main_of(&app.settings, &app.screens.here) == Some(picked);
+        rows.push(what_it_shows(sheet, app, picked));
+    }
+
+    if several && !repeats {
+        let is_main = app.screens.main(&app.settings) == Some(picked);
         let of_it = name.to_owned();
         let main = Change::by(move |settings| {
             for screen in settings.screens.values_mut() {
@@ -639,12 +670,16 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
 
     rows.push(resolution(known, mode, current));
     rows.push(refresh(known, mode, current));
-    rows.push(sheet.choice(
-        words::screens_size_of_everything(),
-        "",
-        &scales,
-        of_the_screen(name, |screen| &mut screen.scale),
-    ));
+
+    if !repeats {
+        rows.push(sheet.choice(
+            words::screens_size_of_everything(),
+            "",
+            &scales,
+            of_the_screen(name, |screen| &mut screen.scale),
+        ));
+    }
+
     rows.push(sheet.choice(
         words::screens_rotation(),
         words::screens_rotation_about(),
@@ -661,6 +696,41 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
     }
 
     rows
+}
+
+fn what_it_shows(sheet: &mut Sheet, app: &SettingsApp, picked: usize) -> Row {
+    let screens = &app.screens;
+    let name = screens.here[picked].name();
+    let shown = of_the_screen(name, |screen| &mut screen.repeats);
+    let wished = sheet.now(shown.clone());
+
+    let another = |(at, known): (usize, &Known)| {
+        let is_wished = wished.as_deref() == Some(known.name());
+        let may_be_repeated =
+            known.here.is_on && screens.repeated(known.name(), &app.settings) != Some(name);
+
+        (at != picked && (is_wished || may_be_repeated)).then(|| {
+            (
+                words::screens_same_as(format!("{} · {}", at + 1, known.name())),
+                Some(known.name().to_owned()),
+            )
+        })
+    };
+    let gone = wished
+        .clone()
+        .filter(|name| !screens.here.iter().any(|known| known.name() == name))
+        .map(|name| (words::screens_same_as(&name), Some(name)));
+    let options = std::iter::once((words::screens_own_desktop().to_owned(), None))
+        .chain(screens.here.iter().enumerate().filter_map(another))
+        .chain(gone)
+        .collect();
+
+    sheet.drops(
+        words::screens_shows(),
+        words::screens_shows_about(),
+        options,
+        shown,
+    )
 }
 
 fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
@@ -970,6 +1040,30 @@ mod tests {
             settings.screens["DP-1"].stands,
             Some(Stands::At(Point { x: 0, y: 0 }))
         );
+    }
+
+    #[test]
+    fn a_screen_that_repeats_another_lies_on_it_in_the_map_and_is_never_the_main_one() {
+        let mut screens = screens();
+        let mut settings = Settings::default();
+        let second = settings.screens.entry("DP-2".to_owned()).or_default();
+
+        second.repeats = Some("DP-1".to_owned());
+        second.is_main = true;
+        screens.pick("DP-2".to_owned());
+
+        let map = screens.map(&settings).unwrap();
+
+        assert_eq!(map.screens.len(), 1);
+        assert_eq!(map.screens[0].1, "1 · 2");
+        assert_eq!(map.picked, Some(0));
+        assert_eq!(map.whole, Area::new(0, 0, 2560, 1440));
+        assert_eq!(screens.main(&settings), Some(0));
+
+        screens.here[0].here.is_on = false;
+
+        assert_eq!(screens.map(&settings).unwrap().screens[0].1, "2");
+        assert_eq!(screens.main(&settings), Some(1));
     }
 
     #[test]

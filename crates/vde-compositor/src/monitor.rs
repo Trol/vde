@@ -23,6 +23,7 @@ use crate::{
     screen::Screen,
     shapes::{Pointers, Shapes},
     shell::{Attached, Due, Haste, HeadShown, Shown, Table},
+    stage::Stage,
     titles::Letterhead,
 };
 
@@ -140,6 +141,7 @@ struct Patience {
 
 pub struct Monitor {
     pub rhythm: Rhythm,
+    pub stage: Stage,
     pub scale: Scale,
     pub shapes: Shapes,
     easel: Easel,
@@ -240,11 +242,15 @@ impl Monitor {
             None
         });
 
+        let easel = Easel::on(&output, renderer, &display, turn)?;
+        let stage = Stage::own(&output.connector.name, turn.size(output.size()), scale);
+
         Ok(Self {
             rhythm: Rhythm::new(refresh),
             scale,
+            stage,
             shapes: Shapes::of(&wishes.pointer, scale),
-            easel: Easel::on(&output, renderer, &display, turn)?,
+            easel,
             turn,
             was_ever_lit: false,
             stands: wished.stands,
@@ -289,7 +295,11 @@ impl Monitor {
         let wished = wishes.on(self.name());
         let scale = wishes.scale_on(self.name(), self.fitting);
 
-        self.shapes.heed(&wishes.pointer, scale);
+        if !self.is_repeating() {
+            self.stage.scale = scale;
+        }
+
+        self.shapes.heed(&wishes.pointer, self.stage.scale);
         self.scale = scale;
         self.ground = wishes.ground;
         self.accent = wishes.accent;
@@ -610,6 +620,22 @@ impl Monitor {
 
     pub fn is_as_wished(&self, wishes: &Wishes) -> bool {
         self.turn == wishes.on(self.name()).turned
+    }
+
+    pub fn own_stage(&self) -> Stage {
+        Stage::own(self.name(), self.size(), self.scale)
+    }
+
+    pub fn shows(&mut self, stage: Stage) {
+        if self.stage != stage {
+            self.shapes.are_scaled(stage.scale);
+            self.stage = stage;
+            self.has_changed();
+        }
+    }
+
+    pub fn is_repeating(&self) -> bool {
+        self.stage.of != self.name()
     }
 
     pub fn head(&self) -> HeadShown {
