@@ -245,6 +245,11 @@ others, and none are added while it does. Which filesystem a path is on is looke
 no longer shown is dropped. Reading a folder that has a share mounted right inside it asks nothing of that one either: it is
 shown as a folder, without its date, owner and rights.
 
+**The bins of all drives are one.** Where the bin of the person is read, that of every mounted drive that answers is read with it,
+as the trash specification lays them out (`bin.rs` of `vde-work`), and what lies on one is listed by its whole path, so that it is
+put back, deleted and emptied like the rest. None of them is reached through a link, and a note on a drive can name no place off
+that drive.
+
 **A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
 `security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the
 clipboard unasked, lays itself over the desktop, locks it or arranges the screens and desktops. It asks `vde-portal`,

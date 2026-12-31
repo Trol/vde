@@ -394,7 +394,7 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
     folders
         .into_iter()
         .map(|folder| {
-            let path = folder.to_path_buf();
+            let path = files.as_the_one_bin(folder);
 
             Crumb {
                 text: drive

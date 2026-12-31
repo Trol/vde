@@ -94,8 +94,12 @@ impl Listing {
         self.folder.entries.get(*self.order.get(place)?)
     }
 
+    fn name_within<'a>(&self, path: &'a Path) -> &'a Path {
+        path.strip_prefix(&self.folder.path).unwrap_or(path)
+    }
+
     pub fn place_of(&self, path: &Path) -> Option<usize> {
-        let name = path.strip_prefix(&self.folder.path).ok()?;
+        let name = self.name_within(path);
 
         (0..self.order.len()).find(|place| {
             self.entry(*place)
@@ -129,7 +133,7 @@ impl Listing {
     }
 
     pub fn entry_at(&self, path: &Path) -> Option<&Entry> {
-        let name = path.strip_prefix(&self.folder.path).ok()?.as_os_str();
+        let name = self.name_within(path).as_os_str();
 
         self.folder.entries.iter().find(|entry| entry.name == name)
     }
@@ -213,6 +217,16 @@ impl Seen {
             letters: String::new(),
             lettered_at: None,
         }
+    }
+
+    pub fn shows(&self, folder: &Path) -> bool {
+        self.path() == folder
+            || self
+                .listing
+                .folder
+                .gathered_from
+                .iter()
+                .any(|also| also == folder)
     }
 
     pub fn path(&self) -> &Path {
@@ -585,6 +599,31 @@ mod tests {
 
     fn chosen(seen: &Seen) -> Vec<PathBuf> {
         seen.listing.chosen_paths()
+    }
+
+    #[test]
+    fn what_is_listed_by_a_whole_path_is_found_by_it() {
+        let mut seen = Seen::at(PathBuf::from("/home/a/Trash/files"));
+
+        go(
+            &mut seen,
+            "/home/a/Trash/files",
+            &["near", "/media/usb/.Trash-1000/files/far"],
+        );
+
+        let listing = &seen.listing;
+
+        for path in [
+            "/home/a/Trash/files/near",
+            "/media/usb/.Trash-1000/files/far",
+        ] {
+            let path = PathBuf::from(path);
+            let place = listing.place_of(&path).unwrap();
+            let entry = listing.entry(place).unwrap();
+
+            assert_eq!(listing.entry_at(&path), Some(entry));
+            assert_eq!(listing.folder.path.join(&entry.name), path);
+        }
     }
 
     #[test]

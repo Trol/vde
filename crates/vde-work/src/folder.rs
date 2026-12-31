@@ -61,6 +61,8 @@ pub struct Folder {
     #[serde(with = "said::maybe_path")]
     pub bin: Option<PathBuf>,
     pub is_far_away: bool,
+    #[serde(skip)]
+    pub gathered_from: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -176,12 +178,38 @@ impl Folder {
     }
 
     pub(crate) fn read_with(path: PathBuf, mimes: &Mimes, bin: &Bin) -> Result<Self> {
-        if !bin.files().as_os_str().is_empty() && path == bin.files() && !path.exists() {
+        Self::read_among(path, mimes, bin, Mounts::now)
+    }
+
+    fn read_among(
+        path: PathBuf,
+        mimes: &Mimes,
+        bin: &Bin,
+        mounts: impl FnOnce() -> Mounts,
+    ) -> Result<Self> {
+        let is_the_bin = !bin.files().as_os_str().is_empty() && path == bin.files();
+
+        if is_the_bin && !path.exists() {
             bin.prepare()?;
         }
 
+        let gathered_from = if is_the_bin {
+            bin.on_drives(&mounts())
+        } else {
+            Vec::new()
+        };
+
         match entries_of(&path, mimes) {
             Ok(mut entries) => {
+                for folder in &gathered_from {
+                    let held = entries_of(folder, mimes).unwrap_or_default();
+
+                    entries.extend(held.into_iter().map(|entry| Entry {
+                        name: folder.join(&entry.name).into_os_string(),
+                        ..entry
+                    }));
+                }
+
                 if bin::holds(&path) {
                     for entry in &mut entries {
                         if let Some(about) = bin::about(&path.join(&entry.name)) {
@@ -211,6 +239,7 @@ impl Folder {
                     entries,
                     kinds,
                     owners,
+                    gathered_from,
                 })
             }
 
@@ -433,9 +462,15 @@ fn parts_of(name: &str) -> Vec<Part> {
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::HashMap, ffi::OsStr, fs, os::unix::fs::symlink, path::PathBuf, process,
+        collections::HashMap,
+        ffi::OsStr,
+        fs::{self, File, Permissions},
+        os::unix::fs::{PermissionsExt, symlink},
+        path::{Path, PathBuf},
+        process::{self, Command},
     };
 
+    use rustix::process::getuid;
     use vde_config::{Files, Sorted};
     use vde_programs::{FOLDER, Mimes};
 
@@ -446,7 +481,7 @@ mod tests {
         copying::{Clash, Going, is_a_part_of},
         mounts::Mounts,
         scratch::Scratch,
-        work::{Way, Work},
+        work::{Outcome, Way, Work},
     };
 
     #[test]
@@ -662,6 +697,7 @@ mod tests {
             space: None,
             bin: None,
             is_far_away: false,
+            gathered_from: Vec::new(),
         };
 
         folder
@@ -780,5 +816,205 @@ mod tests {
     fn what_is_sought_is_found_anywhere_in_a_name() {
         assert_eq!(sorted(&Files::default(), "FILE"), ["File 9", "file 10"]);
         assert_eq!(sorted(&Files::default(), "nothing"), Vec::<String>::new());
+    }
+
+    struct Drives {
+        scratch: Scratch,
+        table: String,
+    }
+
+    impl Drives {
+        fn new(name: &str) -> Self {
+            Self {
+                scratch: Scratch::new(name),
+                table: "22 1 0:20 / / rw - btrfs /dev/a rw\n".to_owned(),
+            }
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            fs::canonicalize(self.scratch.at(".")).unwrap().join(name)
+        }
+
+        fn mounted(&mut self, name: &str, format: &str) -> PathBuf {
+            let top = self.at(name);
+            let number = self.table.lines().count();
+
+            fs::create_dir_all(&top).unwrap();
+            self.table.push_str(&format!(
+                "{number} 22 8:{number} / {} rw - {format} /dev/b rw\n",
+                top.display()
+            ));
+            top
+        }
+
+        fn bin(&self) -> Bin {
+            Bin::at(self.at("Trash"))
+        }
+
+        fn shown(&self) -> Folder {
+            let bin = self.bin();
+
+            Folder::read_among(bin.files(), &Mimes::default(), &bin, || {
+                Mounts::read(&self.table)
+            })
+            .unwrap()
+        }
+
+        fn does(&self, work: Work) -> Outcome {
+            work.done_by(&self.bin(), &Going::new(|_| {}))
+        }
+    }
+
+    fn thrown(root: &Path, name: &str, said: &str) -> PathBuf {
+        fs::create_dir_all(root.join("files")).unwrap();
+        fs::create_dir_all(root.join("info")).unwrap();
+        fs::write(root.join("files").join(name), name).unwrap();
+        fs::write(
+            root.join("info").join(format!("{name}.trashinfo")),
+            format!("[Trash Info]\nPath={said}\nDeletionDate=2026-08-12T19:42:07\n"),
+        )
+        .unwrap();
+        root.join("files").join(name)
+    }
+
+    fn own_name() -> String {
+        format!(".Trash-{}", getuid().as_raw())
+    }
+
+    fn shown_names(folder: &Folder) -> Vec<String> {
+        let mut names: Vec<String> = folder
+            .entries
+            .iter()
+            .map(|entry| entry.shown.clone())
+            .collect();
+
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_bins_of_other_drives_are_shown_in_the_one_bin() {
+        let mut drives = Drives::new("one-bin");
+        let plain = drives.mounted("plain", "vfat");
+        let shared = drives.mounted("shared", "ext4");
+        let share = drives.mounted("share", "cifs");
+        let below_a_share = drives.mounted("share/disk", "ext4");
+        let linked = drives.mounted("linked", "ext4");
+        let elsewhere = drives.at("elsewhere");
+
+        drives.mounted("plain", "vfat");
+        thrown(&drives.at("Trash"), "home.txt", "/somewhere/home.txt");
+
+        let of_the_plain = thrown(&plain.join(own_name()), "a.txt", "notes/a%20b.txt");
+
+        fs::create_dir(shared.join(".Trash")).unwrap();
+        fs::set_permissions(shared.join(".Trash"), Permissions::from_mode(0o1777)).unwrap();
+        thrown(
+            &shared.join(".Trash").join(getuid().as_raw().to_string()),
+            "c.txt",
+            "c.txt",
+        );
+        thrown(&share.join(own_name()), "far.txt", "far.txt");
+        thrown(&below_a_share.join(own_name()), "under.txt", "under.txt");
+        thrown(&elsewhere, "lured.txt", "lured.txt");
+        symlink(&elsewhere, linked.join(own_name())).unwrap();
+
+        let folder = drives.shown();
+
+        assert_eq!(shown_names(&folder), ["a b.txt", "c.txt", "home.txt"]);
+        assert_eq!(folder.gathered_from.len(), 2);
+        assert!(folder.is_a_bin());
+
+        let entry = folder
+            .entries
+            .iter()
+            .find(|entry| entry.shown == "a b.txt")
+            .unwrap();
+
+        assert_eq!(folder.path.join(&entry.name), of_the_plain);
+        assert!(entry.changed > 1_700_000_000);
+    }
+
+    #[test]
+    fn what_is_on_a_drive_goes_back_where_it_was_or_is_deleted_for_good() {
+        let mut drives = Drives::new("drive-back");
+        let top = drives.mounted("usb", "vfat");
+        let root = top.join(own_name());
+        let kept = thrown(&root, "a.txt", "notes/a.txt");
+        let deleted = thrown(&root, "b.txt", "b.txt");
+
+        let put_back = drives.does(Work::PutBack(vec![kept.clone()]));
+
+        assert!(put_back.failed.is_empty(), "{:?}", put_back.failed);
+        assert_eq!(
+            fs::read_to_string(top.join("notes/a.txt")).unwrap(),
+            "a.txt"
+        );
+        assert!(!kept.exists());
+        assert!(!root.join("info/a.txt.trashinfo").exists());
+
+        let gone = drives.does(Work::Delete(vec![deleted.clone()]));
+
+        assert!(gone.failed.is_empty(), "{:?}", gone.failed);
+        assert!(!deleted.exists());
+        assert!(!root.join("info/b.txt.trashinfo").exists());
+    }
+
+    #[test]
+    fn a_note_on_a_drive_leads_nowhere_off_it() {
+        let mut drives = Drives::new("drive-escape");
+        let top = drives.mounted("usb", "ext4");
+        let root = top.join(own_name());
+        let outside = drives.at("outside");
+
+        fs::create_dir(&outside).unwrap();
+        symlink(&outside, top.join("way-out")).unwrap();
+
+        let absolute = format!("{}/x.txt", outside.display());
+
+        for (name, said) in [
+            ("climbing", "../outside/x.txt"),
+            ("absolute", absolute.as_str()),
+            ("linked", "way-out/x.txt"),
+            ("deeper", "way-out/new/x.txt"),
+        ] {
+            let thrown = thrown(&root, name, said);
+
+            let outcome = drives.does(Work::PutBack(vec![thrown.clone()]));
+
+            assert_eq!(outcome.failed.len(), 1, "{name}");
+            assert!(thrown.exists(), "{name}");
+        }
+
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        assert!(shown_names(&drives.shown()).contains(&"climbing".to_owned()));
+    }
+
+    #[test]
+    fn a_note_that_is_a_link_a_pipe_or_endless_holds_nothing_up() {
+        let mut drives = Drives::new("drive-notes");
+        let top = drives.mounted("usb", "ext4");
+        let root = top.join(own_name());
+        let note = |name: &str| root.join("info").join(format!("{name}.trashinfo"));
+
+        for name in ["linked", "piped", "long"] {
+            thrown(&root, name, "elsewhere");
+            fs::remove_file(note(name)).unwrap();
+        }
+
+        symlink("/dev/zero", note("linked")).unwrap();
+        assert!(
+            Command::new("mkfifo")
+                .arg(note("piped"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        File::create(note("long"))
+            .unwrap()
+            .set_len(1 << 40)
+            .unwrap();
+
+        assert_eq!(shown_names(&drives.shown()), ["linked", "long", "piped"]);
     }
 }

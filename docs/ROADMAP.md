@@ -201,7 +201,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-editor`: text from right to left and scripts that join their letters. The many-lines element writes letter after letter into
   cells now, leaves the room of all its parts behind an emoji of several people, and lets ✌ lie over what follows once it has a tone.
 - [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
-- [S] `vde-files`: the bins of other drives in one.
+- [S] `vde-files`: the one Bin still lacks what lies in the bins of shares and FUSE drives, and in that of a subvolume that is not mounted by
+  itself, and a search below it looks into the bin of the home folder alone.
 - [S] `vde-files`: previews of films and PDF documents that no other program made one of, which needs decoders of our own.
 - [S] `vde-picture`: the raw files of cameras tried against ones that cameras wrote, as CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 and PEF
   are read from their descriptions alone, and older ones such as CRW, 3FR and IIQ not at all.

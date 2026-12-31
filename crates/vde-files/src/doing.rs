@@ -779,6 +779,14 @@ impl Files {
             }
         }
 
+        if outcome
+            .done
+            .iter()
+            .any(|done| matches!(done, Done::Binned(_)))
+        {
+            self.read_the_bin_again(desk);
+        }
+
         self.ask_for_the_password(finished.as_ref(), outcome, desk);
         self.look_at_the_told_again(desk);
         self.show_what_came(outcome, desk);

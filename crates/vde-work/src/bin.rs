@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -10,8 +11,8 @@ use std::{
 use jiff::{ZonedDateTime, civil::DateTime, tz::TimeZone};
 use rustix::{
     fs::{
-        AtFlags, FileType, Gid, Mode, OFlags, RenameFlags, ResolveFlags, Uid, chownat, mkdirat,
-        openat2, renameat, renameat_with, statat, unlinkat,
+        AtFlags, CWD, FileType, Gid, Mode, OFlags, RenameFlags, ResolveFlags, Uid, chownat,
+        mkdirat, openat2, renameat, renameat_with, statat, unlinkat,
     },
     io::Errno,
     process::{geteuid, getuid},
@@ -23,6 +24,7 @@ use crate::{
     copying::{LONGEST_NAME, fitted_name, numbered_names},
     error::{Error, Result},
     held::{Held, opened, without_links_above},
+    mounts::Mounts,
     said,
 };
 
@@ -36,6 +38,7 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC);
 const BENEATH: ResolveFlags = ResolveFlags::NO_SYMLINKS.union(ResolveFlags::BENEATH);
+const MOST_OF_A_NOTE: u64 = 64 << 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Place {
@@ -139,6 +142,34 @@ impl Bin {
         }
     }
 
+    pub(crate) fn on_drives(&self, mounts: &Mounts) -> Vec<PathBuf> {
+        if !matches!(self.place, Place::Own { .. }) {
+            return Vec::new();
+        }
+
+        let person = self.person.to_string();
+        let mut met = HashSet::new();
+
+        mounts
+            .that_answer()
+            .flat_map(|top| {
+                [
+                    top.join(".Trash").join(&person),
+                    top.join(format!(".Trash-{person}")),
+                ]
+                .map(|root| (top, root))
+            })
+            .filter_map(|(top, root)| {
+                let (files, _) = self.open_existing_mount_bin(top, &root).ok()?;
+                let about = files.metadata().ok()?;
+                let is_theirs_and_new =
+                    about.uid() == self.person && met.insert((about.dev(), about.ino()));
+
+                is_theirs_and_new.then(|| root.join(FILES))
+            })
+            .collect()
+    }
+
     pub fn prepare(&self) -> Result<()> {
         match &self.place {
             Place::Own { home } => self.open_own_bin(home, true).map(|_| ()),
@@ -197,10 +228,10 @@ impl Bin {
         })?;
         let info_name = info_name_of(name);
 
-        let mut opened = match openat2(
+        let opened = match openat2(
             &info_fd,
             &info_name,
-            OFlags::RDONLY | OFlags::CLOEXEC,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
             Mode::empty(),
             BENEATH,
         ) {
@@ -218,13 +249,10 @@ impl Bin {
                 });
             }
         };
-        let mut text = String::new();
+        let text = note_in(opened).ok_or_else(|| Error::NotKnownWhere {
+            path: file.to_path_buf(),
+        })?;
 
-        opened
-            .read_to_string(&mut text)
-            .map_err(|_| Error::NotKnownWhere {
-                path: file.to_path_buf(),
-            })?;
         parse_about(file, &text).ok_or_else(|| Error::NotKnownWhere {
             path: file.to_path_buf(),
         })
@@ -242,6 +270,16 @@ impl Bin {
             .file_name()
             .ok_or_else(|| refused(io::ErrorKind::InvalidInput.into()))?;
         let folder = binned.was_at.parent().unwrap_or(Path::new("/"));
+        let drive = binned
+            .file
+            .parent()
+            .and_then(Path::parent)
+            .filter(|root| is_of_a_drive(root))
+            .and_then(top_of);
+
+        if drive.is_some_and(|top| !stays_on(folder, top)) {
+            return Err(refused(io::ErrorKind::PermissionDenied.into()));
+        }
 
         fs::create_dir_all(folder).map_err(refused)?;
 
@@ -437,7 +475,18 @@ impl Bin {
                 person: self.person,
             }),
 
-            Place::Own { .. } => self.open_own_bin(root?, false).map_err(|_| bad()),
+            Place::Own { home } => {
+                let root = root?;
+
+                if root != home
+                    && is_a_mount_root_for(root, self.person)
+                    && let Some(top) = top_of(root)
+                {
+                    return self.open_existing_mount_bin(top, root).map_err(|_| bad());
+                }
+
+                self.open_own_bin(root, false).map_err(|_| bad())
+            }
 
             Place::Theirs { home, trash, .. } => {
                 let root = root?;
@@ -674,21 +723,33 @@ pub fn holds(folder: &Path) -> bool {
 }
 
 pub(crate) fn is_named_as_one(folder: &Path) -> bool {
-    let is_of_a_drive = folder.ends_with(FILES)
-        && folder.parent().is_some_and(|root| {
-            let name = root.file_name().unwrap_or_default().to_string_lossy();
-            let above = root.parent().and_then(Path::file_name);
+    let is_on_a_drive = folder.ends_with(FILES) && folder.parent().is_some_and(is_of_a_drive);
 
-            name.starts_with(".Trash-") || above.is_some_and(|above| above == ".Trash")
-        });
-
-    is_of_a_drive || folder == Bin::of_the_person().files()
+    is_on_a_drive || folder == Bin::of_the_person().files()
 }
 
 pub fn about(file: &Path) -> Option<About> {
-    let text = fs::read_to_string(info_of(file)).ok()?;
+    let note = openat2(
+        CWD,
+        info_of(file),
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::empty(),
+    )
+    .ok()?;
 
-    parse_about(file, &text)
+    parse_about(file, &note_in(File::from(note))?)
+}
+
+fn note_in(note: File) -> Option<String> {
+    note.metadata()
+        .is_ok_and(|about| about.is_file())
+        .then_some(())?;
+
+    let mut text = String::new();
+
+    note.take(MOST_OF_A_NOTE).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 fn parse_about(file: &Path, text: &str) -> Option<About> {
@@ -708,6 +769,11 @@ fn parse_about(file: &Path, text: &str) -> Option<About> {
     } else {
         top_of(root)?.join(path.strip_prefix("/").ok()?)
     };
+
+    if is_of_a_drive(root) && !(was_at.starts_with(top_of(root)?) && !climbs(&was_at)) {
+        return None;
+    }
+
     let since = said("DeletionDate")
         .and_then(|when| when.parse::<DateTime>().ok())
         .and_then(|when| when.to_zoned_datetime(TimeZone::system()).ok())
@@ -796,10 +862,30 @@ fn is_a_mount_root_for(root: &Path, person: u32) -> bool {
 }
 
 fn is_a_root(root: &Path) -> bool {
+    root.file_name().is_some_and(|name| name == "Trash") || is_of_a_drive(root)
+}
+
+fn is_of_a_drive(root: &Path) -> bool {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     let above = root.parent().and_then(Path::file_name);
 
-    name == "Trash" || name.starts_with(".Trash-") || above.is_some_and(|above| above == ".Trash")
+    name.starts_with(".Trash-") || above.is_some_and(|above| above == ".Trash")
+}
+
+fn climbs(path: &Path) -> bool {
+    path.components()
+        .any(|part| matches!(part, Component::ParentDir))
+}
+
+fn stays_on(folder: &Path, top: &Path) -> bool {
+    let there = folder
+        .ancestors()
+        .find(|folder| fs::symlink_metadata(folder).is_ok());
+
+    there
+        .and_then(|there| fs::canonicalize(there).ok())
+        .zip(fs::canonicalize(top).ok())
+        .is_some_and(|(there, top)| there.starts_with(top))
 }
 
 fn top_of(root: &Path) -> Option<&Path> {

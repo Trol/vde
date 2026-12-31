@@ -107,6 +107,15 @@ impl Mounts {
             .collect()
     }
 
+    pub(crate) fn that_answer(&self) -> impl Iterator<Item = &Path> {
+        self.0.iter().map(|mount| mount.at.as_path()).filter(|at| {
+            at.ancestors().all(|folder| {
+                self.holding(folder)
+                    .is_none_or(|mount| !mount.may_not_answer())
+            })
+        })
+    }
+
     pub(crate) fn can_be_asked(&self, path: &Path) -> bool {
         self.holding(&self.settled(path, link_at))
             .is_none_or(|mount| !mount.may_not_answer())

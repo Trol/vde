@@ -23,7 +23,7 @@ use vde_toolkit::{
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
 use vde_words::common;
-use vde_work::{Folder, Found, Orders, Sorting, Trouble, Watch, Way, Why, title_of};
+use vde_work::{Bin, Folder, Found, Orders, Sorting, Trouble, Watch, Way, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
@@ -443,7 +443,10 @@ impl Files {
             let paths: Vec<PathBuf> = self
                 .seen
                 .values()
-                .map(|seen| seen.path().to_path_buf())
+                .flat_map(|seen| {
+                    std::iter::once(seen.path().to_path_buf())
+                        .chain(seen.listing.folder.gathered_from.iter().cloned())
+                })
                 .collect();
 
             watch.look_at_soon(&paths);
@@ -454,7 +457,7 @@ impl Files {
         let tabs: Vec<TabId> = self
             .seen
             .iter()
-            .filter(|(_, seen)| seen.path() == folder && seen.asked.is_none())
+            .filter(|(_, seen)| seen.shows(folder) && seen.asked.is_none())
             .map(|(tab, _)| *tab)
             .collect();
 
@@ -576,9 +579,25 @@ impl Files {
     }
 
     fn go_up(&mut self, desk: &Desk<Message>) {
-        if let Some(above) = self.shown().path().parent().map(Path::to_path_buf) {
+        if let Some(above) = self.shown().path().parent() {
+            let above = self.as_the_one_bin(above);
+
             self.go(above, desk);
         }
+    }
+
+    pub fn as_the_one_bin(&self, folder: &Path) -> PathBuf {
+        if self.shown().listing.folder.bin.as_deref() == Some(folder) {
+            Bin::of_the_person().files()
+        } else {
+            folder.to_path_buf()
+        }
+    }
+
+    pub fn read_the_bin_again(&mut self, desk: &Desk<Message>) {
+        let the_bin = Bin::of_the_person().files();
+
+        self.read_again(&the_bin, desk);
     }
 
     pub fn kind_of(&self, path: &Path) -> String {

@@ -93,6 +93,7 @@ impl Files {
                 self.plugged.measured = None;
                 self.plugged.measure(desk);
                 self.look_at_the_drive_again(desk);
+                self.read_the_bin_again(desk);
             }
 
             Plug::Filled(full) => self.plugged.full = full,
