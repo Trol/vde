@@ -301,6 +301,11 @@ as `/proc/self/mountinfo` tells it, and stops at 5,000 results. Names are folded
 up to 8 MiB that are text are read where the person asks for it. What is found is an ordinary listing whose names are the way
 from the folder, so that all that can be done with a file can be done with a result.
 
+**A tab that is pulled off its window is dragged like anything else**, with a drag object of `xdg-toplevel-drag` beside it. Where
+the button is let go over nothing the compositor says that a drop was performed before it cancels, so that Esc is told apart from
+it; a window that is attached only then opens where the pointer was. A window that is carried is put back by Esc, and is seen
+through while another window takes what it holds.
+
 **A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
 and history it had before the first one opened, and the toolkit turns back to the tab.

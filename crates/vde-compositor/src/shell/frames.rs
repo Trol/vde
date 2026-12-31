@@ -255,6 +255,7 @@ impl Shell {
             corner: if is_round { CORNER } else { 0.0 },
         };
         let of_the_frame = |piece, area| Placed::of_a_frame(toplevel.frame, piece, area, round);
+        let before = placed.len();
 
         if is_round {
             placed.push(of_the_frame(
@@ -288,6 +289,12 @@ impl Shell {
 
         if is_round {
             placed.push(of_the_frame(Piece::Line, lies));
+        }
+
+        let seen_through = self.seen_through(window.id);
+
+        for placed in &mut placed[before..] {
+            placed.opacity *= seen_through;
         }
     }
 

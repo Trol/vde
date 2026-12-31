@@ -25,6 +25,7 @@ use super::{
 };
 
 const ACTS_SINCE: u32 = 3;
+const SEEN_THROUGH_WHILE_TAKEN: f32 = 0.35;
 const SHIFT: u32 = 1;
 const CONTROL: u32 = 1 << 2;
 
@@ -57,6 +58,7 @@ struct Attached {
     source: WlDataSource,
     window: WindowId,
     at: Point,
+    was: Option<Point>,
 }
 
 #[derive(Debug, Default)]
@@ -64,6 +66,9 @@ pub struct Dragging {
     attached: Vec<Attached>,
     pub now: Option<Drag>,
     dropped: Option<(WlDataSource, Over)>,
+    carrying: Vec<WlDataSource>,
+    let_go: Option<(WlDataSource, Point)>,
+    lands: Option<(WindowId, Point)>,
 }
 
 impl Offered {
@@ -123,6 +128,11 @@ impl Shell {
         else {
             return;
         };
+
+        self.put_by_the_pointer(window, pointer.at, at);
+    }
+
+    fn put_by_the_pointer(&mut self, window: WindowId, pointer: Point, at: Point) -> bool {
         let inset = self
             .toplevels
             .get(&window)
@@ -131,24 +141,91 @@ impl Shell {
             .origin;
 
         let origin = Point {
-            x: pointer.at.x.saturating_sub(at.x).saturating_add(inset.x),
-            y: pointer.at.y.saturating_sub(at.y).saturating_add(inset.y),
+            x: pointer.x.saturating_sub(at.x).saturating_add(inset.x),
+            y: pointer.y.saturating_sub(at.y).saturating_add(inset.y),
         };
 
-        if let Some(known) = self.desktop.window(window).copied() {
-            self.desktop.lies_at(
-                window,
-                Rect {
-                    origin,
-                    ..known.floating
-                },
-            );
-            self.is_stale = true;
-            self.look_who_is_seen();
+        self.put_at_the_point(window, origin)
+    }
+
+    fn put_at_the_point(&mut self, window: WindowId, origin: Point) -> bool {
+        let Some(known) = self.desktop.window(window).copied() else {
+            return false;
+        };
+
+        self.desktop.lies_at(
+            window,
+            Rect {
+                origin,
+                ..known.floating
+            },
+        );
+        self.is_stale = true;
+        self.look_who_is_seen();
+        true
+    }
+
+    pub(super) fn lands_where_it_was_let_go(&mut self, window: WindowId) {
+        let Some((_, at)) = self.dragging.lands.take_if(|(lands, _)| *lands == window) else {
+            return;
+        };
+        let inset = self
+            .toplevels
+            .get(&window)
+            .and_then(|toplevel| toplevel.geometry)
+            .unwrap_or_default()
+            .origin;
+
+        self.put_at_the_point(
+            window,
+            Point {
+                x: at.x.saturating_add(inset.x),
+                y: at.y.saturating_add(inset.y),
+            },
+        );
+    }
+
+    fn open_where_it_was_let_go(&mut self, window: WindowId, pointer: Point, at: Point) {
+        if !self.put_by_the_pointer(window, pointer, at) {
+            let origin = Point {
+                x: pointer.x.saturating_sub(at.x),
+                y: pointer.y.saturating_sub(at.y),
+            };
+
+            self.dragging.lands = Some((window, origin));
+        }
+    }
+
+    pub(super) fn seen_through(&self, window: WindowId) -> f32 {
+        let is_taken_elsewhere = self
+            .dragging
+            .now
+            .as_ref()
+            .and_then(|drag| drag.over.as_ref())
+            .filter(|over| over.is_accepted)
+            .is_some_and(|over| self.window_of(over.surface) != Some(window));
+        let is_carried = self
+            .dragged_window()
+            .is_some_and(|attached| attached.window == window);
+
+        if is_carried && is_taken_elsewhere {
+            SEEN_THROUGH_WHILE_TAKEN
+        } else {
+            1.0
         }
     }
 
     fn attach(&mut self, source: &WlDataSource, window: WindowId, at: Point) {
+        if let Some((_, pointer)) = self.dragging.let_go.take_if(|(let_go, _)| let_go == source) {
+            self.open_where_it_was_let_go(window, pointer, at);
+            return;
+        }
+
+        let was = self
+            .desktop
+            .window(window)
+            .map(|window| window.floating.origin);
+
         self.dragging
             .attached
             .retain(|attached| attached.source != *source);
@@ -156,6 +233,7 @@ impl Shell {
             source: source.clone(),
             window,
             at,
+            was,
         });
 
         if self.dragged_window().is_some() {
@@ -212,6 +290,8 @@ impl Shell {
             surface.role = Some(Role::Dragged);
         }
 
+        self.dragging.let_go = None;
+        self.dragging.lands = None;
         self.dragging.now = Some(Drag {
             source,
             origin,
@@ -324,7 +404,23 @@ impl Shell {
             })
         });
 
+        let carrying = self
+            .dragging
+            .now
+            .as_ref()
+            .and_then(|drag| drag.source.as_ref())
+            .filter(|source| self.dragging.carrying.contains(source))
+            .cloned();
+
+        if let Some(source) = &carrying {
+            self.dragging.let_go = self.pointer().map(|pointer| (source.clone(), pointer.at));
+        }
+
         if !is_taken {
+            if let Some(source) = carrying.filter(|source| source.version() >= ACTS_SINCE) {
+                source.dnd_drop_performed();
+            }
+
             self.stop_dragging();
             return;
         }
@@ -344,6 +440,8 @@ impl Shell {
             }
         }
 
+        let joined = carrying.and_then(|_| self.window_of(over.surface));
+
         if let Some(source) = source {
             if source.version() >= ACTS_SINCE {
                 source.dnd_drop_performed();
@@ -354,6 +452,22 @@ impl Shell {
 
         self.seat.look = Look::ARROW;
         self.is_stale = true;
+
+        if let Some(window) = joined {
+            self.bring(window);
+        }
+    }
+
+    pub(super) fn give_up_dragging(&mut self) {
+        let carried = self
+            .dragged_window()
+            .and_then(|attached| Some((attached.window, attached.was?)));
+
+        self.stop_dragging();
+
+        if let Some((window, was)) = carried {
+            self.put_at_the_point(window, was);
+        }
     }
 
     pub(super) fn stop_dragging(&mut self) {
@@ -374,6 +488,8 @@ impl Shell {
         let is_gone = |source: &WlDataSource| Source::Data(source.clone()) == *gone;
 
         self.dragging.dropped.take_if(|(source, _)| is_gone(source));
+        self.dragging.let_go.take_if(|(source, _)| is_gone(source));
+        self.dragging.carrying.retain(|source| !is_gone(source));
         self.dragging
             .attached
             .retain(|attached| !is_gone(&attached.source));
@@ -509,8 +625,12 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
 
             wl_data_offer::Request::Accept { mime_type, .. } => {
                 if let Some((source, over)) = shell.over_of(offer) {
-                    over.is_accepted = mime_type.is_some();
+                    let is_accepted = mime_type.is_some();
+                    let is_another = over.is_accepted != is_accepted;
+
+                    over.is_accepted = is_accepted;
                     source.target(mime_type);
+                    shell.is_stale |= is_another;
                 }
             }
 
@@ -578,7 +698,7 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
 
 impl Dispatch<XdgToplevelDragManagerV1, ()> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
         _: &XdgToplevelDragManagerV1,
         request: xdg_toplevel_drag_manager_v1::Request,
@@ -589,6 +709,7 @@ impl Dispatch<XdgToplevelDragManagerV1, ()> for Shell {
         if let xdg_toplevel_drag_manager_v1::Request::GetXdgToplevelDrag { id, data_source } =
             request
         {
+            shell.dragging.carrying.push(data_source.clone());
             data.init(id, data_source);
         }
     }
@@ -635,6 +756,14 @@ impl Dispatch<XdgToplevelDragV1, WlDataSource> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, _: &XdgToplevelDragV1, source: &WlDataSource) {
+        shell
+            .dragging
+            .carrying
+            .retain(|carrying| carrying != source);
+        shell
+            .dragging
+            .let_go
+            .take_if(|(let_go, _)| let_go == source);
         shell
             .dragging
             .attached

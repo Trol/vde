@@ -372,6 +372,7 @@ impl Shell {
 
         self.lies_as_it_did();
         self.move_the_dragged_window();
+        self.lands_where_it_was_let_go(window);
 
         match stood {
             Some(stood) if stood.placement != placement && placement == Placement::Floating => {

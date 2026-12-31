@@ -351,7 +351,7 @@ impl Shell {
 
                 if self.is_dragging() {
                     if code == ESCAPE && is_pressed {
-                        self.stop_dragging();
+                        self.give_up_dragging();
                         return;
                     }
 

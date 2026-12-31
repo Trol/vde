@@ -40,7 +40,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 use super::{Desk, Guest, Heard, LEFT, Pane, Program, TEXT, locking::Locker};
-use crate::shell::{Look, Shape};
+use crate::shell::{Look, Piece, Shape};
 
 pub type Selected = ZwpPrimarySelectionOfferV1;
 pub type Controlled = ExtDataControlOfferV1;
@@ -48,6 +48,8 @@ pub type OlderControlled = ZwlrDataControlOfferV1;
 
 const CONTROL: u16 = 29;
 const ESCAPE: u16 = 1;
+
+type Ends = fn(&mut Desk);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dragged {
@@ -617,6 +619,162 @@ fn a_window_that_is_attached_follows_the_pointer_and_is_dropped_through() {
 
     assert!(gives.heard.is_cancelled);
     assert!(desk.areas().contains(&Rect::new(320, 290, 200, 150)));
+}
+
+fn carrying_a_window() -> (Dragging, XdgToplevelDragV1) {
+    let mut dragging = dragging();
+    let drags: XdgToplevelDragManagerV1 = dragging.gives.global();
+    let drag = drags.get_xdg_toplevel_drag(&dragging.source, &dragging.gives.handle, ());
+
+    dragging.desk.talk(&mut dragging.gives);
+    (dragging, drag)
+}
+
+fn escape(desk: &mut Desk) {
+    desk.hear(Input::Key {
+        code: ESCAPE,
+        is_pressed: true,
+    });
+}
+
+#[test]
+fn a_tab_let_go_over_nothing_is_told_apart_from_one_that_was_escaped_with() {
+    let ends: [(Ends, bool); 2] = [(|desk| desk.release(LEFT), true), (escape, false)];
+
+    for (end, is_let_go) in ends {
+        let (
+            Dragging {
+                mut desk,
+                mut gives,
+                takes: _takes,
+                source: _source,
+                _held,
+            },
+            _drag,
+        ) = carrying_a_window();
+
+        desk.point_at(20, 20);
+        end(&mut desk);
+        desk.talk(&mut gives);
+
+        assert!(gives.heard.is_cancelled);
+        assert_eq!(gives.heard.dragged.contains(&Dragged::Performed), is_let_go);
+    }
+}
+
+#[test]
+fn a_window_opened_for_what_was_let_go_of_lies_where_that_was_and_only_the_one() {
+    let (
+        Dragging {
+            mut desk,
+            mut gives,
+            takes: _takes,
+            source: _source,
+            _held,
+        },
+        drag,
+    ) = carrying_a_window();
+
+    desk.point_at(120, 90);
+    desk.release(LEFT);
+    desk.talk(&mut gives);
+    desk.point_at(700, 700);
+
+    let torn = gives.pane();
+
+    desk.talk(&mut gives);
+    drag.attach(&torn.toplevel, 30, 10);
+    gives.show(&torn, 200, 150);
+    desk.talk(&mut gives);
+
+    assert!(desk.areas().contains(&Rect::new(90, 80, 200, 150)));
+
+    let another = gives.pane();
+
+    desk.talk(&mut gives);
+    drag.attach(&another.toplevel, 30, 10);
+    gives.show(&another, 210, 160);
+    desk.talk(&mut gives);
+
+    assert!(!desk.areas().contains(&Rect::new(90, 80, 210, 160)));
+}
+
+#[test]
+fn a_window_that_was_carried_is_back_where_it_was_once_the_drag_is_escaped_from() {
+    let (
+        Dragging {
+            mut desk,
+            mut gives,
+            takes: _takes,
+            source: _source,
+            _held,
+        },
+        drag,
+    ) = carrying_a_window();
+    let carried = gives.opened(&mut desk, 200, 150);
+    let was = desk.areas();
+
+    drag.attach(&carried.toplevel, 30, 10);
+    desk.talk(&mut gives);
+    desk.point_at(120, 90);
+
+    assert!(desk.areas().contains(&Rect::new(90, 80, 200, 150)));
+
+    escape(&mut desk);
+    desk.talk(&mut gives);
+
+    assert!(
+        was.iter()
+            .filter(|area| area.size.width == 200)
+            .all(|area| desk.areas().contains(area))
+    );
+}
+
+#[test]
+fn a_carried_window_is_seen_through_while_another_takes_it_which_comes_to_the_front() {
+    let (
+        Dragging {
+            mut desk,
+            mut gives,
+            mut takes,
+            source: _source,
+            _held,
+        },
+        drag,
+    ) = carrying_a_window();
+    let carried = gives.opened(&mut desk, 200, 150);
+    let seen = |desk: &Desk| {
+        desk.shell
+            .placed()
+            .iter()
+            .find(|placed| placed.piece == Piece::Picture && placed.area.size.width == 200)
+            .map(|placed| placed.opacity)
+    };
+
+    drag.attach(&carried.toplevel, 30, 10);
+    desk.talk(&mut gives);
+    desk.point_at(350, 300);
+    desk.talk(&mut takes);
+
+    assert_eq!(seen(&desk), Some(1.0));
+
+    let offer = takes.heard.dragged_in.clone().unwrap();
+
+    offer.accept(0, Some(TEXT.to_owned()));
+    offer.set_actions(DndAction::Move, DndAction::Move);
+    desk.talk(&mut takes);
+
+    assert_eq!(seen(&desk), Some(0.35));
+
+    desk.release(LEFT);
+    desk.talk(&mut takes);
+
+    assert_eq!(seen(&desk), Some(1.0));
+    assert_eq!(
+        desk.sizes().last(),
+        Some(&(400, 400)),
+        "the window that took it is on top"
+    );
 }
 
 #[test]
