@@ -87,6 +87,7 @@ pub fn tools<M: From<Act> + Clone + 'static>(
     rack: &Rack,
     drawing: &Drawing,
     offered: Offered,
+    besides: Option<Element<M>>,
 ) -> Element<M> {
     let in_hand = drawing.brush.tool;
     let can = |act: Act| offered.is_ready.then(|| M::from(act));
@@ -108,6 +109,7 @@ pub fn tools<M: From<Act> + Clone + 'static>(
             .told(format!("{}\tCtrl+Shift+Z", common::redo())),
         separator(),
     ]);
+    all.extend(besides);
 
     if offered.copies {
         all.push(
@@ -550,7 +552,7 @@ mod tests {
             is_ready: true,
         };
 
-        let shown = |tool| buttons(&tools(&rack, &Drawing::by(&pictures, tool), offered));
+        let shown = |tool| buttons(&tools(&rack, &Drawing::by(&pictures, tool), offered, None));
         let of = |all: &[(Option<Icon>, Option<Done>, Vec<String>)], icon| {
             all.iter()
                 .find(|(known, ..)| *known == Some(icon))

@@ -443,7 +443,7 @@ impl Editor {
         const AROUND: (f32, f32) = (14.0, 4.0);
         const ABOVE_THE_PICTURE: f32 = 30.0;
 
-        let bar = Element::middle(bar::tools(&self.rack, &self.drawing, self.offered()));
+        let bar = Element::middle(bar::tools(&self.rack, &self.drawing, self.offered(), None));
 
         if let Some(board) = &self.drawing.board {
             let crop = board.crop();

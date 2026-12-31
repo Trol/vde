@@ -450,7 +450,7 @@ impl Taker {
             })
         };
 
-        let [camera, film] = self.camera_or_film();
+        let [camera, film] = self.camera_or_film(true);
 
         Element::Bar(vec![
             camera,
@@ -536,16 +536,20 @@ impl Taker {
             })
     }
 
-    fn camera_or_film(&self) -> [Element<Message>; 2] {
+    fn camera_or_film(&self, is_named: bool) -> [Element<Message>; 2] {
         [
             (Icon::Camera, words::picture(), false),
-            (Icon::Film, words::film(), true),
+            (Icon::Film, words::begin_the_film(), true),
         ]
         .map(|(icon, told, films)| {
             Element::BarButton(BarButton {
                 icon: Some(icon),
                 swatch: None,
-                text: String::new(),
+                text: if is_named {
+                    told.to_owned()
+                } else {
+                    String::new()
+                },
                 is_chosen: self.films == films,
                 is_main: false,
                 is_small: false,
@@ -553,12 +557,12 @@ impl Taker {
                 means: Some(Message::Films(films)),
                 menu: None,
             })
-            .told(told)
+            .told(if is_named { "" } else { told })
         })
     }
 
     fn bar_of_a_film(&self) -> Element<Message> {
-        let [camera, film] = self.camera_or_film();
+        let [camera, film] = self.camera_or_film(false);
         let wishes = self.wishes;
         let [sound, microphone, pointer] = [
             (
@@ -690,7 +694,10 @@ impl Taker {
             inner: if self.films {
                 self.bar_of_a_film()
             } else {
-                bar::tools(&self.rack, &self.drawing, self.offered())
+                let films = Element::bar_button(Icon::Film, Some(Message::Films(true)))
+                    .told(words::record_this_part());
+
+                bar::tools(&self.rack, &self.drawing, self.offered(), Some(films))
             },
         }];
 
