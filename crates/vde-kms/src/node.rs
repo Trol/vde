@@ -12,9 +12,13 @@ use drm::control::{
     property::{self, ValueType},
 };
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    stacking::Height,
+};
 
 pub(crate) const NOTHING: u64 = 0;
+pub(crate) const HEIGHT: &str = "zpos";
 
 pub(crate) struct Node {
     pub path: PathBuf,
@@ -81,12 +85,14 @@ impl Properties {
             return None;
         };
 
-        choices
-            .values()
-            .1
-            .iter()
-            .find(|choice| choice.name() == wanted)
-            .map(|choice| choice.value())
+        chosen_from(
+            choices
+                .values()
+                .1
+                .iter()
+                .map(|choice| (choice.name(), choice.value())),
+            wanted,
+        )
     }
 
     pub fn most(&self, node: &Node, name: &str) -> Option<u64> {
@@ -96,6 +102,19 @@ impl Properties {
             ValueType::UnsignedRange(_, most) => Some(*most),
             _ => None,
         }
+    }
+
+    pub fn height(&self, node: &Node) -> Option<Height> {
+        let (property, now) = self.known.get(HEIGHT)?;
+        let told = node.get_property(*property).ok()?;
+        let ValueType::UnsignedRange(least, most) = told.value_type() else {
+            return None;
+        };
+
+        Some(Height {
+            now: *now,
+            reaches: told.mutable().then_some((*least, *most)),
+        })
     }
 
     pub fn value(&self, name: &str) -> u64 {
@@ -119,4 +138,14 @@ impl Properties {
             }
         }
     }
+}
+
+pub(crate) fn chosen_from<'a>(
+    choices: impl IntoIterator<Item = (&'a CStr, u64)>,
+    wanted: &CStr,
+) -> Option<u64> {
+    choices
+        .into_iter()
+        .find(|(name, _)| *name == wanted)
+        .map(|(_, value)| value)
 }

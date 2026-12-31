@@ -5,6 +5,8 @@ use std::{
     io,
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
 };
 
 use rustix::{fs::syncfs, process::geteuid};
@@ -462,14 +464,41 @@ impl Worker<'_> {
     }
 
     fn bring_all(&mut self, paths: &[PathBuf], into: &Path, way: Way, clash: Clash) {
-        for path in paths {
-            let is_to_be_copied = way == Way::Copy || !is_on_the_same_drive(path, into);
+        let going = self.going;
 
-            if way != Way::Link && is_to_be_copied {
-                self.going.expect(weight_of(path, self.going));
+        match way {
+            Way::Link => self.bring_each(paths, into, way, clash),
+
+            Way::Move => {
+                let leaving = paths
+                    .iter()
+                    .filter(|path| !is_on_the_same_drive(path, into))
+                    .map(|path| weight_of(path, &|| !going.is_stopped()));
+
+                going.expect(leaving.sum());
+                self.bring_each(paths, into, way, clash);
+            }
+
+            Way::Copy => {
+                let is_over = AtomicBool::new(false);
+                let is_wanted = || !going.is_stopped() && !is_over.load(Ordering::Relaxed);
+
+                thread::scope(|both| {
+                    both.spawn(|| {
+                        let weight = paths.iter().map(|path| weight_of(path, &is_wanted)).sum();
+
+                        if is_wanted() {
+                            going.expect(weight);
+                        }
+                    });
+                    self.bring_each(paths, into, way, clash);
+                    is_over.store(true, Ordering::Relaxed);
+                });
             }
         }
+    }
 
+    fn bring_each(&mut self, paths: &[PathBuf], into: &Path, way: Way, clash: Clash) {
         for path in paths {
             if self.going.is_stopped() {
                 break;

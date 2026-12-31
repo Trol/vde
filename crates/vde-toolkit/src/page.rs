@@ -5,6 +5,8 @@ mod canvas;
 mod cards;
 mod docked;
 mod editor;
+mod folding;
+mod footed;
 mod framed;
 mod greeting;
 mod halves;
@@ -16,6 +18,8 @@ mod previews;
 mod quick;
 mod railed;
 mod sights;
+mod stepped;
+mod swatches;
 mod table;
 mod tools;
 
@@ -44,7 +48,7 @@ pub use self::{
 };
 use self::{
     bars::{LANE, leaves_room_for_a_bar},
-    framed::{ROOMY, SNUG},
+    framed::{Lead, ROOMY, SNUG},
 };
 use crate::{
     dock::THE_PARTS,
@@ -79,8 +83,10 @@ const CHOICE: f32 = 24.0;
 const RADIUS: f32 = 7.0;
 const UNDO: f32 = 22.0;
 const ICON_OPTION: f32 = 42.0;
-const COLOUR_OPTION: f32 = 32.0;
+const SEGMENTED: f32 = 32.0;
 const NARROWEST_DROP: f32 = 150.0;
+const LEAD: f32 = 16.0;
+const AFTER_THE_LEAD: f32 = 8.0;
 const WIDEST_DROP: f32 = 300.0;
 const NARROWEST_CHORDS: f32 = 60.0;
 const MOST_LINES: usize = 400;
@@ -149,6 +155,7 @@ pub struct Look<'a> {
     pub lifted: Option<u64>,
     pub takes_a_card: Option<&'static str>,
     pub slides: f32,
+    pub pages_come_from: f32,
     pub is_adrift: bool,
     pub shows_live_windows: bool,
     pub peeked: Option<u64>,
@@ -237,6 +244,11 @@ pub enum Deed<M> {
     OpenTheMenu,
     Offer(Offers<M>),
     Raise(&'static str),
+    Repeat(M),
+    Spin {
+        leaf: &'static str,
+        wheeled: Turned<M, i32>,
+    },
     Zoom {
         key: String,
         notches: Option<f32>,
@@ -245,6 +257,7 @@ pub enum Deed<M> {
     Copy(String),
     LeaveTheAbout,
     Nothing,
+    GoAlongTheTabs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -474,6 +487,7 @@ impl<M: Clone> Page<M> {
         } else {
             on.wear.ground
         };
+
         let mut pen = Pen {
             on,
             look,
@@ -765,10 +779,12 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn visible_raising(&self, name: &'static str) -> Option<(u64, Rect)> {
-        let target = self
-            .targets
-            .iter()
-            .find(|target| matches!(target.deed, Deed::Raise(raised) if raised == name))?;
+        let target = self.targets.iter().find(|target| {
+            matches!(
+                target.deed,
+                Deed::Raise(raised) | Deed::Spin { leaf: raised, .. } if raised == name
+            )
+        })?;
         let rect = self.visible_of(target.who)?;
 
         Some((target.who, rect))
@@ -936,7 +952,7 @@ impl<M: Clone> Page<M> {
         let wanted = if above > 0.0 {
             scrolled - above
         } else {
-            scrolled + below.max(0.0)
+            scrolled + below.min(-above).max(0.0)
         };
 
         wanted.clamp(0.0, most)
@@ -1030,7 +1046,8 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Edge => self.on.fill(rect, self.on.wear.line, 0.0),
 
-            Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
+            Element::Slider(number, slid) => self.draw_slider(number, slid, (rect, true), who),
+            Element::Track(number, slid) => self.draw_slider(number, slid, (rect, false), who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
             Element::Secret(typing) => self.draw_secret(typing, rect),
@@ -1125,8 +1142,13 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 self.draw(inner, rect, who);
 
-                if self.targets.len() > before {
-                    self.rename(who, name);
+                if let Some(first) = self.targets.get(before) {
+                    let is_its_own = self.targets[before..]
+                        .iter()
+                        .any(|target| target.who == who);
+                    let named = if is_its_own { who } else { first.who };
+
+                    self.rename(named, name);
                 } else {
                     self.note_words(rect, named((who, "called")), Role::Image, name);
                 }
@@ -1348,9 +1370,45 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Area(area) => self.draw_an_area(area, rect),
+
             Element::Brought(brought, inner) => {
                 self.draw_what_is_brought(brought, inner, rect, who);
             }
+
+            Element::Segmented(choices, chosen) => {
+                self.draw_segmented(choices, *chosen, rect, who);
+            }
+
+            Element::Footed(all) => self.draw_the_footed(all, rect, who),
+
+            Element::Wrapped(most, least, all) => {
+                let places = places_of_wrapped((*most, *least), all, rect, self.on.measure);
+
+                for (place, (element, rect)) in all.iter().zip(places).enumerate() {
+                    self.draw(element, rect, named((who, place)));
+                }
+            }
+
+            Element::Folding(all) => self.draw_the_folding(all, rect, who),
+
+            Element::LookedAt(said, inner) => {
+                let place = self.targets.len();
+
+                self.draw(inner, rect, who);
+
+                let who = self.targets.get(place).map_or(who, |target| target.who);
+
+                self.cards.push((who, rect, Some(said.clone())));
+            }
+
+            Element::Flowing(gap, all) => {
+                let places = places_of_flowing(*gap, all, rect, self.on.measure);
+
+                for (place, (element, rect)) in all.iter().zip(places).enumerate() {
+                    self.draw(element, rect, named((who, place)));
+                }
+            }
+
             Element::Spread => {}
         }
 
@@ -2413,12 +2471,13 @@ impl<M: Clone> Pen<'_, '_, M> {
     ) {
         let is_below = is_below_its_name((name, about), control, rect.width, self.on.measure);
         let (told, at, ends) = if is_below {
-            let (wide, tall) = size_of(control, self.on.measure);
+            let (wide, tall) = size_below(control, rect.width, self.on.measure);
             let top = rect.bottom() - tall - self.on.of(BEFORE_THE_TEXT);
             let told = Rect {
                 height: top - rect.y,
                 ..rect
             };
+
             let at = Rect::new(rect.x, top.round(), wide.min(rect.width), tall);
 
             (told, at, rect.right())
@@ -2435,6 +2494,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 self.on.of(BEFORE_THE_TEXT)
             };
+
             let undone = Rect {
                 x: ends - side - before,
                 width: side,
@@ -2490,6 +2550,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 0.0
             };
+
             let left = rect.width - told - undo - 2.0 * measure.of(ASIDE);
 
             wanted = left.clamp(least.min(wanted), wanted);
@@ -2512,7 +2573,8 @@ impl<M: Clone> Pen<'_, '_, M> {
             _ => rect.width,
         };
 
-        let wide = wanted.min(room);
+        let is_filled = matches!(control, Setting::Drops { .. }) && name.is_empty();
+        let wide = if is_filled { room } else { wanted.min(room) };
 
         Rect::new(
             (rect.right() - wide).round(),
@@ -2584,19 +2646,38 @@ impl<M: Clone> Pen<'_, '_, M> {
                 (at, self.draw_icons(&key, options, *chosen, at, &style))
             }
 
-            Setting::Colours { options, chosen } => {
-                (at, self.draw_colours(options, *chosen, at, who))
+            Setting::Colours {
+                options,
+                chosen,
+                more,
+            } => {
+                self.draw_colours(options, *chosen, more, at, who);
+                return;
+            }
+
+            Setting::Stepped(stepper) => {
+                self.draw_the_stepper(stepper, at, who);
+                return;
             }
 
             Setting::Drops { text, drops } => {
-                self.draw_what_drops(text, at, who);
+                let (lead, drops) = match drops {
+                    Drops::Led(pen, drops) => (Lead::Drawn(pen), &**drops),
+                    Drops::Dotted(dot, _) => (Lead::Dot(*dot), drops),
+                    Drops::Menu(_) | Drops::Leaf(_) => (Lead::Nothing, drops),
+                };
 
-                if let Drops::Menu(menu) = drops {
+                self.draw_what_drops((lead, text), at, who);
+
+                if let Drops::Menu(menu) | Drops::Dotted(_, menu) = drops {
                     self.target(who, at, Deed::OpenTheMenu, Some(menu.clone()));
                 }
 
                 match drops {
-                    Drops::Menu(_) => (Rect::default(), Deed::Nothing),
+                    Drops::Menu(_) | Drops::Dotted(..) | Drops::Led(..) => {
+                        (Rect::default(), Deed::Nothing)
+                    }
+
                     Drops::Leaf(leaf) => (at, Deed::Raise(leaf)),
                 }
             }
@@ -2671,7 +2752,63 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn draw_slider(&mut self, number: &Number, slid: &Turned<M, f64>, rect: Rect, who: u64) {
+    fn draw_segmented(
+        &mut self,
+        choices: &[Choice<M>],
+        chosen: Option<usize>,
+        rect: Rect,
+        who: u64,
+    ) {
+        let wear = *self.on.wear;
+        let style = Style {
+            ground: self.behind,
+            inset: wear.lifted,
+            ..Style::of(&wear, self.on.measure)
+        };
+        let names: Vec<&str> = choices.iter().map(|choice| choice.text.as_str()).collect();
+        let parts = parts_of_a_choice(&names, rect, self.on.measure);
+        let pointed = self
+            .look
+            .pointed
+            .filter(|_| self.is_pointed(rect))
+            .and_then(|(x, y)| parts.iter().position(|part| part.holds(x, y)));
+
+        draw_choice_in(
+            &who.to_string(),
+            (&names, chosen),
+            (rect, &parts),
+            pointed,
+            &style,
+            self.on,
+        );
+
+        self.ring(who, rect);
+        self.call(who, || Label::default().of_choices(names.iter().copied()));
+        self.target(
+            who,
+            rect,
+            Deed::Choose {
+                means: choices.iter().map(|choice| choice.means.clone()).collect(),
+                chosen,
+                parts,
+            },
+            None,
+        );
+    }
+
+    fn draw_slider(
+        &mut self,
+        number: &Number,
+        slid: &Turned<M, f64>,
+        (rect, has_its_value): (Rect, bool),
+        who: u64,
+    ) {
+        let beside = rect.width - track_of(rect, self.on.measure).width;
+        let along = Rect {
+            width: rect.width + if has_its_value { 0.0 } else { beside },
+            ..rect
+        };
+
         let wear = *self.on.wear;
         let style = Style {
             ground: self.behind,
@@ -2680,11 +2817,18 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let deed = Deed::Slide {
             number: *number,
-            track: track_of(rect, self.on.measure),
+            track: track_of(along, self.on.measure),
             slid: slid.clone(),
         };
 
-        draw_slider(&who.to_string(), number, rect, true, &style, self.on);
+        draw_slider(
+            &who.to_string(),
+            number,
+            along,
+            has_its_value,
+            &style,
+            self.on,
+        );
         self.ring(who, rect);
         self.target(who, rect, deed, None);
     }
@@ -3017,6 +3161,70 @@ fn shuffled(key: &str) -> u64 {
     named(("shuffled", key))
 }
 
+fn places_of_flowing<M>(
+    gap: f32,
+    all: &[Element<M>],
+    within: Rect,
+    measure: &Measure,
+) -> Vec<Rect> {
+    let gap = measure.of(gap);
+    let mut places: Vec<Rect> = Vec::new();
+    let mut line = 0;
+    let mut left = within.x;
+    let mut top = within.y;
+    let mut height: f32 = 0.0;
+    let mut spread = None;
+
+    for element in all {
+        if matches!(element, Element::Spread) {
+            spread = Some(places.len() + 1);
+            places.push(Rect::new(left, top, 0.0, 0.0));
+            continue;
+        }
+
+        let wide = wide(element, measure).ceil().min(within.width);
+
+        if left > within.x && left + wide > within.right() {
+            push_to_the_end(&mut places[line..], spread.map(|at| at - line), within);
+            stand_in_the_middle(&mut places[line..], height);
+            line = places.len();
+            left = within.x;
+            top += height + gap;
+            height = 0.0;
+            spread = None;
+        }
+
+        let tall = tall(element, wide, measure);
+
+        places.push(Rect::new(left, top, wide, tall));
+        left += wide + gap;
+        height = height.max(tall);
+    }
+
+    push_to_the_end(&mut places[line..], spread.map(|at| at - line), within);
+    stand_in_the_middle(&mut places[line..], height);
+    places
+}
+
+fn stand_in_the_middle(line: &mut [Rect], height: f32) {
+    for place in line {
+        place.y += ((height - place.height) / 2.0).round();
+    }
+}
+
+fn push_to_the_end(line: &mut [Rect], from: Option<usize>, within: Rect) {
+    let Some(from) = from else {
+        return;
+    };
+    let Some(last) = line.last().map(Rect::right) else {
+        return;
+    };
+
+    for place in &mut line[from..] {
+        place.x += within.right() - last;
+    }
+}
+
 fn lines_of_prose(text: &Text, width: f32, measure: &Measure) -> Vec<String> {
     wrapped(&text.text, width, MOST_LINES, |line| {
         measure.width_as(text.size, text.is_bold, line)
@@ -3079,7 +3287,19 @@ fn is_below_its_name<M>(
     width: f32,
     measure: &Measure,
 ) -> bool {
-    if !matches!(control, Setting::Several { .. }) || name.is_empty() {
+    let least = match control {
+        Setting::Several { .. } | Setting::Colours { .. } => size_of(control, measure).0,
+
+        Setting::Choice { options, .. } => {
+            let names = options.iter().map(|(name, _)| name.as_str());
+
+            widths_of_options(names, measure).iter().sum()
+        }
+
+        _ => return false,
+    };
+
+    if name.is_empty() {
         return false;
     }
 
@@ -3088,7 +3308,17 @@ fn is_below_its_name<M>(
         .max(measure.width_in(Size::Small, about));
     let beside = told.ceil() + measure.of(ASIDE + UNDO + BEFORE_THE_TEXT);
 
-    size_of(control, measure).0 + beside > width
+    least + beside > width
+}
+
+fn size_below<M>(control: &Setting<M>, width: f32, measure: &Measure) -> (f32, f32) {
+    match control {
+        Setting::Colours { options, more, .. } => {
+            swatches::size_of_swatches_below((options.len(), more.len()), width, measure)
+        }
+
+        _ => size_of(control, measure),
+    }
 }
 
 fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
@@ -3112,12 +3342,18 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 
         Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
 
-        Setting::Colours { options, .. } => {
-            (measure.of(COLOUR_OPTION) * options.len() as f32, tall)
+        Setting::Colours { options, more, .. } => {
+            swatches::size_of_swatches((options.len(), more.len()), measure)
         }
 
-        Setting::Drops { text, .. } => {
-            let wanted = measure.width_of(text) + measure.of(5.0 * ASIDE);
+        Setting::Stepped(stepper) => (stepped::wide_of_a_stepper(stepper, measure), tall),
+
+        Setting::Drops { text, drops } => {
+            let lead = match drops {
+                Drops::Led(..) => measure.of(LEAD + AFTER_THE_LEAD),
+                Drops::Menu(_) | Drops::Dotted(..) | Drops::Leaf(_) => 0.0,
+            };
+            let wanted = measure.width_of(text) + measure.of(5.0 * ASIDE) + lead;
 
             (
                 wanted.clamp(measure.of(NARROWEST_DROP), measure.of(WIDEST_DROP)),
@@ -3163,6 +3399,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
         | Element::Copies(_, inner)
+        | Element::LookedAt(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
 
         Element::Keyed(key, inner) => {
@@ -3293,6 +3530,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Canvas(_)
         | Element::Rule
         | Element::Slider(..)
+        | Element::Track(..)
         | Element::Editor(_)
         | Element::Spread
         | Element::Progress(_)
@@ -3304,7 +3542,23 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Pile(..)
         | Element::Dock(_)
         | Element::Edge
-        | Element::Parting => f32::MAX,
+        | Element::Parting
+        | Element::Segmented(..)
+        | Element::Footed(_)
+        | Element::Folding(_)
+        | Element::Wrapped(..) => f32::MAX,
+
+        Element::Flowing(_, all) if all.iter().any(|one| matches!(one, Element::Spread)) => {
+            f32::MAX
+        }
+
+        Element::Flowing(gap, all) => {
+            let gaps = measure.of(*gap) * all.len().saturating_sub(1) as f32;
+
+            all.iter()
+                .map(|element| wide(element, measure).ceil())
+                .fold(gaps, |whole, one| (whole + one).min(f32::MAX))
+        }
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
         Element::Previews(previews) => previews::wide_of(previews, measure),
@@ -3345,6 +3599,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Lettered(_, inner)
         | Element::Copies(_, inner)
         | Element::Keyed(_, inner)
+        | Element::LookedAt(_, inner)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Strip(_) => row(cards::STRIP),
         Element::Quiet { is_small, .. } => row(if *is_small { cards::QUIET } else { cards::BARE }),
@@ -3359,6 +3614,17 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         }
 
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
+        Element::Folding(all) => folding::tall_of_the_folding(all, width, measure),
+
+        Element::Flowing(gap, all) => {
+            let whole = Rect::new(0.0, 0.0, width, 0.0);
+
+            places_of_flowing(*gap, all, whole, measure)
+                .iter()
+                .map(Rect::bottom)
+                .fold(0.0, f32::max)
+        }
+
         Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) | Element::Halves(_) => 0.0,
         Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
@@ -3414,6 +3680,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Button(_)
         | Element::Sign(_)
         | Element::Slider(..)
+        | Element::Track(..)
         | Element::Typing(_)
         | Element::Secret(_) => row(CONTROL),
 
@@ -3429,7 +3696,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             control,
             ..
         } if is_below_its_name((name, about), control, width, measure) => {
-            row(TOLD_ROW) + size_of(control, measure).1 + measure.of(BEFORE_THE_TEXT)
+            row(TOLD_ROW) + size_below(control, width, measure).1 + measure.of(BEFORE_THE_TEXT)
         }
 
         Element::Setting { about, control, .. }
@@ -3491,7 +3758,52 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
         Element::Area(area) => areas::tall_of_an_area(area, width, measure),
         Element::Brought(_, inner) => tall(inner, width, measure),
+        Element::Segmented(..) => row(SEGMENTED),
+        Element::Footed(all) => footed::tall_of_the_footed(all, width, measure),
+
+        Element::Wrapped(most, least, all) => {
+            let whole = Rect::new(0.0, 0.0, width, 0.0);
+            let places = places_of_wrapped((*most, *least), all, whole, measure);
+
+            places.iter().map(Rect::bottom).fold(0.0, f32::max)
+        }
     }
+}
+
+fn places_of_wrapped<M>(
+    (most, least): (usize, f32),
+    all: &[Element<M>],
+    within: Rect,
+    measure: &Measure,
+) -> Vec<Rect> {
+    let between = measure.of(BETWEEN);
+    let fit = ((within.width + between) / (measure.of(least) + between)).floor() as usize;
+    let columns = fit.clamp(1, most.max(1));
+
+    let wide = ((within.width - between * (columns - 1) as f32) / columns as f32).floor();
+
+    let mut top = within.y;
+
+    all.chunks(columns)
+        .flat_map(|row| {
+            let tallest = row
+                .iter()
+                .map(|element| tall(element, wide, measure))
+                .fold(0.0, f32::max);
+            let above = top;
+
+            top += tallest + between;
+
+            row.iter().enumerate().map(move |(column, _)| {
+                Rect::new(
+                    within.x + (wide + between) * column as f32,
+                    above,
+                    wide,
+                    tallest,
+                )
+            })
+        })
+        .collect()
 }
 
 fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
@@ -3643,6 +3955,7 @@ fn laid_joined<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
     let wanted: Vec<f32> = all.iter().map(|element| wide(element, measure)).collect();
     let known: f32 = wanted.iter().filter(|wide| **wide < f32::MAX).sum();
     let stretched = wanted.iter().filter(|wide| **wide >= f32::MAX).count();
+
     let share = (within.width - known).max(0.0) / stretched.max(1) as f32;
     let mut left = within.x;
 
@@ -3783,13 +4096,13 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure, gaps: Vec<f
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{collections::HashMap, rc::Rc};
 
     use vde_theme::{Appearance, Theme, Wear};
     use vde_widgets::{Icon, Measure, Rect, Ruler, Size, Sketch};
 
-    use super::{Deed, Look, Page, in_two_lines, lines_of_prose};
-    use crate::element::{Element, Item, Railed, Setting, Text, Tone};
+    use super::{Deed, Look, Page, in_two_lines, lines_of_prose, who_of_an_area};
+    use crate::element::{Element, Fold, Folded, Item, Railed, Setting, Text, Tone};
 
     const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
 
@@ -3837,6 +4150,7 @@ mod tests {
                 lifted: None,
                 takes_a_card: None,
                 slides: 0.0,
+                pages_come_from: 0.0,
                 is_adrift: false,
                 shows_live_windows: false,
                 peeked: None,
@@ -3844,6 +4158,165 @@ mod tests {
             },
             &mut sketch,
         )
+    }
+
+    fn fold(key: &str, place: u8, shows: Option<Vec<Folded<u8>>>) -> Fold<u8> {
+        Fold {
+            key: key.to_owned(),
+            icon: Icon::Window,
+            picture: None,
+            name: key.to_owned(),
+            aside: String::new(),
+            warning: String::new(),
+            about: "Desktop 2".to_owned(),
+            switch: format!("Use the rule for {key}"),
+            is_on: true,
+            means: place,
+            turned: 100 + place,
+            carried: Rc::new(move |_| 200 + place),
+            menu: None,
+            shows,
+        }
+    }
+
+    fn said_by(page: &Page<u8>) -> Vec<(u8, Rect)> {
+        page.targets
+            .iter()
+            .filter_map(|target| match target.deed {
+                Deed::Say(means) => Some((means, target.rect)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn folding(open: Option<usize>) -> Element<u8> {
+        let parts = || {
+            vec![
+                Folded::Band("What they get".to_owned()),
+                Folded::Row {
+                    name: "Stays on top".to_owned(),
+                    control: Box::new(Element::Setting {
+                        name: String::new(),
+                        about: String::new(),
+                        control: Setting::Switch {
+                            is_on: true,
+                            turned: 9,
+                        },
+                        undo: None,
+                    }),
+                    end: None,
+                },
+            ]
+        };
+
+        Element::Folding(
+            ["One", "Two", "Three"]
+                .into_iter()
+                .enumerate()
+                .map(|(place, key)| fold(key, place as u8, (open == Some(place)).then(parts)))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn folded_rows_lie_in_one_card_and_the_open_one_parts_it() {
+        let closed = said_by(&page(&folding(None), 0.0));
+        let open = said_by(&page(&folding(Some(1)), 0.0));
+        let tops = |said: &[(u8, Rect)]| {
+            said.iter()
+                .filter(|(means, _)| *means < 9)
+                .map(|(means, rect)| (*means, rect.y - VIEW.y))
+                .collect::<Vec<_>>()
+        };
+        let row = closed[0].1.height;
+
+        assert_eq!(tops(&closed), [(0, 0.0), (1, row), (2, 2.0 * row)]);
+
+        let apart = 8.0;
+        let below = open.iter().find(|(means, _)| *means == 2).unwrap().1.y;
+        let switch = open.iter().find(|(means, _)| *means == 9).unwrap().1;
+
+        assert_eq!(tops(&open)[1], (1, row + apart));
+        assert!(switch.y > VIEW.y + 2.0 * row + apart);
+        assert!(below >= switch.bottom() + apart);
+    }
+
+    #[test]
+    fn a_folded_row_opens_at_a_press_and_its_switch_is_passed_by_keys() {
+        let page = page(&folding(None), 0.0);
+        let switches: Vec<u8> = page
+            .targets
+            .iter()
+            .filter(|target| target.is_passed_by_keys)
+            .filter_map(|target| match target.deed {
+                Deed::Say(means) => Some(means),
+                _ => None,
+            })
+            .collect();
+        let rows: Vec<u64> = page
+            .targets
+            .iter()
+            .filter(|target| target.shuffled.is_some())
+            .map(|target| target.who)
+            .collect();
+
+        assert_eq!(switches, [100, 101, 102]);
+        assert_eq!(rows, ["One", "Two", "Three"].map(who_of_an_area));
+    }
+
+    #[test]
+    fn a_folded_row_that_is_dragged_takes_the_place_of_the_row_it_passes() {
+        let page = page(&folding(None), 0.0);
+        let row = said_by(&page)[0].1;
+        let first = who_of_an_area("One");
+
+        let at = |rows: f32| (row.x + 1.0, row.y + rows * row.height);
+
+        assert_eq!(page.place_in_the_order(first, at(0.4)), 0);
+        assert_eq!(page.place_in_the_order(first, at(1.6)), 1);
+        assert_eq!(page.place_in_the_order(first, at(2.6)), 2);
+    }
+
+    #[test]
+    fn what_flows_goes_on_the_next_line_and_what_follows_a_spread_ends_it() {
+        let chip = |text: &str| Element::button(text, 1);
+        let flowing = Element::Flowing(
+            6.0,
+            vec![
+                chip("Desktop"),
+                chip("Stays on top"),
+                Element::Spread,
+                chip("Bin"),
+            ],
+        );
+        let wide = page_as_wide_as(&flowing, 800.0);
+        let narrow = page_as_wide_as(&flowing, 180.0);
+        let at = |page: &Page<u8>| {
+            page.targets
+                .iter()
+                .map(|target| target.rect)
+                .collect::<Vec<_>>()
+        };
+
+        let (wide, narrow) = (at(&wide), at(&narrow));
+
+        assert_eq!(wide[2].right(), 800.0);
+        assert_eq!(wide[0].y, wide[1].y);
+        assert!(narrow[1].y > narrow[0].bottom());
+        assert!(narrow.iter().all(|rect| rect.right() <= 180.0));
+    }
+
+    #[test]
+    fn a_tall_target_is_scrolled_into_view_without_losing_its_top() {
+        let list = Element::column((0..40).map(item).collect());
+        let page = page(&list, 0.0);
+        let who = page.targets[3].who;
+        let tall = Rect {
+            height: 3.0 * VIEW.height,
+            ..page.targets[3].rect
+        };
+
+        assert_eq!(page.scrolled_to(who, tall, 0.0), tall.y - VIEW.y);
     }
 
     #[test]

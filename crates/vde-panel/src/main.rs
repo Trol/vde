@@ -11,9 +11,11 @@ mod keeping;
 mod knobs;
 mod menus;
 mod missed;
+mod ongoing;
 #[cfg(test)]
 mod pictures;
 mod playing;
+mod plugged;
 mod power;
 mod previews;
 mod quick;
@@ -39,17 +41,17 @@ use vde_connections::{
     sound,
 };
 use vde_core::{Edge, Key, KeyEvent, Picture, Rect};
-use vde_dates::{Dates, Place as OnEarth};
+use vde_dates::{Dates, Place as OnEarth, is_light_at};
 use vde_programs::{Dress, Entry as Program, Used, WereOpen};
 use vde_search::{Ending, Typed};
 use vde_status::{
-    Around, Clock, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Tallies,
-    Tally, Told, Tuner,
+    Around, Clock, Drive, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
+    Tallies, Tally, Told, Tuner,
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
-        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
+        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, Rule, SeenIcon, Settings, Shows,
         THE_SECOND_SCREEN, THE_TASK_MANAGER,
     },
     theme::Appearance,
@@ -73,6 +75,8 @@ use crate::{
     knobs::Turning,
     menus::{menu_of_a_window, menu_of_the_desktop, menu_of_the_panel},
     missed::Basket,
+    ongoing::AtWork,
+    plugged::Plugged,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Start, Who},
@@ -123,6 +127,8 @@ struct Panel {
     playing: Vec<Playing>,
     calendar: Calendar,
     turning: Turning,
+    at_work: AtWork,
+    plugged: Plugged,
     hung: Hung,
     quick: Quick,
     stands: Option<OnEarth>,
@@ -171,6 +177,8 @@ enum Message {
     Fill(OpenWindow),
     StayOnTop(OpenWindow),
     TakeAPicture(OpenWindow),
+    KeepFromCaptures(OpenWindow),
+    RulesFor(String),
     Put(OpenWindow, &'static str),
     MoveTo(OpenWindow, String),
     More(OpenWindow),
@@ -189,6 +197,7 @@ enum Message {
     Arrange(Arranged),
     OpenTheFile(PathBuf),
     End(Ending),
+    Leave(Ending),
     Lock,
     ASecondIsFilmed,
     StopTheFilms,
@@ -223,6 +232,8 @@ enum Message {
     Emblem(emblems::Asked),
     Turned(i32),
     Quick(quick::Asked),
+    Ongoing(ongoing::Asked),
+    Plugged(plugged::Asked),
     StretchTheStart(Option<(f32, f32)>),
 }
 
@@ -383,6 +394,8 @@ impl App for Panel {
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.basket.watch(&desk.post());
+        self.at_work.watch(&desk.post());
+        self.plugged.watch(&desk.post());
         self.air.watch(false, &desk.post());
         remember_the_flight(desk.post());
         look_where_the_computer_stands(desk.post());
@@ -426,7 +439,7 @@ impl App for Panel {
             start::NAME => {
                 let today = self.dates.day_in_short(self.now.date());
 
-                Some(self.start.leaf(&self.settings, today))
+                Some(self.start.leaf(&self.settings, today, self.at_work.all()))
             }
 
             missed::NAME => {
@@ -440,6 +453,17 @@ impl App for Panel {
             }
 
             quick::NAME => Some(self.quick.leaf(&self.seen())),
+            plugged::NAME => Some(self.plugged.leaf()),
+
+            ongoing::NAME => {
+                let faces = self.faces.as_ref();
+
+                Some(
+                    self.at_work
+                        .leaf(|program| faces?.of(program)?.picture.clone()),
+                )
+            }
+
             arranging::NAME => self.arranging_leaf(),
             previews::NAME => self.windows_leaf(),
             _ => None,
@@ -510,8 +534,10 @@ impl App for Panel {
 
                 self.arranging = is_arranged.then(Arranging::default);
             }
+
             quick::NAME if is_open => self.open_the_quick_settings(desk),
             quick::NAME => self.close_the_quick_settings(),
+            plugged::NAME => self.plugged.turned(is_open, &desk.post()),
 
             missed::NAME => {
                 self.basket.turned(is_open);
@@ -614,6 +640,8 @@ impl Panel {
             players: None,
             playing: Vec::new(),
             calendar: Calendar::default(),
+            at_work: AtWork::default(),
+            plugged: Plugged::default(),
             turning: Turning::default(),
             hung: Hung::default(),
             quick: Quick::default(),
@@ -630,11 +658,18 @@ impl Panel {
 
     fn follow_the_day(&mut self, desk: &mut Desk<Message>) {
         let day = self.settings.day;
-        let hour = self.now.hour().unsigned_abs().into();
 
-        let appearance = day.appearance_at(hour);
+        if !day.follows {
+            return;
+        }
 
-        if day.follows && self.settings.appearance != appearance {
+        let appearance = if is_light_at(&day, self.stands.as_ref(), &self.now) {
+            Appearance::Light
+        } else {
+            Appearance::Dark
+        };
+
+        if self.settings.appearance != appearance {
             self.change(|settings| settings.appearance = appearance, desk);
         }
     }
@@ -731,7 +766,20 @@ impl Panel {
                 .iter()
                 .filter_map(|playing| playing.icon.as_deref());
 
-            faces.look_for(pinned.chain(open).chain(players).chain(playing).chain(lit));
+            let at_work = self
+                .at_work
+                .all()
+                .iter()
+                .map(|ongoing| ongoing.program.as_str());
+
+            faces.look_for(
+                pinned
+                    .chain(open)
+                    .chain(players)
+                    .chain(playing)
+                    .chain(lit)
+                    .chain(at_work),
+            );
             faces.look_for_drawings(
                 self.shelf
                     .drawings()
@@ -790,6 +838,30 @@ impl Panel {
 
             Err(error) => self.warn(error.to_string(), desk),
         }
+    }
+
+    fn keep_from_captures(&mut self, window: &OpenWindow, desk: &mut Desk<Message>) {
+        let changed = |rules: &[Rule]| {
+            Rule::keeping_from_captures(
+                rules,
+                (&window.app_id, &window.title),
+                !window.is_kept_from_captures,
+            )
+        };
+
+        if changed(&self.settings.rules).is_none() {
+            open_the_rules_for(&window.identifier, desk);
+            return;
+        }
+
+        self.change(
+            |settings| {
+                if let Some(rules) = changed(&settings.rules) {
+                    settings.rules = rules;
+                }
+            },
+            desk,
+        );
     }
 
     fn warn(&self, of: String, desk: &mut Desk<Message>) {
@@ -1174,6 +1246,7 @@ impl Panel {
                         Some(window) => {
                             menu_of_a_window(window, self.desks.count, &self.settings.keys)
                         }
+
                         None => menu_of_the_desktop(&self.settings, self.start.own("vde-files")),
                     };
 
@@ -1249,6 +1322,10 @@ impl Panel {
             Message::Fill(window) => window.fill(),
             Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
             Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
+
+            Message::KeepFromCaptures(window) => self.keep_from_captures(&window, desk),
+            Message::RulesFor(identifier) => open_the_rules_for(&identifier, desk),
+
             Message::Put(window, tile) => window.put(tile),
             Message::MoveTo(window, screen) => window.move_to(&screen),
             Message::Offer(menu) => desk.offer(menu),
@@ -1319,6 +1396,7 @@ impl Panel {
             }
 
             Message::Knob(knob) => self.turn(knob),
+
             Message::Run(command) if command == THE_TASK_MANAGER => {
                 self.open_the_task_manager(desk);
             }
@@ -1332,9 +1410,11 @@ impl Panel {
             Message::Run(command) => Self::run(command, desk),
             Message::ShowTheDesktop => self.ring(Bell::show_the_desktop),
             Message::ShowAllWindows => self.ring(Bell::show_all_windows),
+
             Message::Customise(customised) => {
                 self.change(|settings| customised.make(&mut settings.panel), desk);
             }
+
             Message::Parts(asked) => self.asked_of_arranging(asked, desk),
 
             Message::OpenATerminal => begin_apart(desk, |environment| {
@@ -1342,9 +1422,11 @@ impl Panel {
             }),
 
             Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
+
             Message::ShowTheSetting(setting) => {
                 Self::open_the_settings(&setting.page, Some(&setting.id()), desk);
             }
+
             Message::Copy(text) => {
                 desk.copy(text);
                 desk.leave_the_leaf();
@@ -1376,6 +1458,37 @@ impl Panel {
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => self.warn(why, desk),
+
+            Message::Ongoing(asked) => {
+                if matches!(asked, ongoing::Asked::Show(_)) {
+                    desk.leave_the_leaf();
+                }
+
+                let had = self.at_work.all().len();
+
+                self.at_work.take(asked);
+
+                if self.at_work.all().len() != had {
+                    self.look_for_faces();
+                }
+
+                if self.at_work.all().is_empty() && self.open_leaf == Some(ongoing::NAME) {
+                    desk.leave_the_leaf();
+                }
+            }
+
+            Message::Plugged(plugged::Asked::Open(drive)) => open_the_drive(&drive, desk),
+
+            Message::Plugged(asked) => {
+                let is_open = self.open_leaf == Some(plugged::NAME);
+
+                self.plugged.take(asked, is_open, &desk.post());
+
+                if is_open && !self.plugged.is_there() {
+                    desk.leave_the_leaf();
+                }
+            }
+
             Message::Begin(program) => {
                 self.wait_for_its_window(&program.id, desk);
                 begin_the(*program, desk);
@@ -1435,17 +1548,22 @@ impl Panel {
             Message::End(ending) => {
                 desk.leave_the_leaf();
 
-                match ending {
-                    Ending::LogOut => self.ring(Bell::leave),
+                let post = desk.post();
 
-                    Ending::Machine(leaving) => {
-                        let post = desk.post();
+                thread::spawn(move || match ending.once_nothing_goes_on() {
+                    Ok(()) => post.send(Message::Leave(ending)),
+                    Err(error) => post.send(Message::Failed(error.to_string())),
+                });
+            }
 
-                        leaving.begin(move |why| {
-                            post.send(Message::Failed(why));
-                        });
-                    }
-                }
+            Message::Leave(Ending::LogOut) => self.ring(Bell::leave),
+
+            Message::Leave(Ending::Machine(leaving)) => {
+                let post = desk.post();
+
+                leaving.begin(move |why| {
+                    post.send(Message::Failed(why));
+                });
             }
 
             Message::Pin(program, is_pinned) => {
@@ -1605,6 +1723,7 @@ impl Panel {
             quick::Asked::Stands(place) => {
                 self.stands = place;
                 self.look_at_the_night();
+                self.follow_the_day(desk);
             }
 
             quick::Asked::Remembered(before) => {
@@ -1657,6 +1776,14 @@ fn read_who_is_here(post: vde_toolkit::Post<Message>) {
     thread::spawn(move || post.send(Message::Start(Asked::Who(Who::here()))));
 }
 
+fn open_the_rules_for(identifier: &str, desk: &mut Desk<Message>) {
+    let page = config::Page::WindowRules.id();
+
+    if let Some(settings) = vde_search::settings_of_a_window(page, identifier) {
+        begin_the(settings, desk);
+    }
+}
+
 fn begin_the(program: Program, desk: &mut Desk<Message>) {
     desk.leave_the_leaf();
     begin_apart(desk, move |environment| {
@@ -1702,6 +1829,15 @@ fn keep_the_flight(before: Option<Aeroplane>) {
         if let Err(error) = Aeroplane::keep_at(&path, before) {
             eprintln!("vde-panel: what aeroplane mode turned off is not remembered: {error}");
         }
+    });
+}
+
+fn open_the_drive(drive: &Drive, desk: &mut Desk<Message>) {
+    let device = drive.device.clone();
+
+    desk.leave_the_leaf();
+    begin_apart(desk, move |environment| {
+        vde_programs::open_the_drive(&device, environment)
     });
 }
 

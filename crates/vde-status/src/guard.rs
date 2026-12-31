@@ -106,6 +106,7 @@ async fn watch_the_lock(told: &impl Fn(bool) -> bool) -> zbus::Result<bool> {
         .interface(PROPERTIES)
         .member("PropertiesChanged")
         .build()?;
+
     let mut heard = MessageStream::for_match_rule(rule, &connection, None).await?;
     let now: OwnedVariant = connection
         .call_method(

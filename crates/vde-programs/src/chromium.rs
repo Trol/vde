@@ -63,6 +63,7 @@ fn lies_beside_chromium(program: &Path) -> bool {
         return false;
     };
     let around: Vec<&Path> = program.ancestors().skip(1).take(2).collect();
+
     let its_library = around
         .last()
         .zip(program.file_name())
@@ -78,6 +79,7 @@ fn begun_by(script: &Path) -> Vec<PathBuf> {
     const LONGEST: u64 = 64 * 1024;
 
     let mut text = Vec::new();
+
     let is_read = File::open(script).and_then(|script| script.take(LONGEST).read_to_end(&mut text));
 
     if is_read.is_err() || !text.starts_with(b"#!") {

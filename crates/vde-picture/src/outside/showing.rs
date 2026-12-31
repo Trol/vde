@@ -1,0 +1,371 @@
+use std::{
+    fs::File,
+    io::{self, Write},
+    ops::DerefMut,
+    os::{fd::AsFd, unix::net::UnixStream},
+    path::Path,
+    time::Instant,
+};
+
+use vde_color::Colours;
+use vde_core::{Bytes, Maps, Picture, Pixels, Size};
+
+use crate::{
+    cutting::Grid,
+    error::{Error, Result},
+    levels::Layout,
+    look::{Found, looked_into},
+    outside::{
+        Call, LARGEST_SIDE, OUTSIDE, Order, Outside, Purpose, Said, Shape,
+        colours::{MOST_BYTES_OF_COLOURS, read_back, written},
+        hand_over, hears_said,
+        room::{Held, Room},
+        telling::followed_by,
+    },
+    read::{MOST_BYTES, decoded_into, length_of, opened, sized, whole},
+    turn::Turn,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub side: u32,
+    pub apart: i32,
+    pub with_the_large: bool,
+    pub with_colours: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Looking {
+    pub(super) apart: i32,
+    pub(super) with_colours: bool,
+}
+
+#[derive(Debug)]
+pub struct Seen {
+    pub size: Size,
+    pub large: Vec<Picture>,
+    pub kept: Vec<Picture>,
+    pub is_moving: bool,
+    pub grid: Option<Grid>,
+    pub is_only_looked_at: bool,
+}
+
+struct Laid {
+    layout: Layout,
+    found: Found,
+    size: Size,
+}
+
+impl Laid {
+    fn seen(&self, large: Option<&Bytes>, kept: &Bytes) -> Option<Seen> {
+        Some(Seen {
+            size: self.size,
+            large: match large {
+                Some(large) => self.layout.large_in(large, self.found.colours)?,
+                None => Vec::new(),
+            },
+            kept: self.layout.kept_in(kept, self.found.colours)?,
+            is_moving: self.found.is_moving,
+            grid: self.found.grid,
+            is_only_looked_at: self.found.is_only_looked_at,
+        })
+    }
+}
+
+impl Outside {
+    pub(super) fn seen(&self, path: &Path, wanted: Wanted, call: &Call) -> Result<Seen> {
+        let seen = self.made_by(Purpose::Showing, path, call, |talk, until| {
+            let (file, length) = opened(path)?;
+            let order = Order {
+                shape: Shape::Looked {
+                    apart: wanted.apart,
+                    with_colours: wanted.with_colours,
+                },
+                side: wanted.side.clamp(1, LARGEST_SIDE),
+                length,
+            };
+
+            Ok(self.asked_to_look(talk, order, &file, wanted, until))
+        })?;
+
+        seen.ok_or_else(|| Error::NotRead {
+            path: path.to_path_buf(),
+        })
+    }
+
+    pub(super) fn read(&self, path: &Path, side: u32, call: &Call) -> Result<Pixels<Bytes>> {
+        let read = self.made_by(Purpose::Showing, path, call, |talk, until| {
+            let (file, length) = opened(path)?;
+            let order = Order {
+                shape: Shape::Read,
+                side,
+                length,
+            };
+
+            Ok(self.asked_to_read(talk, order, &file, until))
+        })?;
+
+        read.ok_or_else(|| Error::NotRead {
+            path: path.to_path_buf(),
+        })
+    }
+
+    pub(super) fn asked_to_look(
+        &self,
+        talk: &UnixStream,
+        order: Order,
+        file: &File,
+        wanted: Wanted,
+        until: Instant,
+    ) -> io::Result<Option<Seen>> {
+        let kept = Room::new()?;
+        let large = wanted.with_the_large.then(Room::new).transpose()?;
+
+        let files: Vec<_> = [
+            Some(file),
+            Some(kept.file()),
+            large.as_ref().map(Room::file),
+        ]
+        .into_iter()
+        .flatten()
+        .map(AsFd::as_fd)
+        .collect();
+
+        hand_over(talk, &order.written(), &files)?;
+
+        let said = hears_said(talk, until)?;
+        let Some((size, grid)) = checked(said)? else {
+            return Ok(None);
+        };
+
+        let told = followed_by(talk, said, MOST_BYTES_OF_COLOURS, until)?;
+        let colours = read_back(&told)
+            .filter(Colours::are_plausible)
+            .filter(|_| wanted.with_colours);
+
+        let layout = Layout::of(size, wanted.apart, said.is_moving);
+        let kept = kept.lent(layout.kept_length(), self.maps)?;
+        let large = match large {
+            Some(large) if layout.left_out > 0 => {
+                Some(large.lent(layout.large_length(), self.maps)?)
+            }
+
+            _ => None,
+        };
+        let laid = Laid {
+            layout,
+            found: Found {
+                colours,
+                is_moving: said.is_moving,
+                grid,
+                is_only_looked_at: said.is_only_looked_at,
+            },
+            size,
+        };
+
+        Ok(laid.seen(large.as_ref(), &kept))
+    }
+
+    pub(super) fn asked_to_read(
+        &self,
+        talk: &UnixStream,
+        order: Order,
+        file: &File,
+        until: Instant,
+    ) -> io::Result<Option<Pixels<Bytes>>> {
+        let room = Room::new()?;
+
+        hand_over(talk, &order.written(), &[file.as_fd(), room.file().as_fd()])?;
+
+        let said = hears_said(talk, until)?;
+        let Some((size, _)) = checked(said)? else {
+            return Ok(None);
+        };
+        let bytes = room.lent(length_of(size), self.maps)?;
+
+        Ok(Some(Pixels { size, bytes }))
+    }
+}
+
+pub fn seen(path: &Path, wanted: Wanted, call: &Call) -> Result<Seen> {
+    match OUTSIDE.get() {
+        Some(outside) => outside.seen(path, wanted, call),
+        None => seen_here(path, wanted),
+    }
+}
+
+pub fn read_outside(path: &Path, side: u32) -> Result<Pixels<Bytes>> {
+    match OUTSIDE.get() {
+        Some(outside) => outside.read(path, side, &Call::default()),
+
+        None => {
+            let read = crate::read::read(path, side)?;
+
+            Ok(Pixels {
+                size: read.size,
+                bytes: Bytes::from(read.bytes),
+            })
+        }
+    }
+}
+
+pub(super) fn looked(
+    talk: &mut File,
+    order: Order,
+    looking: Looking,
+    mut picture: File,
+    kept_room: File,
+    large_room: Option<File>,
+    maps: &dyn Maps,
+) -> io::Result<()> {
+    let room = |file: Option<File>, length: usize| match file {
+        Some(file) if length > 0 => Held::in_room(file, length, maps),
+        _ => Ok(Held::Own(vec![0; length])),
+    };
+    let made = laid_out(
+        &mut picture,
+        order.length,
+        order.side,
+        looking,
+        |large, kept| Ok((room(large_room, large)?, room(Some(kept_room), kept)?)),
+    );
+    let mut told = Vec::new();
+
+    let said = made.map_or_else(
+        |_| Said::default(),
+        |(Laid { found, size, .. }, large, kept)| {
+            drop((large, kept));
+
+            told = found.colours.as_ref().map(written).unwrap_or_default();
+
+            Said {
+                length: told.len() as u64,
+                is_moving: found.is_moving,
+                is_only_looked_at: found.is_only_looked_at,
+                grid: found.grid.map(|grid| {
+                    let (block, turn) = grid.parts();
+
+                    (block, turn.orientation())
+                }),
+                ..Said::made(size)
+            }
+        },
+    );
+
+    talk.write_all(&said.written())?;
+    talk.write_all(&told)
+}
+
+pub(super) fn read(
+    talk: &mut File,
+    order: Order,
+    picture: File,
+    room: File,
+    maps: &dyn Maps,
+) -> io::Result<()> {
+    let decoded = whole(picture, Path::new(""), order.length, MOST_BYTES).and_then(|bytes| {
+        decoded_into(&bytes, order.side, false, |size| {
+            Held::in_room(room, length_of(size), maps)
+        })
+    });
+    let said = decoded.map_or_else(|_| Said::default(), |(pixels, _)| Said::made(pixels.size));
+
+    talk.write_all(&said.written())
+}
+
+fn checked(said: Said) -> io::Result<Option<(Size, Option<Grid>)>> {
+    const BLOCKS: std::ops::RangeInclusive<i32> = 1..=64;
+
+    let lies = || io::Error::from(io::ErrorKind::InvalidData);
+
+    if said.done != crate::outside::Done::Made {
+        return Ok(None);
+    }
+
+    let side = |length: i32| usize::try_from(length).unwrap_or_default();
+    let size = sized(side(said.size.width), side(said.size.height)).map_err(|_| lies())?;
+    let grid = match said.grid {
+        Some((block, orientation)) => {
+            let is_fine = BLOCKS.contains(&block.width)
+                && BLOCKS.contains(&block.height)
+                && (1..=8).contains(&orientation);
+
+            if !is_fine {
+                return Err(lies());
+            }
+
+            Some(Grid::new(block, Turn::of(u32::from(orientation))))
+        }
+
+        None => None,
+    };
+
+    Ok(Some((size, grid)))
+}
+
+fn laid_out<Held: DerefMut<Target = [u8]>>(
+    file: &mut File,
+    length: u64,
+    side: u32,
+    looking: Looking,
+    rooms: impl FnOnce(usize, usize) -> Result<(Held, Held)>,
+) -> Result<(Laid, Held, Held)> {
+    let Looking {
+        apart,
+        with_colours,
+    } = looking;
+    let path = Path::new("");
+    let mut other = None;
+
+    let (pixels, found) =
+        looked_into(file, path, length, side, with_colours, |size, is_moving| {
+            let layout = Layout::of(size, apart, is_moving);
+            let (large, kept) = rooms(layout.large_length(), layout.kept_length())?;
+
+            let (first, second) = if layout.left_out > 0 {
+                (large, kept)
+            } else {
+                (kept, large)
+            };
+
+            other = Some((second, layout));
+            Ok(first)
+        })?;
+    let (other, layout) = other.ok_or(Error::NoFrame)?;
+
+    let (mut large, mut kept) = if layout.left_out > 0 {
+        (pixels.bytes, other)
+    } else {
+        (other, pixels.bytes)
+    };
+
+    layout.halve_through(&mut large, &mut kept);
+
+    let laid = Laid {
+        layout,
+        found,
+        size: pixels.size,
+    };
+
+    Ok((laid, large, kept))
+}
+
+fn seen_here(path: &Path, wanted: Wanted) -> Result<Seen> {
+    let (mut file, length) = opened(path)?;
+
+    let (laid, large, kept) = laid_out(
+        &mut file,
+        length,
+        wanted.side.clamp(1, LARGEST_SIDE),
+        Looking {
+            apart: wanted.apart,
+            with_colours: wanted.with_colours,
+        },
+        |large, kept| Ok((vec![0; large], vec![0; kept])),
+    )?;
+
+    let (large, kept) = (Bytes::from(large), Bytes::from(kept));
+
+    laid.seen(wanted.with_the_large.then_some(&large), &kept)
+        .ok_or(Error::NoFrame)
+}

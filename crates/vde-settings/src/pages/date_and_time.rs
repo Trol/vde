@@ -171,6 +171,7 @@ impl DateAndTime {
 
         let dates = Dates::of_the_person(hours);
         let chosen = self.zone_name();
+
         let found = self
             .cities
             .found(sought)
@@ -286,6 +287,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let dates = Dates::of_the_person(hours);
     let now = page.here();
     let is_heard = page.service.is_some();
+
     let told = if is_heard || page.ticks.is_some() {
         words::clock_now(dates.date(now.date()), dates.time(now.time()))
     } else {
@@ -400,6 +402,7 @@ fn zone_row(page: &DateAndTime) -> Row {
     let text = city.map_or_else(|| city_of(&zone), |city| city.name.clone());
     let is_shown = page.service.is_some() || page.ticks.is_some();
     let offset = offset_of(page);
+
     let about = match city.map(|city| city.country.as_str()) {
         Some(country) if !country.is_empty() => format!("{country} \u{b7} {offset}"),
         _ if is_shown => offset,
@@ -564,6 +567,7 @@ mod tests {
     #[test]
     fn what_is_typed_is_the_time_in_the_chosen_zone() {
         let mut app = app_with(Some(warsaw(false)));
+
         let page = &mut app.date_and_time;
         let typed = |page: &mut DateAndTime, asked| page.deed_of(asked, Hours::TwentyFour);
 
@@ -586,6 +590,7 @@ mod tests {
     #[test]
     fn a_zone_or_the_network_is_shown_as_chosen_before_the_service_answers() {
         let mut app = app_with(Some(warsaw(true)));
+
         let page = &mut app.date_and_time;
 
         assert_eq!(
@@ -608,6 +613,7 @@ mod tests {
             ClockDeed::Follow(false),
             Err(vde_status::NotDone::NotAllowed),
         );
+
         let moved = app
             .date_and_time
             .take(Asked::Heard(refused), Hours::TwentyFour, &mut desk);

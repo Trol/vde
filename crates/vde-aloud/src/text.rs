@@ -44,6 +44,7 @@ pub fn chunks(pages: &dyn Pages, range: Range<usize>) -> impl Iterator<Item = &s
         }
 
         let (chunk, start) = pages.chunk_at(at);
+
         let upto = chunk.floor_char_boundary((end - start).min(chunk.len()));
         let piece = chunk
             .get(at - start..upto)
@@ -110,8 +111,10 @@ fn alike_from_the_start(one: &dyn Pages, two: &dyn Pages) -> usize {
     while at < most {
         let (first, first_from) = one.chunk_at(at);
         let (second, second_from) = two.chunk_at(at);
+
         let first = &first.as_bytes()[at - first_from..];
         let second = &second.as_bytes()[at - second_from..];
+
         let length = first.len().min(second.len());
 
         if length == 0 {
@@ -139,8 +142,10 @@ fn alike_from_the_end(one: &dyn Pages, two: &dyn Pages, most: usize) -> usize {
     while alike < most {
         let (first, first_from) = one.chunk_at(one.len() - alike - 1);
         let (second, second_from) = two.chunk_at(two.len() - alike - 1);
+
         let first = &first.as_bytes()[..one.len() - alike - first_from];
         let second = &second.as_bytes()[..two.len() - alike - second_from];
+
         let length = first.len().min(second.len()).min(most - alike);
         let first = &first[first.len() - length..];
         let second = &second[second.len() - length..];
@@ -230,6 +235,7 @@ fn starts_of(line: &str, unit: Unit) -> Vec<usize> {
                 letter.is_alphanumeric()
                     && before.is_some_and(|before| !before.is_alphanumeric() && before != '\'')
             }
+
             Unit::Sentence => has_ended && !letter.is_whitespace(),
             Unit::Letter | Unit::Line => false,
         };
@@ -266,6 +272,7 @@ pub fn unit_around(pages: &dyn Pages, at: usize, unit: Unit) -> Range<usize> {
     let written = slice(pages, line.clone());
     let starts = starts_of(&written, unit);
     let inside = at - line.start;
+
     let next = starts.iter().position(|start| *start > inside);
 
     let start = next.map_or_else(

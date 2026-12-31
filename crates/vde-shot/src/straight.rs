@@ -20,6 +20,7 @@ impl Tool {
 
 pub fn straight(from: At, to: At) -> At {
     let (across, down) = (to.x - from.x, to.y - from.y);
+
     let angle = (down.atan2(across) / FRAC_PI_4).round() * FRAC_PI_4;
     let length = across * angle.cos() + down * angle.sin();
 
@@ -31,6 +32,7 @@ pub fn square(from: At, to: At, whole: Size) -> At {
         if by < 0.0 { from } else { whole as f32 - from }
     };
     let (across, down) = (to.x - from.x, to.y - from.y);
+
     let side = across
         .abs()
         .max(down.abs())

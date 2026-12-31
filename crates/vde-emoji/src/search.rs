@@ -31,6 +31,7 @@ impl Sought {
         let folded = folded(typed);
         let words: Vec<String> = words_of(&folded).map(str::to_owned).collect();
         let mut letters = typed.chars();
+
         let letter = letters
             .next()
             .filter(|_| letters.next().is_none())
@@ -144,6 +145,7 @@ pub fn marked(name: &str, sought: &str) -> Vec<Range<usize>> {
     for word in name.split(|letter: char| !is_part_of_a_written_word(letter)) {
         let plain = folded(word);
         let bare = without_article(&plain);
+
         let matched = sought
             .words
             .iter()

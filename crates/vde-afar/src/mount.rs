@@ -87,6 +87,7 @@ pub fn mounted<S: Served>(
                 .retain(|option| *option != MountOption::AutoUnmount);
             Session::new(Fuse::over(Arc::clone(served)), at, &config)
         }
+
         session => session,
     }
 }

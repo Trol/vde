@@ -48,22 +48,16 @@ pub fn height(measure: &Measure, thickness: Thickness) -> f32 {
         .max(measure.plain.height + measure.of(10.0 + more.min(0.0)))
 }
 
-pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) -> Chrome {
+pub fn before_its_tabs(window: Rect, measure: &Measure, look: ChromeLook) -> Chrome {
     let height = height(measure, look.thickness);
-    let tall = measure
-        .of(TALL + look.thickness.more())
-        .max(measure.plain.height + measure.of(4.0));
-
-    let top = height - tall;
-
     let button = (
         measure.of(BUTTON + look.thickness.more_of_a_button()),
         measure
             .of(BUTTON_TALL + look.thickness.more_of_a_button())
             .max(measure.plain.height + measure.of(2.0)),
     );
-    let button_top = ((height - button.1) / 2.0).round();
-    let gap = measure.of(GAP);
+
+    let top = ((height - button.1) / 2.0).round();
     let icon = look
         .has_an_icon
         .then(|| look.thickness.icon(height, measure));
@@ -72,41 +66,56 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
     let (mut parts, right) = parts_from_the_right(
         window_parts(look).chain((!look.hides_the_tabs).then_some(Part::Settings)),
         window.width - measure.of(6.0),
-        button_top,
+        top,
         button,
-        gap,
+        measure.of(GAP),
     );
     let (own, divider, right) = own_buttons(look, measure, height, right);
-    let body = Rect {
-        y: height,
-        height: (window.height - height).max(1.0),
-        ..window
-    };
 
     parts.extend(own);
     parts.extend(icon.map(|icon| (Part::Icon, icon)));
+    parts.push((Part::OpenTab, Rect::new(left, top, button.0, button.1)));
+
+    Chrome {
+        whole: Rect { height, ..window },
+        body: Rect {
+            y: height,
+            height: (window.height - height).max(1.0),
+            ..window
+        },
+        strip: Rect::new(left, 0.0, (right - left).max(0.0), height),
+        tabs: Vec::new(),
+        parts,
+        settings: None,
+        held: None,
+        awaited: None,
+        divider,
+        is_leftward: false,
+        is_cut: (false, false),
+        signs: Vec::new(),
+    }
+}
+
+pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) -> Chrome {
+    let mut chrome = before_its_tabs(window, measure, look);
 
     if look.hides_the_tabs {
-        parts.push((
-            Part::OpenTab,
-            Rect::new(left, button_top, button.0, button.1),
-        ));
-
-        return Chrome {
-            whole: Rect { height, ..window },
-            body,
-            strip: Rect::default(),
-            tabs: Vec::new(),
-            parts,
-            settings: None,
-            held: None,
-            awaited: None,
-            divider,
-            is_leftward: false,
-        };
+        chrome.strip = Rect::default();
+        return chrome;
     }
 
-    let room = (right - left - button.0 - gap - measure.of(LEAST_TO_MOVE_BY)).max(button.0);
+    let height = chrome.whole.height;
+    let tall = measure
+        .of(TALL + look.thickness.more())
+        .max(measure.plain.height + measure.of(4.0));
+
+    let top = height - tall;
+
+    let gap = measure.of(GAP);
+    let button = chrome.part_rect(Part::OpenTab).unwrap_or_default();
+    let (left, right) = (chrome.strip.x, chrome.strip.right());
+
+    let room = (right - left - button.width - gap - measure.of(LEAST_TO_MOVE_BY)).max(button.width);
     let widths = widths(tabs, room, measure, look);
     let whole: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
 
@@ -127,7 +136,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
         (rect, can_close.then(|| closing_in(rect, measure)))
     });
 
-    let placed = tabs
+    chrome.tabs = tabs
         .open()
         .iter()
         .zip(places.by_ref())
@@ -137,32 +146,16 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
             closing,
         })
         .collect();
-    let settings = places
+    chrome.settings = places
         .next()
         .map(|(rect, closing)| SettingsPlaced { rect, closing });
-
-    parts.push((
-        Part::OpenTab,
-        Rect::new(
-            left + shown + measure.of(FOOT) / 2.0,
-            top + ((tall - button.1) / 2.0).round(),
-            button.0,
-            button.1,
-        ),
-    ));
-
-    Chrome {
-        whole: Rect { height, ..window },
-        body,
-        settings,
-        held: None,
-        awaited: None,
-        strip: Rect::new(left, 0.0, shown, height),
-        tabs: placed,
-        parts,
-        divider,
-        is_leftward: false,
-    }
+    chrome.strip = Rect::new(left, 0.0, shown, height);
+    chrome.puts_the_plus(Rect {
+        x: left + shown + measure.of(FOOT) / 2.0,
+        y: top + ((tall - button.height) / 2.0).round(),
+        ..button
+    });
+    chrome
 }
 
 fn closing_in(tab: Rect, measure: &Measure) -> Rect {
@@ -176,7 +169,7 @@ fn closing_in(tab: Rect, measure: &Measure) -> Rect {
     )
 }
 
-fn place_of_what_is_open(tabs: &Tabs, look: ChromeLook) -> usize {
+pub fn place_of_what_is_open(tabs: &Tabs, look: ChromeLook) -> usize {
     if look.has_the_settings && look.is_in_the_settings {
         tabs.open().len()
     } else {
@@ -263,7 +256,7 @@ fn wanted(tab: &Tab, is_focused: bool, measure: &Measure, look: ChromeLook) -> f
     });
     let name = host.map_or_else(|| tab.name().clone(), |host| tab.name_beside(host));
 
-    let around = measure.of(LEFT + width_of_a_sign(tab, look) + BETWEEN + RIGHT) + together + chip;
+    let around = measure.of(LEFT + width_of_a_sign(tab) + BETWEEN + RIGHT) + together + chip;
     let folder = name.folder.as_ref().map_or(0.0, |folder| {
         measure.width_of(folder) + measure.of(BEFORE_A_FOLDER)
     });
@@ -464,14 +457,14 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     let glyph = Rect::new(
         rect.x + on.of(LEFT),
         rect.y,
-        on.of(width_of_a_sign(tab, seen.look)),
+        on.of(width_of_a_sign(tab)),
         rect.height,
     );
     let mut left = glyph.right() + on.of(BETWEEN);
 
     if tab.is_split() {
         draw_map(tab, glyph, on);
-    } else if !seen.look.has_plain_tabs {
+    } else {
         draw_state(state, glyph, behind, on);
     }
 
@@ -576,12 +569,6 @@ fn draw_map(tab: &Tab, within: Rect, on: &mut Sketch<'_>) {
     }
 }
 
-fn width_of_a_sign(tab: &Tab, look: ChromeLook) -> f32 {
-    if tab.is_split() {
-        MAP_WIDE
-    } else if look.has_plain_tabs {
-        0.0
-    } else {
-        STATE
-    }
+fn width_of_a_sign(tab: &Tab) -> f32 {
+    if tab.is_split() { MAP_WIDE } else { STATE }
 }

@@ -113,6 +113,7 @@ fn locks_after_a_rest(safe: &Mutex<Safe>) -> ! {
         thread::sleep(LOOKS_EVERY);
 
         let mut safe = safe.lock();
+
         let has_rested = safe
             .rests_for
             .is_some_and(|rests_for| safe.has_rested_for() >= rests_for);

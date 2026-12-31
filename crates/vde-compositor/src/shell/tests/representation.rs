@@ -7,8 +7,7 @@ use wayland_protocols::wp::{
     color_representation::v1::client::{
         wp_color_representation_manager_v1::{self, WpColorRepresentationManagerV1},
         wp_color_representation_surface_v1::{
-            AlphaMode, ChromaLocation, Coefficients, Range as Ranged,
-            WpColorRepresentationSurfaceV1,
+            AlphaMode, Coefficients, Range as Ranged, WpColorRepresentationSurfaceV1,
         },
     },
     linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::Flags,
@@ -51,7 +50,7 @@ impl Dispatch<WpColorRepresentationManagerV1, ()> for Heard {
 delegate_noop!(Heard: WpColorRepresentationSurfaceV1);
 
 impl Program {
-    fn represented(&self, pane: &Pane) -> WpColorRepresentationSurfaceV1 {
+    pub fn represented(&self, pane: &Pane) -> WpColorRepresentationSurfaceV1 {
         self.global::<WpColorRepresentationManagerV1>()
             .get_surface(&pane.surface, &self.handle, ())
     }
@@ -66,7 +65,7 @@ fn stored(desk: &Desk) -> Vec<Stored> {
 }
 
 #[test]
-fn a_program_hears_what_can_be_said_of_its_pictures_and_nothing_of_films() {
+fn a_program_hears_what_can_be_said_of_its_pictures_and_of_films() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
@@ -83,6 +82,12 @@ fn a_program_hears_what_can_be_said_of_its_pictures_and_nothing_of_films() {
             Offered::Alpha(AlphaMode::Straight),
             Offered::Coefficients(Coefficients::Identity, Ranged::Full),
             Offered::Coefficients(Coefficients::Identity, Ranged::Limited),
+            Offered::Coefficients(Coefficients::Bt601, Ranged::Full),
+            Offered::Coefficients(Coefficients::Bt601, Ranged::Limited),
+            Offered::Coefficients(Coefficients::Bt709, Ranged::Full),
+            Offered::Coefficients(Coefficients::Bt709, Ranged::Limited),
+            Offered::Coefficients(Coefficients::Bt2020, Ranged::Full),
+            Offered::Coefficients(Coefficients::Bt2020, Ranged::Limited),
             Offered::Done,
         ]
     );
@@ -93,16 +98,17 @@ fn what_is_said_of_a_picture_holds_from_the_commit_and_goes_with_what_said_it() 
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let said = program.represented(&pane);
     let written = Stored {
         alpha: Alpha::Straight,
         range: Range::Limited,
+        yuv: None,
     };
 
     said.set_alpha_mode(AlphaMode::Straight);
     said.set_coefficients_and_range(Coefficients::Identity, Ranged::Limited);
-    said.set_chroma_location(ChromaLocation::Type0);
     desk.talk(&mut program);
     desk.shell.was_stale(Duration::ZERO);
 
@@ -129,6 +135,7 @@ fn what_is_said_over_several_commits_adds_up() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let said = program.represented(&pane);
 
@@ -143,6 +150,7 @@ fn what_is_said_over_several_commits_adds_up() {
         [Stored {
             alpha: Alpha::Straight,
             range: Range::Limited,
+            yuv: None,
         }]
     );
 }
@@ -160,7 +168,7 @@ fn a_program_that_says_what_was_not_offered_is_cut_off() {
             1,
         ),
         (
-            |_, _, said| said.set_coefficients_and_range(Coefficients::Bt709, Ranged::Limited),
+            |_, _, said| said.set_coefficients_and_range(Coefficients::Fcc, Ranged::Limited),
             "wp_color_representation_surface_v1",
             2,
         ),
@@ -178,6 +186,7 @@ fn a_program_that_says_what_was_not_offered_is_cut_off() {
         let mut desk = Desk::new();
 
         let mut program = desk.enter();
+
         let pane = program.opened(&mut desk, 200, 100);
         let said = program.represented(&pane);
 
@@ -205,6 +214,7 @@ fn a_limited_range_of_numbers_with_a_point_is_refused_with_its_picture() {
         .draws_with(Gpu::new(device, vec![floats]).unwrap(), None);
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 8, 8);
     let said = program.represented(&pane);
     let buffer = program.params(64 * 8, 0, DmaBuf::LINEAR).create_immed(

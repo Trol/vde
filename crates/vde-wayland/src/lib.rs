@@ -5,6 +5,7 @@ mod canvas;
 mod carrying;
 mod casting;
 mod clerk;
+mod colouring;
 mod coming;
 mod compositor;
 mod copied;
@@ -19,10 +20,12 @@ mod idle;
 mod keeping;
 mod keyboard;
 mod knobs;
+mod lookout;
 mod main_device;
 mod miniatures;
 mod nameplate;
 mod open_windows;
+mod pace;
 mod places;
 mod pointer;
 mod popup;
@@ -46,8 +49,12 @@ pub use crate::{
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},
-    casting::{Cast, CastNews, Sheet, ToCast, WindowHere, picture_of, windows_here},
+    casting::{
+        Cast, CastNews, Depth, Gamut, Light, Sheet, ToCast, WindowHere, Writing, picture_of,
+        windows_here,
+    },
     clerk::Writes,
+    colouring::LINEAR_LIGHT,
     coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},
     copied::{Copied, Copies, Giver, News, Pasting},
@@ -56,12 +63,13 @@ pub use crate::{
     film_frame::FilmFrame,
     gate::{Gate, Gated, Latch},
     given::Files,
-    icons::{IconsLookElse, IconsWanted},
+    icons::{IconsLookElse, IconsWanted, KnowsPrograms},
     idle::Idle,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     nameplate::Nameplate,
     open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
+    pace::Pace,
     places::KnownPlace,
     popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},

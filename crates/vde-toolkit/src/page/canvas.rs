@@ -299,6 +299,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let size = canvas.size;
         let scale = (self.on.of(WIDEST) / size.width.max(1) as f32)
             .min(self.on.of(TALLEST) / size.height.max(1) as f32);
+
         let (width, height) = (
             (size.width as f32 * scale).round().max(1.0),
             (size.height as f32 * scale).round().max(1.0),
@@ -341,9 +342,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             (to + ((at - from) / length.max(1.0)).clamp(0.0, 1.0) * map).round()
         };
         let picture = easel.picture;
+
         let across = |at: f32| along(at, picture.x, picture.width, map.x, map.width);
         let down = |at: f32| along(at, picture.y, picture.height, map.y, map.height);
+
         let (left, top) = (across(view.x), down(view.y));
+
         let part = Rect::new(
             left,
             top,

@@ -13,6 +13,7 @@ use rustix::{
 
 use crate::{
     error::{Error, Result},
+    screens::PROFILES,
     settings::{Settings, place},
     trial::Trial,
 };
@@ -103,6 +104,10 @@ impl Lock {
 
     pub fn trial(&self) -> Trial {
         Trial::of(&self.given)
+    }
+
+    pub fn profiles_folder(&self) -> PathBuf {
+        self.given.with_file_name(PROFILES)
     }
 
     pub fn read(&self) -> Result<Settings> {

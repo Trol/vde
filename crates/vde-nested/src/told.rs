@@ -162,12 +162,14 @@ impl Told {
             .map(|(at, window)| (at, window.size.width))
             .collect();
         let tallest = self.open().map(|(_, window)| window.size.height).max();
+
         let (Some(window), Some(tallest)) = (self.window(at), tallest) else {
             return;
         };
 
         let Size { width, height } = window.seen_size();
         let share = |place: f64, side: i32| (place / f64::from(side)).clamp(0.0, 1.0);
+
         let on_the_screen = share(x, width) * f64::from(window.size.width);
         let down = share(y, height) * f64::from(window.size.height) / f64::from(tallest);
 

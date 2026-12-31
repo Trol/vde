@@ -20,7 +20,7 @@ use vde_toolkit::{
     sheet::Change,
     theme::Appearance,
     wayland,
-    widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
+    widgets::{Icon, Pane, Question, Tab, TabId, TabSign, Tabs},
 };
 use vde_words::common;
 use vde_work::{Bin, Folder, Found, Orders, Sorting, Trouble, Watch, Way, Why, title_of};
@@ -368,6 +368,19 @@ impl Files {
         }
     }
 
+    fn mark_the_tabs_that_are_read(&mut self) {
+        for (tab, seen) in &self.seen {
+            let is_read = seen
+                .asked
+                .as_ref()
+                .is_some_and(|asked| !seen.is_read || asked.path != seen.path());
+
+            if let Some(tab) = self.tabs.tab_mut(*tab) {
+                tab.works(is_read);
+            }
+        }
+    }
+
     pub fn take(
         &mut self,
         tab: TabId,
@@ -452,6 +465,7 @@ impl Files {
                             Some((computer, at, path)) => {
                                 self.offer_to_reach_again(&computer, at, &path, desk);
                             }
+
                             None => desk.say(trouble.told),
                         }
                     }
@@ -858,10 +872,12 @@ impl Files {
                 self.go_about_the_net(Net::Visit(address), desk);
                 return;
             }
+
             Some(Meant::Computer(computer)) => {
                 self.go_about_the_net(Net::Reach(computer), desk);
                 return;
             }
+
             None => {}
         }
 
@@ -875,6 +891,7 @@ impl Files {
         } else {
             self.shown().path().join(typed)
         };
+
         self.go(tidied(&path), desk);
     }
 
@@ -1176,6 +1193,7 @@ impl App for Files {
         let begun = desk.post();
 
         self.keeper = Some(kept_by(kept_at.clone(), desk));
+        self.takes_up_what_goes_on_behind(desk);
         self.plugged = Plugged::watched(self.plugged.wanted.take(), desk);
         self.shares = Shares::watched(desk);
 
@@ -1258,11 +1276,13 @@ impl App for Files {
             view::VISITING if desk.is_taken_away() => self.shares.put_the_visit_aside(),
             view::VISITING => self.shares.close_the_door(),
             view::PACKING => self.packer.close_the_dialog(),
+
             view::LOCKED => {
                 if self.packer.close_the_lock() {
                     desk.raise(view::LOCKED);
                 }
             }
+
             _ => {}
         }
     }
@@ -1288,6 +1308,7 @@ impl App for Files {
             Message::Begun(orders) => self.read_the_first_folder(orders, desk),
             Message::Go(path) => self.go(path, desk),
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
+
             Message::Step(step) => {
                 self.step(self.in_use(), step, desk);
 
@@ -1295,6 +1316,7 @@ impl App for Files {
                     self.look_again(self.in_use(), desk);
                 }
             }
+
             Message::Up => self.go_up(desk),
             Message::Read(tab, number, read, ready) => self.take(tab, number, read, ready, desk),
 
@@ -1318,9 +1340,11 @@ impl App for Files {
             Message::OfferSorting => {
                 desk.offer(menus::of_sorting(&menus::Around::of(self, self.in_use())))
             }
+
             Message::OfferPrograms => {
                 desk.offer(menus::of_programs(&menus::Around::of(self, self.in_use())))
             }
+
             Message::Drive(said) => self.about_a_drive(said, desk),
             Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),
@@ -1414,6 +1438,8 @@ impl App for Files {
                 desk.copy(lines.join("\n"));
             }
         }
+
+        self.mark_the_tabs_that_are_read();
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
@@ -1589,6 +1615,15 @@ impl App for Files {
 
     fn tabs(&self) -> Option<&Tabs> {
         self.chooser.is_none().then_some(&self.tabs)
+    }
+
+    fn sign_of_tab(&self, tab: TabId) -> Option<TabSign> {
+        let path = &self.seen.get(&tab)?.listing.folder.path;
+
+        Some(
+            view::picture_of_a_folder(self, path)
+                .map_or(TabSign::Icon(Icon::Folder), TabSign::Picture),
+        )
     }
 
     fn can_give_away(&self, tab: TabId) -> bool {

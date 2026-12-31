@@ -97,6 +97,7 @@ pub fn of(files: &Files) -> Element<Message> {
             .filter(|_| searched.is_some())
             .map(scope_of),
     );
+
     let mut foot: Vec<Element<Message>> = files.doing.running.iter().filter_map(going).collect();
 
     if is_admin {
@@ -550,6 +551,7 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
             spot.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
                 .opens_when_held(held)
         }
+
         None => spot,
     }
 }
@@ -885,6 +887,7 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
         .filter(|_| side.is_in_use)
         .and_then(|path| seen.listing.place_of(path));
     let menu = menu_from(files, side, menus::of_what_is_chosen);
+
     let shown = Rc::new(Shown {
         side,
         listing: seen.listing.clone(),
@@ -1024,6 +1027,7 @@ impl Shown {
             folder if self.by.arranged == Arranged::Grid && !folder.is_empty() => {
                 shown.told(folder)
             }
+
             _ => shown,
         };
 
@@ -1069,6 +1073,7 @@ impl Shown {
             Detail::Changed | Detail::Permissions | Detail::Owner if entry.has_no_details() => {
                 String::new()
             }
+
             Detail::Size if entry.is_broken => String::new(),
             Detail::Size if entry.is_folder => self.count_of(entry),
             Detail::Size => sized(entry.size),
@@ -1121,7 +1126,7 @@ impl Shown {
                 .chosen_entries()
                 .next()
                 .and_then(|entry| self.picture_of(entry, sizes::shown(&self.by)))
-                .map(|picture| in_a_square(&picture, (SIDE * FINER) as i32).into()),
+                .map(|picture| in_a_square(&picture.copied(), (SIDE * FINER) as i32).into()),
         }
     }
 
@@ -1148,6 +1153,15 @@ impl Shown {
 
         preview.or_else(|| icon(&self.pictures, of_its_own.unwrap_or(&entry.kind), side))
     }
+}
+
+pub fn picture_of_a_folder(files: &Files, path: &Path) -> Option<Picture> {
+    const SIDE: u32 = 16;
+    const PLAIN: &str = "folder";
+
+    let own = files.places.icon_of(path).unwrap_or(PLAIN);
+
+    icon(&files.pictures, own, SIDE)
 }
 
 fn icon(pictures: &Pictures, name: &str, side: u32) -> Option<Picture> {
@@ -1202,6 +1216,7 @@ fn told_below(files: &Files) -> Element<Message> {
         .space
         .filter(|space| space.whole > 0)
         .map(|space| words::status_free(sized(space.free)));
+
     let at_the_end = lies.or(free).unwrap_or_default();
 
     let is_all_found =
@@ -1497,6 +1512,7 @@ pub fn opening(files: &Files) -> Leaf<Message> {
         .iter()
         .filter(|program| !is_able.contains_key(program.id.as_str()));
     let listed = &files.shown().listing.folder.kinds;
+
     let kind = listed.get(&opening.kind).unwrap_or(&opening.kind);
     let asked = match opening.files.as_slice() {
         [file] => words::opening_one_with(name_of(file)),

@@ -328,6 +328,7 @@ pub mod tests {
 
             [name, &(body.len() as u32).to_le_bytes(), body, &pad].concat()
         };
+
         let chunks = [
             chunk(b"JUNK", b"odd"),
             chunk(b"fmt ", &format),

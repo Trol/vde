@@ -78,6 +78,7 @@ pub fn begins(what: &Filmed, films: &Films, seen: Option<&Path>) -> Result<()> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(not_kept)?;
+
     let began = camera
         .stdout
         .take()
@@ -104,6 +105,7 @@ pub fn offered(mut said: impl Iterator<Item = std::ffi::OsString>) -> Result<()>
         (None, Some(first))
     };
     let path = path.map(PathBuf::from).ok_or(Error::NothingChosen)?;
+
     let note = Note {
         title: words::film_saved(),
         about: path

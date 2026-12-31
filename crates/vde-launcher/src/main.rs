@@ -17,6 +17,7 @@ use parking_lot::Mutex;
 use vde_core::{Chord, Key, Modifiers, Picture};
 use vde_programs::{Dress, Entry, Icons, Kind, Shelf, Used};
 use vde_search::{Does, Ending, Finding, Learned, Search};
+use vde_status::Ongoing;
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
     config::Settings,
@@ -53,6 +54,7 @@ enum Wish {
 enum Message {
     Start(String),
     Does(Does),
+    Asks(Ending, Vec<Ongoing>),
     Ends(Ending),
     Learned(Learned),
     Read(Arc<Vec<Entry>>),
@@ -101,15 +103,11 @@ impl Launcher {
 
             Does::Locks => self.begin_by(|| rung(Bell::lock), desk),
 
-            Does::Ends(ending) => desk.ask(
-                Question::new(
-                    ending.question().to_owned(),
-                    String::new(),
-                    ending.name(),
-                    Message::Ends(ending),
-                )
-                .or(common::not_now()),
-            ),
+            Does::Ends(ending) => {
+                let post = desk.post();
+
+                thread::spawn(move || post.send(Message::Asks(ending, Ongoing::all_now())));
+            }
 
             Does::Begins(program) => self.begin_by(
                 move || {
@@ -151,9 +149,20 @@ impl Launcher {
 
     fn end(&mut self, ending: Ending, desk: &Desk<Message>) {
         match ending {
-            Ending::LogOut => self.begin_by(|| rung(Bell::leave), desk),
+            Ending::LogOut => self.begin_by(
+                move || match ending.once_nothing_goes_on() {
+                    Ok(()) => rung(Bell::leave),
+                    Err(error) => Some(error.to_string()),
+                },
+                desk,
+            ),
+
             Ending::Machine(leaving) => self.begin_by(
                 move || {
+                    if let Err(error) = ending.once_nothing_goes_on() {
+                        return Some(error.to_string());
+                    }
+
                     let (failed, failure) = channel();
 
                     leaving.begin(move |why| {
@@ -298,6 +307,7 @@ impl App for Launcher {
                 Does::OpensAPage(_) | Does::ShowsASetting(_) => {
                     command.sorted_as(words::sort_setting())
                 }
+
                 Does::OpensAFile(_) => command.sorted_as(words::sort_file()),
                 Does::Runs(_) => command.sorted_as(words::sort_command()),
                 Does::Copies(_) | Does::Locks | Does::Ends(_) | Does::Begins(_) => command,
@@ -341,6 +351,24 @@ impl App for Launcher {
             }
 
             Message::Does(does) => self.do_what_was_found(does, desk),
+            Message::Asks(ending, going_on) => {
+                let question = ending.question_while(&going_on);
+
+                if question.can_be_done {
+                    desk.ask(
+                        Question::new(
+                            question.asks,
+                            question.about,
+                            ending.name(),
+                            Message::Ends(ending),
+                        )
+                        .or(common::not_now()),
+                    );
+                } else {
+                    desk.say(question.asks);
+                }
+            }
+
             Message::Ends(ending) => self.end(ending, desk),
 
             Message::Learned(learned) => {

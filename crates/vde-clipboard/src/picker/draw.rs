@@ -122,6 +122,7 @@ impl Picker {
         for (place, (tab, rect)) in Tab::ALL.into_iter().zip(&laid.tabs).enumerate() {
             let is_now = now == Some(place);
             let is_pointed = self.pointed == Some(Part::Tab(place));
+
             let behind = if is_now {
                 colours.chosen
             } else if is_pointed {
@@ -276,6 +277,7 @@ impl Picker {
         };
         let small = Ink::of(colours.mute, colours.card).small();
         let said = on.measure.width_in(Size::Small, does).ceil();
+
         let wide: f32 = keys
             .iter()
             .map(|key| key_wide(key, on) + on.of(BETWEEN))
@@ -328,6 +330,7 @@ impl Picker {
         for (tone, rect) in laid.tones.iter().enumerate() {
             let is_chosen = tone == toning.chosen;
             let is_pointed = self.pointed == Some(Part::Tone(tone));
+
             let behind = if is_chosen {
                 mixed(colours.raised, accent, 0.22)
             } else if is_pointed {
@@ -376,6 +379,7 @@ impl Picker {
             on.wear.off
         };
         let aside = (track.height - on.of(KNOB)) / 2.0;
+
         let knob = Rect::new(
             if toning.is_for_every {
                 track.right() - aside - on.of(KNOB)
@@ -404,6 +408,7 @@ impl Picker {
 
 fn begun_large(cell: &Cell) -> String {
     let mut letters = cell.name.chars();
+
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
 
     if cell.name.chars().nth(1).is_some_and(char::is_whitespace) {

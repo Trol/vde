@@ -30,6 +30,14 @@ impl Shell {
         self.inhibitors
             .iter()
             .any(|inhibitor| inhibitor.is_active && Some(inhibitor.surface) == self.typed_into())
+            || self.gives_all_keys_by_a_rule()
+    }
+
+    fn gives_all_keys_by_a_rule(&self) -> bool {
+        self.typed_into()
+            .filter(|surface| self.ruling.hears_the_shortcuts != Some(*surface))
+            .and_then(|surface| self.ruled_of(surface))
+            .is_some_and(|ruled| ruled.gets_all_keys == Some(true))
     }
 
     pub fn learns_a_key(&self) -> bool {
@@ -46,6 +54,8 @@ impl Shell {
     pub fn hear_the_shortcuts_again(&mut self) {
         let typed_into = self.typed_into();
 
+        self.ruling.hears_the_shortcuts = typed_into;
+
         for inhibitor in &mut self.inhibitors {
             if inhibitor.is_active && Some(inhibitor.surface) == typed_into {
                 inhibitor.is_active = false;
@@ -58,6 +68,8 @@ impl Shell {
     }
 
     pub(super) fn gives_all_keys_to(&mut self, surface: SurfaceId) {
+        self.ruling.hears_the_shortcuts = None;
+
         for inhibitor in &mut self.inhibitors {
             if inhibitor.surface == surface && !inhibitor.is_active {
                 inhibitor.is_active = true;

@@ -28,6 +28,7 @@ impl Stage {
             u32::try_from(fitting).unwrap_or(0)
         };
         let parts = self.scale.parts();
+
         let scale = Scale::from_parts(fits(parts, onto.width, of.width).min(fits(
             parts,
             onto.height,
@@ -85,7 +86,9 @@ impl Stage {
         const NOTHING: Rgba = Rgba::opaque(0, 0, 0);
 
         let Rect { origin, size } = self.area;
+
         let (right, bottom) = (origin.x + size.width, origin.y + size.height);
+
         let around = [
             Rect::new(0, 0, origin.x, whole.height),
             Rect::new(right, 0, whole.width - right, whole.height),

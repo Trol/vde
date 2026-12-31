@@ -271,9 +271,31 @@ undo-nothing = لا يوجد ما يمكن التراجع عنه
 redo-nothing = لا يوجد شيء لإعادته
 gone-now = لم يعد هذا موجودًا
 
-leave-title = إيقاف العمل الجاري والإغلاق؟
-leave-about = يُتراجع عما أُنجز جزئيًا.
+leave-title = ما زال هناك عمل جارٍ
+leave-about = يمكنه أن يستمر من دون هذه النافذة. وإن أوقفته يُتراجع عمّا لم يكتمل.
+leave-going-on = دعه يستمر
 leave-accept = إيقاف وإغلاق
+behind-copied = نُسخ إلى { $folder }
+behind-moved = نُقل إلى { $folder }
+behind-unpacked = فُك ضغطه إلى { $folder }
+behind-packed = ضُغط في { $folder }
+behind-deleted = حُذف نهائيًا
+behind-done = تم
+behind-items = { $count ->
+    [zero] لا عناصر
+    [one] عنصر واحد
+    [two] عنصران
+    [few] { $count } عناصر
+    [many] { $count } عنصرًا
+   *[other] { $count } عنصر
+}
+behind-failed = لم يسر كل شيء على ما يرام
+behind-needs-an-answer = يحتاج برنامج الملفات إلى جواب
+behind-look = عرض
+behind-of = { $done } من { $whole }
+behind-left-a-moment = أقل من دقيقة
+behind-left-minutes = بقي { $count } د
+behind-left-hours = بقي { $count } س
 
 unbinned-one = لا يمكن نقل { $name } إلى سلة المهملات
 unbinned-many =

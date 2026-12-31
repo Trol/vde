@@ -12,14 +12,17 @@ use vde_words::Language;
 
 use crate::{
     bindings::Bindings,
+    corners::Corners,
     ease::Ease,
     error::{Error, Result},
     films::Films,
     motion::Motion,
     night_light::NightLight,
+    of_day::OfDay,
     pictures::Pictures,
     powers::Powers,
     protocols::Offered,
+    rules::Rule,
     screens::Screen,
     sound::Sound,
 };
@@ -128,6 +131,7 @@ pub enum Shows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnSign {
     Clipboard,
+    Drives,
     Bluetooth,
     Network,
     Sound,
@@ -198,6 +202,7 @@ pub struct Windows {
     pub come_back: bool,
     #[serde(rename = "arranged")]
     pub are_arranged: bool,
+    pub darkens_unused: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -298,24 +303,6 @@ pub struct OwnText {
     pub font: Option<String>,
     pub fixed_font: Option<String>,
     pub text_size: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Lies {
-    Floating,
-    Maximized,
-    FullScreen,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct OwnPlace {
-    pub lies: Option<Lies>,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-    pub screen: Option<String>,
-    pub desktop: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -508,8 +495,17 @@ pub struct Captures {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Day {
     pub follows: bool,
-    pub light_from: u32,
-    pub dark_from: u32,
+    pub when: Turns,
+    pub light_from: OfDay,
+    pub dark_from: OfDay,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turns {
+    Sun,
+    #[default]
+    Times,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -575,12 +571,13 @@ pub struct Settings {
     pub protocols: BTreeMap<String, Offered>,
     pub text: Text,
     pub programs: BTreeMap<String, OwnText>,
-    pub windows_of: BTreeMap<String, OwnPlace>,
     pub icons: Icons,
     pub pointer: Pointer,
     pub touchpad: Touchpad,
     pub windows: Windows,
     pub side_by_side: SideBySide,
+    pub rules: Vec<Rule>,
+    pub corners: Corners,
     pub motion: Motion,
     pub panel: Panel,
     #[serde(rename = "desktops")]
@@ -608,18 +605,9 @@ impl Default for Day {
     fn default() -> Self {
         Self {
             follows: false,
-            light_from: 7,
-            dark_from: 19,
-        }
-    }
-}
-
-impl Day {
-    pub const fn appearance_at(&self, hour: u32) -> Appearance {
-        if is_between(self.light_from, self.dark_from, hour) {
-            Appearance::Light
-        } else {
-            Appearance::Dark
+            when: Turns::default(),
+            light_from: OfDay::at(7, 0),
+            dark_from: OfDay::at(19, 0),
         }
     }
 }
@@ -739,6 +727,7 @@ impl Default for Windows {
             comes_forward: false,
             come_back: false,
             are_arranged: false,
+            darkens_unused: false,
         }
     }
 }
@@ -983,8 +972,9 @@ impl Part {
 }
 
 impl OwnSign {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Clipboard,
+        Self::Drives,
         Self::Bluetooth,
         Self::Network,
         Self::Sound,
@@ -995,6 +985,7 @@ impl OwnSign {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Clipboard => "vde:clipboard",
+            Self::Drives => "vde:drives",
             Self::Bluetooth => "vde:bluetooth",
             Self::Network => "vde:network",
             Self::Sound => "vde:sound",
@@ -1075,25 +1066,6 @@ impl Start {
         let fitting = |length: u32| length.clamp(Self::SMALLEST, Self::LARGEST);
 
         (fitting(self.width), fitting(self.height))
-    }
-}
-
-impl OwnPlace {
-    pub const SMALLEST: u32 = 100;
-    pub const LARGEST: u32 = 16384;
-
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-
-    pub fn size(&self) -> Option<(u32, u32)> {
-        let fitting = |length: u32| length.clamp(Self::SMALLEST, Self::LARGEST);
-
-        Some((fitting(self.width?), fitting(self.height?)))
-    }
-
-    pub fn desk(&self) -> Option<u32> {
-        self.desktop?.checked_sub(1)
     }
 }
 
@@ -1254,12 +1226,13 @@ impl Default for Settings {
             protocols: BTreeMap::new(),
             text: Text::default(),
             programs: BTreeMap::new(),
-            windows_of: BTreeMap::new(),
             icons: Icons::default(),
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
             windows: Windows::default(),
             side_by_side: SideBySide::default(),
+            rules: Vec::new(),
+            corners: Corners::default(),
             motion: Motion::default(),
             panel: Panel::default(),
             desks: Desks::default(),
@@ -1344,14 +1317,6 @@ pub(crate) fn place() -> Result<PathBuf> {
         .ok_or(Error::NoHome)
 }
 
-pub(crate) const fn is_between(from: u32, until: u32, hour: u32) -> bool {
-    if from <= until {
-        from <= hour && hour < until
-    } else {
-        from <= hour || hour < until
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{path::Path, time::Duration};
@@ -1360,7 +1325,7 @@ mod tests {
     use vde_theme::Appearance;
 
     use super::{
-        Buttons, Day, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Shows, SideBySide, Text,
+        Buttons, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Shows, SideBySide, Text,
         Tiles, VERSION, Wall, WhenEmpty,
     };
     use crate::Error;
@@ -1504,27 +1469,6 @@ mod tests {
         let refused = parsed(&format!("version = {}", VERSION + 1));
 
         assert!(matches!(refused, Err(Error::TooNew { found, .. }) if found == VERSION + 1));
-    }
-
-    #[test]
-    fn a_day_is_light_between_its_two_hours_and_past_midnight_too() {
-        let day = Day::default();
-        let turned = Day {
-            light_from: 20,
-            dark_from: 4,
-            ..day
-        };
-
-        for (hour, by_day, by_night) in [
-            (6, Appearance::Dark, Appearance::Dark),
-            (7, Appearance::Light, Appearance::Dark),
-            (19, Appearance::Dark, Appearance::Dark),
-            (23, Appearance::Dark, Appearance::Light),
-            (3, Appearance::Dark, Appearance::Light),
-        ] {
-            assert_eq!(day.appearance_at(hour), by_day, "{hour}");
-            assert_eq!(turned.appearance_at(hour), by_night, "{hour}");
-        }
     }
 
     #[test]

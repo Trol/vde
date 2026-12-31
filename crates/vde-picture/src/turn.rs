@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use vde_core::{Pixels, Rect, Size};
 
 use crate::bands::in_bands;
@@ -17,7 +19,7 @@ pub(crate) struct Turn {
 
 impl Side {
     #[must_use]
-    pub fn applied(self, pixels: &Pixels) -> Pixels {
+    pub fn applied<Held: Deref<Target = [u8]>>(self, pixels: &Pixels<Held>) -> Pixels {
         Turn::default().then(self).laid(pixels)
     }
 }
@@ -68,6 +70,7 @@ impl Turn {
     pub(crate) fn stored(self, seen: Rect, stored: Size) -> Rect {
         let across = (seen.origin.x, seen.right());
         let down = (seen.origin.y, seen.bottom());
+
         let (across, down) = if self.swaps_sides {
             (down, across)
         } else {
@@ -80,6 +83,7 @@ impl Turn {
                 (from, to)
             }
         };
+
         let (left, right) = unmirrored(across, self.mirrors_across, stored.width);
         let (top, bottom) = unmirrored(down, self.mirrors_down, stored.height);
 
@@ -105,15 +109,23 @@ impl Turn {
         self.laid(&pixels)
     }
 
-    fn laid(self, pixels: &Pixels) -> Pixels {
+    fn laid<Held: Deref<Target = [u8]>>(self, pixels: &Pixels<Held>) -> Pixels {
         let mut turned = Pixels::clear(self.size_of(pixels.size));
 
+        self.laid_into(pixels, &mut turned.bytes);
+        turned
+    }
+
+    pub(crate) fn laid_into<Held: Deref<Target = [u8]>>(
+        self,
+        pixels: &Pixels<Held>,
+        into: &mut [u8],
+    ) {
         self.lay(
             pixels.bytes.as_chunks::<4>().0,
             pixels.size.width as usize,
-            turned.bytes.as_chunks_mut::<4>().0,
+            into.as_chunks_mut::<4>().0,
         );
-        turned
     }
 
     pub(crate) fn lay<const N: usize>(self, from: &[[u8; N]], wide: usize, into: &mut [[u8; N]]) {
@@ -132,6 +144,7 @@ impl Turn {
         } else {
             wide.cast_signed()
         };
+
         let (x_step, y_step) = if self.swaps_sides {
             (down_step, across_step)
         } else {
@@ -222,6 +235,7 @@ mod tests {
     #[test]
     fn a_picture_of_many_blocks_is_turned_pixel_for_pixel() {
         let (width, height) = (1031, 1029);
+
         let stored = numbered(width, height);
         let number_at = |pixels: &Pixels, x: i32, y: i32| {
             let at = (y * pixels.size.width + x) as usize * 4;

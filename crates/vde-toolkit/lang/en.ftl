@@ -38,6 +38,7 @@ minimize = Minimize
 maximize = Maximize
 restore-the-window = Restore the window
 new-tab = New tab
+all-tabs = All tabs
 close-the-tab = Close the tab
 tabs = Tabs
 volume = Volume

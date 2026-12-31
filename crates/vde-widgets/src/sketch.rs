@@ -368,6 +368,7 @@ mod tests {
             Wear::of(Theme::of(Appearance::Dark)),
             Measure::like(1.0, 8.0, 16.0),
         );
+
         let mut on = Sketch::new(&wear, &measure);
         let around = Rect::new(7.0, 3.0, tile, tile);
 

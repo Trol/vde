@@ -40,7 +40,7 @@ const fn welcome(interface: &'static str, gives: &'static str) -> Protocol {
 }
 
 impl Protocol {
-    pub const SPOKEN: [Self; 16] = [
+    pub const SPOKEN: [Self; 17] = [
         required("wl_compositor", "a surface to draw on"),
         required("xdg_wm_base", "a window"),
         required("wl_seat", "keyboard, pointer and touch"),
@@ -72,6 +72,7 @@ impl Protocol {
             "ext_background_effect_manager_v1",
             "blurring what is behind a see-through window",
         ),
+        welcome("wp_color_manager_v1", "photographs in their own colours"),
     ];
 }
 

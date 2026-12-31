@@ -38,6 +38,7 @@ minimize = Zminimalizuj
 maximize = Zmaksymalizuj
 restore-the-window = Przywróć okno
 new-tab = Nowa karta
+all-tabs = Wszystkie karty
 close-the-tab = Zamknij kartę
 tabs = Karty
 volume = Głośność

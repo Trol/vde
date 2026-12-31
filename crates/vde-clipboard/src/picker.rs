@@ -432,9 +432,11 @@ impl Picker {
             }
 
             Key::Enter => self.pick(self.chosen, is_kept_open, desk),
+
             Key::Letter('c') if held == Modifiers::CONTROL => {
                 self.copy_and_leave(self.chosen, desk);
             }
+
             Key::Letter('v') if held == Modifiers::CONTROL => desk.paste(),
 
             _ => {
@@ -458,6 +460,7 @@ impl Picker {
             self.all.lines.get(1).map(|placed| &placed.line),
             Some(Line::Numbered(_))
         );
+
         let Some(place) = digit_of(event).filter(|_| is_meant && is_numbered) else {
             return false;
         };
@@ -588,6 +591,7 @@ impl Picker {
             .is_some()
             .then(|| entry(Message::Insert(at), Icon::Paste, words::insert(), "Enter"));
         let copies = entry(Message::Copy(at), Icon::Copy, common::copy(), "Ctrl+C");
+
         let tones = (cell.takes != Takes::Nothing).then(|| {
             entry(
                 Message::ShowTones(at),
@@ -646,6 +650,7 @@ impl App for Picker {
             anchor: self.field.marked_from(),
             caret: self.field.cursor(),
         };
+
         let cells = laid.cells.iter().filter_map(|(at, rect)| {
             let cell = self.cell(*at)?;
 
@@ -692,6 +697,7 @@ impl App for Picker {
 
             Input::Pointed(at) => self.is_pointed_at(at, whole, measure),
             Input::Pressed(at, button) => self.is_pressed_at(at, button, whole, measure, desk),
+
             Input::Released(at, button) => {
                 self.is_let_go_at(at, button, self.held, whole, measure, desk)
             }

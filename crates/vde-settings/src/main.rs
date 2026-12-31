@@ -1,4 +1,5 @@
 mod catalogue;
+mod colour_profiles;
 mod error;
 mod faces;
 mod first_start;
@@ -12,10 +13,12 @@ mod pictures;
 mod places;
 mod second_screen;
 mod sheet;
+mod window_picker;
 mod words;
 mod writing;
 
 use std::{
+    cmp::Ordering,
     env,
     io::stdout,
     path::PathBuf,
@@ -27,27 +30,31 @@ use std::{
 
 use vde_config::{
     ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Settings, Watch,
+    profiles_folder,
 };
 use vde_connections::{bluetooth, network, sound};
-use vde_core::{Chord, Picture, Size};
+use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_dates::Place;
 use vde_programs::{Dress, SoundTheme, own_icons};
 use vde_status::{Battery, Leaving, Light, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Item, Leaf, Resting, Spot,
-    Started, Stroke, Text, Tone, render::Fonts, widgets,
+    Alone, App, Aside, AskedAgain, Command, Desk, Dialog, Element, Frame, Heeded, Input, Item,
+    Leaf, Resting, Spot, Started, Stroke, Text, Tone,
+    render::Fonts,
+    widgets::{self, Measure, Rect},
 };
 use vde_words::common;
 use vde_work::{Asked, Choosing, OneSetting, Rule, Sort};
 
 use crate::{
+    colour_profiles::{Checked, Refused},
     error::{Error, Result},
     faces::{Faces, Painted},
     pages::{
         about::About,
         accent,
-        appearance::{self, Packs, Walls},
+        appearance::{self, Packs, Part, Walls, Wanted as Listed},
         beginning::{self, Beginning},
         connection_of,
         connections::{Connection, Connections, Heard},
@@ -63,8 +70,10 @@ use crate::{
         sheet_of,
         shortcuts::{self, Shortcuts, Struck, Wanted},
         sound_quality::{self, Quality},
+        times::Moment,
+        window_rules::{self, WindowRules},
     },
-    sheet::{Body, Change, Group},
+    sheet::{Body, Change, Group, Sheet},
     writing::{Write, end, writing},
 };
 
@@ -86,6 +95,8 @@ pub struct SettingsApp {
     page: Page,
     marked: Option<String>,
     shown_first: String,
+    part: Part,
+    turned_from: f32,
     sought: String,
     sought_in_the_leaf: String,
     beginning: Beginning,
@@ -124,11 +135,14 @@ pub struct SettingsApp {
     pub faces: Faces,
     alone: Option<Alone>,
     numbers: Option<Child>,
+    window_rules: WindowRules,
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     Turn(Page),
+    Part(Part),
+    FoundIn(Part),
     Widen(Option<f32>),
     Seek(String),
     SeekInTheLeaf(String),
@@ -172,11 +186,14 @@ pub enum Message {
     Remembered(Vec<Remembered>),
     PowerProfiles(Option<PowerProfiles>),
     ChooseProfile(String),
+    ChooseAColourProfile(String),
+    ColourProfileRead(String, std::result::Result<Checked, Refused>),
     CanHibernate(bool),
     Icons(Option<Picture>, Option<Picture>),
     Faces(Painted),
     Ruled(Arc<Administrator>),
     AskedAgain(AskedAgain),
+    WindowRules(window_rules::Asked),
     FirstStart(first_start::Asked),
     ShowTheFirstStart,
 }
@@ -264,7 +281,13 @@ impl SettingsApp {
         let folders = self.settings.folders();
         let screens_are_others = self.settings.screens != settings.screens;
 
+        if screens_are_others {
+            self.screens.forget_the_profiles();
+        }
+
         self.settings = settings.clone();
+        self.window_rules.reapply(&mut self.settings);
+        self.window_rules.follow(&self.settings.rules);
 
         if looks_else {
             self.look_for_the_icons(desk);
@@ -391,7 +414,12 @@ impl SettingsApp {
             self.quality.close();
         }
 
+        if self.page == Page::WindowRules && page != Page::WindowRules {
+            self.leave_the_window_rules(desk);
+        }
+
         self.page = page;
+        self.turned_from = 0.0;
         self.marked = None;
         self.sought.clear();
 
@@ -401,6 +429,7 @@ impl SettingsApp {
             Page::Language => self.regions.look(&desk.post()),
             Page::People => self.people.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
+            Page::WindowRules => self.look_at_the_windows(desk),
             Page::Screens if self.is_kept => self.screens.look_at_the_lights(&desk.post()),
             _ => {}
         }
@@ -411,9 +440,11 @@ impl SettingsApp {
     }
 
     fn show(&mut self, said: &str, desk: &mut Desk<Message>) {
-        let (page, marked) = said
-            .split_once('\n')
-            .map_or((said, None), |(page, marked)| (page, Some(marked)));
+        let mut said = said.split('\n');
+
+        let page = said.next().unwrap_or_default();
+        let marked = said.next().filter(|marked| !marked.is_empty());
+        let window = said.next().filter(|window| !window.is_empty());
 
         if let Some(page) = Page::named(page) {
             self.turn_to(page, desk);
@@ -421,8 +452,41 @@ impl SettingsApp {
 
         if let Some(marked) = marked {
             self.marked = Some(marked.to_owned());
+            self.turn_to_the_part_of(marked);
             desk.bring_into_view(sheet::MARKED);
         }
+
+        if let Some(window) = window
+            && self.page == Page::WindowRules
+        {
+            self.want_the_rules_of(window, desk);
+        }
+    }
+
+    fn turn_to_the_part_of(&mut self, marked: &str) {
+        let Some((of, name)) = marked.split_once('\t') else {
+            return;
+        };
+
+        if self.page == Page::Appearance
+            && let Some(part) =
+                appearance::part_with(self, |group, row| group == of && row.name == name)
+        {
+            self.part = part;
+        }
+    }
+
+    fn turn_the_part(&mut self, part: Part) {
+        const FROM_THE_SIDE: f32 = 24.0;
+
+        match part.cmp(&self.part) {
+            Ordering::Less => self.turned_from = -FROM_THE_SIDE,
+            Ordering::Greater => self.turned_from = FROM_THE_SIDE,
+            Ordering::Equal => {}
+        }
+
+        self.part = part;
+        self.marked = None;
     }
 
     fn all_single_settings(&self) -> Vec<OneSetting> {
@@ -489,12 +553,22 @@ impl SettingsApp {
     }
 
     fn body(&self) -> Element<Message> {
-        let head = [
-            large(self.page.name()),
-            Element::prose(self.page.about(), Tone::Faint),
-        ];
+        if self.page == Page::WindowRules {
+            return window_rules::page(self);
+        }
+
+        let is_in_parts = self.page == Page::Appearance;
+        let sheet = if is_in_parts {
+            let mut sheet = Sheet::of(&self.settings);
+
+            appearance::fill_part(&mut sheet, self, self.part, Listed::OnThePage);
+            sheet
+        } else {
+            sheet_of(self.page, self)
+        };
         let marked = self.marked.as_deref().and_then(|id| id.split_once('\t'));
-        let groups = sheet_of(self.page, self)
+
+        let groups = sheet
             .groups
             .into_iter()
             .map(|group| match marked {
@@ -502,8 +576,19 @@ impl SettingsApp {
                 _ => group,
             })
             .map(Group::view);
+        let mut parts = vec![large(self.page.name())];
 
-        Element::column(head.into_iter().chain(groups).collect())
+        if is_in_parts {
+            let shown = Element::column(groups.collect());
+
+            parts.push(appearance::parts(self.part));
+            parts.push(Element::turning(self.part.key(), self.turned_from, shown));
+        } else {
+            parts.push(Element::prose(self.page.about(), Tone::Faint));
+            parts.extend(groups);
+        }
+
+        Element::column(parts)
     }
 
     fn found(&self, sought: &[String]) -> Element<Message> {
@@ -534,11 +619,15 @@ impl SettingsApp {
             }
 
             let is_told_apart = groups.len() > 1;
+            let found_in = (page == Page::Appearance)
+                .then(|| appearance::part_with(self, |_, row| row.is_about(sought)))
+                .flatten();
+            let leads_there = found_in.map_or(Message::Turn(page), Message::FoundIn);
 
             parts.push(Element::Spot(Spot::of(
                 icon_of(page),
                 page.name(),
-                Message::Turn(page),
+                leads_there,
             )));
 
             for (group, rows) in groups {
@@ -636,6 +725,43 @@ impl App for SettingsApp {
         }
     }
 
+    fn least_size(&self) -> Size {
+        Size {
+            width: 640,
+            height: 480,
+        }
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        _: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        let Input::Key(event) = input else {
+            return Heeded::Not;
+        };
+
+        if self.page == Page::WindowRules && self.sought.trim().is_empty() {
+            return self.window_rules_hear(event, desk);
+        }
+
+        let by = match event.key {
+            Key::PageUp => -1,
+            Key::PageDown => 1,
+            _ => return Heeded::Not,
+        };
+        let is_in_parts = self.page == Page::Appearance && self.sought.trim().is_empty();
+
+        if !is_in_parts || event.modifiers.without_locks() != Modifiers::CONTROL {
+            return Heeded::Not;
+        }
+
+        self.turn_the_part(self.part.beside(by));
+        Heeded::Anew
+    }
+
     fn appearance(&self) -> Option<Appearance> {
         Some(self.settings.appearance)
     }
@@ -675,6 +801,7 @@ impl App for SettingsApp {
         Leaving::can_hibernate(move |can| {
             of_hibernate.send(Message::CanHibernate(can));
         });
+
         let shown = std::mem::take(&mut self.shown_first);
 
         self.turn_to(self.page, desk);
@@ -694,6 +821,28 @@ impl App for SettingsApp {
         }
 
         self.wear(settings, desk);
+    }
+
+    fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
+        self.commit_the_rule(desk);
+        desk.close();
+    }
+
+    fn is_fitted(&mut self, width: f32, height: f32) -> bool {
+        self.window_rules.room = (width, height);
+        false
+    }
+
+    fn leaf_opens_above(&self, leaf: &str) -> bool {
+        window_rules::opens_above(leaf)
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        if self.page == Page::WindowRules {
+            self.window_rules_commands()
+        } else {
+            Vec::new()
+        }
     }
 
     fn view(&self) -> Element<Message> {
@@ -718,7 +867,8 @@ impl App for SettingsApp {
             }),
             head: None,
             body: Element::scrolled(key, Element::around(ROOM.0, ROOM.1, inner)),
-            foot: None,
+            foot: window_rules::foot(self)
+                .filter(|_| self.page == Page::WindowRules && sought.is_empty()),
         })
     }
 
@@ -743,8 +893,16 @@ impl App for SettingsApp {
             return Some(self.date_and_time.leaf(&self.sought_in_the_leaf, hours));
         }
 
+        if let Some(moment) = Moment::of_the_leaf(name) {
+            return Some(moment.choices(&self.settings, &self.sought_in_the_leaf));
+        }
+
         if let Some(written) = Written::of_the_leaf(name) {
             return Some(self.regions.leaf(written, &self.sought_in_the_leaf));
+        }
+
+        if let Some(leaf) = window_rules::leaf(self, name) {
+            return Some(leaf);
         }
 
         let sought = &self.sought_in_the_leaf;
@@ -788,6 +946,8 @@ impl App for SettingsApp {
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
         self.sought_in_the_leaf.clear();
+        self.window_rules
+            .leaf_turned(name, is_open, &self.settings.rules);
 
         if is_open && name == accent::OWN {
             self.own_colour.open(&self.settings);
@@ -797,6 +957,13 @@ impl App for SettingsApp {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Turn(page) => self.turn_to(page, desk),
+            Message::WindowRules(asked) => self.window_rules_asked(asked, desk),
+            Message::Part(part) => self.turn_the_part(part),
+
+            Message::FoundIn(part) => {
+                self.turn_to(Page::Appearance, desk);
+                self.part = part;
+            }
 
             Message::AskedAgain(AskedAgain { said, token }) => {
                 self.show(&said, desk);
@@ -825,6 +992,7 @@ impl App for SettingsApp {
 
                 self.sought = sought;
             }
+
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
             Message::Ruled(administrator) => self.administrator = administrator,
             Message::Kept(count, kept) => self.kept(count, kept, desk),
@@ -890,6 +1058,24 @@ impl App for SettingsApp {
                 );
             }
 
+            Message::ChooseAColourProfile(screen) => {
+                Self::choose(
+                    desk,
+                    words::no_file_chosen,
+                    move |path| Message::ColourProfileRead(screen, colour_profiles::checked(&path)),
+                    a_colour_profile_chosen,
+                );
+            }
+
+            Message::ColourProfileRead(screen, Ok(profile)) => {
+                if let Some(keeper) = &self.keeper {
+                    self.on_their_way += 1;
+                    keeper.keep(Write::ColourProfile(screen, profile));
+                }
+            }
+
+            Message::ColourProfileRead(_, Err(refused)) => desk.say(refused.told().to_owned()),
+
             Message::FolderForPictures(folder) => {
                 self.change(&pages::pictures::put_into(&folder), desk);
             }
@@ -942,6 +1128,7 @@ impl App for SettingsApp {
             }
 
             Message::Faces(painted) => self.faces.learn(painted),
+
             Message::Beginning(asked) => {
                 self.beginning.take(asked, self.keeper.as_ref(), desk);
             }
@@ -992,6 +1179,7 @@ impl App for SettingsApp {
             }
 
             Message::CanHibernate(can) => self.can_hibernate = can,
+
             Message::Network(network::Asked::Choose(field)) => {
                 Self::choose(
                     desk,
@@ -1005,11 +1193,13 @@ impl App for SettingsApp {
             Message::Networks(asked) => self.networks.take(asked, desk),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),
+
             Message::Quality(asked) => {
                 if let Some(change) = self.quality.take(asked, &desk.post()) {
                     self.change(&change, desk);
                 }
             }
+
             Message::Heard(heard) => self.connections.hear(heard),
         }
     }
@@ -1086,6 +1276,22 @@ fn a_picture_chosen(title: &str, asker: Option<String>) -> std::io::Result<Optio
     })
 }
 
+fn a_colour_profile_chosen(asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
+    chosen_by(&Choosing {
+        title: words::screens_choose_a_profile().to_owned(),
+        accept: Some(words::use_it().to_owned()),
+        folder: env::home_dir(),
+        sorts: vec![Sort {
+            name: words::screens_profile_files().to_owned(),
+            rules: ["*.icc", "*.icm", "*.ICC", "*.ICM"]
+                .map(|pattern| Rule::Named(pattern.to_owned()))
+                .into(),
+        }],
+        parent: asker,
+        ..Choosing::default()
+    })
+}
+
 fn a_certificate_chosen(asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
         title: words::choose_a_certificate().to_owned(),
@@ -1111,6 +1317,10 @@ fn chosen_by(choosing: &Choosing) -> std::io::Result<Option<PathBuf>> {
 }
 
 fn main() -> ExitCode {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
+        return made;
+    }
+
     vde_toolkit::config::speak();
     vde_core::outcome("vde-settings", done())
 }
@@ -1118,6 +1328,7 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     const PAGE: &str = "--page";
     const SETTING: &str = "--setting";
+    const WINDOW: &str = "--window";
 
     let mut said = env::args().skip(1);
 
@@ -1127,19 +1338,27 @@ fn done() -> Result<()> {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
         Some(second_screen::ASKED_BY) => return second_screen::choose(),
+        Some(window_picker::ASKED_BY) => return window_picker::pick(),
         Some(first_start::ASKED_BY) => return first_start::show(),
         Some(OneSetting::LISTED_BY) => return list(),
         _ => {}
     }
 
     let page = said.next().filter(|_| first.as_deref() == Some(PAGE));
-    let marked = said
-        .next()
-        .filter(|word| word == SETTING)
-        .and_then(|_| said.next());
+    let mut marked = None;
+    let mut window = None;
+
+    while let Some(word) = said.next() {
+        match word.as_str() {
+            SETTING => marked = said.next(),
+            WINDOW => window = said.next(),
+            _ => {}
+        }
+    }
+
     let shown_first = [page.unwrap_or_default()]
         .into_iter()
-        .chain(marked)
+        .chain([marked, window].map(Option::unwrap_or_default))
         .collect::<Vec<_>>()
         .join("\n");
     let alone = match Started::as_the_only("vde-settings", &shown_first) {
@@ -1158,6 +1377,7 @@ fn done() -> Result<()> {
         place: Place::of_the_time_zone(),
         is_kept: true,
         shown_first,
+        screens: Screens::with_profiles_in(profiles_folder().ok()),
         ..SettingsApp::default()
     })?)
 }
@@ -1190,7 +1410,10 @@ mod tests {
     use vde_toolkit::{App, Desk};
 
     use super::{Message, SettingsApp, follow_the_notifiers_at};
-    use crate::sheet::Change;
+    use crate::{
+        colour_profiles::{self, Refused, tests::profile},
+        sheet::Change,
+    };
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -1210,6 +1433,7 @@ mod tests {
 
         let (done, is_done) = channel();
         let of_the_app = path.clone();
+
         let app = thread::spawn(move || {
             let mut app = SettingsApp::default();
             let mut desk = Desk::default();
@@ -1267,6 +1491,69 @@ mod tests {
         assert_eq!(app.settings.desks.count, 6);
         assert_eq!(app.settings.panel.edge, Edge::Top);
         assert_eq!(Settings::read(&path).unwrap(), app.settings);
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_profile_is_copied_and_set_and_its_copy_goes_with_the_screens_own() {
+        let folder = scratch("chosen");
+        let path = folder.join("settings.toml");
+        let given = folder.join("panel.icc");
+        let copy = folder.join("profiles/panel.copy.icc");
+        let of_the_app = path.clone();
+        let mut app = SettingsApp::default();
+        let mut desk = Desk::default();
+        let settle = |app: &mut SettingsApp, desk: &mut Desk<Message>| {
+            while app.on_their_way > 0 {
+                let message = desk.next_posted(PATIENCE).expect("what was kept");
+
+                app.update(message, desk);
+            }
+        };
+
+        fs::write(&given, profile(2.4, None)).unwrap();
+        app.keep_by(move || Lock::on(&of_the_app), &desk);
+
+        let read = colour_profiles::checked(&given);
+
+        app.update(
+            Message::ColourProfileRead("DP-1".to_owned(), read),
+            &mut desk,
+        );
+        settle(&mut app, &mut desk);
+
+        let named = |app: &SettingsApp| app.settings.screens["DP-1"].profile.clone();
+
+        assert_eq!(named(&app).as_deref(), Some("panel.copy.icc"));
+        assert_eq!(fs::read(&copy).unwrap(), profile(2.4, None));
+        assert_eq!(Settings::read(&path).unwrap(), app.settings);
+
+        app.update(
+            Message::ColourProfileRead("DP-1".to_owned(), Err(Refused::Broken)),
+            &mut desk,
+        );
+
+        assert_eq!(app.on_their_way, 0);
+        assert_eq!(named(&app).as_deref(), Some("panel.copy.icc"));
+        assert!(copy.exists());
+
+        app.update(
+            Message::Change(Change::by(|settings| {
+                settings.screens.get_mut("DP-1").unwrap().profile = None;
+            })),
+            &mut desk,
+        );
+        settle(&mut app, &mut desk);
+
+        while copy.exists() {
+            let message = desk.next_posted(PATIENCE).expect("what was kept");
+
+            app.update(message, &mut desk);
+        }
+
+        assert_eq!(Settings::read(&path).unwrap().screens["DP-1"].profile, None);
+        assert!(given.exists());
 
         fs::remove_dir_all(&folder).unwrap();
     }

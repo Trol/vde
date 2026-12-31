@@ -220,6 +220,7 @@ mod tests {
     fn a_folder_beside_goes_its_own_way_and_the_tab_is_named_by_the_one_in_use() {
         let scratch = Scratch::new("beside");
         let mut window = Window::at(scratch.0.clone());
+
         let first = window.files.in_use();
 
         window.goes(Message::Side(Siding::Turn));
@@ -248,6 +249,7 @@ mod tests {
 
         for closes_the_first in [true, false] {
             let mut window = Window::at(scratch.0.clone());
+
             let first = window.files.in_use();
 
             window.goes(Message::Side(Siding::Open(scratch.0.join("inner"))));
@@ -276,6 +278,7 @@ mod tests {
     fn a_side_closed_while_the_other_is_read_does_not_lose_what_was_read() {
         let scratch = Scratch::new("read");
         let mut window = Window::at(scratch.0.clone());
+
         let first = window.files.in_use();
 
         window.say(Message::Side(Siding::Open(scratch.0.join("inner"))));

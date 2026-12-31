@@ -147,6 +147,7 @@ mod tests {
                 .send(windows.iter().map(|window| (*window).to_owned()).collect())
                 .unwrap();
         };
+
         let keeper = thread::spawn(move || keep_up(&told, &of_the_keeper, REST));
 
         open(&["editor", "passing"]);

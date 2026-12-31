@@ -8,21 +8,22 @@ use std::{
     time::Duration,
 };
 
-use vde_color::{Described, Display, Filter, Primaries};
-use vde_config::{Screen as Wished, Stands, Varies};
+use vde_color::{Calibration, Described, Display, Filter, Measured, Primaries};
+use vde_config::{Allowed, ColourRange, Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
-use vde_pace::Refresh;
+use vde_pace::{Refresh, Underway};
 use vde_render::{Canvas, Depth, Glass, Half, Onto, Quad, Renderer, Scene};
 
 use crate::{
     above::{Above, Next, Pointed},
     error::{Error, Result},
-    outside::kms::{self, Crtc, Glow, Laid, Output, Picture, Pointing},
+    outside::kms::{self, Crtc, Glow, Laid, Layers, Output, Picture, Pointing, Raised},
+    raised::{Pace, Raise, Raising, Spot, Up},
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Haste, HeadShown, Shown, Table},
+    shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
     titles::Letterhead,
 };
@@ -33,26 +34,67 @@ pub struct Wishes {
     pub accent: Rgba,
     pub pointer: Pointers,
     pub screens: BTreeMap<String, Wished>,
+    pub measured: BTreeMap<String, Arc<Measured>>,
     pub lights_all: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct Colouring {
+    display: Display,
+    calibration: Option<Calibration>,
+}
+
+impl Colouring {
+    fn drawn(&self, has_table: bool) -> Display {
+        match &self.calibration {
+            Some(calibration) if !has_table => self.display.calibrated(calibration),
+            _ => self.display.clone(),
+        }
+    }
+
+    fn table(&self, warmth: Option<f64>, length: usize) -> Option<Vec<[u16; 3]>> {
+        self.display
+            .table(warmth, self.calibration.as_ref(), length)
+    }
+
+    fn takes_pictures_as_written(&self, has_table: bool) -> bool {
+        let is_calibrated_by_the_pass = self.calibration.is_some() && !has_table;
+
+        self.display == Display::SRGB && !is_calibrated_by_the_pass
+            || self.display.is_hdr() && self.display.white.is_none()
+    }
+}
+
 impl Wishes {
-    fn display_on(&self, screen: &str, told: Display, hdr: Option<HdrLight>) -> Display {
+    fn colouring_on(&self, screen: &str, told: &Display, hdr: Option<HdrLight>) -> Colouring {
         const USUAL_MOST_NITS: f64 = 400.0;
 
         let wished = self.on(screen);
+        let measured = self.measured.get(screen).filter(|_| wished.is_corrected);
 
-        if let Some(hdr) = hdr.filter(|_| wished.is_hdr) {
-            Display::hdr(
+        let (display, calibration) = if let Some(hdr) = hdr.filter(|_| wished.is_hdr) {
+            let display = Display::hdr(
                 told.primaries,
                 f64::from(wished.white_nits.max(1)),
                 hdr.least_nits.unwrap_or_default(),
                 hdr.most_nits.unwrap_or(USUAL_MOST_NITS),
-            )
+            );
+
+            (display, None)
+        } else if let Some(measured) = measured {
+            (measured.display.clone(), measured.calibration.clone())
         } else if !wished.is_corrected {
-            Display::SRGB
+            (Display::SRGB, None)
         } else {
-            told
+            (told.clone(), None)
+        };
+
+        Colouring {
+            display: match wished.white_kelvin() {
+                Some(kelvin) => display.whitened(kelvin),
+                None => display,
+            },
+            calibration,
         }
     }
 
@@ -105,6 +147,7 @@ enum Comes {
 
 #[derive(Clone)]
 pub struct AsItIs {
+    pub surface: SurfaceId,
     pub picture: Rc<Picture>,
     pub lender: Rc<Attached>,
 }
@@ -114,6 +157,7 @@ pub enum Whole<'a> {
     AsItIs(AsItIs),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Course {
     Taken,
     Refused,
@@ -123,8 +167,19 @@ pub enum Course {
 enum Blamed {
     Table,
     Hdr,
+    Range,
     Pointer,
     Varying,
+    Raised,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tried {
+    table: bool,
+    hdr: bool,
+    range: bool,
+    pointer: bool,
+    varying: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +213,7 @@ pub struct Monitor {
     fixed: Refresh,
     variable: Option<Refresh>,
     varies: Varies,
-    filled: Option<Haste>,
+    filled: Option<Filling>,
     tears: bool,
     refused_at_once: u8,
     varies_now: Option<bool>,
@@ -170,9 +225,12 @@ pub struct Monitor {
     follows_what_was_drawn: bool,
     shown: Option<AsItIs>,
     colours: Display,
-    display: Display,
+    colouring: Colouring,
+    without_hdr: Colouring,
     hdr: Option<HdrLight>,
     was_hdr_refused: bool,
+    range: ColourRange,
+    was_range_refused: bool,
     filter: Filter,
     glass: Option<Glass>,
     lent: Option<Table>,
@@ -181,19 +239,48 @@ pub struct Monitor {
     was_varying_refused: bool,
     above_at_rest: Option<Above>,
     patience: Patience,
+    raising: Raising<AsItIs>,
+    is_the_raised_stale: bool,
+    patience_with_the_raised: Patience,
     output: Output,
 }
 
 impl Blamed {
-    const ALL: [Self; 4] = [Self::Table, Self::Hdr, Self::Pointer, Self::Varying];
+    const ALL: [Self; 5] = [
+        Self::Table,
+        Self::Hdr,
+        Self::Range,
+        Self::Pointer,
+        Self::Varying,
+    ];
 
     const fn is_told(self) -> &'static str {
         match self {
-            Self::Table => "the night light is drawn with the pictures from now on",
+            Self::Table => {
+                "the night light and a calibration are drawn with the pictures from now on"
+            }
+
             Self::Hdr => "the screen goes without HDR from now on",
+            Self::Range => "the screen goes without a chosen colour range from now on",
             Self::Pointer => "the pointer is drawn with the rest from now on",
             Self::Varying => "the refresh stays fixed from now on",
+            Self::Raised => "every program's picture is drawn with the rest from now on",
         }
+    }
+}
+
+impl Tried {
+    fn blamed(self) -> Option<Blamed> {
+        let is_to_blame = |blamed: &Blamed| match blamed {
+            Blamed::Table => self.table,
+            Blamed::Hdr => self.hdr,
+            Blamed::Range => self.range,
+            Blamed::Pointer => self.pointer,
+            Blamed::Varying => self.varying,
+            Blamed::Raised => false,
+        };
+
+        Blamed::ALL.into_iter().find(is_to_blame)
     }
 }
 
@@ -227,13 +314,17 @@ impl Monitor {
             .hdr
             .filter(|light| light.takes_pq && output.can_glow());
 
-        let display = wishes.display_on(&output.connector.name, colours, hdr);
+        let colouring = wishes.colouring_on(&output.connector.name, &colours, hdr);
+        let without_hdr = wishes.colouring_on(&output.connector.name, &colours, None);
 
-        output.glows(glow_of(&display).as_ref())?;
+        output.glows(glow_of(&colouring.display).as_ref())?;
+        output.ranges(Some(range_of(wished.range)));
 
         let turn = wished.turned;
         let scale = wishes.scale_on(&output.connector.name, screen.scale);
-        let above = Above::on(&output, renderer, &display, turn).unwrap_or_else(|error| {
+        let drawn = colouring.drawn(output.table_length().is_some());
+
+        let above = Above::on(&output, renderer, &drawn, turn).unwrap_or_else(|error| {
             tracing::warn!(
                 screen = output.connector.name,
                 error = &error as &dyn std::error::Error,
@@ -242,10 +333,10 @@ impl Monitor {
             None
         });
 
-        let easel = Easel::on(&output, renderer, &display, turn)?;
+        let easel = Easel::on(&output, renderer, &drawn, turn)?;
         let stage = Stage::own(&output.connector.name, turn.size(output.size()), scale);
 
-        Ok(Self {
+        let mut monitor = Self {
             rhythm: Rhythm::new(refresh),
             scale,
             stage,
@@ -276,9 +367,12 @@ impl Monitor {
             follows_what_was_drawn: false,
             shown: None,
             colours,
-            display,
+            colouring,
+            without_hdr,
             hdr,
             was_hdr_refused: false,
+            range: wished.range,
+            was_range_refused: false,
             filter: Filter::default(),
             glass: None,
             lent: None,
@@ -287,8 +381,14 @@ impl Monitor {
             was_varying_refused: false,
             above_at_rest: None,
             patience: Patience::default(),
+            raising: Raising::new(),
+            is_the_raised_stale: false,
+            patience_with_the_raised: Patience::default(),
             output,
-        })
+        };
+
+        monitor.lay_the_table();
+        Ok(monitor)
     }
 
     pub fn heed(&mut self, wishes: &Wishes, renderer: &Renderer) {
@@ -309,21 +409,30 @@ impl Monitor {
         self.is_main = wished.is_main;
         self.choose_a_refresh();
         self.was_hdr_refused = false;
+        self.without_hdr = wishes.colouring_on(self.name(), &self.colours, None);
         self.correct_for(
-            wishes.display_on(self.name(), self.colours, self.hdr),
+            wishes.colouring_on(self.name(), &self.colours, self.hdr),
             renderer,
         );
+
+        if self.range != wished.range {
+            self.range = wished.range;
+            self.was_range_refused = false;
+            self.output.ranges(Some(range_of(self.range)));
+        }
+
         self.has_changed();
     }
 
     pub fn is_drawn_by(&mut self, renderer: &Renderer) -> Result<()> {
         let filter = self.filter_to_draw();
-        let mut easel = Easel::on(&self.output, renderer, &self.display, self.turn)?;
+        let display = self.drawn_display();
+        let mut easel = Easel::on(&self.output, renderer, &display, self.turn)?;
 
-        easel.canvas.corrects_for(&self.display, filter)?;
+        easel.canvas.corrects_for(&display, filter)?;
 
         let above = match &self.above {
-            Some(_) => Above::on(&self.output, renderer, &self.display, self.turn)?,
+            Some(_) => Above::on(&self.output, renderer, &display, self.turn)?,
             None => None,
         };
 
@@ -335,7 +444,7 @@ impl Monitor {
         self.shapes.forget_what_is_drawn();
 
         if let Some(above) = &mut self.above {
-            above.corrects_for(&self.display, filter)?;
+            above.corrects_for(&display, filter)?;
         }
 
         self.has_changed();
@@ -343,67 +452,81 @@ impl Monitor {
     }
 
     pub fn goes_without_hdr(&mut self, renderer: &Renderer) -> bool {
-        let gives_in = self.was_hdr_refused && self.display.is_hdr();
+        let gives_in = self.was_hdr_refused && self.colouring.display.is_hdr();
 
         if gives_in {
-            self.correct_for(self.colours, renderer);
+            self.correct_for(self.without_hdr.clone(), renderer);
             self.has_changed();
         }
 
         gives_in
     }
 
-    fn correct_for(&mut self, display: Display, renderer: &Renderer) {
-        if self.display == display {
+    fn correct_for(&mut self, colouring: Colouring, renderer: &Renderer) {
+        if self.colouring == colouring {
             return;
         }
 
-        match self.corrected_for(&display, renderer) {
-            Ok(()) => {
-                self.display = display;
-                self.lay_the_table();
-            }
+        let before = mem::replace(&mut self.colouring, colouring);
 
-            Err(error) => tracing::warn!(
-                screen = self.name(),
-                error = &error as &dyn std::error::Error,
-                "the colours stay as they were"
-            ),
+        match self.corrected_from(&before.display, renderer) {
+            Ok(()) => self.lay_the_table(),
+
+            Err(error) => {
+                self.colouring = before;
+                tracing::warn!(
+                    screen = self.name(),
+                    error = &error as &dyn std::error::Error,
+                    "the colours stay as they were"
+                );
+            }
         }
     }
 
-    fn corrected_for(&mut self, display: &Display, renderer: &Renderer) -> Result<()> {
-        let filter = self.filter_to_draw();
+    fn corrected_from(&mut self, before: &Display, renderer: &Renderer) -> Result<()> {
+        let display = self.drawn_display();
 
-        if display.is_hdr() == self.display.is_hdr() {
-            self.easel.canvas.corrects_for(display, filter)?;
-        } else {
-            let mut easel = Easel::on(&self.output, renderer, display, self.turn)?;
+        if display.is_hdr() != before.is_hdr() {
+            let easel = Easel::on(&self.output, renderer, &display, self.turn)?;
 
-            easel.canvas.corrects_for(display, filter)?;
             self.darken()?;
             self.easel = easel;
         }
 
-        if display.is_hdr() || self.display.is_hdr() {
-            let glow = glow_of(display);
+        let display = self.drawn_display();
+        let filter = self.filter_to_draw();
+
+        self.easel.canvas.corrects_for(&display, filter)?;
+
+        if display.is_hdr() || before.is_hdr() {
+            let glow = glow_of(&display);
 
             self.output.glows(glow.as_ref())?;
         }
 
         match &mut self.above {
-            Some(above) => above.corrects_for(display, filter),
+            Some(above) => above.corrects_for(&display, filter),
             None => Ok(()),
         }
     }
 
+    fn drawn_display(&self) -> Display {
+        self.colouring.drawn(self.table_length().is_some())
+    }
+
     pub fn described(&self) -> Described {
-        self.display.described()
+        self.colouring.display.described()
+    }
+
+    pub fn room(&self) -> f64 {
+        self.drawn_display().room()
     }
 
     pub fn takes_pictures_as_they_are(&self) -> bool {
+        let has_table = self.table_length().is_some();
+
         self.turn == Turn::Upright
-            && (self.display == Display::SRGB || self.display.is_hdr())
+            && self.colouring.takes_pictures_as_written(has_table)
             && self.filter_to_draw().is_none()
             && self.glass.is_none()
     }
@@ -484,8 +607,8 @@ impl Monitor {
                 Some(lent) => Some(Cow::from(&**lent)),
 
                 None => self
-                    .display
-                    .warm_table(self.filter.warmth?, length)
+                    .colouring
+                    .table(self.filter.warmth, length)
                     .map(Cow::from),
             }
         });
@@ -494,22 +617,26 @@ impl Monitor {
             tracing::warn!(
                 screen = self.name(),
                 error = &error as &dyn std::error::Error,
-                "the night light is drawn with the pictures from now on"
+                "{}",
+                Blamed::Table.is_told()
             );
             self.was_table_refused = true;
+            self.takes_otherwise = true;
+            self.draw_it_filtered();
         }
     }
 
     fn draw_it_filtered(&mut self) {
         let filter = self.filter_to_draw();
+        let display = self.drawn_display();
 
         let drawn = self
             .easel
             .canvas
-            .corrects_for(&self.display, filter)
+            .corrects_for(&display, filter)
             .map_err(Error::from)
             .and_then(|()| match &mut self.above {
-                Some(above) => above.corrects_for(&self.display, filter),
+                Some(above) => above.corrects_for(&display, filter),
                 None => Ok(()),
             });
 
@@ -524,7 +651,7 @@ impl Monitor {
         self.has_changed();
     }
 
-    pub fn is_filled(&mut self, filled: Option<Haste>) {
+    pub fn is_filled(&mut self, filled: Option<Filling>) {
         if self.filled != filled {
             self.refused_at_once = 0;
         }
@@ -542,11 +669,14 @@ impl Monitor {
     }
 
     fn choose_a_refresh(&mut self) {
-        let variable = self.variable.filter(|_| match self.varies {
+        let by_a_rule = self.filled.and_then(|filled| filled.refresh);
+        let variable = self.variable.filter(|_| match (by_a_rule, self.varies) {
             _ if self.was_varying_refused => false,
-            Varies::Always => true,
-            Varies::WhenFilled => self.filled.is_some(),
-            Varies::Never => false,
+            (Some(refresh), _) => refresh == Allowed::Always,
+            (None, Varies::Always) => true,
+            (None, Varies::WhenFilled) => self.filled.is_some(),
+            (None, Varies::ForGames) => self.filled.is_some_and(|filled| filled.is_a_game),
+            (None, Varies::Never) => false,
         });
 
         self.rhythm.turns_to(variable.unwrap_or(self.fixed));
@@ -563,7 +693,9 @@ impl Monitor {
         let hurries = self.tears
             && self.refused_at_once < MOST_REFUSED
             && self.output.can_show_at_once()
-            && self.filled == Some(Haste::AtOnce);
+            && self
+                .filled
+                .is_some_and(|filled| filled.haste == Haste::AtOnce);
 
         self.rhythm.hurries(if hurries {
             Haste::AtOnce
@@ -575,6 +707,49 @@ impl Monitor {
     pub fn has_changed(&mut self) {
         self.is_stale = true;
         self.rhythm.has_changed();
+    }
+
+    pub fn has_changed_only_in(&mut self, surface: SurfaceId) {
+        if self.raising.surface() == Some(surface) {
+            self.is_the_raised_stale = true;
+            self.rhythm.has_changed();
+        } else {
+            self.has_changed();
+        }
+    }
+
+    pub const fn is_the_raised_stale(&self) -> bool {
+        self.is_the_raised_stale
+    }
+
+    pub fn can_raise(&self) -> bool {
+        !self.output.taken_above.is_empty()
+            && self.output.is_lit()
+            && !self.raising.is_given_up()
+            && !self.rhythm.is_in_haste()
+            && self.takes_pictures_as_they_are()
+    }
+
+    pub const fn raising(&self) -> &Raising<AsItIs> {
+        &self.raising
+    }
+
+    pub fn may_raise(
+        &mut self,
+        spot: Spot,
+        theirs: &AsItIs,
+        (pace, now): (&Pace, Duration),
+    ) -> bool {
+        let laid = Laid {
+            picture: &theirs.picture,
+            ready: None,
+            changed: &[],
+        };
+
+        self.raising
+            .may_raise(theirs.surface, spot, (pace, now), || {
+                self.output.would_raise(laid, spot.area)
+            })
     }
 
     pub const fn is_whole_without_the_pointer(&self, pointed: Option<&Pointed>) -> bool {
@@ -680,15 +855,19 @@ impl Monitor {
     pub fn draw(
         &mut self,
         whole: Option<Whole<'_>>,
+        raise: Raise<AsItIs>,
         pointed: Option<&Pointed>,
         now: Duration,
     ) -> Result<Course> {
+        let raise = self.raising.step(raise);
         let is_above = self.is_whole_without_the_pointer(pointed);
         let is_told_anew = !self.output.is_lit();
 
         if is_told_anew {
             self.varies_now = None;
             self.choose_a_refresh();
+            self.raising.is_lit_anew();
+            self.patience_with_the_raised = Patience::default();
         }
 
         let next = match &mut self.above {
@@ -697,7 +876,9 @@ impl Monitor {
         };
         let has_moved = next.as_ref().is_some_and(Next::has_changed);
 
-        if whole.is_none() && !has_moved && !self.output.has_new_table() {
+        let keeps_the_raised = matches!(raise, Raise::AsBefore);
+
+        if whole.is_none() && keeps_the_raised && !has_moved && !self.output.has_new_table() {
             self.rhythm.had_nothing_to_show();
             return Ok(Course::Taken);
         }
@@ -733,11 +914,26 @@ impl Monitor {
             .zip(next.as_ref())
             .map_or_else(Pointing::default, |(above, next)| above.pointing(next));
 
+        let raised = match &raise {
+            Raise::AsBefore => Raised::AsBefore,
+            Raise::Nothing => Raised::Nowhere,
+
+            Raise::Picture(Up { spot, lent, .. }) => Raised::At {
+                laid: Laid {
+                    picture: &lent.picture,
+                    ready: None,
+                    changed: &[],
+                },
+                area: spot.area,
+            },
+        };
+
         let tried_at_once = laid
             .filter(|_| {
                 self.rhythm.is_in_haste()
                     && self.output.has_only_the_picture_to_change()
                     && matches!(pointing, Pointing::AsBefore)
+                    && matches!(raised, Raised::AsBefore)
             })
             .map(|laid| self.output.show_at_once(laid));
         let haste = match tried_at_once {
@@ -746,7 +942,12 @@ impl Monitor {
         };
         let taken = match haste {
             Haste::AtOnce => Ok(()),
-            Haste::AtTheBeat => self.output.show(laid, pointing),
+
+            Haste::AtTheBeat => self.output.show(Layers {
+                whole: laid,
+                raised,
+                pointing,
+            }),
         };
 
         self.refused_at_once = match tried_at_once {
@@ -761,6 +962,11 @@ impl Monitor {
 
             Err(error) if error.is_for_want_of_the_screen() => return Err(error.into()),
             Err(_) if matches!(whole, Some(Whole::AsItIs(_))) => return Ok(Course::Refused),
+
+            Err(error) if self.raising.is_up_with(&raise) => {
+                self.lowers(&raise, &error);
+                return Ok(Course::Refused);
+            }
 
             Err(error) => {
                 let blamed = self.blamed(has_moved);
@@ -783,6 +989,10 @@ impl Monitor {
 
         self.patience = Patience::default();
 
+        if matches!(raise, Raise::Picture(_)) {
+            self.patience_with_the_raised = Patience::default();
+        }
+
         if let (Some(above), Some(next)) = (&mut self.above, &next) {
             above.went_to(next);
         }
@@ -797,20 +1007,38 @@ impl Monitor {
         });
         self.was_ever_lit = true;
         self.is_stale &= self.comes.is_none();
+        self.is_the_raised_stale &= keeps_the_raised && self.comes.is_none();
+        self.raising.was_taken(raise);
         self.rhythm.begins(now, haste);
         self.drawing = ready;
         Ok(Course::Taken)
     }
 
-    fn blamed(&self, has_moved: bool) -> Option<Blamed> {
-        let is_to_blame = |blamed: &Blamed| match blamed {
-            Blamed::Table => self.output.has_new_table(),
-            Blamed::Hdr => self.display.is_hdr(),
-            Blamed::Pointer => has_moved,
-            Blamed::Varying => self.varies_now == Some(true),
-        };
+    fn lowers(&mut self, raise: &Raise<AsItIs>, error: &kms::Error) {
+        tracing::debug!(
+            screen = self.name(),
+            error = error as &dyn std::error::Error,
+            "a program's picture is not shown above the rest"
+        );
+        self.raising.was_refused(raise);
 
-        Blamed::ALL.into_iter().find(is_to_blame)
+        if let Then::GoWithout(blamed) = self
+            .patience_with_the_raised
+            .after(self.was_ever_lit, Some(Blamed::Raised))
+        {
+            self.goes_without(blamed, error);
+        }
+    }
+
+    fn blamed(&self, has_moved: bool) -> Option<Blamed> {
+        Tried {
+            table: self.output.has_new_table(),
+            hdr: self.colouring.display.is_hdr(),
+            range: !self.output.is_lit() && self.output.has_range(),
+            pointer: has_moved,
+            varying: self.varies_now == Some(true),
+        }
+        .blamed()
     }
 
     fn goes_without(&mut self, blamed: Blamed, error: &kms::Error) {
@@ -834,6 +1062,12 @@ impl Monitor {
                 self.has_changed();
             }
 
+            Blamed::Range => {
+                self.was_range_refused = true;
+                self.output.ranges(None);
+                self.has_changed();
+            }
+
             Blamed::Pointer => {
                 self.above_at_rest = self.above.take();
                 self.has_changed();
@@ -844,15 +1078,25 @@ impl Monitor {
                 self.choose_a_refresh();
                 self.has_changed();
             }
+
+            Blamed::Raised => {
+                self.raising.gives_up();
+                self.has_changed();
+            }
         }
     }
 
     fn gets_another_chance(&mut self) {
         self.patience = Patience::default();
+        self.patience_with_the_raised = Patience::default();
         self.above = self.above.take().or_else(|| self.above_at_rest.take());
 
         if std::mem::take(&mut self.was_varying_refused) {
             self.choose_a_refresh();
+        }
+
+        if std::mem::take(&mut self.was_range_refused) {
+            self.output.ranges(Some(range_of(self.range)));
         }
 
         if std::mem::take(&mut self.was_table_refused) {
@@ -862,22 +1106,37 @@ impl Monitor {
         }
     }
 
-    pub fn was_drawn(&mut self, now: Duration) {
+    pub fn was_drawn(&mut self, now: Duration) -> Option<Duration> {
         self.drawing = None;
-        self.rhythm.was_drawn(now);
+        self.rhythm.was_drawn(now)
     }
 
-    pub fn was_shown(&mut self, at: Duration) {
-        let Some(haste) = self.rhythm.was_shown(at) else {
-            return;
-        };
+    pub fn was_shown(&mut self, at: Duration) -> Option<Underway> {
+        let frame = self.rhythm.under_way();
+        let haste = self.rhythm.was_shown(at)?;
+        let had_one_raised = self.raising.shown().is_some();
+        let has_raised = self.raising.was_shown();
+        let has_one_raised = self.raising.shown().is_some();
+
+        if had_one_raised != has_one_raised {
+            tracing::debug!(
+                screen = self.name(),
+                has_one_raised,
+                "a program's picture goes above the rest or comes back"
+            );
+        }
 
         self.shown = match self.comes.take() {
-            None => return,
+            None if !has_raised => return frame,
+            None => self.shown.take(),
 
             Some(Comes::Drawn) => {
                 if self.shown.is_some() {
                     tracing::debug!(screen = self.name(), "pictures are drawn again");
+                }
+
+                if has_one_raised {
+                    self.easel.canvas.gives_back_what_was_lent();
                 }
 
                 self.front = self.front.other();
@@ -896,7 +1155,16 @@ impl Monitor {
                 Some(theirs)
             }
         };
+
+        let filling = self.shown.as_ref().map(|theirs| theirs.surface);
+        let as_they_are: Vec<SurfaceId> = filling
+            .into_iter()
+            .chain(self.raising.shown().map(|up| up.surface))
+            .collect();
+
+        self.waiting.are_shown_as_they_are(as_they_are);
         self.waiting.was_shown(at, self.period, haste);
+        frame
     }
 
     pub fn darken(&mut self) -> Result<()> {
@@ -912,6 +1180,8 @@ impl Monitor {
         self.comes = None;
         self.follows_what_was_drawn = false;
         self.shown = None;
+        self.raising.was_taken_away();
+        self.is_the_raised_stale = false;
         self.rhythm.was_taken_away();
 
         if let Some(above) = &mut self.above {
@@ -919,6 +1189,14 @@ impl Monitor {
         }
 
         self.output.was_taken_away();
+    }
+}
+
+const fn range_of(range: ColourRange) -> kms::ColourRange {
+    match range {
+        ColourRange::Automatic => kms::ColourRange::Automatic,
+        ColourRange::Full => kms::ColourRange::Full,
+        ColourRange::Limited => kms::ColourRange::Limited,
     }
 }
 
@@ -953,20 +1231,239 @@ impl Drop for Monitor {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, fs};
 
-    use vde_config::Settings;
+    use vde_color::{Display, Primaries, Transfer};
+    use vde_config::{Screen as Wished, Settings};
     use vde_core::Rgba;
+    use vde_edid::HdrLight;
     use vde_kms::{Card, Connector, cards};
     use vde_render::{Renderer, Writing};
     use vde_theme::Wear;
 
-    use super::{Blamed, Letterhead, Monitor, Patience, Pointers, Then, Wishes};
-    use crate::{screen::best_mode, shell::Order};
+    use super::{Blamed, Colouring, Letterhead, Monitor, Patience, Pointers, Then, Tried, Wishes};
+    use crate::{
+        measured::{
+            Profiles,
+            tests::{Folder, profile},
+        },
+        screen::best_mode,
+        shell::Order,
+    };
+
+    const TOLD: Display = Display::srgb(Primaries::DISPLAY_P3);
+    const HDR: Option<HdrLight> = Some(HdrLight {
+        takes_pq: true,
+        most_nits: Some(600.0),
+        least_nits: Some(0.01),
+    });
+
+    fn wishes(screens: BTreeMap<String, Wished>, profiles: &mut Profiles) -> Wishes {
+        Wishes {
+            head: Letterhead {
+                wear: Wear::of(Settings::default().theme()),
+                writing: Writing {
+                    font: None,
+                    fixed_font: None,
+                    share: 1.0,
+                },
+                order: Order::default(),
+            },
+            ground: Rgba::opaque(0, 0, 0),
+            accent: Rgba::opaque(0, 0, 0),
+            pointer: Pointers::wished_for("default".to_owned(), None),
+            measured: profiles.measured(&screens),
+            screens,
+            lights_all: false,
+        }
+    }
+
+    fn colouring_of(folder: &Folder, wished: Wished, hdr: Option<HdrLight>) -> Colouring {
+        let mut profiles = Profiles::over(Some(folder.0.clone()));
+        let screens = BTreeMap::from([("DP-1".to_owned(), wished)]);
+
+        wishes(screens, &mut profiles).colouring_on("DP-1", &TOLD, hdr)
+    }
+
+    fn naming(profile: &str) -> Wished {
+        Wished {
+            profile: Some(profile.to_owned()),
+            ..Wished::default()
+        }
+    }
+
+    #[test]
+    fn a_measured_profile_wins_over_the_edid_while_the_screen_is_corrected() {
+        let folder = Folder::new("wins");
+
+        fs::write(folder.0.join("panel.icc"), profile(2.4, Some(0.8))).unwrap();
+
+        let measured = colouring_of(&folder, naming("panel.icc"), None);
+
+        assert!(matches!(measured.display.transfer, Transfer::Gamma(_)));
+        assert_ne!(measured.display.primaries, TOLD.primaries);
+        assert!(measured.calibration.is_some());
+
+        let without = colouring_of(&folder, Wished::default(), None);
+
+        assert_eq!(without.display, TOLD);
+        assert_eq!(without.calibration, None);
+
+        let uncorrected = Wished {
+            is_corrected: false,
+            ..naming("panel.icc")
+        };
+        let uncorrected = colouring_of(&folder, uncorrected, None);
+
+        assert_eq!(uncorrected.display, Display::SRGB);
+        assert_eq!(uncorrected.calibration, None);
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_used_leaves_the_screen_to_its_edid() {
+        let folder = Folder::new("falls-back");
+
+        fs::write(folder.0.join("panel.icc"), "no profile at all").unwrap();
+
+        for name in ["panel.icc", "absent.icc", "../panel.icc"] {
+            let colouring = colouring_of(&folder, naming(name), None);
+
+            assert_eq!(colouring.display, TOLD, "{name}");
+            assert_eq!(colouring.calibration, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn with_hdr_the_profile_and_its_calibration_are_left_out_but_the_chosen_white_holds() {
+        let folder = Folder::new("hdr");
+
+        fs::write(folder.0.join("panel.icc"), profile(2.4, Some(0.8))).unwrap();
+
+        let wished = Wished {
+            is_hdr: true,
+            white: Some(5000),
+            ..naming("panel.icc")
+        };
+
+        let hdr = colouring_of(&folder, wished.clone(), HDR);
+
+        assert!(hdr.display.is_hdr());
+        assert_eq!(hdr.display.panel, TOLD.primaries);
+        assert_eq!(
+            hdr.display.white,
+            Some(vde_color::Chromaticity::daylight(5000.0))
+        );
+        assert_eq!(hdr.calibration, None);
+
+        let gave_in = colouring_of(&folder, wished, None);
+
+        assert!(!gave_in.display.is_hdr());
+        assert!(gave_in.calibration.is_some());
+        assert_eq!(gave_in.display.white, hdr.display.white);
+    }
+
+    #[test]
+    fn pictures_are_shown_as_written_only_where_nothing_has_to_be_done_to_them() {
+        let folder = Folder::new("as-written");
+
+        fs::write(folder.0.join("panel.icc"), profile(2.4, None)).unwrap();
+
+        let as_written = |colouring: &Colouring| {
+            [true, false].map(|has_table| colouring.takes_pictures_as_written(has_table))
+        };
+        let plain = Colouring {
+            display: Display::SRGB,
+            calibration: None,
+        };
+        let measured = colouring_of(&folder, naming("panel.icc"), None);
+        let white = Wished {
+            white: Some(5000),
+            ..Wished::default()
+        };
+        let white = colouring_of(&folder, white, None);
+        let hdr = Wished {
+            is_hdr: true,
+            ..Wished::default()
+        };
+        let whitened_hdr = Wished {
+            white: Some(5000),
+            ..hdr.clone()
+        };
+
+        fs::write(folder.0.join("calibrated.icc"), profile(2.4, Some(0.8))).unwrap();
+
+        let calibration = colouring_of(&folder, naming("calibrated.icc"), None).calibration;
+        let calibrated = Colouring {
+            display: Display::SRGB,
+            calibration,
+        };
+
+        assert_eq!(as_written(&plain), [true, true]);
+        assert_eq!(as_written(&calibrated), [true, false]);
+        assert_eq!(as_written(&measured), [false, false]);
+        assert_eq!(as_written(&white), [false, false]);
+        assert_eq!(as_written(&colouring_of(&folder, hdr, HDR)), [true, true]);
+        assert_eq!(
+            as_written(&colouring_of(&folder, whitened_hdr, HDR)),
+            [false, false]
+        );
+    }
+
+    #[test]
+    fn a_calibration_lies_in_the_table_of_the_card_or_in_the_last_pass() {
+        const LENGTH: usize = 256;
+
+        let folder = Folder::new("laid");
+
+        fs::write(folder.0.join("panel.icc"), profile(2.4, Some(0.8))).unwrap();
+
+        let colouring = colouring_of(&folder, naming("panel.icc"), None);
+
+        let calm = colouring.table(None, LENGTH).unwrap();
+        let warm = colouring.table(Some(3400.0), LENGTH).unwrap();
+
+        assert!((i32::from(calm[LENGTH - 1][0]) - 52_428).abs() < 70);
+        assert!(warm[LENGTH - 1][2] < calm[LENGTH - 1][2]);
+        assert_eq!(colouring.drawn(true), colouring.display);
+        assert_ne!(colouring.drawn(false), colouring.display);
+        assert!(matches!(
+            colouring.drawn(false).transfer,
+            Transfer::Table(_)
+        ));
+        assert_eq!(
+            colouring_of(&folder, Wished::default(), None).table(None, LENGTH),
+            None
+        );
+    }
+
+    #[test]
+    fn a_refused_colour_range_goes_on_without_it() {
+        let mut patience = Patience::default();
+        let with_range = Tried {
+            range: true,
+            ..Tried::default()
+        };
+        let without_range = Tried::default();
+
+        assert_eq!(with_range.blamed(), Some(Blamed::Range));
+        assert_eq!(
+            patience.after(false, with_range.blamed()),
+            Then::GoWithout(Blamed::Range)
+        );
+        assert_eq!(patience.after(true, with_range.blamed()), Then::TryAgain);
+        assert_eq!(patience.after(true, with_range.blamed()), Then::TryAgain);
+        assert_eq!(
+            patience.after(true, with_range.blamed()),
+            Then::GoWithout(Blamed::Range)
+        );
+        assert_eq!(without_range.blamed(), None);
+        assert_eq!(patience.after(false, without_range.blamed()), Then::GiveUp);
+    }
 
     #[test]
     fn a_screen_that_was_lit_costs_nothing_until_it_was_refused_three_times_in_a_row() {
         let mut patience = Patience::default();
+
         let mut after = |was_ever_lit, blamed| patience.after(was_ever_lit, blamed);
         let hdr = Some(Blamed::Hdr);
 
@@ -981,6 +1478,26 @@ mod tests {
     }
 
     #[test]
+    fn a_plane_above_the_rest_is_given_up_after_three_refusals_and_never_the_screen() {
+        let mut patience = Patience::default();
+
+        let raised = [(); 6].map(|()| patience.after(true, Some(Blamed::Raised)));
+        let blamed_for_all_else = Tried {
+            table: true,
+            hdr: true,
+            range: true,
+            pointer: true,
+            varying: true,
+        };
+
+        assert_eq!(raised[..2], [Then::TryAgain; 2]);
+        assert_eq!(raised[2], Then::GoWithout(Blamed::Raised));
+        assert_eq!(raised[5], Then::GoWithout(Blamed::Raised));
+        assert_ne!(blamed_for_all_else.blamed(), Some(Blamed::Raised));
+        assert_eq!(Tried::default().blamed(), None);
+    }
+
+    #[test]
     #[ignore = "needs a GPU"]
     fn the_screens_here_take_the_pictures_drawn_for_them() {
         for path in cards().unwrap() {
@@ -991,22 +1508,7 @@ mod tests {
 
             for output in card.outputs(&fastest).unwrap().outputs {
                 let name = output.connector.name.clone();
-                let wishes = Wishes {
-                    head: Letterhead {
-                        wear: Wear::of(Settings::default().theme()),
-                        writing: Writing {
-                            font: None,
-                            fixed_font: None,
-                            share: 1.0,
-                        },
-                        order: Order::default(),
-                    },
-                    ground: Rgba::opaque(0, 0, 0),
-                    accent: Rgba::opaque(0, 0, 0),
-                    pointer: Pointers::wished_for("default".to_owned(), None),
-                    screens: BTreeMap::new(),
-                    lights_all: false,
-                };
+                let wishes = wishes(BTreeMap::new(), &mut Profiles::over(None));
                 let monitor = Monitor::on(output, &renderer, &wishes);
 
                 assert!(monitor.is_ok(), "{name}: {:?}", monitor.err());

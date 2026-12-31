@@ -59,6 +59,7 @@ impl Ssh {
             _ => Unreached::NotReached { host: host() },
         };
         let mut command = self.command(computer, is_quiet, self.is_careless(computer));
+
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -66,6 +67,7 @@ impl Ssh {
             .process_group(0)
             .spawn()
             .map_err(not_started)?;
+
         let ssh = Pid::from_child(&child);
         let said = child.stderr.take().map(kept);
         let (Some(into), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
@@ -360,6 +362,7 @@ mod tests {
 
             while TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err() {
                 assert!(began.elapsed() < Duration::from_secs(10), "sshd is silent");
+
                 thread::sleep(Duration::from_millis(10));
             }
 
@@ -571,6 +574,7 @@ mod tests {
         let mark = sshd.folder.path().join("asking");
         let ssh = sshd.askpass(&format!("echo $$ > '{}'\nexec sleep 60", mark.display()));
         let looks = Cell::new(0);
+
         let is_called_off = || {
             looks.set(looks.get() + 1);
             mark.exists() && looks.get() > 3
@@ -593,6 +597,7 @@ mod tests {
 
         while is_running() {
             assert!(began.elapsed() < Duration::from_secs(5), "it still asks");
+
             thread::sleep(Duration::from_millis(10));
         }
     }
@@ -643,6 +648,7 @@ mod tests {
             longest_to_connect: Duration::from_secs(1),
         };
         let computer = Computer::read("sftp://ada@box:2222/srv").unwrap();
+
         let command = ssh.command(&computer, true, true);
         let words: Vec<_> = command
             .get_args()

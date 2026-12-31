@@ -217,12 +217,15 @@ impl Read for Source<'_> {
                 self.fault = Some(Fault::Changed);
                 Err(io::ErrorKind::UnexpectedEof.into())
             }
+
             Ok(read) => {
                 self.left -= read as u64;
                 self.watching.advance(read as u64);
                 Ok(read)
             }
+
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+
             Err(error) => {
                 let kind = error.kind();
 
@@ -247,6 +250,7 @@ pub fn pack(
         Some((person, group)) => {
             fchown(&made, person, group).map_err(|errno| written(errno.into()))
         }
+
         None => Ok(()),
     };
     let packed = given.and_then(|()| packed_into(made, sources, to, format, watching));
@@ -295,6 +299,7 @@ fn packed_into(
     match format {
         Format::Zip => write_zip(items, made, to, watching)?,
         Format::SevenZip => write_seven(items, made, to, watching)?,
+
         Format::TarGzip => {
             let squeezed = GzEncoder::new(BufWriter::new(made), Compression::default());
 
@@ -303,6 +308,7 @@ fn packed_into(
                 .and_then(|mut file| file.flush())
                 .map_err(written)?;
         }
+
         Format::TarXz => {
             let squeezed =
                 XzWriter::new(BufWriter::new(made), XzOptions::with_preset(6)).map_err(written)?;
@@ -323,6 +329,7 @@ fn without_links_above(path: &Path) -> Result<(PathBuf, OsString)> {
         .parent()
         .zip(path.file_name())
         .ok_or_else(|| read(io::ErrorKind::InvalidInput.into()))?;
+
     let folder = fs::canonicalize(folder).map_err(read)?;
 
     Ok((folder.join(name), name.to_os_string()))
@@ -335,6 +342,7 @@ fn free_name(name: &OsStr, taken: &mut HashSet<Vec<u8>>) -> Vec<u8> {
         .rposition(|byte| *byte == b'.')
         .filter(|at| *at > 0)
         .unwrap_or(bytes.len());
+
     let numbered = |number: u32| {
         let suffix = format!(" ({number})");
 
@@ -376,11 +384,13 @@ fn write_tar<W: Write>(
 
     for item in items {
         let mut name = item.name.clone();
+
         let (sort, link) = match &item.what {
             What::Folder => {
                 name.push(b'/');
                 (TarSort::Folder, Vec::new())
             }
+
             What::File => (TarSort::File, Vec::new()),
             What::Link(target) => (TarSort::Link, target.clone()),
         };
@@ -475,6 +485,7 @@ fn write_zip(items: &[Item], file: File, to: &Path, watching: &dyn Watching) -> 
             What::Link(target) => zip
                 .add_symlink(name, text_of(item, target)?, options)
                 .map_err(fault)?,
+
             What::File => {
                 zip.start_file(name, options).map_err(fault)?;
                 poured(item, &mut zip, to, watching)?;
@@ -529,17 +540,20 @@ fn write_seven(items: &[Item], file: File, to: &Path, watching: &dyn Watching) -
             What::Link(target) => seven
                 .push_archive_entry(entry, Some(target.as_slice()))
                 .map_err(fault)?,
+
             What::File if item.size == 0 => {
                 entry.has_stream = false;
                 seven
                     .push_archive_entry(entry, None::<&[u8]>)
                     .map_err(fault)?
             }
+
             What::File => {
                 let mut source = Source::of(item, watching)?;
 
                 match seven.push_archive_entry(entry, Some(&mut source)) {
                     Ok(pushed) => pushed,
+
                     Err(error) => {
                         return Err(match source.fault {
                             None => seven_not_written(to, error),

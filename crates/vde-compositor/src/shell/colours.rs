@@ -1,4 +1,7 @@
+use std::fs::File;
+
 use parking_lot::Mutex;
+use rustix::fs::{FileType, OFlags, SeekFrom, fcntl_getfl, fstat, seek};
 use vde_color::{Chromaticity, Described, Nits, Primaries, Signal};
 use wayland_protocols::wp::color_management::v1::server::{
     wp_color_management_output_v1::{self, WpColorManagementOutputV1},
@@ -16,13 +19,16 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
 };
 
-use super::{Shell, offering::Audience, screens::DONE_SINCE, surface::SurfaceId};
+use super::{
+    Shell, offering::Audience, profiles::IccFile, screens::DONE_SINCE, surface::SurfaceId,
+};
 
 const CLEAR_SRGB_SINCE: u32 = 2;
 const LONG_NUMBERS_SINCE: u32 = 2;
 const WINDOWS_BT2100_SINCE: u32 = 3;
 const MILLIONTHS: f64 = 1e6;
 const TEN_THOUSANDTHS: f64 = 1e4;
+const MOST_ICC_BYTES: u32 = 32 * 1024 * 1024;
 const INTENTS: [RenderIntent; 2] = [RenderIntent::Perceptual, RenderIntent::Relative];
 const NAMED: [(Named, Primaries); 7] = [
     (Named::Srgb, Primaries::BT709),
@@ -43,8 +49,27 @@ pub struct Preferring {
 
 #[derive(Debug)]
 pub struct Ready {
-    described: Option<Described>,
+    described: Mutex<Option<Described>>,
     is_told: bool,
+}
+
+impl Ready {
+    pub(super) fn describe(&self, described: Described) {
+        *self.described.lock() = Some(described);
+    }
+
+    pub(super) fn tell(made: &WpImageDescriptionV1, number: u64) {
+        if made.version() >= LONG_NUMBERS_SINCE {
+            made.ready2((number >> 32) as u32, number as u32);
+        } else {
+            made.ready(number as u32);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct IccSource {
+    file: Option<IccFile>,
 }
 
 #[derive(Debug, Default)]
@@ -133,9 +158,12 @@ impl Shell {
         }
 
         self.tell_the_preferred_colours();
+        self.tell_the_captures();
     }
 
     pub fn answers_what_was_asked_of_colours(&mut self) {
+        self.deliver_read_profiles();
+
         for (information, described) in self.asked_of_colours.drain(..) {
             tell_all(&information, &described);
         }
@@ -185,16 +213,16 @@ impl Shell {
         data: &mut DataInit<'_, Self>,
     ) -> WpImageDescriptionV1 {
         let is_ready = described.is_some();
-        let made = data.init(raw, Ready { described, is_told });
+        let made = data.init(
+            raw,
+            Ready {
+                described: Mutex::new(described),
+                is_told,
+            },
+        );
 
         if is_ready {
-            let number = number.unwrap_or_else(|| self.next_number());
-
-            if made.version() >= LONG_NUMBERS_SINCE {
-                made.ready2((number >> 32) as u32, number as u32);
-            } else {
-                made.ready(number as u32);
-            }
+            Ready::tell(&made, number.unwrap_or_else(|| self.next_number()));
         }
 
         made
@@ -210,7 +238,8 @@ impl GlobalDispatch<WpColorManagerV1, Audience> for Shell {
         _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
-        const FEATURES: [Feature; 7] = [
+        const FEATURES: [Feature; 8] = [
+            Feature::IccV2V4,
             Feature::Parametric,
             Feature::SetPrimaries,
             Feature::SetTfPower,
@@ -306,11 +335,7 @@ impl Dispatch<WpColorManagerV1, ()> for Shell {
             }
 
             wp_color_manager_v1::Request::CreateIccCreator { obj } => {
-                data.init(obj, ());
-                raw.post_error(
-                    wp_color_manager_v1::Error::UnsupportedFeature,
-                    "colours are not read from ICC profiles",
-                );
+                data.init(obj, Mutex::new(IccSource::default()));
             }
 
             wp_color_manager_v1::Request::CreateWindowsScrgb { image_description } => {
@@ -419,7 +444,7 @@ impl Dispatch<WpColorManagementSurfaceV1, SurfaceId> for Shell {
             } => {
                 let described = image_description
                     .data::<Ready>()
-                    .and_then(|ready| ready.described);
+                    .and_then(|ready| *ready.described.lock());
                 let is_known = render_intent
                     .into_result()
                     .is_ok_and(|intent| INTENTS.contains(&intent));
@@ -495,19 +520,89 @@ impl Dispatch<WpColorManagementSurfaceFeedbackV1, SurfaceId> for Shell {
     }
 }
 
-impl Dispatch<WpImageDescriptionCreatorIccV1, ()> for Shell {
+impl Dispatch<WpImageDescriptionCreatorIccV1, Mutex<IccSource>> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
-        _: &WpImageDescriptionCreatorIccV1,
+        client: &Client,
+        raw: &WpImageDescriptionCreatorIccV1,
         request: wp_image_description_creator_icc_v1::Request,
-        (): &(),
+        source: &Mutex<IccSource>,
         _: &DisplayHandle,
         data: &mut DataInit<'_, Self>,
     ) {
-        if let wp_image_description_creator_icc_v1::Request::Create { image_description } = request
-        {
-            shell.describes(image_description, (None, None), false, data);
+        use wp_image_description_creator_icc_v1::{Error, Request};
+
+        let mut source = source.lock();
+
+        match request {
+            Request::SetIccFile {
+                icc_profile,
+                offset,
+                length,
+            } => {
+                if source.file.is_some() {
+                    raw.post_error(Error::AlreadySet, "a profile was given already");
+                    return;
+                }
+
+                if length == 0 || length > MOST_ICC_BYTES {
+                    raw.post_error(Error::BadSize, "the profile is empty or too large");
+                    return;
+                }
+
+                let Ok(flags) = fcntl_getfl(&icc_profile) else {
+                    raw.post_error(Error::BadFd, "the profile file cannot be checked");
+                    return;
+                };
+                let mode = flags & OFlags::ACCMODE;
+
+                if mode == OFlags::WRONLY || flags.contains(OFlags::PATH) {
+                    raw.post_error(Error::BadFd, "the profile file cannot be read");
+                    return;
+                }
+
+                let Ok(meta) = fstat(&icc_profile) else {
+                    raw.post_error(Error::BadFd, "the profile file cannot be checked");
+                    return;
+                };
+
+                if FileType::from_raw_mode(meta.st_mode) != FileType::RegularFile
+                    || seek(&icc_profile, SeekFrom::Current(0)).is_err()
+                {
+                    raw.post_error(Error::BadFd, "the profile file is not seekable");
+                    return;
+                }
+
+                let end = u64::from(offset) + u64::from(length);
+                let size = u64::try_from(meta.st_size).unwrap_or(0);
+
+                if end > size {
+                    raw.post_error(
+                        Error::OutOfFile,
+                        "the profile runs past the end of the file",
+                    );
+                    return;
+                }
+
+                source.file = Some(IccFile {
+                    file: File::from(icc_profile),
+                    offset: u64::from(offset),
+                    length: u64::from(length),
+                });
+            }
+
+            Request::Create { image_description } => {
+                let Some(file) = source.file.take() else {
+                    shell.describes(image_description, (None, None), false, data);
+                    raw.post_error(Error::IncompleteSet, "no profile file was given");
+                    return;
+                };
+                let made = shell.describes(image_description, (None, None), false, data);
+
+                shell.read_profile(client.id(), made, file);
+            }
+
+            _ => {}
         }
     }
 }
@@ -682,7 +777,9 @@ impl Dispatch<WpImageDescriptionV1, Ready> for Shell {
         };
         let information = data.init(information, ());
 
-        match ready.described {
+        let described = *ready.described.lock();
+
+        match described {
             None => raw.post_error(
                 wp_image_description_v1::Error::NotReady,
                 "the description is not ready",
@@ -695,6 +792,10 @@ impl Dispatch<WpImageDescriptionV1, Ready> for Shell {
 
             Some(described) => shell.asked_of_colours.push((information, described)),
         }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpImageDescriptionV1, _: &Ready) {
+        shell.forget_profile(raw);
     }
 }
 
@@ -785,6 +886,7 @@ fn tell_all(information: &WpImageDescriptionInfoV1, described: &Described) {
         Signal::Linear => Some(TransferFunction::ExtLinear),
         Signal::Pq => Some(TransferFunction::St2084Pq),
         Signal::Hlg => Some(TransferFunction::Hlg),
+        Signal::Parametric(_) | Signal::Table(_) => None,
     };
 
     let [(r_x, r_y), (g_x, g_y), (b_x, b_y), (w_x, w_y)] = flat(&described.primaries);

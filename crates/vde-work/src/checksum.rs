@@ -126,6 +126,7 @@ pub fn checksums_of(path: &Path, going: &Going) -> Result<Vec<Checksum>> {
         .custom_flags(OFlags::NONBLOCK.bits().cast_signed())
         .open(path)
         .map_err(failed)?;
+
     let about = file.metadata().map_err(failed)?;
 
     if !about.is_file() {
@@ -153,6 +154,7 @@ pub fn checksums_of(path: &Path, going: &Going) -> Result<Vec<Checksum>> {
             .map(|algorithm| {
                 let (chunks, taken) = channel();
                 let gives_back = gives_back.clone();
+
                 let sum = scope.spawn(move || Checksum {
                     algorithm,
                     said: summed(algorithm, &taken, &gives_back),

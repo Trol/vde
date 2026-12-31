@@ -730,6 +730,7 @@ fn walk_as_seen(
 
     if let Some(range) = selected {
         let (start, end) = (Caret::ahead_of(range.start), Caret::behind(range.end));
+
         let is_the_start_further_left = start.x_among(&spans) < end.x_among(&spans);
 
         return Some(Walk::To(if is_leftwards == is_the_start_further_left {
@@ -821,6 +822,7 @@ fn right_of(text: &str, cursor: usize, by_word: bool) -> usize {
     if by_word {
         let word = after.trim_start();
         let skipped = after.len() - word.len();
+
         let end = cursor + skipped + word.find(char::is_whitespace).unwrap_or(word.len());
 
         return ceil_to_a_letter(text, end);
@@ -859,6 +861,7 @@ mod tests {
                     .chars()
                     .any(|part| ('\u{590}'..='\u{5ff}').contains(&part))
             };
+
             let is_leftward: Vec<bool> = letters
                 .iter()
                 .map(|(_, letter)| is_hebrew(letter))
@@ -1220,6 +1223,7 @@ mod tests {
         assert_eq!(field.selected_text(), Some("abcd"));
 
         assert!(field.delete_selected());
+
         undo(&mut field);
 
         assert_eq!(field.text, "abcd");

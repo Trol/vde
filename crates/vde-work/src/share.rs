@@ -153,6 +153,7 @@ fn said_to_the_kernel(address: SocketAddr) -> String {
         SocketAddr::V6(address) if address.scope_id() != 0 => {
             format!("{}%{}", address.ip(), address.scope_id())
         }
+
         address => address.ip().to_string(),
     }
 }

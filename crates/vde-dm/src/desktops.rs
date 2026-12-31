@@ -171,6 +171,7 @@ fn without_field_codes(command: &str) -> String {
                     plain.push('%');
                 }
             }
+
             letter => plain.push(letter),
         }
     }

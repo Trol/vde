@@ -657,6 +657,7 @@ fn a_window_that_is_attached_follows_the_pointer_and_is_dropped_through() {
 
 fn carrying_a_window() -> (Dragging, XdgToplevelDragV1) {
     let mut dragging = dragging();
+
     let drags: XdgToplevelDragManagerV1 = dragging.gives.global();
     let drag = drags.get_xdg_toplevel_drag(&dragging.source, &dragging.gives.handle, ());
 
@@ -779,6 +780,7 @@ fn a_window_that_was_carried_is_back_where_it_was_once_the_drag_is_escaped_from(
         },
         drag,
     ) = carrying_a_window();
+
     let carried = gives.opened(&mut desk, 200, 150);
     let was = desk.areas();
 
@@ -810,6 +812,7 @@ fn a_carried_window_is_seen_through_while_another_takes_it_which_comes_to_the_fr
         },
         drag,
     ) = carrying_a_window();
+
     let carried = gives.opened(&mut desk, 200, 150);
     let seen = |desk: &Desk| {
         desk.shell
@@ -866,6 +869,7 @@ fn a_carried_window_stays_above_the_one_it_is_held_over() {
         },
         drag,
     ) = carrying_a_window();
+
     let carried = gives.opened(&mut desk, 200, 150);
 
     drag.attach(&carried.toplevel, 30, 10);

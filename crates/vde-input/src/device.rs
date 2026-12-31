@@ -529,9 +529,10 @@ impl Device {
         inputs
     }
 
-    pub fn inputs(&mut self, now: Duration) -> Result<Vec<Input>> {
+    pub fn inputs(&mut self, now: Duration) -> Result<Vec<(Duration, Input)>> {
         let wall = SystemTime::now();
         let mut inputs = Vec::new();
+        let mut heard = Vec::new();
 
         match self.raw.fetch_events() {
             Ok(events) => {
@@ -540,6 +541,7 @@ impl Device {
                     let at = now.saturating_sub(ago);
 
                     self.reading.heard(event.destructure(), at, &mut inputs);
+                    heard.extend(inputs.drain(..).map(|input| (at, input)));
                 }
             }
 
@@ -547,7 +549,7 @@ impl Device {
             Err(source) => return Err(Error::Reading { source }),
         }
 
-        Ok(inputs)
+        Ok(heard)
     }
 }
 
@@ -591,6 +593,7 @@ fn pens_of(raw: &evdev::Device, path: Option<PathBuf>, kind: Kind) -> io::Result
     let has_a_wheel = raw
         .supported_relative_axes()
         .is_some_and(|axes| axes.contains(RelativeAxisCode::REL_WHEEL));
+
     let mut stylus = Stylus::of(about.id, has_a_wheel, &axes);
 
     for key in raw.get_key_state()?.iter() {
@@ -632,6 +635,7 @@ fn pad_of(raw: &evdev::Device, path: Option<PathBuf>) -> io::Result<(Reader, Pad
         .map(|told| (told.code, told.axis))
         .collect();
     let relative = raw.supported_relative_axes();
+
     let reader = Reader::of(
         about.id,
         raw.supported_keys()

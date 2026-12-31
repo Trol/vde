@@ -1,8 +1,4 @@
-use std::{
-    fs::File,
-    io::{self, Read, Seek, SeekFrom},
-    os::unix::fs::FileExt,
-};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use vde_core::{Pixels, Size};
 
@@ -414,6 +410,7 @@ impl<R: Read + Seek> Walk<'_, R> {
                 begins: at,
                 is_little: is_little(order),
             };
+
             let settings = self
                 .directory(ground, at + first)
                 .and_then(|directory| {
@@ -484,12 +481,6 @@ impl<R: Read + Seek> Seek for Within<'_, R> {
         self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
         Ok(self.at)
     }
-}
-
-pub(crate) fn may_be_a_raw(file: &File) -> bool {
-    let mut start = [0; 16];
-
-    file.read_exact_at(&mut start, 0).is_ok() && Container::of(&start).is_some()
 }
 
 pub(crate) fn raw_in(from: &mut (impl Read + Seek)) -> Option<Raw> {
@@ -1022,10 +1013,13 @@ pub(crate) mod tests {
         let mut file = Tiffed::new(b"II*\0\0\0\0\0CR\x02\0");
 
         let [raw_at, raw_length] = file.strip(&lossless(sizes.whole));
+
         let raw = file.directory(&[(0x0103, SHORT, 1, 6), raw_at, raw_length], 0);
         let [at, length] = file.picture(&sizes.thumbnail());
+
         let small = file.directory(&[at, length], raw);
         let [at, length] = file.strip(&sizes.whole());
+
         let first = file.directory(
             &[
                 (0x0103, SHORT, 1, 6),
@@ -1043,6 +1037,7 @@ pub(crate) mod tests {
         let mut note = Tiffed::new(b"MM\0*");
 
         let [at, length] = note.picture(&sizes.preview());
+
         let preview = note.directory(&[at, length], 0);
         let first = note.directory(&[(0x0011, LONG, 1, preview)], 0);
         let note = [b"Nikon\0\x02\x10\0\0".to_vec(), note.begins_with(first)].concat();
@@ -1052,10 +1047,13 @@ pub(crate) mod tests {
         let note_at = file.data(&note);
         let exif = file.directory(&[(0x927c, UNDEFINED, note.len() as u32, note_at)], 0);
         let [at, length] = file.picture(&sizes.whole());
+
         let full = file.directory(&[at, length], 0);
         let raw = file.sensor(&[7; 64]);
+
         let more = file.longs(&[full, raw]);
         let [at, length] = file.strip(&[9; 64]);
+
         let first = file.directory(
             &[
                 at,
@@ -1074,11 +1072,14 @@ pub(crate) mod tests {
         let mut file = Tiffed::new(b"II*\0");
 
         let [at, length] = file.picture(&sizes.whole());
+
         let third = file.directory(&[at, length], 0);
         let [at, length] = file.picture(&sizes.thumbnail());
+
         let second = file.directory(&[at, length], third);
         let raw = file.sensor(&[7; 64]);
         let [at, length] = file.picture(&sizes.preview());
+
         let first = file.directory(
             &[
                 (0x0112, SHORT, 1, u32::from(orientation)),
@@ -1096,14 +1097,19 @@ pub(crate) mod tests {
         let mut file = Tiffed::new(b"MM\0*");
 
         let [at, length] = file.strip(&sizes.whole());
+
         let whole = file.directory(&[(0x0103, SHORT, 1, 7), at, length], 0);
         let [at, length] = file.strip(&sizes.preview());
+
         let preview = file.directory(&[(0x0103, SHORT, 1, 7), at, length], 0);
         let [at, length] = file.strip(&flat((800, 600), SENSOR));
+
         let lossy = file.directory(&[(0x0106, SHORT, 1, 34892), at, length], 0);
         let mosaic = file.sensor(&flat((800, 600), SENSOR));
+
         let more = file.longs(&[lossy, whole, preview, mosaic]);
         let [at, length] = file.strip(&[9; 64]);
+
         let first = file.directory(
             &[
                 at,
@@ -1135,8 +1141,10 @@ pub(crate) mod tests {
         let note_at = file.data(&note.bytes);
         let exif = file.directory(&[(0x927c, UNDEFINED, note.bytes.len() as u32, note_at)], 0);
         let [at, length] = file.strip(&sizes.whole());
+
         let third = file.directory(&[at, length], 0);
         let [at, length] = file.picture(&sizes.thumbnail());
+
         let second = file.directory(&[at, length], third);
         let first = file.directory(
             &[
@@ -1196,8 +1204,10 @@ pub(crate) mod tests {
         let note_at = file.data(&note.bytes);
         let exif = file.directory(&[(0x927c, UNDEFINED, note.bytes.len() as u32, note_at)], 0);
         let [at, length] = file.picture(&sizes.thumbnail());
+
         let second = file.directory(&[at, length], 0);
         let [at, length] = file.strip(&[7; 64]);
+
         let first = file.directory(
             &[
                 at,
@@ -1220,8 +1230,10 @@ pub(crate) mod tests {
         ]
         .concat();
         let (width, height) = sizes.preview;
+
         let picture = painted(width, height, &[segment(0xe1, &exif)], |_, _| PREVIEW);
         let at = file.data(&picture);
+
         let first = file.directory(
             &[
                 (0x002e, UNDEFINED, picture.len() as u32, at),
@@ -1239,6 +1251,7 @@ pub(crate) mod tests {
         exif.bytes.truncate(8);
 
         let [at, length] = exif.picture(thumbnail);
+
         let second = exif.directory(&[at, length], 0);
         let first = exif.directory(&[(0x0112, SHORT, 1, u32::from(orientation))], second);
 
@@ -1252,6 +1265,7 @@ pub(crate) mod tests {
         ]
         .concat();
         let (width, height) = sizes.whole;
+
         let picture = painted(width, height, &[segment(0xe1, &exif)], |_, _| WHOLE);
         let mut file = b"FUJIFILMCCD-RAW 0201".to_vec();
 
@@ -1278,6 +1292,7 @@ pub(crate) mod tests {
         let told = told.begins_with(first);
         let kind = iso(b"ftyp", &[b"crx \0\0\0\x01crx isom"]);
         let whole = sizes.whole();
+
         let movie = |whole_at: u64| {
             let thumbnail = sizes.thumbnail();
             let of_canon = iso(
@@ -1300,6 +1315,7 @@ pub(crate) mod tests {
                 b"co64",
                 &[&[0; 4], &1_u32.to_be_bytes(), &whole_at.to_be_bytes()],
             );
+
             let track = iso(
                 b"trak",
                 &[&iso(
@@ -1318,6 +1334,7 @@ pub(crate) mod tests {
                 &iso(b"PRVW", &[&[0; 16], &sizes.preview()]),
             ],
         );
+
         let whole_at = (kind.len() + movie(0).len() + preview.len() + 8) as u64;
 
         [kind, movie(whole_at), preview, iso(b"mdat", &[&whole])].concat()
@@ -1471,6 +1488,7 @@ pub(crate) mod tests {
         let folder = scratch("raw-without");
         let path = folder.join("a.dng");
         let mut file = Tiffed::new(b"II*\0");
+
         let raw = file.sensor(&[7; 64]);
 
         fs::write(&path, file.begins_with(raw)).unwrap();
@@ -1489,8 +1507,10 @@ pub(crate) mod tests {
         let mut file = Tiffed::new(b"II*\0");
 
         let [at, length] = file.picture(&AS_A_CAMERA.thumbnail());
+
         let second = file.directory(&[at, length], 0);
         let [at, length] = file.strip(&[9; 64]);
+
         let first = file.directory(&[(0x0106, SHORT, 1, 2), at, length], second);
 
         assert!(read(&file.begins_with(first)).is_none());
@@ -1538,6 +1558,7 @@ pub(crate) mod tests {
         let bytes = cr2(AS_A_CAMERA, UPRIGHT);
         let thumbnail = AS_A_CAMERA.thumbnail().len() as u64;
         let raw = read(&bytes).unwrap();
+
         let shown = |side| raw.preview(&mut Cursor::new(&bytes), side, thumbnail);
 
         assert!(shown(128).is_some());
@@ -1576,6 +1597,7 @@ pub(crate) mod tests {
         let [at, length] = file.picture(&AS_A_CAMERA.thumbnail());
         let first_at = file.bytes.len() as u32;
         let second_at = first_at + 2 + 5 * 12 + 4;
+
         let first = file.directory(
             &[
                 (0x014a, LONG, 1, second_at),

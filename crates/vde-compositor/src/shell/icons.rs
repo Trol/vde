@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io,
     os::{fd::OwnedFd, unix::fs::FileExt},
@@ -69,6 +69,8 @@ enum Icon {
 pub struct Icons {
     finders: Vec<VdeIconsV1>,
     known: HashMap<Wanted, Icon>,
+    met: HashSet<String>,
+    games: HashSet<String>,
     building: HashMap<IconId, Building>,
 }
 
@@ -163,6 +165,23 @@ impl Icons {
         }
     }
 
+    pub(super) fn meet(&mut self, app_id: &str) {
+        const MOST: usize = 4096;
+
+        let Some(finder) = self.finders.last() else {
+            return;
+        };
+
+        if !app_id.is_empty() && self.met.len() < MOST && !self.met.contains(app_id) {
+            finder.met(app_id.to_owned());
+            self.met.insert(app_id.to_owned());
+        }
+    }
+
+    pub(super) fn is_a_game(&self, app_id: &str) -> bool {
+        self.games.contains(app_id)
+    }
+
     pub fn may_have(&self, name: &str) -> bool {
         !name.is_empty()
             && !self.is_missing(name)
@@ -190,6 +209,28 @@ impl Shell {
         self.icons.finders.push(finder);
         self.icons.known.retain(|_, icon| *icon != Icon::IsAskedFor);
         self.ask_for_icons();
+        self.meet_the_programs();
+    }
+
+    fn meet_the_programs(&mut self) {
+        self.icons.met.clear();
+
+        for toplevel in self.toplevels.values() {
+            self.icons.meet(&toplevel.app_id);
+        }
+    }
+
+    fn knows_the_game(&mut self, app_id: String) {
+        for toplevel in self
+            .toplevels
+            .values_mut()
+            .filter(|toplevel| toplevel.app_id == app_id)
+        {
+            toplevel.is_named_like_a_game = true;
+        }
+
+        self.icons.games.insert(app_id);
+        self.is_stale = true;
     }
 
     pub(super) fn ask_for_icons(&mut self) {
@@ -436,6 +477,14 @@ impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
                     return;
                 };
 
+                if !shm.is_for_windows() {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "an icon must be in 8-bit sRGB",
+                    );
+                    return;
+                }
+
                 let is_square =
                     shm.size.width == shm.size.height && (1..=LARGEST).contains(&shm.size.width);
 
@@ -527,6 +576,10 @@ impl Dispatch<VdeIconsV1, ()> for Shell {
 
             vde_icons_v1::Request::ShowNone { app_id, side } => {
                 shell.knows_the_icon((app_id, side), Icon::Missing);
+            }
+
+            vde_icons_v1::Request::IsAGame { app_id } if shell.icons.met.contains(&app_id) => {
+                shell.knows_the_game(app_id);
             }
 
             vde_icons_v1::Request::Forget => {

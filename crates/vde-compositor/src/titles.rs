@@ -3,8 +3,8 @@ mod from_above;
 use std::{cell::RefCell, collections::HashMap, time::Instant};
 
 use from_above::Below;
-use vde_core::{Picture, Rect, Scale};
-use vde_render::{Letters, Round as Cut, Scene, Sketched, Writing};
+use vde_core::{Picture, Rect, Rgba, Scale};
+use vde_render::{Letters, Quad, Round as Cut, Scene, Sketched, Writing};
 use vde_theme::Wear;
 use vde_widgets::{Chrome, Measure, Moment, Mover, Shape, Sketch, Stand, Tiles};
 
@@ -27,7 +27,7 @@ pub struct Titles {
     head: Letterhead,
     seen_from_above: RefCell<HashMap<(SurfaceId, Scale), Below>>,
     measures: RefCell<HashMap<Scale, Measure>>,
-    drawn: RefCell<HashMap<(SurfaceId, Scale), Titled>>,
+    drawn: RefCell<HashMap<(SurfaceId, Scale, bool), Titled>>,
 }
 
 impl Titles {
@@ -56,7 +56,7 @@ impl Titles {
     pub fn forget(&self, frame: SurfaceId) {
         self.drawn
             .borrow_mut()
-            .retain(|(known, _), _| *known != frame);
+            .retain(|(known, ..), _| *known != frame);
         self.seen_from_above
             .borrow_mut()
             .retain(|(known, _), _| *known != frame);
@@ -76,6 +76,17 @@ impl Titles {
                 scene.shadow((area.size.width - whole.size.width).max(0) as f32 / 4.0);
             }
 
+            Piece::Shade => scene.quad(Quad {
+                area,
+                colour: Rgba {
+                    red: 0,
+                    green: 0,
+                    blue: 0,
+                    alpha: u8::MAX,
+                },
+                corner: 0,
+            }),
+
             Piece::Line | Piece::Seam | Piece::Ring | Piece::Crown | Piece::Handle => {
                 self.draw_the_line(placed, whole, scale, scene);
             }
@@ -83,9 +94,17 @@ impl Titles {
             Piece::Bar => {
                 let mut drawn = self.drawn.borrow_mut();
 
-                let known = drawn.get(&(placed.surface, scale));
+                let key = (placed.surface, scale, placed.is_former);
+                let known = drawn.get(&key);
 
                 if let Some(frame) = shell.frame_of(placed.surface) {
+                    let frame = match placed.round {
+                        Some(round) if placed.is_former => Frame {
+                            size: round.area.size,
+                            ..frame
+                        },
+                        _ => frame,
+                    };
                     let side = frame.look.side_of_an_icon(scale.factor() as f32);
                     let icon = shell.icon_of_frame(placed.surface, side as u32);
 
@@ -97,11 +116,11 @@ impl Titles {
                             shapes,
                         };
 
-                        drawn.insert((placed.surface, scale), titled);
+                        drawn.insert(key, titled);
                     }
                 }
 
-                let Some(titled) = drawn.get(&(placed.surface, scale)) else {
+                let Some(titled) = drawn.get(&key) else {
                     return;
                 };
                 let share = |now: i32, at_rest: i32| {

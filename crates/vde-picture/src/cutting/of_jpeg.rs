@@ -91,6 +91,7 @@ impl Head {
         let [8, a, b, c, d, count, ref parts @ ..] = *body else {
             return None;
         };
+
         let (height, width) = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
 
         (width > 0 && height > 0).then_some(())?;
@@ -105,6 +106,7 @@ impl Head {
 
         for &[id, sampling, table] in parts {
             let (wide, tall) = (usize::from(sampling >> 4), usize::from(sampling & 15));
+
             let is_sound = (1..=MOST_SAMPLING).contains(&wide)
                 && (1..=MOST_SAMPLING).contains(&tall)
                 && usize::from(table) < TABLES
@@ -185,6 +187,7 @@ impl Decoding {
         self.head.is_none().then_some(())?;
 
         let (across, down) = head.units(head.size);
+
         let blocks: usize = head
             .components
             .iter()
@@ -216,6 +219,7 @@ impl Decoding {
         while let [told, rest @ ..] = body {
             let (counts, rest) = rest.split_first_chunk::<16>()?;
             let length = counts.iter().map(|count| usize::from(*count)).sum();
+
             let (symbols, rest) = rest.split_at_checked(length)?;
             let tables = match told >> 4 {
                 0 => &mut self.first_tables,
@@ -261,6 +265,7 @@ impl Decoding {
         let count = usize::from(count);
         let (parts, [first, last, shifts]) = told.split_last_chunk::<3>()?;
         let (parts, rest) = parts.as_chunks::<2>();
+
         let (first, last) = (usize::from(*first), usize::from(*last));
         let (high, low) = (shifts >> 4, shifts & 15);
 
@@ -405,6 +410,7 @@ impl Coefficients {
             .map(|(component, plane)| {
                 let (wide, tall) = component.sampling;
                 let seen = head.blocks_seen(component, part.size);
+
                 let from = |column: usize, row: usize| {
                     plane.blocks[(top * tall + row) * plane.across + left * wide + column]
                 };
@@ -574,6 +580,7 @@ pub(super) fn cut(bytes: &[u8], part: Rect) -> Option<Vec<u8>> {
     let turn = shot_in(&mut Cursor::new(bytes)).turn;
     let coefficients = Coefficients::read(bytes)?;
     let stored = coefficients.head.size;
+
     let whole = turn.size_of(stored);
     let grid = Grid::new(coefficients.head.unit(), turn);
     let part = part.shared_with(&Rect {
@@ -631,6 +638,7 @@ fn segment_at(bytes: &[u8], mut at: usize) -> Option<Segment> {
             });
         } else {
             let [high, low] = *bytes.get(at + 2..)?.first_chunk()?;
+
             let end = at + 2 + usize::from(u16::from_be_bytes([high, low]));
 
             return (at + 4 <= end && end <= bytes.len()).then_some(Segment {
@@ -784,6 +792,7 @@ mod tests {
                 ColorType::Cmyk => 4,
                 _ => 3,
             };
+
             let data: Vec<u8> = (0..u32::from(width) * u32::from(height) * channels as u32)
                 .map(|at| {
                     let noise = at.wrapping_mul(2_654_435_761) >> 27;
@@ -903,6 +912,7 @@ mod tests {
                 ..Written::usual(SamplingFactor::R_4_2_0)
             },
         ];
+
         let made = usual
             .into_iter()
             .chain(other)
@@ -1002,6 +1012,7 @@ mod tests {
     #[test]
     fn a_small_file_that_claims_a_large_picture_is_given_no_room_for_it() {
         let mut claims = Written::usual(SamplingFactor::R_4_4_4).bytes();
+
         let frame_at = claims
             .windows(2)
             .position(|mark| mark == [0xff, 0xc0])
@@ -1027,6 +1038,7 @@ mod tests {
             segment(0xfe, b"a comment"),
         ]
         .concat();
+
         let original = [
             &plain[..2],
             &segment(0xe0, JFIF_WITH_A_SMALL_PICTURE),

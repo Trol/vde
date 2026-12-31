@@ -113,9 +113,11 @@ impl Shell {
         let name = &screen.shown.name;
         let desk = self.desktop.shown_on(name);
         let free = self.free_on(screen);
+
         let split = self.desktop.split_on(name, desk);
         let lines = split.lines(free);
         let (x, y) = (free.origin.x + lines.x, free.origin.y + lines.y);
+
         let near = Lines {
             upright: (at.x - x).abs() < GRIP,
             level: (at.y - y).abs() < GRIP,
@@ -199,6 +201,7 @@ impl Shell {
             .tiled_on(&screen, desk)
             .filter_map(|window| Some((window.id, tile_of(window)?)))
             .collect::<Vec<_>>();
+
         let split = Split::with_lines_at(self.nearest_line(wanted, free, &tiled), free);
 
         if split != before {
@@ -222,6 +225,7 @@ impl Shell {
 
     fn nearest_line(&self, wanted: Point, free: Rect, tiled: &[(WindowId, Tile)]) -> Point {
         let Size { width, height } = free.size;
+
         let (mut across, mut down) = (Reach::of(width), Reach::of(height));
 
         for (window, tile) in tiled {

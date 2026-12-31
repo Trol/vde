@@ -66,6 +66,7 @@ impl OpensAt {
                     whole.y + of(y as f32 - FROM_THE_LINE) - tall,
                     whole.y + of((y + height) as f32 + FROM_THE_LINE),
                 );
+
                 let top = if below + tall <= whole.bottom() - edge || above < whole.y + edge {
                     below
                 } else {
@@ -96,6 +97,7 @@ impl Picker {
 
         let card = self.opens_at.card(whole, measure);
         let side = of(AT_THE_SIDES);
+
         let field = Rect::new(
             card.x + side,
             card.y + of(8.0),
@@ -107,6 +109,7 @@ impl Picker {
             .position(|tab| *tab == Tab::Symbols)
             .unwrap_or(0);
         let strip = card.y + of(46.0);
+
         let tabs: Vec<Rect> = (0..Tab::ALL.len())
             .map(|tab| {
                 let after_the_line = if tab >= symbols { PARTING } else { 0.0 };

@@ -37,7 +37,6 @@ const SQUARE: f32 = 28.0;
 const SWITCH: (f32, f32) = (32.0, 18.0);
 const BLANK_SIGN: f32 = 30.0;
 const RADIUS: f32 = 8.0;
-const ARRIVES_FROM: f32 = 24.0;
 const MOST_LINES_CENTRED: usize = 6;
 
 #[derive(Clone, Copy)]
@@ -71,8 +70,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             Quick::Footed(inner) => self.draw_the_foot(inner, rect, who),
 
             Quick::Arriving(name, inner) => {
-                self.on
-                    .enter(Entrance::Of(named(("arriving", name))), (ARRIVES_FROM, 0.0));
+                let from_the_side = self.look.pages_come_from;
+
+                self.on.enter(
+                    Entrance::Of(named(("arriving", name))),
+                    (from_the_side, 0.0),
+                );
                 self.draw(inner, rect, who);
                 self.on.entered();
             }
@@ -1139,6 +1142,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_a_blank(&mut self, blank: &Blank, rect: Rect) {
         let wear = *self.on.wear;
         let behind = self.behind;
+
         self.note_words(
             rect,
             named(("blank", &blank.title)),
@@ -1331,6 +1335,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let left = icon.right() + self.on.of(9.0);
+
         let field = Rect {
             x: left,
             width: (button.x - self.on.of(4.0) - left).max(0.0),
@@ -1354,6 +1359,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let press = named((who, "go"));
         let is_ready = typing.entered.is_some() && !typing.text.is_empty();
         let is_pointed = is_ready && self.is_pointed(button);
+
         let behind = match (is_ready, is_pointed) {
             (true, false) => wear.accent,
             (true, true) => mixed(wear.accent, wear.on_accent, 0.12),

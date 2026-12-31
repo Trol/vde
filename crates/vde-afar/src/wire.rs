@@ -258,6 +258,7 @@ pub fn packet(from: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     from.read_exact(&mut head)?;
 
     let [first, second, third, fourth, kind] = head;
+
     let length = u32::from_be_bytes([first, second, third, fourth]) as usize;
 
     if length == 0 || length > LONGEST_PACKET {
@@ -283,6 +284,7 @@ pub fn reply(kind: u8, mut body: Vec<u8>) -> Result<(u32, Reply), Garbled> {
     const LONGEST_HANDLE: usize = 256;
 
     let mut parts = Parts::of(&body);
+
     let number = parts.number()?;
 
     let reply = match kind {

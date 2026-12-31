@@ -276,6 +276,18 @@ impl Tab {
             })
     }
 
+    pub fn works(&mut self, is_working: bool) {
+        let focused = self.focused;
+
+        if let Some(pane) = self.pane_mut(focused) {
+            pane.working = if is_working {
+                Working::Going
+            } else {
+                Working::Not
+            };
+        }
+    }
+
     pub fn title(&self) -> &str {
         self.given.as_ref().map_or_else(
             || self.the_pane_that_has_the_keys().title.as_str(),

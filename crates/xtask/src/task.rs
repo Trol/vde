@@ -16,6 +16,7 @@ cargo xtask <task>
           `cargo xtask vm kwrite` opens a program in it
   vm-login the same from the login screen on, where the password is `vde`
   vm-test a session in a virtual machine, its parts killed and its console switched
+  drives-test what `vde-drives` does to drives, done to made-up ones in a virtual machine
   pack    every program built for good and put where a system wants it, below
           `target/pack` or the folder named after it
   emoji   the names of emoji and symbols made anew from the files of Unicode and CLDR in the
@@ -34,6 +35,7 @@ pub enum Task {
     Vm,
     VmLogin,
     VmTest,
+    DrivesTest,
     Pack,
     Emoji,
     Help,
@@ -143,7 +145,7 @@ impl Task {
             Self::Nested => &[BUILD_FOR_A_WINDOW],
             Self::Vm | Self::VmLogin | Self::VmTest => &[BUILD],
             Self::Pack => &[RELEASE],
-            Self::Emoji | Self::Help => &[],
+            Self::DrivesTest | Self::Emoji | Self::Help => &[],
         }
     }
 }
@@ -163,6 +165,7 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
         "vm" => Task::Vm,
         "vm-login" => Task::VmLogin,
         "vm-test" => Task::VmTest,
+        "drives-test" => Task::DrivesTest,
         "pack" => Task::Pack,
         "emoji" => Task::Emoji,
         "help" => Task::Help,

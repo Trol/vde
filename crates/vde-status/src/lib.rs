@@ -16,6 +16,7 @@ mod leaving;
 mod listening;
 mod missed;
 mod network;
+mod ongoing;
 mod patience;
 mod playing;
 mod profile;
@@ -27,6 +28,7 @@ mod served;
 mod signals;
 mod sound;
 mod tallies;
+mod tidings;
 mod timedate;
 mod tuning;
 mod uevent;
@@ -44,7 +46,7 @@ pub use crate::{
     chime::{Clip, play},
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},
-    drives::{Drive, Drives, Make, OfADrive},
+    drives::{Drive, Drives, Make, OfADrive, Use},
     emblems::{Emblem, Emblems, MenuLine, OfEmblems},
     guard::{Guard, Guarded, Held},
     joining::{Joining, Login, Protection, Server, Way as EapWay},
@@ -52,6 +54,7 @@ pub use crate::{
     listening::Ear,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network, Radios},
+    ongoing::{AllOngoing, AskedOfOngoing, Ongoing, TellsOngoing},
     playing::{Play, Players, Playing, Timeline},
     profile::{Family, Medium, Metered, Method, Profile, Proxy, Saved, Values, is_a_server},
     profiles::{PowerProfiles, Profiles},
@@ -61,6 +64,7 @@ pub use crate::{
     signals::names_that_leave,
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
+    tidings::{Heeded, Tidings},
     timedate::{ClockDeed, TimeAndDate, timedate},
     tuning::{Jack, Shape, Sounding, Tuned, Tuner, is_called},
     wireguard::{Key as WireGuardKey, NotRead, Peer as WireGuardPeer, Routes, WireGuard, endpoint},

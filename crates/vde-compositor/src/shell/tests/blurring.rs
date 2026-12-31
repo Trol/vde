@@ -66,6 +66,7 @@ fn the_older_way_of_kde_blurs_all_of_a_window_that_names_no_part() {
 
     let pane = program.opened(&mut desk, 100, 50);
     let blurs = program.global::<OrgKdeKwinBlurManager>();
+
     let blur = blurs.create(&pane.surface, &program.handle, ());
 
     blur.set_region(None);

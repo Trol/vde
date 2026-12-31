@@ -50,6 +50,7 @@ pub(crate) fn segment(kind: u8, body: &[u8]) -> Vec<u8> {
 
 fn data_of(levels: &[u8], components: usize) -> Vec<u8> {
     let mut bits = Vec::new();
+
     let mut put = |value: i32, length: u32| {
         bits.extend((0..length).rev().map(|place| value >> place & 1 == 1));
     };
@@ -58,6 +59,7 @@ fn data_of(levels: &[u8], components: usize) -> Vec<u8> {
     for (place, level) in levels.iter().enumerate() {
         let last = &mut last[place % components];
         let value = (i32::from(*level) - i32::from(GREY_LEVEL)) * 8;
+
         let step = value - *last;
         let length = 32 - step.unsigned_abs().leading_zeros();
 
@@ -352,6 +354,7 @@ pub(crate) fn blank_lossy_chunk(width: u16, height: u16) -> Vec<u8> {
     const IS_SHOWN: u32 = 0x10;
 
     let [a, b, c, _] = (FIRST_PARTITION << 5 | IS_SHOWN).to_le_bytes();
+
     let body = [
         &[a, b, c, 0x9d, 0x01, 0x2a][..],
         &width.to_le_bytes(),

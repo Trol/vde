@@ -37,6 +37,8 @@ pub struct Menu<T> {
     chosen: Option<usize>,
     scrolled: f32,
     is_let_go_of: bool,
+    came_at: Option<(f32, f32)>,
+    tallest: f32,
     list: Option<List>,
 }
 
@@ -96,6 +98,8 @@ impl<T: Clone> Menu<T> {
             chosen: None,
             scrolled: 0.0,
             is_let_go_of: false,
+            came_at: None,
+            tallest: f32::INFINITY,
             list: None,
         })
     }
@@ -120,6 +124,22 @@ impl<T: Clone> Menu<T> {
                 pictures,
                 wide,
             }),
+            ..self
+        }
+    }
+
+    pub fn of_a_few_rows_around(self, place: usize, measure: &Measure) -> Self {
+        const ROWS: f32 = 12.5;
+
+        let row = measure.of(ROW);
+        let tallest = row * ROWS;
+        let whole = self.top_of(self.lines.len(), measure);
+
+        let scrolled = self.top_of(place, measure) + (row - tallest) / 2.0;
+
+        Self {
+            tallest,
+            scrolled: scrolled.clamp(0.0, (whole - tallest).max(0.0)),
             ..self
         }
     }
@@ -288,8 +308,14 @@ impl<T: Clone> Menu<T> {
     pub fn point(&mut self, x: f32, y: f32, window: Rect, measure: &Measure) -> bool {
         let chosen = self.place_at(x, y, window, measure);
 
-        self.is_let_go_of |=
-            (x - self.at.0).hypot(y - self.at.1) > measure.of(MOVES_AFTER) && chosen.is_some();
+        if chosen.is_some() {
+            let far_from = |(from_x, from_y): (f32, f32)| {
+                (x - from_x).hypot(y - from_y) > measure.of(MOVES_AFTER)
+            };
+            let came_at = *self.came_at.get_or_insert((x, y));
+
+            self.is_let_go_of |= far_from(self.at) && far_from(came_at);
+        }
 
         let has_moved = chosen != self.chosen;
 
@@ -383,7 +409,7 @@ impl<T: Clone> Menu<T> {
             .ceil();
 
         let whole = self.top_of(self.lines.len(), measure);
-        let height = (whole + 2.0 * around)
+        let height = (whole.min(self.tallest) + 2.0 * around)
             .min(window.height - 2.0 * edge)
             .max(1.0);
 
@@ -769,13 +795,61 @@ mod tests {
 
         let mut dragged = menu((100.0, 100.0));
 
+        let (first_x, first_y) = middle_of(&dragged, 0, WINDOW);
         let (x, y) = middle_of(&dragged, 3, WINDOW);
+
+        dragged.point(first_x, first_y, WINDOW, &measure);
 
         assert!(dragged.point(x, y, WINDOW, &measure));
         assert_eq!(
             dragged.released(x, y, WINDOW, &measure),
             Picked::Taken("Close")
         );
+    }
+
+    #[test]
+    fn a_menu_that_came_to_lie_under_a_still_pointer_is_not_chosen_from_as_it_lets_go() {
+        let measure = measure();
+        let mut menu = menu((100.0, 100.0));
+
+        let (x, y) = middle_of(&menu, 3, WINDOW);
+
+        menu.point(x, y, WINDOW, &measure);
+        menu.point(x + 1.0, y, WINDOW, &measure);
+
+        assert_eq!(menu.released(x, y, WINDOW, &measure), Picked::Nothing);
+
+        menu.pressed(x, y, WINDOW, &measure);
+
+        assert_eq!(
+            menu.released(x, y, WINDOW, &measure),
+            Picked::Taken("Close")
+        );
+    }
+
+    #[test]
+    fn a_menu_of_a_few_rows_opens_around_the_one_it_is_told_and_goes_no_further_than_its_ends() {
+        let measure = measure();
+        let entries = || (0..40).map(|_| item("Copy")).collect();
+
+        let opened = |place| {
+            Menu::of(vec![entries()], (100.0, 0.0))
+                .unwrap()
+                .of_a_few_rows_around(place, &measure)
+        };
+        let is_seen = |menu: &Menu<&'static str>, place: usize| {
+            let laid = menu.laid_out(WINDOW, &measure);
+            let row = menu.rows(WINDOW, &measure)[place].rect;
+
+            row.y >= laid.list.y - 0.5 && row.bottom() <= laid.list.bottom() + 0.5
+        };
+
+        for place in [0, 1, 20, 38, 39] {
+            assert!(is_seen(&opened(place), place), "{place}");
+        }
+
+        assert!(!is_seen(&opened(20), 0) && !is_seen(&opened(20), 39));
+        assert!(opened(0).scrolled == 0.0);
     }
 
     #[test]

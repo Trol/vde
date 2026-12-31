@@ -27,6 +27,7 @@ pub enum Piece {
     Picture,
     Shadow,
     Bar,
+    Shade,
     Line,
     Seam,
     Ring,
@@ -116,6 +117,7 @@ impl Placed {
             stored: Stored::AS_USUAL,
             round: Some(round),
             is_a_miniature: false,
+            is_former: false,
         }
     }
 }
@@ -326,25 +328,10 @@ impl Shell {
             .and_then(|place| lies.shared_with(&place))
             .unwrap_or(lies);
         let bar = toplevel.bar();
-        let has_an_edge = matches!(
-            window.placement,
-            Placement::Floating | Placement::Tiled(_) | Placement::Arranged
-        );
         let is_arranged = window.placement == Placement::Arranged;
-        let is_round = if is_arranged {
-            self.is_dressed(window)
-        } else {
-            toplevel.is_bare && has_an_edge
-        };
+        let is_round = self.is_round(window, toplevel);
 
-        let round = Round {
-            area: lies,
-            corner: match (is_round, is_arranged) {
-                (true, true) => self.dress.by.corner(),
-                (true, false) => CORNER,
-                (false, _) => 0.0,
-            },
-        };
+        let round = self.round_at(window, lies, is_round);
         let of_the_frame = |piece, area| Placed::of_a_frame(toplevel.frame, piece, area, round);
         let before = placed.len();
 
@@ -391,11 +378,41 @@ impl Shell {
             placed.push(of_the_frame(Piece::Line, lies));
         }
 
-        let seen_through = self.seen_through(Some(window.id));
+        let is_used = self
+            .desktop
+            .focused()
+            .is_some_and(|focused| focused.id == window.id);
+        let seen_through =
+            self.seen_through(Some(window.id)) * toplevel.ruled.is_seen_through(is_used);
 
         for placed in &mut placed[before..] {
             placed.opacity *= seen_through;
         }
+    }
+
+    fn is_round(&self, window: &Window, toplevel: &Toplevel) -> bool {
+        match window.placement {
+            Placement::Arranged => self.is_dressed(window),
+            Placement::Floating | Placement::Tiled(_) => toplevel.is_bare,
+            _ => false,
+        }
+    }
+
+    fn round_at(&self, window: &Window, area: Rect, is_round: bool) -> Round {
+        let corner = match (is_round, window.placement) {
+            (true, Placement::Arranged) => self.dress.by.corner(),
+            (true, _) => CORNER,
+            (false, _) => 0.0,
+        };
+
+        Round { area, corner }
+    }
+
+    pub(super) fn round_of_a_window(&self, window: &Window) -> Option<Round> {
+        let toplevel = self.toplevels.get(&window.id)?;
+        let lies = self.where_a_window_lies(window)?;
+
+        Some(self.round_at(window, lies, self.is_round(window, toplevel)))
     }
 
     pub(super) fn window_framed_by(&self, frame: SurfaceId) -> Option<WindowId> {
@@ -476,6 +493,7 @@ impl Shell {
 
             (
                 Piece::Shadow
+                | Piece::Shade
                 | Piece::Line
                 | Piece::Seam
                 | Piece::Ring
@@ -657,18 +675,73 @@ impl Shell {
         }
     }
 
-    fn is_decorated_by_us(&mut self, window: WindowId, wishes: bool) {
-        let mode = if wishes && self.frames.bars.is_some() {
-            Mode::ServerSide
-        } else {
-            Mode::ClientSide
-        };
+    pub(super) fn wears_a_bar(&mut self, window: WindowId, asks_for_a_bar: bool) {
+        let height = self.height_of_a_bar();
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
 
-        toplevel.wants_a_bar = mode == Mode::ServerSide;
+        toplevel.asks_for_a_bar = asks_for_a_bar;
 
+        let wants_a_bar = toplevel.wears();
+
+        if std::mem::replace(&mut toplevel.wants_a_bar, wants_a_bar) == wants_a_bar {
+            return;
+        }
+
+        let Some(known) = self.desktop.window_mut(window) else {
+            return;
+        };
+        let taller = |size: Size, by: i32| Size {
+            height: size.height.saturating_add(by).max(1),
+            ..size
+        };
+
+        if toplevel.wanted == Placement::Floating {
+            let by = if wants_a_bar { height } else { 0 } - toplevel.bar_told();
+
+            toplevel.asked = Some(taller(toplevel.asked.unwrap_or(known.floating.size), by));
+        } else {
+            known.floating.size = taller(
+                known.floating.size,
+                if wants_a_bar { height } else { -height },
+            );
+        }
+    }
+
+    pub(super) fn wears_what_it_should(&mut self, window: WindowId) {
+        let Some(toplevel) = self.toplevels.get(&window) else {
+            return;
+        };
+        let asks = toplevel.asks_for_a_bar;
+
+        if toplevel.decoration.is_some() {
+            self.is_decorated_by_us(window, asks);
+        } else if toplevel.is_of_x11() {
+            self.wears_a_bar(window, asks);
+
+            if self.toplevels.get(&window).is_some_and(Toplevel::was_told) {
+                self.tell(window);
+            }
+        }
+    }
+
+    fn is_decorated_by_us(&mut self, window: WindowId, wishes: bool) {
+        let is_ruled = self
+            .toplevels
+            .get(&window)
+            .is_some_and(|toplevel| toplevel.ruled.title_bar.is_some());
+        let mode = if (wishes || is_ruled) && self.frames.bars.is_some() {
+            Mode::ServerSide
+        } else {
+            Mode::ClientSide
+        };
+
+        self.wears_a_bar(window, wishes && mode == Mode::ServerSide);
+
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
         let was_told = toplevel.was_told();
 
         if let Some(decoration) = &toplevel.decoration {

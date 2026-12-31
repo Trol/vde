@@ -56,6 +56,8 @@ impl Chrome {
             awaited: None,
             divider,
             is_leftward: false,
+            is_cut: (false, false),
+            signs: Vec::new(),
         }
     }
 
@@ -92,6 +94,8 @@ impl Chrome {
             awaited: None,
             divider: None,
             is_leftward: false,
+            is_cut: (false, false),
+            signs: Vec::new(),
         }
     }
 
@@ -189,6 +193,7 @@ mod tests {
             ..ChromeLook::default()
         };
         let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+
         let usual = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
         let turned = usual.clone().with_its_buttons_first();
         let left_of = |part| turned.part_rect(part).unwrap().x;
@@ -219,6 +224,7 @@ mod tests {
             ..ChromeLook::default()
         };
         let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+
         let usual = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
         let turned = usual.clone().read_leftward();
 

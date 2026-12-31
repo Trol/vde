@@ -1,0 +1,791 @@
+use std::{
+    collections::HashMap,
+    fs::File,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::fs::FileExt,
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    time::{ClockId, clock_gettime},
+};
+use vde_color::{Described, Display, Primaries, Signal, Stored};
+use vde_core::{Rect, Rgba, Seen, Size, Turn};
+use vde_protocol::server::{
+    vde_film_colour_v1::{self, Curve, Primaries as Corners, VdeFilmColourV1},
+    vde_film_colours_v1::{self, VdeFilmColoursV1},
+};
+use vde_render::{Canvas, Depth, Framed, Image, Onto, Picture, Quad, Renderer, Scene};
+use wayland_protocols::ext::{
+    foreign_toplevel_list::v1::server::{
+        ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1,
+        ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
+    },
+    image_capture_source::v1::server::{
+        ext_foreign_toplevel_image_capture_source_manager_v1::{
+            self, ExtForeignToplevelImageCaptureSourceManagerV1,
+        },
+        ext_image_capture_source_v1::ExtImageCaptureSourceV1,
+        ext_output_image_capture_source_manager_v1::{self, ExtOutputImageCaptureSourceManagerV1},
+    },
+    image_copy_capture::v1::server::{
+        ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1},
+        ext_image_copy_capture_manager_v1::{self, ExtImageCopyCaptureManagerV1},
+        ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
+    },
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, ListeningSocket, New, Resource,
+    WEnum,
+    protocol::{
+        wl_buffer::{self, WlBuffer},
+        wl_output::WlOutput,
+        wl_shm::{self, Format, WlShm},
+        wl_shm_pool::{self, WlShmPool},
+    },
+};
+
+pub const SCREEN: &str = "DP-1";
+pub const WINDOW: &str = "vde-3-7";
+pub const WHITE_NITS: u32 = 203;
+pub const BRIGHTEST_NITS: u32 = 1000;
+pub const SEE_THROUGH: u8 = 128;
+pub const SIDE: i32 = 8;
+pub const COLUMNS: i32 = 5;
+
+pub const SIZE: Size = Size {
+    width: COLUMNS * SIDE,
+    height: 4 * SIDE,
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Patch {
+    pub name: &'static str,
+    pub corners: Primaries,
+    pub light: [f64; 3],
+}
+
+impl Patch {
+    pub const fn area(at: usize) -> Rect {
+        let at = at as i32;
+
+        Rect::new(at % COLUMNS * SIDE, at / COLUMNS * SIDE, SIDE, SIDE)
+    }
+}
+
+pub fn patches() -> Vec<Patch> {
+    const GREY: u8 = 128;
+
+    let of = |name, corners, light| Patch {
+        name,
+        corners,
+        light,
+    };
+    let grey = |name, light: f64| of(name, Primaries::BT709, [light; 3]);
+    let nits = |name, nits: u32| grey(name, f64::from(nits) / f64::from(WHITE_NITS));
+    let mut all = vec![
+        grey("black", 0.0),
+        grey("white", 1.0),
+        grey(
+            "mid grey",
+            vde_color::Transfer::Srgb.decoded(f64::from(GREY) / 255.0),
+        ),
+    ];
+
+    for (corners, names) in [
+        (Primaries::BT709, ["709 red", "709 green", "709 blue"]),
+        (Primaries::DISPLAY_P3, ["P3 red", "P3 green", "P3 blue"]),
+        (Primaries::BT2020, ["2020 red", "2020 green", "2020 blue"]),
+    ] {
+        for (channel, name) in names.into_iter().enumerate() {
+            let mut light = [0.0; 3];
+
+            light[channel] = 1.0;
+            all.push(of(name, corners, light));
+        }
+    }
+
+    all.extend([
+        nits("100 nits", 100),
+        nits("203 nits", 203),
+        nits("600 nits", 600),
+        nits("1000 nits", 1000),
+    ]);
+    all
+}
+
+pub struct Compositor {
+    socket: PathBuf,
+    is_over: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Compositor {
+    pub fn started(folder: &Path, changes: bool) -> Self {
+        let socket = folder.join("wayland-0");
+        let listening = ListeningSocket::bind_absolute(socket.clone()).unwrap();
+        let is_over = Arc::new(AtomicBool::new(false));
+        let stops = Arc::clone(&is_over);
+
+        let thread = thread::spawn(move || serve(&listening, &stops, changes));
+
+        Self {
+            socket,
+            is_over,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        self.is_over.store(true, Ordering::Relaxed);
+
+        if let Some(Err(panic)) = self.thread.take().map(JoinHandle::join)
+            && !thread::panicking()
+        {
+            std::panic::resume_unwind(panic);
+        }
+    }
+}
+
+struct Session {
+    is_of_a_window: bool,
+    display: Display,
+    canvas: Option<(Depth, Canvas)>,
+    has_pictures_taken: bool,
+}
+
+struct Frame {
+    session: u32,
+}
+
+#[derive(Clone)]
+struct Pool {
+    memory: Arc<File>,
+}
+
+struct Shared {
+    memory: Arc<File>,
+    offset: u64,
+    stride: usize,
+    format: Format,
+}
+
+struct Kind {
+    is_of_a_window: bool,
+}
+
+struct State {
+    renderer: Renderer,
+    of_a_screen: Scene,
+    of_a_window: Scene,
+    sessions: HashMap<u32, Session>,
+    attached: HashMap<u32, WlBuffer>,
+    numbered: u32,
+    changes: bool,
+}
+
+fn serve(listening: &ListeningSocket, is_over: &AtomicBool, changes: bool) {
+    let mut display = wayland_server::Display::<State>::new().unwrap();
+
+    let handle = display.handle();
+    let renderer = Renderer::open_to_draw().unwrap();
+    let (of_a_screen, of_a_window) = scenes(&renderer);
+
+    let mut state = State {
+        renderer,
+        of_a_screen,
+        of_a_window,
+        sessions: HashMap::new(),
+        attached: HashMap::new(),
+        numbered: 0,
+        changes,
+    };
+
+    handle.create_global::<State, WlShm, ()>(1, ());
+    handle.create_global::<State, WlOutput, ()>(4, ());
+    handle.create_global::<State, ExtOutputImageCaptureSourceManagerV1, ()>(1, ());
+    handle.create_global::<State, ExtForeignToplevelListV1, ()>(1, ());
+    handle.create_global::<State, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(1, ());
+    handle.create_global::<State, ExtImageCopyCaptureManagerV1, ()>(1, ());
+    handle.create_global::<State, VdeFilmColoursV1, ()>(1, ());
+
+    while !is_over.load(Ordering::Relaxed) {
+        while let Some(stream) = listening.accept().unwrap() {
+            display
+                .handle()
+                .insert_client(stream, Arc::new(()))
+                .unwrap();
+        }
+
+        display.dispatch_clients(&mut state).unwrap();
+        display.flush_clients().unwrap();
+
+        let soon = Timespec {
+            tv_sec: 0,
+            tv_nsec: 2_000_000,
+        };
+        let poll_fd = display.backend().poll_fd().try_clone_to_owned().unwrap();
+        let mut polled = [PollFd::from_borrowed_fd(poll_fd.as_fd(), PollFlags::IN)];
+
+        poll(&mut polled, Some(&soon)).unwrap();
+    }
+}
+
+fn scenes(renderer: &Renderer) -> (Scene, Scene) {
+    let whole = Rect::new(0, 0, SIZE.width, SIZE.height);
+    let mut screen = Scene::default();
+    let mut window = Scene::default();
+
+    window.framed = Some(Framed::see_through(SIZE));
+
+    screen.quad(Quad {
+        area: whole,
+        colour: Rgba::opaque(0, 0, 0),
+        corner: 0,
+    });
+
+    let patches = patches();
+
+    for (at, patch) in patches.iter().enumerate() {
+        let image = Image {
+            area: Patch::area(at),
+            seen: Seen::WHOLE,
+            picture: picture_of(renderer, patch.light),
+            opacity: 1.0,
+            colours: Described {
+                primaries: patch.corners,
+                signal: Signal::Linear,
+                nits: Signal::Linear.usual_nits(),
+                brightest: None,
+                target: None,
+            },
+            stored: Stored::default(),
+        };
+
+        screen.image(image.clone());
+        window.image(image);
+    }
+
+    window.quad(Quad {
+        area: Patch::area(patches.len()),
+        colour: Rgba {
+            alpha: SEE_THROUGH,
+            ..Rgba::opaque(255, 255, 255)
+        },
+        corner: 0,
+    });
+    (screen, window)
+}
+
+fn picture_of(renderer: &Renderer, [red, green, blue]: [f64; 3]) -> Picture {
+    let picture = renderer
+        .picture_in(
+            Size {
+                width: 1,
+                height: 1,
+            },
+            Depth::Half,
+            false,
+        )
+        .unwrap();
+    let texel: Vec<u8> = [red, green, blue, 1.0]
+        .into_iter()
+        .flat_map(|light| half_of(light).to_le_bytes())
+        .collect();
+
+    picture
+        .fill(8, |bytes| {
+            bytes.copy_from_slice(&texel);
+            Ok(())
+        })
+        .unwrap();
+    picture
+}
+
+pub fn half_of(value: f64) -> u16 {
+    const SMALLEST_NORMAL: f64 = 1.0 / 16_384.0;
+
+    let sign = if value.is_sign_negative() { 0x8000 } else { 0 };
+    let value = value.abs().min(65_504.0);
+
+    if value < SMALLEST_NORMAL {
+        return sign | (value * 16_777_216.0).round() as u16;
+    }
+
+    let exponent = value.log2().floor() as i32;
+    let fraction = ((value / f64::from(exponent).exp2() - 1.0) * 1024.0).round() as u16;
+
+    sign | (((exponent + 15) as u16) << 10).wrapping_add(fraction)
+}
+
+impl State {
+    fn take(&mut self, frame: &ExtImageCopyCaptureFrameV1, of: u32) {
+        let Some(buffer) = self.attached.remove(&frame.id().protocol_id()) else {
+            return;
+        };
+        let Some(session) = self.sessions.get_mut(&of) else {
+            return;
+        };
+
+        if session.has_pictures_taken && !self.changes {
+            return;
+        }
+
+        session.has_pictures_taken = true;
+
+        let shared = buffer.data::<Shared>().unwrap();
+        let depth = match shared.format {
+            Format::Xrgb2101010 => Depth::Ten,
+            Format::Xbgr16161616f => Depth::Half,
+            _ => Depth::Eight,
+        };
+        let scene = if session.is_of_a_window {
+            &self.of_a_window
+        } else {
+            &self.of_a_screen
+        };
+        let canvas = match &mut session.canvas {
+            Some((of, canvas)) if *of == depth => canvas,
+
+            empty => {
+                let onto = Onto {
+                    size: SIZE,
+                    depth,
+                    turn: Turn::Upright,
+                };
+                let canvas = self
+                    .renderer
+                    .canvas_to_read(onto, &session.display)
+                    .unwrap();
+
+                &mut empty.insert((depth, canvas)).1
+            }
+        };
+
+        let drawn = canvas.draw_to_read(scene).unwrap();
+
+        wait_for(drawn.as_ref());
+
+        let rows = canvas.read().unwrap().unwrap();
+        let row = SIZE.width as usize * depth.bytes_of_a_pixel();
+
+        for (at, bytes) in rows.chunks_exact(row).enumerate() {
+            shared
+                .memory
+                .write_all_at(bytes, shared.offset + (at * shared.stride) as u64)
+                .unwrap();
+        }
+
+        told_that_it_is_ready(frame);
+    }
+}
+
+fn wait_for(fence: Option<&OwnedFd>) {
+    let Some(fence) = fence else {
+        return;
+    };
+    let mut polled = [PollFd::from_borrowed_fd(fence.as_fd(), PollFlags::IN)];
+    let patience = Timespec {
+        tv_sec: 5,
+        tv_nsec: 0,
+    };
+
+    assert_eq!(
+        poll(&mut polled, Some(&patience)),
+        Ok(1),
+        "nothing was drawn"
+    );
+}
+
+fn told_that_it_is_ready(frame: &ExtImageCopyCaptureFrameV1) {
+    let now = Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap();
+    let seconds = now.as_secs();
+
+    frame.damage(0, 0, SIZE.width, SIZE.height);
+    frame.presentation_time((seconds >> 32) as u32, seconds as u32, now.subsec_nanos());
+    frame.ready();
+}
+
+fn announced(session: &ExtImageCopyCaptureSessionV1, has_floats: bool) {
+    session.buffer_size(SIZE.width as u32, SIZE.height as u32);
+    session.shm_format(Format::Argb8888);
+    session.shm_format(Format::Xrgb8888);
+    session.shm_format(Format::Xrgb2101010);
+
+    if has_floats {
+        session.shm_format(Format::Xbgr16161616f);
+    }
+
+    session.done();
+}
+
+macro_rules! offered {
+    ($interface:ty, $bound:expr) => {
+        impl GlobalDispatch<$interface, ()> for State {
+            fn bind(
+                _: &mut Self,
+                handle: &DisplayHandle,
+                client: &Client,
+                new: New<$interface>,
+                (): &(),
+                data: &mut DataInit<'_, Self>,
+            ) {
+                let bound: fn(&DisplayHandle, &Client, $interface) = $bound;
+
+                bound(handle, client, data.init(new, ()));
+            }
+        }
+    };
+}
+
+offered!(WlShm, |_, _, shm| {
+    shm.format(Format::Argb8888);
+    shm.format(Format::Xrgb8888);
+});
+offered!(WlOutput, |_, _, output| {
+    output.name(SCREEN.to_owned());
+    output.done();
+});
+offered!(ExtOutputImageCaptureSourceManagerV1, |_, _, _| {});
+offered!(ExtForeignToplevelImageCaptureSourceManagerV1, |_, _, _| {});
+offered!(ExtImageCopyCaptureManagerV1, |_, _, _| {});
+offered!(VdeFilmColoursV1, |_, _, _| {});
+offered!(ExtForeignToplevelListV1, |handle, client, list| {
+    let window = client
+        .create_resource::<ExtForeignToplevelHandleV1, (), State>(handle, list.version(), ())
+        .unwrap();
+
+    list.toplevel(&window);
+    window.identifier(WINDOW.to_owned());
+    window.title("Patches".to_owned());
+    window.app_id("patches".to_owned());
+    window.done();
+});
+
+macro_rules! heeds_nothing {
+    ($($interface:ty),*) => {$(
+        impl Dispatch<$interface, ()> for State {
+            fn request(
+                _: &mut Self,
+                _: &Client,
+                _: &$interface,
+                _: <$interface as Resource>::Request,
+                (): &(),
+                _: &DisplayHandle,
+                _: &mut DataInit<'_, Self>,
+            ) {
+            }
+        }
+    )*};
+}
+
+heeds_nothing!(WlOutput, ExtForeignToplevelHandleV1);
+
+impl Dispatch<ExtForeignToplevelListV1, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        list: &ExtForeignToplevelListV1,
+        request: ext_foreign_toplevel_list_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if matches!(request, ext_foreign_toplevel_list_v1::Request::Stop) {
+            list.finished();
+        }
+    }
+}
+
+impl Dispatch<ExtImageCaptureSourceV1, Kind> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtImageCaptureSourceV1,
+        _: <ExtImageCaptureSourceV1 as Resource>::Request,
+        _: &Kind,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtOutputImageCaptureSourceManagerV1,
+        request: ext_output_image_capture_source_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_output_image_capture_source_manager_v1::Request::CreateSource {
+            source, ..
+        } = request
+        {
+            data.init(
+                source,
+                Kind {
+                    is_of_a_window: false,
+                },
+            );
+        }
+    }
+}
+
+impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtForeignToplevelImageCaptureSourceManagerV1,
+        request: ext_foreign_toplevel_image_capture_source_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_foreign_toplevel_image_capture_source_manager_v1::Request::CreateSource {
+            source,
+            ..
+        } = request
+        {
+            data.init(
+                source,
+                Kind {
+                    is_of_a_window: true,
+                },
+            );
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ExtImageCopyCaptureManagerV1,
+        request: ext_image_copy_capture_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_image_copy_capture_manager_v1::Request::CreateSession {
+            session, source, ..
+        } = request
+        {
+            state.numbered += 1;
+
+            let number = state.numbered;
+            let is_of_a_window = source.data::<Kind>().unwrap().is_of_a_window;
+
+            state.sessions.insert(
+                number,
+                Session {
+                    is_of_a_window,
+                    display: Display::SRGB,
+                    canvas: None,
+                    has_pictures_taken: false,
+                },
+            );
+            announced(&data.init(session, number), false);
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureSessionV1, u32> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ExtImageCopyCaptureSessionV1,
+        request: ext_image_copy_capture_session_v1::Request,
+        number: &u32,
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            ext_image_copy_capture_session_v1::Request::CreateFrame { frame } => {
+                data.init(frame, Frame { session: *number });
+            }
+
+            ext_image_copy_capture_session_v1::Request::Destroy => {
+                state.sessions.remove(number);
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureFrameV1, Frame> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        frame: &ExtImageCopyCaptureFrameV1,
+        request: ext_image_copy_capture_frame_v1::Request,
+        of: &Frame,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            ext_image_copy_capture_frame_v1::Request::AttachBuffer { buffer } => {
+                state.attached.insert(frame.id().protocol_id(), buffer);
+            }
+
+            ext_image_copy_capture_frame_v1::Request::Capture => state.take(frame, of.session),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeFilmColoursV1, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &VdeFilmColoursV1,
+        request: vde_film_colours_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let vde_film_colours_v1::Request::GetColours { id, session } = request {
+            let number = *session.data::<u32>().unwrap();
+            let colour = data.init(id, number);
+            let millionths = |side: f64| (side * 1e6).round() as i32;
+            let panel = Primaries::DISPLAY_P3;
+
+            let [red, green, blue, white] = [panel.red, panel.green, panel.blue, panel.white]
+                .map(|corner| (millionths(corner.x), millionths(corner.y)));
+
+            colour.light(1, WHITE_NITS, 50, BRIGHTEST_NITS);
+            colour.primaries(
+                red.0, red.1, green.0, green.1, blue.0, blue.1, white.0, white.1,
+            );
+            colour.done();
+            announced(&session, true);
+        }
+    }
+}
+
+impl Dispatch<VdeFilmColourV1, u32> for State {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &VdeFilmColourV1,
+        request: vde_film_colour_v1::Request,
+        number: &u32,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let vde_film_colour_v1::Request::Set {
+            curve,
+            primaries,
+            white_nits,
+            brightest_nits,
+        } = request
+        else {
+            return;
+        };
+
+        let (WEnum::Value(curve), WEnum::Value(primaries)) = (curve, primaries) else {
+            panic!("colours none of those listed");
+        };
+        let corners = match primaries {
+            Corners::Bt709 => Primaries::BT709,
+            Corners::DisplayP3 => Primaries::DISPLAY_P3,
+            Corners::Bt2020 => Primaries::BT2020,
+            _ => panic!("corners none of those listed"),
+        };
+
+        let display = match curve {
+            Curve::Srgb => Display::srgb(corners),
+            Curve::Linear => Display::linear(corners),
+            Curve::Pq => Display::pq(corners, f64::from(white_nits), f64::from(brightest_nits)),
+            _ => panic!("a curve none of those listed"),
+        };
+
+        if let Some(session) = state.sessions.get_mut(number) {
+            session.display = display;
+            session.canvas = None;
+        }
+    }
+}
+
+impl Dispatch<WlShm, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlShm,
+        request: wl_shm::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm::Request::CreatePool { id, fd, .. } = request {
+            data.init(
+                id,
+                Pool {
+                    memory: Arc::new(File::from(fd)),
+                },
+            );
+        }
+    }
+}
+
+impl Dispatch<WlShmPool, Pool> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlShmPool,
+        request: wl_shm_pool::Request,
+        pool: &Pool,
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm_pool::Request::CreateBuffer {
+            id,
+            offset,
+            stride,
+            format: WEnum::Value(format),
+            ..
+        } = request
+        {
+            data.init(
+                id,
+                Shared {
+                    memory: Arc::clone(&pool.memory),
+                    offset: offset as u64,
+                    stride: stride as usize,
+                    format,
+                },
+            );
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, Shared> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlBuffer,
+        _: wl_buffer::Request,
+        _: &Shared,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}

@@ -82,6 +82,17 @@ Ctrl+Alt+F1 has a plain login. `cargo xtask vm-login` shows it in the virtual ma
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
 
+To see how quickly it answers and whether it keeps the pace of the screen, start it with a file to write that down in:
+
+```sh
+VDE_MEASURES=~/vde-measures.tsv vde-session
+```
+
+For every ten seconds in which a screen showed something there is one line for it: tab-separated, under a header, with times
+in microseconds. `latency_*` is from a key, a click or a touch to the picture that showed what came of it, `cost_*` the time
+a picture took to draw, both as the least, the middle, the 95th of a hundred and the most; `missed` counts the beats of the
+screen that a picture came too late for. The file is made anew each time.
+
 The keyboard is that of the machine's console, and a screen is scaled by how dense it is, unless
 `~/.config/vde/settings.toml` says otherwise. `cargo xtask vm` reads that file too.
 `doctor` names the screens; the one of the virtual machine is `Virtual-1`.
@@ -137,15 +148,39 @@ cargo run -p vde-toolkit --example gallery
 ## Check
 
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
-`cargo-audit`. The tests that need a GPU are left out of it:
+`cargo-audit`. The tests that need a Vulkan driver or a GPU are left out of it. Those that only draw and
+read pixels back run on any Vulkan 1.3 driver, lavapipe among them:
+
+```sh
+cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all ::drawn::
+```
+
+Those that also need a GPU with dma-bufs and modifiers run with all of the above:
 
 ```sh
 cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
 ```
 
+That a shared screen keeps its colours is tried against a `pipewire` daemon, which the test starts in a
+folder of its own and leaves the one of the desktop alone:
+
+```sh
+cargo nextest run -p vde-stream --run-ignored all
+```
+
+The whole way is measured as well: `vde-cast` itself films a compositor that is made up and draws patches of
+colour and light, and a viewer reads each picture by what its format says. It needs a Vulkan driver besides,
+lavapipe among them:
+
+```sh
+cargo nextest run -p vde-cast --run-ignored all
+```
+
 `cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
 part in turn, opens windows and kills their programs, types and clicks in one, switches the console and
 leaves by the keyboard. It is no part of the gate either.
+
+`cargo xtask drives-test` does the same for what changes drives, on drives that are made up. No drive of this machine is touched.
 
 ## Licence
 

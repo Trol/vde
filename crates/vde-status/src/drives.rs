@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     ffi::OsString,
+    fs,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     sync::{
@@ -62,8 +63,17 @@ pub enum OfADrive {
     All(Vec<Drive>),
     Opened(PathBuf),
     LetGo(Drive),
+    Stays(Drive, String),
     Failed(String),
     Lost,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Use {
+    pub free: u64,
+    pub whole: u64,
+    written: u64,
+    under_way: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +86,7 @@ enum Ask {
     Open(Drive),
     Unlock(Drive, Secret),
     LetGo(Drive),
+    TakeOut(Drive),
     Rename(Drive, String),
     Changed,
     Lost,
@@ -100,6 +111,10 @@ impl Drives {
 
     pub fn let_go(&self, drive: Drive) {
         let _ = self.asks.send(Ask::LetGo(drive));
+    }
+
+    pub fn take_out(&self, drive: Drive) {
+        let _ = self.asks.send(Ask::TakeOut(drive));
     }
 
     pub fn rename(&self, drive: Drive, label: String) {
@@ -157,6 +172,34 @@ impl Drive {
             common::drive_unnamed(sized(self.size))
         } else {
             self.name.clone()
+        }
+    }
+
+    pub fn is_plugged_in(&self) -> bool {
+        self.make != Make::BuiltIn
+    }
+
+    pub fn in_use(&self) -> Use {
+        let (written, under_way) = fs::canonicalize(&self.device)
+            .ok()
+            .and_then(|device| {
+                let block = Path::new("/sys/class/block").join(device.file_name()?);
+
+                written_and_under_way(&fs::read_to_string(block.join("stat")).ok()?)
+            })
+            .unwrap_or_default();
+        let room = self
+            .at
+            .as_ref()
+            .and_then(|at| rustix::fs::statvfs(at).ok())
+            .map(|room| (room.f_bavail * room.f_frsize, room.f_blocks * room.f_frsize));
+        let (free, whole) = room.unwrap_or_default();
+
+        Use {
+            free,
+            whole,
+            written,
+            under_way,
         }
     }
 
@@ -267,6 +310,21 @@ impl Drive {
             can_be_ejected: is_removable && says("Ejectable"),
         })
     }
+}
+
+impl Use {
+    pub fn was_written_to_since(&self, before: &Self) -> bool {
+        self.under_way > 0 || self.written > before.written
+    }
+}
+
+fn written_and_under_way(told: &str) -> Option<(u64, u64)> {
+    const SECTORS_WRITTEN: usize = 6;
+    const UNDER_WAY: usize = 8;
+
+    let number = |place| told.split_whitespace().nth(place)?.parse().ok();
+
+    Some((number(SECTORS_WRITTEN)?, number(UNDER_WAY)?))
 }
 
 fn is_of_the_machine(place: &Path) -> bool {
@@ -396,6 +454,11 @@ impl Ask {
                 Ok(OfADrive::LetGo(drive))
             }
 
+            Self::TakeOut(drive) => Ok(taken_out(connection, &drive).await.map_or_else(
+                |error| OfADrive::Stays(drive.clone(), why(&error)),
+                |()| OfADrive::LetGo(drive.clone()),
+            )),
+
             Self::Rename(drive, label) => {
                 asked_of(
                     connection,
@@ -421,7 +484,22 @@ async fn mounted(connection: &Connection, block: &OwnedObjectPath) -> zbus::Resu
     Ok(OfADrive::Opened(PathBuf::from(at)))
 }
 
+async fn taken_out(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
+    let all = Drive::all_in(&read(connection).await?);
+
+    for part in all.iter().filter(|part| part.is_one_with(drive)) {
+        closed(connection, part).await?;
+    }
+
+    switched_off(connection, drive).await
+}
+
 async fn let_go(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
+    closed(connection, drive).await?;
+    switched_off(connection, drive).await
+}
+
+async fn closed(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
     let nothing = (Options::new(),);
 
     if drive.at.is_some() {
@@ -431,6 +509,12 @@ async fn let_go(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
     if let Some(locked_by) = &drive.locked_by {
         asked_of(connection, locked_by, (ENCRYPTED, "Lock"), &nothing).await?;
     }
+
+    Ok(())
+}
+
+async fn switched_off(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
+    let nothing = (Options::new(),);
 
     let Some(whole) = &drive.whole else {
         return Ok(());
@@ -520,7 +604,10 @@ mod tests {
         Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder, interface,
     };
 
-    use super::{Ask, BLOCK, DRIVE, Drive, ENCRYPTED, FILESYSTEM, Make, Objects, OfADrive, Said};
+    use super::{
+        Ask, BLOCK, DRIVE, Drive, ENCRYPTED, FILESYSTEM, Make, Objects, OfADrive, Said, Use,
+        written_and_under_way,
+    };
 
     struct PretendEncrypted;
 
@@ -611,6 +698,25 @@ mod tests {
         let opened = block_on(Ask::Unlock(drive, Secret::of("open sesame")).done(&client)).unwrap();
 
         assert_eq!(opened, OfADrive::Opened(PathBuf::from("/mnt/secret")));
+    }
+
+    #[test]
+    fn a_drive_is_written_to_while_its_sectors_grow_or_something_is_under_way() {
+        let of = |told| {
+            let (written, under_way) = written_and_under_way(told).unwrap();
+
+            Use {
+                written,
+                under_way,
+                ..Use::default()
+            }
+        };
+        let before = of("  310 28 9000 81 12 3 4096 40 0 60 121 0 0 0 0");
+
+        assert!(!before.was_written_to_since(&before));
+        assert!(of("310 28 9000 81 14 3 8192 40 0 60 121").was_written_to_since(&before));
+        assert!(of("310 28 9000 81 12 3 4096 40 5 60 121").was_written_to_since(&before));
+        assert_eq!(written_and_under_way("310 28"), None);
     }
 
     fn path(path: &str) -> OwnedObjectPath {

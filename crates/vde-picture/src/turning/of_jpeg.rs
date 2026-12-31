@@ -111,6 +111,7 @@ fn move_the_pictures(index: &mut [u8], grown: u32, is_before: bool) {
     let Some((read, first)) = Tiff::of(index) else {
         return;
     };
+
     let Some(tag) = read
         .tags(first)
         .into_iter()

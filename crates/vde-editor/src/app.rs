@@ -20,7 +20,7 @@ use vde_toolkit::{
     sheet::Change,
     syntax::{Colouring, Language},
     theme::Appearance,
-    widgets::{Icon, Measure, Pane, Rect, Tab, TabId, Tabs},
+    widgets::{Icon, Measure, Pane, Rect, Tab, TabId, TabSign, Tabs},
 };
 use vde_words::common;
 use vde_work::{Stamp, Unsaved, Watch};
@@ -62,6 +62,7 @@ pub enum Message {
     NotChosen(Arc<io::Error>),
     Drawn(Option<Picture>, Option<Picture>),
     Lately(Vec<Lately>),
+    Pictured(Vec<(PathBuf, Option<Picture>)>),
     ShowLately,
     ShowTheMenu,
     OpenLately(PathBuf),
@@ -145,6 +146,8 @@ pub struct Saved {
 
 #[derive(Debug)]
 pub enum Job {
+    Picture(Vec<PathBuf>),
+
     Read {
         tab: TabId,
         path: PathBuf,
@@ -277,6 +280,7 @@ pub struct Editor {
     pub shows_lately: bool,
     pub big_icon: Option<Picture>,
     awaits_a_text: bool,
+    is_narrow: bool,
     is_raised: bool,
     post: Option<Post<Message>>,
     kept: config::Editor,
@@ -294,6 +298,7 @@ pub struct Editor {
     safekeeping: Arc<Safekeeping>,
     seat: Option<Seat<Heard>>,
     arriving: Option<moving::Moved>,
+    pictures: HashMap<PathBuf, Option<Picture>>,
 }
 
 impl Job {
@@ -393,11 +398,27 @@ impl Job {
             }
 
             Self::Recall(place) => Some(Message::Lately(recent::lately(&place))),
+
+            Self::Picture(paths) => {
+                const SIDE: u32 = 32;
+
+                let settings = Settings::load().unwrap_or_default();
+                let pictures =
+                    recent::pictures_of(paths.iter().map(PathBuf::as_path), SIDE, &settings);
+
+                Some(Message::Pictured(paths.into_iter().zip(pictures).collect()))
+            }
         }
     }
 }
 
 impl Sheet {
+    fn is_drawn_as(&self) -> &Path {
+        const PLAIN: &str = "a.txt";
+
+        self.path.as_deref().unwrap_or(Path::new(PLAIN))
+    }
+
     fn empty(number: u32, usual: Indentation) -> Self {
         let mut document = Document::default();
 
@@ -528,6 +549,7 @@ impl Editor {
             big_icon: None,
             own: OwnSettings::new(),
             awaits_a_text: paths.is_empty(),
+            is_narrow: false,
             is_raised: false,
             post: None,
             kept: choice,
@@ -545,6 +567,7 @@ impl Editor {
             safekeeping: Arc::default(),
             seat: None,
             arriving: None,
+            pictures: HashMap::new(),
         }
     }
 
@@ -1527,6 +1550,7 @@ impl Editor {
 
             if let Some(tab) = self.tabs.tab_mut(*tab) {
                 tab.is_unsaved = sheet.has_something_to_lose();
+                tab.works(sheet.state == State::Reading);
 
                 if tab.title() != name {
                     tab.rename(&name);
@@ -1551,6 +1575,7 @@ impl Editor {
             }
 
             Message::Lately(lately) => self.lately = lately,
+            Message::Pictured(pictures) => self.pictures.extend(pictures),
 
             Message::ShowLately => {
                 self.shows_lately = true;
@@ -1815,10 +1840,28 @@ impl Editor {
         self.keep_what_is_unsaved(desk);
     }
 
+    fn ask_for_the_pictures_of_the_tabs(&mut self) {
+        let unknown: Vec<PathBuf> = self
+            .sheets
+            .values()
+            .map(Sheet::is_drawn_as)
+            .filter(|path| !self.pictures.contains_key(*path))
+            .map(Path::to_path_buf)
+            .collect();
+
+        if !unknown.is_empty() {
+            self.pictures
+                .extend(unknown.iter().map(|path| (path.clone(), None)));
+            self.jobs.push(Job::Picture(unknown));
+        }
+    }
+
     fn run_the_jobs(&mut self, desk: &Desk<Message>) {
         if cfg!(test) {
             return;
         }
+
+        self.ask_for_the_pictures_of_the_tabs();
 
         for job in std::mem::take(&mut self.jobs) {
             match (job, &self.seeker) {
@@ -1909,6 +1952,10 @@ impl App for Editor {
             ..TitleButton::of(Icon::More, words::more())
         };
 
+        if self.is_narrow {
+            return vec![more];
+        }
+
         if is_at_the_start {
             return vec![open, more];
         }
@@ -1934,6 +1981,14 @@ impl App for Editor {
         };
 
         vec![open, find, save, more]
+    }
+
+    fn is_fitted(&mut self, width: f32, _: f32) -> bool {
+        const NARROW: f32 = 720.0;
+
+        let was_narrow = std::mem::replace(&mut self.is_narrow, width < NARROW);
+
+        was_narrow != self.is_narrow
     }
 
     fn page(&self) -> String {
@@ -2237,6 +2292,13 @@ impl App for Editor {
 
     fn tabs(&self) -> Option<&Tabs> {
         Some(&self.tabs)
+    }
+
+    fn sign_of_tab(&self, tab: TabId) -> Option<TabSign> {
+        self.pictures
+            .get(self.sheets.get(&tab)?.is_drawn_as())?
+            .clone()
+            .map(TabSign::Picture)
     }
 
     fn can_give_away(&self, tab: TabId) -> bool {

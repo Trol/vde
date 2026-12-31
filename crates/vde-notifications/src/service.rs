@@ -98,10 +98,10 @@ impl Service {
 
             if is_a_file(&name) {
                 self.icon(&name, LARGEST)
-                    .map(|picture| art_of(&picture, is_round))
+                    .map(|picture| art_of(&picture.copied(), is_round))
             } else {
                 self.icon(&name, LARGEST)
-                    .map(|picture| face_of(&picture, is_round))
+                    .map(|picture| face_of(&picture.copied(), is_round))
             }
         };
 
@@ -301,6 +301,7 @@ impl Service {
             .flatten()
             .filter(|program| is_a_program(program))
             .unwrap_or_default();
+
         let notice = Notice {
             urgency,
             picture: self.picture_for(&hints, is_of_a_person),
@@ -432,7 +433,7 @@ impl From<Notice> for Sent {
                 (
                     picture.size.width,
                     picture.size.height,
-                    picture.bytes.clone(),
+                    picture.bytes.to_vec(),
                 )
             })
         };
@@ -603,6 +604,7 @@ fn brought_up(program: &str) -> bool {
         }
     };
     let entries = vde_programs::all();
+
     let wanted = windows
         .iter()
         .filter(|window| vde_programs::is_the_window_of(&entries, &window.app_id, program))
@@ -1223,6 +1225,7 @@ mod tests {
         let (says, _said) = channel();
         let board = Arc::new(Board::new(says));
         let (rings, rung) = channel();
+
         let (client, server) = connected(
             &board,
             SettingsFrom::Fixed(Box::new(settings)),
@@ -1465,6 +1468,7 @@ mod tests {
         let board = Arc::new(Board::new(says));
         let (client, server) = reached(&board);
         let of = |program| HashMap::from([("desktop-entry", Variant::from(program))]);
+
         let notify_without_actions = |program| -> u32 {
             let hints = of(program);
             let said = ("Mail", 0_u32, "", "New", "", Vec::<&str>::new(), &hints, 0);
@@ -1547,6 +1551,7 @@ mod tests {
             .ok()
             .and_then(|program| program.parent().map(Path::to_path_buf));
         let leader = Pid::from_raw(process::id() as i32);
+
         let session = Session::led_by(leader, folder);
         let callers = Callers::PartsOf(Box::new(Mutex::new(session)));
         let (client, _server) = connected(

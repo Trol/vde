@@ -48,6 +48,7 @@ fn found(programs: Vec<String>) -> HashMap<String, Sign> {
     };
     let entries = vde_programs::all();
     let mut shelf = Shelf::default();
+
     let icons = shelf.icons(&dress);
 
     programs

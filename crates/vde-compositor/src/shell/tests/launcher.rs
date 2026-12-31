@@ -328,6 +328,7 @@ fn what_is_copied_while_something_is_lent_is_what_is_pasted_from_then_on() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let (manager, device) = program.clipboard();
 
     let _pane = program.opened(&mut desk, 100, 100);

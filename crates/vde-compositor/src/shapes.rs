@@ -9,7 +9,11 @@ use xcursor::{
     parser::{Image, parse_xcursor},
 };
 
-use crate::{arrow, error::Result, shell::Shape};
+use crate::{
+    arrow,
+    error::Result,
+    shell::{Shaken, Shape},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointers {
@@ -43,6 +47,7 @@ pub struct Shapes {
     found: CursorTheme,
     scale: Scale,
     kept: HashMap<Shape, Kept>,
+    enlarged: HashMap<Shape, Kept>,
     last_number: u64,
     changes_at: Option<Duration>,
 }
@@ -62,6 +67,25 @@ impl Pointers {
     }
 }
 
+impl Shaped {
+    #[must_use]
+    pub fn larger_by(self, times: f64) -> Self {
+        let grown = |length: i32| (f64::from(length) * times).round() as i32;
+
+        Self {
+            tip: Point {
+                x: grown(self.tip.x),
+                y: grown(self.tip.y),
+            },
+            size: Size {
+                width: grown(self.size.width).max(1),
+                height: grown(self.size.height).max(1),
+            },
+            ..self
+        }
+    }
+}
+
 impl Shapes {
     pub fn of(theme: &Pointers, scale: Scale) -> Self {
         Self {
@@ -69,6 +93,7 @@ impl Shapes {
             theme: theme.clone(),
             scale,
             kept: HashMap::new(),
+            enlarged: HashMap::new(),
             last_number: u64::MAX,
             changes_at: None,
         }
@@ -91,6 +116,7 @@ impl Shapes {
 
     pub fn forget_what_is_drawn(&mut self) {
         self.kept.clear();
+        self.enlarged.clear();
     }
 
     pub const fn changes_at(&self) -> Option<Duration> {
@@ -105,18 +131,58 @@ impl Shapes {
         self.changes_at = None;
     }
 
-    pub fn shaped(&mut self, shape: Shape, now: Duration, renderer: &Renderer) -> Result<Shaped> {
-        let wanted = self.scale.to_physical(self.theme.size as i32).max(1);
+    pub fn shaped(
+        &mut self,
+        shape: Shape,
+        larger_by: f64,
+        now: Duration,
+        renderer: &Renderer,
+    ) -> Result<Shaped> {
+        let usual = self.scale.to_physical(self.theme.size as i32).max(1);
 
-        self.changes_at = None;
-
-        if !self.kept.contains_key(&shape) {
-            let kept = self.found_for(shape, wanted, renderer)?;
-
-            self.kept.insert(shape, kept);
+        if larger_by <= 1.0 {
+            self.enlarged.clear();
+            return self.shaped_at(shape, (usual, false), now, renderer);
         }
 
-        match self.kept.get_mut(&shape) {
+        let largest = (f64::from(usual) * Shaken::LARGEST).round() as i32;
+        let shaped = self.shaped_at(shape, (largest, true), now, renderer)?;
+
+        Ok(shaped.larger_by(larger_by / Shaken::LARGEST))
+    }
+
+    fn shaped_at(
+        &mut self,
+        shape: Shape,
+        (wanted, is_enlarged): (i32, bool),
+        now: Duration,
+        renderer: &Renderer,
+    ) -> Result<Shaped> {
+        self.changes_at = None;
+
+        let is_known = if is_enlarged {
+            self.enlarged.contains_key(&shape)
+        } else {
+            self.kept.contains_key(&shape)
+        };
+
+        if !is_known {
+            let found = self.found_for(shape, wanted, renderer)?;
+
+            if is_enlarged {
+                self.enlarged.insert(shape, found);
+            } else {
+                self.kept.insert(shape, found);
+            }
+        }
+
+        let kept = if is_enlarged {
+            &mut self.enlarged
+        } else {
+            &mut self.kept
+        };
+
+        match kept.get_mut(&shape) {
             Some(Kept::Still(shaped)) => Ok(Shaped::clone(shaped)),
 
             Some(Kept::Moving(steps)) => {

@@ -5,6 +5,7 @@ use vde_core::Picture;
 use vde_password::{People, picture_of};
 use vde_programs::{Entry as Program, Group, Used};
 use vde_search::{Does, Ending, Finding, Learned, Search, away_from};
+use vde_status::Ongoing;
 use vde_toolkit::{
     BarButton, Cell, Drawn, Element, End, Item, Leads, Leaf, Many, Menus, Plate, Railed, Room,
     Setting, Tone, Typing,
@@ -128,13 +129,13 @@ impl Start {
         program.or_else(|| Some(meant_by(self.found_besides().into_iter().next()?.does)))
     }
 
-    pub fn leaf(&self, settings: &Settings, today: String) -> Leaf<Message> {
+    pub fn leaf(&self, settings: &Settings, today: String, going_on: &[Ongoing]) -> Leaf<Message> {
         let (wide, tallest) = settings.start.size();
 
         Leaf {
             view: Element::railed(Railed {
                 rail: self.rail(settings),
-                body: self.body(settings, today),
+                body: self.body(settings, today, going_on),
                 rising: self.shows_power.then(|| self.power()),
             }),
             wide: wide as f32,
@@ -152,6 +153,7 @@ impl Start {
             .chain(self.kinds(settings).map(Pane::Of))
             .collect();
         let shown = self.pane(settings);
+
         let at = panes.iter().position(|pane| *pane == shown).unwrap_or(1);
         let next = at.saturating_add_signed(by).min(panes.len() - 1);
 
@@ -346,7 +348,7 @@ impl Start {
         )
     }
 
-    fn body(&self, settings: &Settings, today: String) -> Element<Message> {
+    fn body(&self, settings: &Settings, today: String, going_on: &[Ongoing]) -> Element<Message> {
         const ROUND_THE_FOOT: Room = Room {
             before: ASIDE,
             after: ASIDE - BESIDE_A_SIGN,
@@ -380,7 +382,7 @@ impl Start {
             Element::around(ASIDE, ASIDE, search),
             content,
             Element::Edge,
-            Element::with_room(ROUND_THE_FOOT, self.foot(settings, today)),
+            Element::with_room(ROUND_THE_FOOT, self.foot(settings, today, going_on)),
         ])
     }
 
@@ -590,21 +592,47 @@ impl Start {
         Element::close(all)
     }
 
-    fn foot(&self, settings: &Settings, today: String) -> Element<Message> {
+    fn foot(&self, settings: &Settings, today: String, going_on: &[Ongoing]) -> Element<Message> {
         const NARROW: u32 = 480;
 
         if let Some(ending) = self.ending {
-            let question = Element::text(ending.question());
+            let question = ending.question_while(going_on);
+            let is_narrow = settings.start.size().0 < NARROW || !question.can_be_done;
+
+            let written = |text: String, tone| {
+                if is_narrow {
+                    Element::prose(text, tone)
+                } else {
+                    Element::toned(text, tone)
+                }
+            };
+            let about = (!question.about.is_empty()).then(|| written(question.about, Tone::Faint));
+            let asked = Element::close(
+                about
+                    .into_iter()
+                    .chain([written(question.asks, Tone::Plain)])
+                    .collect(),
+            );
+
+            let refuses = if question.can_be_done {
+                words::no()
+            } else {
+                common::close()
+            };
+            let ends = question
+                .can_be_done
+                .then(|| Element::main_button(ending.name(), Message::End(ending)));
             let answers = [
                 Element::Spread,
-                Element::button(words::no(), Message::Start(Asked::End(None))),
-                Element::main_button(ending.name(), Message::End(ending)),
-            ];
+                Element::button(refuses, Message::Start(Asked::End(None))),
+            ]
+            .into_iter()
+            .chain(ends);
 
-            return if settings.start.size().0 < NARROW {
-                Element::column(vec![question, Element::row(answers.into())])
+            return if is_narrow {
+                Element::column(vec![asked, Element::row(answers.collect())])
             } else {
-                Element::row(std::iter::once(question).chain(answers).collect())
+                Element::row(std::iter::once(asked).chain(answers).collect())
             };
         }
 
@@ -977,8 +1005,12 @@ mod tests {
     #[test]
     fn the_foot_names_who_is_here_and_shows_their_picture_once_it_is_read() {
         let mut start = Start::default();
-        let foot =
-            |start: &Start| format!("{:?}", start.foot(&Settings::default(), "today".to_owned()));
+        let foot = |start: &Start| {
+            format!(
+                "{:?}",
+                start.foot(&Settings::default(), "today".to_owned(), &[])
+            )
+        };
 
         assert!(!foot(&start).contains("Picture("));
 

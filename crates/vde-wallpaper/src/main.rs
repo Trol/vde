@@ -167,6 +167,10 @@ impl App for Wallpaper {
 }
 
 fn main() -> ExitCode {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
+        return made;
+    }
+
     vde_toolkit::config::speak();
 
     let primary = Primary::default();

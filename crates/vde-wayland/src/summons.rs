@@ -231,6 +231,7 @@ impl Dispatch<VdeLauncherV1, Choosing> for Asked {
             }
 
             vde_launcher_v1::Event::Pointed { x, y } => asked.pointed = (x, y),
+
             vde_launcher_v1::Event::Asked { screen } => {
                 asked.how = Some(*choosing);
                 asked.screen = screen;

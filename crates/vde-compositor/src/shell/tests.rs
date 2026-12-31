@@ -4,9 +4,9 @@ mod asked_keys;
 mod blurring;
 mod bounds;
 mod capture;
-mod choosing;
 mod clipboard;
 mod colours;
+mod corners;
 mod desks;
 mod dressing;
 mod family;
@@ -35,6 +35,7 @@ mod pointers;
 mod powers;
 mod representation;
 mod returning;
+mod ruling;
 mod screens;
 mod sessions;
 mod sight;
@@ -43,9 +44,11 @@ mod switching;
 mod tablets;
 mod toplevels;
 mod touching;
+mod unused;
 mod watcher;
 mod writing;
 mod x11;
+mod yuv;
 
 use std::{
     fs::File,
@@ -58,7 +61,10 @@ use std::{
     time::Duration,
 };
 
-use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{MemfdFlags, memfd_create},
+};
 use vde_config::{Permitted, Powers, Strangers};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size, Turn};
 use vde_input::{Input, Keys};
@@ -163,6 +169,7 @@ struct Heard {
     selected: Vec<Option<clipboard::Selected>>,
     held: Vec<pointers::Held>,
     presented: Vec<Option<u64>>,
+    was_copied: Vec<bool>,
     tokens: Vec<String>,
     decorated: Vec<manners::Decorated>,
     logical: Vec<(i32, i32)>,
@@ -202,6 +209,10 @@ struct Heard {
     pings: Vec<(XdgWmBase, u32)>,
     seen: Vec<(String, [i32; 4], bool, String)>,
     taken: Vec<capture::Taken>,
+    capture_shm: Vec<Format>,
+    capture_damage: Vec<Rect>,
+    film_events: Vec<capture::FilmEvent>,
+    shm_offered: Vec<Format>,
     idled: Vec<bool>,
     power: Vec<idle::PowerEvent>,
     gamma: Vec<gamma::GammaEvent>,
@@ -216,6 +227,7 @@ struct Heard {
     gestured: Vec<gestures::Gestured>,
     glided: Vec<gestures::Glided>,
     icons_wanted: Vec<(String, u32)>,
+    programs_met: Vec<String>,
     icon_sizes: Vec<i32>,
     icon_done: usize,
     written: writing::Notes,
@@ -250,6 +262,7 @@ enum Pointed {
 struct Desk {
     display: Display<Shell>,
     shell: Shell,
+    holds_reads: bool,
 }
 
 struct Program {
@@ -323,7 +336,11 @@ impl Desk {
 
         shell.show_on(vec![screen("DP-1", 1.0)]);
         shell.asks_before_a_capture(false);
-        Self { display, shell }
+        Self {
+            display,
+            shell,
+            holds_reads: false,
+        }
     }
 
     fn with_a_gpu(timelines: Option<Timelines>) -> Self {
@@ -383,6 +400,21 @@ impl Desk {
             let _ = program.connection.flush();
 
             self.display.dispatch_clients(&mut self.shell).unwrap();
+
+            while !self.holds_reads
+                && let Some(ready) = self.shell.profiles_ready()
+            {
+                let mut polled = [PollFd::new(&ready, PollFlags::IN)];
+                let limit = Timespec {
+                    tv_sec: 1,
+                    tv_nsec: 0,
+                };
+
+                let _ = poll(&mut polled, Some(&limit));
+
+                self.shell.answers_what_was_asked_of_colours();
+            }
+
             self.shell.answers_what_was_asked_of_colours();
             self.display.flush_clients().unwrap();
 
@@ -509,7 +541,6 @@ impl Program {
             &self.handle,
             (),
         );
-
         let buffer = pool.create_buffer(
             0,
             width,
@@ -521,6 +552,28 @@ impl Program {
         );
 
         (pool, buffer)
+    }
+
+    fn pool_and_buffer_in(
+        &self,
+        width: i32,
+        height: i32,
+        stride: i32,
+        format: Format,
+    ) -> (WlShmPool, WlBuffer, File) {
+        let length = stride * height;
+        let memory = File::from(memfd_create("vde", MemfdFlags::CLOEXEC).unwrap());
+
+        memory
+            .write_all_at(&vec![0; length.max(0) as usize], 0)
+            .unwrap();
+
+        let pool = self
+            .global::<WlShm>()
+            .create_pool(memory.as_fd(), length, &self.handle, ());
+        let buffer = pool.create_buffer(0, width, height, stride, format, &self.handle, ());
+
+        (pool, buffer, memory)
     }
 
     fn seat(&self) -> (WlKeyboard, WlPointer) {
@@ -1093,7 +1146,24 @@ delegate_noop!(Heard: ignore WlSeat);
 delegate_noop!(Heard: WlSubcompositor);
 delegate_noop!(Heard: WlSubsurface);
 delegate_noop!(Heard: WlShmPool);
-delegate_noop!(Heard: ignore WlShm);
+
+impl Dispatch<WlShm, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlShm,
+        event: wayland_client::protocol::wl_shm::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wayland_client::protocol::wl_shm::Event::Format {
+            format: WEnum::Value(format),
+        } = event
+        {
+            heard.shm_offered.push(format);
+        }
+    }
+}
 
 #[test]
 fn a_window_is_told_its_state_and_then_shown_in_the_middle() {
@@ -2213,10 +2283,12 @@ fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_bo
     };
 
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
 
     let surface = program.surface();
     let gpu: ZwpLinuxDmabufV1 = program.global();
+
     let _feedback = gpu.get_surface_feedback(&surface, &program.handle, ());
 
     desk.talk(&mut program);
@@ -2246,11 +2318,13 @@ fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_bo
 #[test]
 fn programs_are_told_of_their_gpu_again_once_it_was_reset() {
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
 
     let surface = program.surface();
     let gpu: ZwpLinuxDmabufV1 = program.global();
     let _of_all = gpu.get_default_feedback(&program.handle, ());
+
     let _of_one = gpu.get_surface_feedback(&surface, &program.handle, ());
 
     desk.talk(&mut program);

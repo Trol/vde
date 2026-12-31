@@ -202,6 +202,7 @@ impl Host {
     pub fn dismisses(&self, prompt: &str, asker: &Asker) -> Result<bool, Refused> {
         let number = self.number_of(prompt, asker)?;
         let mut prompts = self.prompts.lock();
+
         let has_not_begun = prompts
             .get(&number)
             .is_some_and(|waits| waits.wish.is_some());
@@ -236,6 +237,7 @@ impl Host {
 
             (waits.asked.clone(), waits.ended.clone())
         };
+
         let done = self.does_what_was_wished(asker, wish, &asked, &ended).await;
 
         self.prompts.lock().remove(&number);
@@ -401,6 +403,7 @@ impl Host {
 
             let (questions, question) = (Arc::clone(&self.questions), Asked::default());
             let (stops, program) = (question.clone(), program.to_owned());
+
             let shown = smol::unblock(move || questions.to_open(&program, &question));
             let is_answered = smol::future::race(
                 async {
@@ -466,6 +469,7 @@ impl Host {
             items,
         };
         let (questions, question) = (Arc::clone(&self.questions), asked.clone());
+
         let leave = smol::unblock(move || questions.for_leave(&wants, &question)).await;
 
         drop(turn);
@@ -475,6 +479,7 @@ impl Host {
             None
         });
         let (who, about) = (asker.clone(), places.clone());
+
         let is_kept = self
             .does(move |safe| match leave {
                 Some(Given::Always) => safe.is_always_read_by(&about, &who.program),
@@ -585,6 +590,7 @@ mod tests {
         let mut left: Vec<u64> = sessions.keys().copied().collect();
 
         left.sort_unstable();
+
         assert_eq!(left, [1, 16, 17, 18, 19]);
     }
 }

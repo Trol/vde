@@ -57,6 +57,8 @@ as-it-was = Jak wcześniej
 stays-on-top = Zostaje na wierzchu
 stay-on-top = Trzymaj na wierzchu
 take-a-picture = Zrób zrzut okna
+black-in-captures = Czarne na zrzutach i przy udostępnianiu
+rules-menu = Reguły dla tego programu…
 place-it = Umieść
 to-another-screen = Na inny ekran
 to-another-desktop = Na inny pulpit
@@ -194,3 +196,20 @@ nothing-called-that = Nic się tak nie nazywa
 everything-else = Wszystko inne
 keep-at-top = Zachowaj na górze
 no = Nie
+still-going-on = Jeszcze trwa
+things-going-on =
+    { $count ->
+        [one] Trwa jeszcze 1 zadanie
+        [few] Trwają jeszcze { $count } zadania
+       *[other] Trwa jeszcze { $count } zadań
+    }
+plugged-in = Podłączone
+take-out = Wyjmij
+being-written-to = Trwa jeszcze zapis
+do-not-pull-it-out = Trwa jeszcze zapis, nie wyjmuj
+still-being-written = Trwa jeszcze zapis na { $name }
+can-be-taken-out = Można teraz wyjąć
+drive-can-be-taken-out = Można teraz wyjąć { $name }
+drive-stays = Nie można jeszcze wyjąć { $name }
+locked-drive = Zablokowany, naciśnij, aby otworzyć
+free-of = Wolne { $free } z { $whole }

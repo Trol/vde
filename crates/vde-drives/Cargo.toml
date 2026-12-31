@@ -1,0 +1,24 @@
+[package]
+name = "vde-drives"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+imagined-drives = []
+throwaway-drives = []
+
+[dependencies]
+futures-core.workspace = true
+rustix.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-packing.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

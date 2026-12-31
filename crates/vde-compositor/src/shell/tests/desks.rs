@@ -229,6 +229,7 @@ fn with_two_screens_apart() -> Desk {
 #[test]
 fn a_bar_is_told_of_the_desktops_of_each_screen_where_they_stand_apart() {
     let mut desk = with_two_screens_apart();
+
     let mut bar = desk.enter();
 
     let _outputs: [WlOutput; 2] = [bar.global(), bar.nth_global(1)];
@@ -271,6 +272,7 @@ fn a_bar_is_told_of_the_desktops_of_each_screen_where_they_stand_apart() {
 #[test]
 fn the_screen_the_pointer_is_on_goes_to_another_desktop_and_the_other_one_stays() {
     let mut desk = with_two_screens_apart();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
 
@@ -306,6 +308,7 @@ fn the_screen_the_pointer_is_on_goes_to_another_desktop_and_the_other_one_stays(
 #[test]
 fn a_window_dragged_to_a_screen_with_another_desktop_stays_seen_all_the_way() {
     let mut desk = with_two_screens_apart();
+
     let mut program = desk.enter();
 
     desk.point_at(500, 400);

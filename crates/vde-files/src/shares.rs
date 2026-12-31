@@ -184,6 +184,7 @@ impl Shares {
             Some(visit) if visit.computer.is_some() && visit.stage == Stage::Asking => {
                 visit.is_put_aside = true;
             }
+
             _ => self.close_the_door(),
         }
     }
@@ -225,6 +226,7 @@ impl Shares {
             Joined::Computer { computer, at } if path.starts_with(at) => {
                 Some((computer.clone(), at.clone()))
             }
+
             _ => None,
         })
     }
@@ -242,6 +244,7 @@ impl Shares {
             {
                 Some(at.join(&address.below))
             }
+
             _ => None,
         })
     }
@@ -284,6 +287,7 @@ impl Files {
                 match reached {
                     Ok(arrived) => self.arrive(arrived.shown, desk),
                     Err(Unreached::CalledOff { .. }) => self.shares.drop_the_visit(),
+
                     Err(why) => {
                         self.reach(Stage::Address, Some(why.to_string()));
 
@@ -336,9 +340,11 @@ impl Files {
                     Some((Stage::Address, Some(Meant::Share(address)))) => {
                         self.visit(address, desk);
                     }
+
                     Some((Stage::Address, Some(Meant::Computer(computer)))) => {
                         self.reach_a_computer(computer, desk);
                     }
+
                     Some((Stage::Login, _)) => self.sign_in(desk),
                     _ => {}
                 }
@@ -367,6 +373,7 @@ impl Files {
                     self.keep_the_password(desk);
                     self.reach(Stage::Shares(shares), None);
                 }
+
                 Err(shut) => self.be_shut_out(shut),
             },
 
@@ -375,6 +382,7 @@ impl Files {
                     self.keep_the_password(desk);
                     self.join(desk);
                 }
+
                 Err(shut) => self.be_shut_out(shut),
             },
 

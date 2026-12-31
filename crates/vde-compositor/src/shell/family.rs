@@ -53,6 +53,8 @@ impl Shell {
             toplevel.parent = parent;
         }
 
+        self.rule(child);
+
         if self.desktop.window(child).is_some() {
             self.desktop.belongs_to(child, parent);
             self.is_stale = true;

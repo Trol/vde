@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     io::{self, Cursor, Read},
+    ops::DerefMut,
     path::Path,
 };
 
@@ -11,18 +12,19 @@ use resvg::{
     usvg::{ImageHrefResolver, Options, Resolvers, Tree},
 };
 use rustix::fs::{CWD, FileType, Mode, OFlags, fstat, openat};
-use vde_color::{Chromaticity, Primaries};
+use vde_color::{Chromaticity, Colours, Primaries};
 use vde_core::{Pixels, Size};
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 
 use crate::{
-    bands::in_bands,
+    bands::{any_in_bands, in_bands},
     colour::Correction,
     error::{Error, Result},
     moving,
     parts::PNG_SIGNATURE,
     shot::shot_in,
+    turn::Turn,
 };
 
 pub(crate) const MOST_BYTES: u64 = 256 << 20;
@@ -95,12 +97,13 @@ impl Letters {
 
 pub fn read(path: &Path, side: u32) -> Result<Pixels> {
     let (file, size) = opened(path)?;
+
     let bytes = whole(file, path, size, MOST_BYTES)?;
 
     decoded(&bytes, side)
 }
 
-pub(crate) fn whole(file: File, path: &Path, size: u64, most: u64) -> Result<Vec<u8>> {
+pub(crate) fn whole(from: impl Read, path: &Path, size: u64, most: u64) -> Result<Vec<u8>> {
     let too_big = || Error::TooBig {
         path: path.to_path_buf(),
         most,
@@ -112,7 +115,7 @@ pub(crate) fn whole(file: File, path: &Path, size: u64, most: u64) -> Result<Vec
 
     let mut bytes = Vec::new();
 
-    file.take(most + 1)
+    from.take(most + 1)
         .read_to_end(&mut bytes)
         .map_err(|source| Error::Read {
             path: path.to_path_buf(),
@@ -154,23 +157,131 @@ pub fn opened(path: &Path) -> Result<(File, u64)> {
 }
 
 pub fn decoded(bytes: &[u8], side: u32) -> Result<Pixels> {
-    let turn = shot_in(&mut Cursor::new(bytes)).turn;
-
-    Ok(turn.applied(stored(bytes, side)?))
+    decoded_into(bytes, side, false, owned).map(|(pixels, _)| pixels)
 }
 
-pub(crate) fn stored(bytes: &[u8], side: u32) -> Result<Pixels> {
-    match Kind::of(bytes).ok_or(Error::Unknown)? {
-        Kind::Png => of_a_png(bytes),
-        Kind::Jpeg => of_a_jpeg(bytes),
-        Kind::Gif => moving::first_frame(bytes),
-        Kind::WebP if moving::is_an_animated_webp(bytes) => moving::first_frame(bytes),
-        Kind::WebP => of_a_webp(bytes),
-        Kind::Svg => of_an_svg(bytes, side),
+pub(crate) fn decoded_into<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    side: u32,
+    with_colours: bool,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Option<Colours>)> {
+    let turn = shot_in(&mut Cursor::new(bytes)).turn;
+
+    if turn == Turn::default() {
+        stored_into(bytes, side, with_colours, room)
+    } else {
+        let (stored, colours) = stored_into(bytes, side, with_colours, owned)?;
+
+        Ok((turned_into(turn, &stored, room)?, colours))
     }
 }
 
-fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
+pub(crate) fn turned_into<Held: DerefMut<Target = [u8]>>(
+    turn: Turn,
+    stored: &Pixels,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<Pixels<Held>> {
+    let size = turn.size_of(stored.size);
+    let mut bytes = room(size)?;
+
+    turn.laid_into(stored, &mut bytes[..length_of(size)]);
+    Ok(Pixels { size, bytes })
+}
+
+pub(crate) fn copied_into<Held: DerefMut<Target = [u8]>>(
+    pixels: &Pixels,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<Pixels<Held>> {
+    let mut bytes = room(pixels.size)?;
+
+    bytes[..pixels.bytes.len()].copy_from_slice(&pixels.bytes);
+
+    Ok(Pixels {
+        size: pixels.size,
+        bytes,
+    })
+}
+
+pub(crate) fn owned(size: Size) -> Result<Vec<u8>> {
+    Ok(vec![0; length_of(size)])
+}
+
+pub(crate) fn length_of(size: Size) -> usize {
+    size.width.max(0) as usize * size.height.max(0) as usize * Pixels::BYTES_OF_ONE
+}
+
+pub(crate) fn stored(bytes: &[u8], side: u32) -> Result<Pixels> {
+    stored_into(bytes, side, false, owned).map(|(pixels, _)| pixels)
+}
+
+fn stored_into<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    side: u32,
+    with_colours: bool,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Option<Colours>)> {
+    let in_srgb = |pixels: Result<Pixels<Held>>| pixels.map(|pixels| (pixels, None));
+
+    match Kind::of(bytes).ok_or(Error::Unknown)? {
+        Kind::Png => of_a_png(bytes, with_colours, room),
+        Kind::Jpeg => of_a_jpeg_into(bytes, with_colours, room),
+        Kind::Gif => in_srgb(copied_into(&moving::first_frame(bytes)?, room)),
+
+        Kind::WebP if moving::is_an_animated_webp(bytes) => {
+            in_srgb(copied_into(&moving::first_frame(bytes)?, room))
+        }
+
+        Kind::WebP => of_a_webp(bytes, with_colours, room),
+        Kind::Svg => in_srgb(copied_into(&of_an_svg(bytes, side)?, room)),
+    }
+}
+
+fn kept_beside(
+    correction: Option<&Correction>,
+    with_colours: bool,
+    is_past: impl FnOnce(&Correction) -> bool,
+) -> Option<Colours> {
+    let correction = correction.filter(|_| with_colours)?;
+
+    correction.wider_colours().filter(|_| is_past(correction))
+}
+
+fn is_past_in(raw: &[u8], letters: Letters, correction: &Correction) -> bool {
+    match letters {
+        Letters::Grey | Letters::GreyAlpha => false,
+
+        Letters::Rgb => any_in_bands(raw.as_chunks::<3>().0, |colour| {
+            correction.is_past_srgb(*colour)
+        }),
+
+        Letters::Rgba => any_in_bands(raw.as_chunks::<4>().0, |&[red, green, blue, alpha]| {
+            alpha > 0 && correction.is_past_srgb([red, green, blue])
+        }),
+    }
+}
+
+fn laid_out_keeping(
+    into: &mut [u8],
+    raw: &[u8],
+    letters: Letters,
+    correction: Option<&Correction>,
+    with_colours: bool,
+) -> Option<Colours> {
+    let correction = correction.filter(|correction| correction.suits(letters.are_grey()));
+    let kept = kept_beside(correction, with_colours, |correction| {
+        is_past_in(raw, letters, correction)
+    });
+
+    lay_out(into, raw, letters, correction.filter(|_| kept.is_none()));
+    kept
+}
+
+fn of_a_png<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    with_colours: bool,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Option<Colours>)> {
     let failed = |source| Error::Png {
         source: Box::new(source),
     };
@@ -189,14 +300,21 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
             .ok_or(Error::TooLarge { size })?
     ];
 
+    let mut pixels = Pixels {
+        size,
+        bytes: room(size)?,
+    };
+
     let info = reader.next_frame(&mut raw).map_err(failed)?;
 
-    Ok(pixels_of(
-        size,
+    let colours = laid_out_keeping(
+        &mut pixels.bytes[..length_of(size)],
         &raw,
         Letters::of(info.color_type),
         correction.as_ref(),
-    ))
+        with_colours,
+    );
+    Ok((pixels, colours))
 }
 
 pub(crate) fn correction_of_a_png(info: &png::Info) -> Option<Correction> {
@@ -231,6 +349,14 @@ pub(crate) fn correction_of_a_png(info: &png::Info) -> Option<Correction> {
 }
 
 pub(crate) fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
+    of_a_jpeg_into(bytes, false, owned).map(|(pixels, _)| pixels)
+}
+
+pub(crate) fn of_a_jpeg_into<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    with_colours: bool,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Option<Colours>)> {
     let failed = |source| Error::Jpeg {
         source: Box::new(source),
     };
@@ -248,19 +374,28 @@ pub(crate) fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
     match decoder.input_colorspace() {
         Some(ColorSpace::YCbCr) => {
             let options = decoder.options().jpeg_set_out_colorspace(ColorSpace::BGRA);
-            let mut pixels = Pixels::clear(size);
+            let mut pixels = Pixels {
+                size,
+                bytes: room(size)?,
+            };
+
+            let shown = &mut pixels.bytes[..length_of(size)];
 
             decoder.set_options(options);
-            decoder.decode_into(&mut pixels.bytes).map_err(failed)?;
+            decoder.decode_into(shown).map_err(failed)?;
 
-            made_opaque(
-                &mut pixels,
-                correction
-                    .as_ref()
-                    .filter(|correction| correction.suits(false)),
-            );
+            let correction = correction
+                .as_ref()
+                .filter(|correction| correction.suits(false));
+            let colours = kept_beside(correction, with_colours, |correction| {
+                any_in_bands(shown.as_chunks::<4>().0, |&[blue, green, red, _]| {
+                    correction.is_past_srgb([red, green, blue])
+                })
+            });
 
-            Ok(pixels)
+            made_opaque(shown, correction.filter(|_| colours.is_none()));
+
+            Ok((pixels, colours))
         }
 
         input => {
@@ -274,8 +409,19 @@ pub(crate) fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
 
             let raw = decoder.decode().map_err(failed)?;
             let letters = if is_grey { Letters::Grey } else { Letters::Rgb };
+            let mut pixels = Pixels {
+                size,
+                bytes: room(size)?,
+            };
 
-            Ok(pixels_of(size, &raw, letters, correction.as_ref()))
+            let colours = laid_out_keeping(
+                &mut pixels.bytes[..length_of(size)],
+                &raw,
+                letters,
+                correction.as_ref(),
+                with_colours,
+            );
+            Ok((pixels, colours))
         }
     }
 }
@@ -299,18 +445,28 @@ fn jpeg_decoder(bytes: &[u8], colours: ColorSpace) -> JpegDecoder<ZCursor<&[u8]>
     JpegDecoder::new_with_options(ZCursor::new(bytes), options)
 }
 
-fn of_a_webp(bytes: &[u8]) -> Result<Pixels> {
+fn of_a_webp<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    with_colours: bool,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Option<Colours>)> {
     let still = still_webp(bytes)?;
     let correction = still
         .profile
         .and_then(|profile| Correction::of_a_profile(&profile));
+    let mut pixels = Pixels {
+        size: still.size,
+        bytes: room(still.size)?,
+    };
 
-    Ok(pixels_of(
-        still.size,
+    let colours = laid_out_keeping(
+        &mut pixels.bytes[..length_of(still.size)],
         &still.raw,
         still.letters,
         correction.as_ref(),
-    ))
+        with_colours,
+    );
+    Ok((pixels, colours))
 }
 
 pub(crate) fn still_webp(bytes: &[u8]) -> Result<StillWebP> {
@@ -410,7 +566,12 @@ pub(crate) fn pixels_of(
 ) -> Pixels {
     let mut pixels = Pixels::clear(size);
 
-    let each = pixels.bytes.as_chunks_mut::<4>().0;
+    lay_out(&mut pixels.bytes, raw, letters, correction);
+    pixels
+}
+
+fn lay_out(into: &mut [u8], raw: &[u8], letters: Letters, correction: Option<&Correction>) {
+    let each = into.as_chunks_mut::<4>().0;
     let correction = correction.filter(|correction| correction.suits(letters.are_grey()));
     let shown = |colour: [u8; 3]| match correction {
         Some(correction) => correction.corrected(colour),
@@ -436,8 +597,6 @@ pub(crate) fn pixels_of(
             laid(shown([red, green, blue]), alpha)
         }),
     }
-
-    pixels
 }
 
 fn laid_out<const N: usize>(
@@ -454,10 +613,11 @@ fn laid_out<const N: usize>(
     });
 }
 
-fn made_opaque(pixels: &mut Pixels, correction: Option<&Correction>) {
-    in_bands(pixels.bytes.as_chunks_mut::<4>().0, 1, |_, band| {
+fn made_opaque(bytes: &mut [u8], correction: Option<&Correction>) {
+    in_bands(bytes.as_chunks_mut::<4>().0, 1, |_, band| {
         for pixel in band {
             let [blue, green, red, _] = *pixel;
+
             let [red, green, blue] = match correction {
                 Some(correction) => correction.corrected([red, green, blue]),
                 None => [red, green, blue],

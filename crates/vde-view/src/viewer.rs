@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, mpsc::channel},
     thread,
     time::Duration,
 };
@@ -136,7 +136,7 @@ impl Viewer {
             height: 1500,
         };
 
-        let of_the_first = vde_picture::shot(&picture).ok().and_then(|shot| shot.size);
+        let of_the_first = size_told_soon(&picture);
         let size = window_for(of_the_first, LARGEST);
 
         Self {
@@ -321,6 +321,7 @@ impl Viewer {
         };
         let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
         let general = self.settings.files.clone();
+
         self.listings_asked += 1;
 
         let number = self.listings_asked;
@@ -929,6 +930,7 @@ impl Viewer {
         };
         let control = |letter| Chord::new(Modifiers::CONTROL, Key::Letter(letter));
         let plain = |key| Chord::new(Modifiers::NONE, key);
+
         let plays = self.player.as_ref().map(|player| {
             let (icon, text) = if player.is_paused() {
                 (Icon::Play, words::play())
@@ -1134,6 +1136,7 @@ impl App for Viewer {
             ..TitleButton::of(icon, name)
         };
         let is_broken = self.is_broken();
+
         if self.crop.is_some() {
             return Vec::new();
         }
@@ -1295,6 +1298,7 @@ impl App for Viewer {
             .begin(move |loaded| told.send(Message::Told(loaded)));
         self.thumbs
             .begin(move |read| thumb.send(Message::Thumb(read)));
+
         let turned = desk.post();
 
         self.turner
@@ -1555,6 +1559,17 @@ fn done(work: Work) -> Outcome {
     work.done_by(&Bin::of_the_person(), &Going::new(|_| {}))
 }
 
+fn size_told_soon(picture: &Path) -> Option<(u32, u32)> {
+    const SOON: Duration = Duration::from_millis(250);
+
+    let (says, heard) = channel();
+    let picture = picture.to_path_buf();
+
+    thread::spawn(move || says.send(vde_picture::shot(&picture).ok().and_then(|shot| shot.size)));
+
+    heard.recv_timeout(SOON).ok().flatten()
+}
+
 fn window_for(picture: Option<(u32, u32)>, most: Size) -> Size {
     const USUAL: (u32, u32) = (1500, 1000);
     const LEAST: Size = Size {
@@ -1566,6 +1581,7 @@ fn window_for(picture: Option<(u32, u32)>, most: Size) -> Size {
 
     let (width, height) = picture.unwrap_or(USUAL);
     let (widest, tallest) = (most.width as f32 * SHARE, most.height as f32 * SHARE);
+
     let scale = (widest / width.max(1) as f32)
         .min((tallest - AROUND as f32) / height.max(1) as f32)
         .min(1.0);
@@ -1614,6 +1630,7 @@ mod tests {
 
         while viewer.loader.held(&path).is_none() {
             assert!(Instant::now() < until);
+
             thread::sleep(Duration::from_millis(5));
         }
 

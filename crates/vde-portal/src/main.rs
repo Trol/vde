@@ -42,6 +42,7 @@ fn done() -> Result<()> {
 
     let keys = Arc::<Keys>::default();
     let windows = background::Windows::default();
+
     let (bus, wishes) = service::offered(Builder::session(), &keys, &windows)?;
 
     if let Err(error) = block_on(surroundings::told_to_what_the_bus_starts(&bus)) {

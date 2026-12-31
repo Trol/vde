@@ -98,15 +98,24 @@ about-copy-details-about = لتقارير الأخطاء، دون اسم جها�
 
 accent-colour = لون التمييز
 accent-from-wallpaper = من الخلفية
-accent-from-wallpaper-about = لون يناسبها، ويتغير حين تتغير
 accent-ones-own = لون من اختيارك
-accent-search = تمييز
 accent-colour-search = لون التمييز
 
 animations = الحركات
 speed = السرعة
 exact-speed = السرعة الدقيقة
 exact-speed-about = لجميع الحركات معًا
+movement = النمط
+movement-flow = انسيابي
+movement-hinge = مفصلي
+movement-depth = عمق
+movement-calm = هادئ
+movement-custom = مخصّص
+movement-flow-about = ينمو كل شيء بنعومة مما نقرته
+movement-hinge-about = ينبسط كل شيء من حافته بسرعة ودقة
+movement-depth-about = يتقدّم كل شيء ثم يعود إلى العمق
+movement-calm-about = لا شيء يتحرّك، بل يظهر ويختفي بتدرّج
+movement-custom-about = تختار حركة كل شيء بنفسك
 comes-grow = تكبير
 comes-rise = ارتفاع
 comes-fade = تلاشي
@@ -121,9 +130,24 @@ how-long = المدة
 
 appearance-light-from = فاتح من
 appearance-dark-from = داكن من
-appearance-day-and-night = النهار والليل
+appearance-with-the-sun = مع الشمس
+times-typed = اكتب وقتًا
+times-written-as = تُكتب مثل { $example }
 appearance-dress-others = البرامج الأخرى بهذه الألوان
 appearance-dress-others-about = المصنوعة بـ Qt وبرامج KDE والبرامج القديمة لـ GNOME، بأسلوبها الخاص
+appearance-tab-look = الشكل
+appearance-tab-text = النص والأيقونات
+appearance-changes-by-itself = التغيير من تلقاء نفسه
+appearance-never = أبدًا
+appearance-on-now = مُفعّل الآن
+appearance-always-light = فاتح دائمًا
+appearance-always-dark = داكن دائمًا
+appearance-from-sunrise = من شروق الشمس، { $time }
+appearance-from-sunset = من غروب الشمس، { $time }
+appearance-dark-now = داكن الآن
+appearance-light-now = فاتح الآن
+appearance-dark-now-turns = داكن الآن. يصبح فاتحًا في { $time }
+appearance-light-now-turns = فاتح الآن. يصبح داكنًا في { $time }
 appearance-wallpaper = الخلفية
 appearance-text = النص
 appearance-windows-and-pointer = النوافذ والمؤشر
@@ -205,7 +229,7 @@ keyboard-layout-search = تخطيط
 night-light = الإضاءة الليلية
 night-light-about = ألوان أدفأ في المساء
 night-light-sunset = من الغروب إلى الشروق
-night-light-chosen-hours = ساعات محددة
+night-light-chosen-hours = أوقات محددة
 night-light-when = متى
 night-light-warmth = الدفء
 night-light-warmth-about = الأقل أدفأ. يُعرض للحظة عند تغييره نهارًا
@@ -265,6 +289,7 @@ panel-icons-on-the-right = أيقونات طرف الشريط
 panel-icon-always = دائمًا
 panel-icon-behind = خلف السهم
 panel-icon-never = أبدًا
+panel-icon-drives = الأقراص الموصولة
 panel-icon-power = البطارية والطاقة
 
 delay-2s = 2 ث
@@ -293,6 +318,8 @@ ease-colours-weak-blue = الأزرق والأصفر
 ease-animations-about = عند إيقافها يظهر كل شيء فورًا.
 ease-by-the-wheel = بالفأرة أو بإصبعين
 ease-by-the-wheel-keys = Super + التمرير
+ease-shaken-pointer = العثور على المؤشر بهزّه
+ease-shaken-pointer-about = يكبر ما دمت تحركه بسرعة ذهابًا وإيابًا
 ease-keys-stick = تثبيت المفاتيح
 ease-keys-stick-about = تبقى Shift وCtrl وAlt وSuper فعالة حتى المفتاح التالي. وإذا ضُغطت مرتين بقيت حتى تضغطها من جديد.
 ease-keys-held-for = مدة الضغط على المفتاح
@@ -404,7 +431,8 @@ screens-size-of-everything = حجم كل شيء
 screens-rotation = الدوران
 screens-rotation-about = كيف أُديرت الشاشة نفسها
 screens-use-this = استخدام هذه الشاشة
-screens-vrr-full-screen = بملء الشاشة
+screens-vrr-for-games = للألعاب
+screens-vrr-full-screen = كل ما يملأ الشاشة
 screens-vrr = معدل تحديث متغير
 screens-vrr-about = ألعاب أكثر سلاسة حيث تدعم الشاشة ذلك
 screens-tearing = السماح بتمزّق الصورة في الألعاب
@@ -412,8 +440,32 @@ screens-tearing-about = تأخير أقل، لكن قد تتمزق الصورة
 screens-hdr-about = يمكن لهذه الشاشة عرضه
 screens-white-nits = سطوع الأبيض
 screens-white-nits-about = سطوع صفحة بيضاء أثناء تفعيل HDR
+screens-range = نطاق الألوان
+screens-range-about = غيّره إن بدت الأجزاء الداكنة باهتة أو سوداء تماماً
+screens-range-automatic = تلقائي
+screens-range-full = كامل
+screens-range-limited = محدود
 screens-correct-colours = تصحيح الألوان
-screens-correct-colours-about = يستخدم ما تقوله الشاشة عن نفسها
+screens-correct-colours-about = يستخدم ملف تعريف ألوان، وإلا فما تقوله الشاشة عن نفسها
+screens-profile = ملف تعريف الألوان
+screens-profile-about = ملف التعريف ملف فيه قياسات لكيفية عرض الشاشة للألوان
+screens-profile-about-resting = ملف التعريف ملف فيه قياسات لكيفية عرض الشاشة للألوان. يتوقف عن العمل ما دام HDR مفعّلًا
+screens-profile-resting = { $name } · متوقف ما دام HDR مفعّلًا
+screens-choose-a-profile = اختيار ملف تعريف ألوان
+screens-profile-files = ملفات تعريف الألوان
+screens-profile-not-read = تعذرت قراءة هذا الملف
+screens-profile-not-a-file = هذا ليس ملفًا
+screens-profile-too-large = هذا الملف أكبر من أن يكون ملف تعريف ألوان
+screens-profile-not-a-profile = هذا الملف ليس ملف تعريف ألوان
+screens-profile-not-for-a-screen = ملف التعريف هذا ليس لشاشة يعرفها VDE
+screens-profile-only-tables = ملف التعريف هذا لا يحوي إلا جداول بحث لا يستطيع VDE استخدامها
+screens-profile-broken = ملف التعريف هذا تالف أو سيعرض الشاشة خطأً
+screens-white = لون الأبيض
+screens-white-about = مدى دفء الأبيض أو برودته
+screens-white-own = لون الشاشة نفسها
+screens-white-kelvin = { $kelvin } K
+screens-white-warm = { $kelvin } K، دافئ
+screens-white-cool = { $kelvin } K، بارد
 screens-resolution = الدقة
 screens-resolution-best = { $width } × { $height } (الأفضل)
 screens-refresh-rate = معدل التحديث
@@ -565,6 +617,11 @@ windows-typing-after = الانتظار قبل ذلك
 windows-typing-after-about = المدة التي يستقر فيها المؤشر على النافذة أولًا. عند 0 تكتب فيها فورًا
 windows-comes-forward = إحضارها إلى الأمام أيضًا
 windows-comes-forward-about = بعد أن يبقى المؤشر عليها مدة أطول قليلًا
+windows-darken-unused = تعتيم النوافذ الأخرى
+windows-darken-unused-about = لتبرز النافذة التي تكتب فيها
+windows-group-corners = عندما يستقر المؤشر في زاوية
+windows-corner-desktop = سطح المكتب
+windows-corner-lock = قفل
 windows-group-switching = الانتقال من نافذة إلى أخرى
 windows-alt-tab-show = يعرض Alt وTab
 windows-alt-tab-show-about = ما تُختار النوافذ به
@@ -820,3 +877,201 @@ quality-set-apart = ضبط على حدة
 quality-add-a-program = إعدادات لبرنامج واحد
 quality-choose-a-program = اختر
 quality-remove = إزالة
+
+rules-new = قاعدة جديدة
+rules-pick = اختيار نافذة
+rules-pick-about = ثم انقر عليها على الشاشة
+rules-pick-here = النقر ينشئ قاعدة للبرنامج { $program } · Esc للإيقاف
+rules-pick-point = انقر على نافذة · Esc للإيقاف
+rules-pick-failed = تعذر اختيار النافذة: { $error }
+rules-which = أي برنامج؟
+rules-open-now = المفتوحة الآن
+rules-all-programs = كل البرامج
+rules-none = لا توجد قواعد للنوافذ بعد
+rules-none-about = القاعدة تمنح نوافذ البرنامج سطح مكتبها أو حجمها أو سلوكها الخاص، في كل مرة.
+rules-program = البرنامج
+rules-which-windows = أي النوافذ
+rules-title = العنوان
+rules-title-reads = طريقة مقارنة العنوان
+rules-title-contains = يحتوي
+rules-title-exactly = هو بالضبط
+rules-title-any = أي عنوان
+rules-title-is = «{ $title }»
+rules-title-has = العنوان يحتوي «{ $title }»
+rules-windows-all = كل النوافذ
+rules-windows-main = النوافذ الرئيسية
+rules-windows-dialogs = مربعات الحوار
+rules-gets = ما تحصل عليه
+rules-now = كما هي الآن
+rules-now-desktop = سطح المكتب { $number }
+rules-now-size = الحجم { $width } × { $height }
+rules-now-place = الموضع { $x }، { $y }
+rules-now-screen = الشاشة { $screen }
+rules-more = المزيد…
+rules-find = البحث عن إعداد
+rules-find-none = لا يوجد إعداد بهذا الاسم
+rules-group-opens = عند الفتح
+rules-group-always = دائمًا
+rules-group-games = الألعاب والأفلام
+rules-take-out = إخراجه من القاعدة
+rules-delete = حذف القاعدة
+rules-deleted = حُذفت قاعدة { $program }
+rules-undo = تراجع
+rules-order = إذا حددت قاعدتان الشيء نفسه، فالغلبة للسفلى.
+rules-nothing = لم يُحدَّد شيء بعد
+rules-gone = لم يعد مثبتًا
+rules-screen-away = { $screen }، غير متصلة
+rules-use = استخدام قاعدة { $program }
+rules-opens-as = يُفتح على هيئة
+rules-opens-as-about = الهيئة التي يبدأ بها.
+rules-opens-normal = عادية
+rules-opens-maximized = مكبّرة
+rules-opens-full-screen = ملء الشاشة
+rules-opens-minimized = مصغّرة
+rules-opens-left-half = النصف الأيسر
+rules-opens-right-half = النصف الأيمن
+rules-opens-upper-left = الربع العلوي الأيسر
+rules-opens-upper-right = الربع العلوي الأيمن
+rules-opens-lower-left = الربع السفلي الأيسر
+rules-opens-lower-right = الربع السفلي الأيمن
+rules-size = الحجم
+rules-size-about = العرض والارتفاع اللذان يبدأ بهما.
+rules-width = العرض
+rules-height = الارتفاع
+rules-place = الموضع
+rules-place-about = المكان الذي يبدأ فيه على الشاشة.
+rules-place-middle = في الوسط
+rules-place-last = حيث كانت آخر مرة
+rules-place-pointer = أسفل المؤشر
+rules-place-at = عند
+rules-across = من اليسار
+rules-down = من الأعلى
+rules-screen = الشاشة
+rules-screen-about = الشاشة التي يُفتح عليها.
+rules-desktop = سطح المكتب
+rules-desktop-about = سطح المكتب الذي يُفتح عليه، أو جميعها.
+rules-desktop-all = الكل
+rules-keyboard = يأخذ لوحة المفاتيح
+rules-keyboard-about = هل تكتب فيه حالما يُفتح.
+rules-keyboard-yes = نعم
+rules-keyboard-no = يبقى في الخلفية
+rules-on-top = يبقى في المقدمة
+rules-on-top-about = تبقى النوافذ الأخرى خلفه.
+rules-no-taskbar = غير ظاهر في الشريط
+rules-no-taskbar-about = ليس له زر في الشريط.
+rules-no-switcher = مستثنى من Alt+Tab
+rules-no-switcher-about = يتجاوزه Alt+Tab.
+rules-title-bar = شريط العنوان
+rules-title-bar-about = شريط البرنامج نفسه، أو لا شريط، أو شريط VDE دائمًا.
+rules-title-bar-none = بلا
+rules-title-bar-vde = شريط VDE دائمًا
+rules-see-through = الشفافية
+rules-see-through-about = يظهر ما خلفه من خلاله.
+rules-see-through-unused = الشفافية عند عدم الاستخدام
+rules-see-through-unused-about = أثناء عملك في نافذة أخرى.
+rules-animations = الحركة
+rules-animations-about = هل يتحرك عند الفتح والإغلاق.
+rules-animations-none = بلا
+rules-front = يأتي إلى المقدمة من تلقاء نفسه
+rules-front-about = هل يجوز له التقدم دون طلب.
+rules-as-usual = كالمعتاد
+rules-never = أبدًا
+rules-always = دائمًا
+rules-all-keys = يحصل على كل المفاتيح
+rules-all-keys-about = يصل إليه Super وAlt+Tab أيضًا. Super+Esc يستعيدها.
+rules-all-keys-short = Super+Esc يستعيدها
+rules-awake = يُبقي الشاشة مضاءة
+rules-awake-about = تبقى الشاشة مضاءة ما دامت النافذة ظاهرة.
+rules-black = أسود في لقطات الشاشة
+rules-black-about = أسود في لقطات الشاشة والأفلام والشاشات المشارَكة. لمديري كلمات المرور والمحادثات الخاصة.
+rules-refresh = معدل تحديث متغير
+rules-refresh-about = تواكب الشاشة النافذة. بدونه لا تحصل عليه إلا الألعاب.
+rules-tearing = تمزق الصورة
+rules-tearing-about = استجابة أسرع في الألعاب، مع شرخ في الصورة أحيانًا.
+rules-tearing-allowed = مسموح
+rules-see-through-search = تعتيم شفاف
+rules-all-keys-search = لعبة آلة افتراضية سطح مكتب بعيد اختصارات
+rules-awake-search = سكون فيلم فيديو
+rules-black-search = كلمة المرور خاص تسجيل مشاركة
+rules-refresh-search = لعبة فيلم وميض VRR
+rules-tearing-search = لعبة تأخير
+rules-says-on-top = يبقى في المقدمة
+rules-says-not-on-top = لا يُبقى في المقدمة
+rules-says-desktop =
+    { $first ->
+        [yes] يُفتح على سطح المكتب { $number }
+       *[no] سطح المكتب { $number }
+    }
+rules-says-all-desktops = على كل أسطح المكتب
+rules-says-screen =
+    { $first ->
+        [yes] يُفتح على { $screen }
+       *[no] على { $screen }
+    }
+rules-says-normal =
+    { $first ->
+        [yes] يُفتح في نافذة عادية
+       *[no] نافذة عادية
+    }
+rules-says-maximized =
+    { $first ->
+        [yes] يُفتح مكبّرًا
+       *[no] مكبّر
+    }
+rules-says-full-screen =
+    { $first ->
+        [yes] يُفتح بملء الشاشة
+       *[no] ملء الشاشة
+    }
+rules-says-minimized =
+    { $first ->
+        [yes] يُفتح مصغّرًا
+       *[no] مصغّر
+    }
+rules-says-left-half = النصف الأيسر
+rules-says-right-half = النصف الأيمن
+rules-says-upper-left = الربع العلوي الأيسر
+rules-says-upper-right = الربع العلوي الأيمن
+rules-says-lower-left = الربع السفلي الأيسر
+rules-says-lower-right = الربع السفلي الأيمن
+rules-says-middle =
+    { $first ->
+        [yes] يُفتح في الوسط
+       *[no] في الوسط
+    }
+rules-says-pointer =
+    { $first ->
+        [yes] يُفتح أسفل المؤشر
+       *[no] أسفل المؤشر
+    }
+rules-says-last =
+    { $first ->
+        [yes] يُفتح حيث كان آخر مرة
+       *[no] حيث كان آخر مرة
+    }
+rules-says-at = عند { $x }، { $y }
+rules-says-size = { $width } × { $height }
+rules-says-background = في الخلفية
+rules-says-takes-keyboard = يأخذ لوحة المفاتيح
+rules-says-no-taskbar = ليس في الشريط
+rules-says-taskbar = في الشريط
+rules-says-no-switcher = ليس في Alt+Tab
+rules-says-switcher = في Alt+Tab
+rules-says-no-title-bar = بلا شريط عنوان
+rules-says-vde-title-bar = شريط عنوان VDE
+rules-says-see-through = شفافية { $percent }٪
+rules-says-see-through-unused = { $percent }٪ عند عدم الاستخدام
+rules-says-no-animations = بلا حركة
+rules-says-animations = متحرك
+rules-says-never-front = لا يأتي إلى المقدمة من تلقاء نفسه
+rules-says-front = قد يأتي إلى المقدمة
+rules-says-all-keys = يحصل على كل المفاتيح
+rules-says-not-all-keys = تبقى الاختصارات لـ VDE
+rules-says-awake = يُبقي الشاشة مضاءة
+rules-says-sleeps = يدع الشاشة تنام
+rules-says-black = أسود في لقطات الشاشة
+rules-says-seen = ظاهر في لقطات الشاشة
+rules-says-refresh-always = معدل تحديث متغير دائمًا
+rules-says-refresh-never = دون معدل تحديث متغير
+rules-says-tearing = تمزق الصورة مسموح
+rules-says-no-tearing = دون تمزق

@@ -7,19 +7,21 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_color::Display;
-use vde_core::{Rect, Size};
-use vde_render::{Canvas, Half, Paper, Renderer, Scene};
+use vde_core::{Rect, Size, Turn};
+use vde_render::{Canvas, Depth, Onto, Paper, Renderer, Scene};
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     shell::{Buffer, Capture},
 };
 
-const MOST_IDLE: usize = 2;
+const MOST_IDLE: usize = 4;
 
 struct Easel {
     canvas: Canvas,
     size: Size,
+    depth: Depth,
+    display: Display,
     reads_back: bool,
     drew_for: Option<u64>,
 }
@@ -29,6 +31,7 @@ struct Taking {
     easel: Easel,
     done: Option<OwnedFd>,
     changed: Vec<Rect>,
+    shown: Duration,
 }
 
 #[derive(Default)]
@@ -39,13 +42,14 @@ pub struct Captures {
 }
 
 impl Captures {
-    pub fn take(&mut self, capture: Capture, scene: &Scene, renderer: &Renderer) {
+    pub fn take(&mut self, capture: Capture, scene: &Scene, shown: Duration, renderer: &Renderer) {
         match self.begun(&capture, scene, renderer) {
             Ok((easel, done)) => self.taking.push(Taking {
                 changed: easel.canvas.changed().to_vec(),
                 capture,
                 easel,
                 done,
+                shown,
             }),
 
             Err(error) => {
@@ -74,7 +78,7 @@ impl Captures {
             .filter_map(|taking| taking.done.as_ref().map(AsFd::as_fd))
     }
 
-    pub fn hand_over(&mut self, now: Duration) {
+    pub fn hand_over(&mut self) {
         let done = self
             .taking
             .extract_if(.., |taking| taking.done.as_ref().is_none_or(is_reached));
@@ -83,6 +87,7 @@ impl Captures {
             capture,
             mut easel,
             changed,
+            shown,
             ..
         } in done
         {
@@ -108,7 +113,7 @@ impl Captures {
                 }
 
                 easel.drew_for = session;
-                capture.was_taken(now, follows.then_some(changed.as_slice()));
+                capture.was_taken(shown, follows.then_some(changed.as_slice()));
             } else {
                 easel.drew_for = None;
                 capture.has_failed();
@@ -131,7 +136,7 @@ impl Captures {
         let mut easel = self.easel(capture, renderer)?;
 
         let done = match &capture.buffer {
-            Buffer::Written(_) => easel.canvas.draw(scene, Half::First)?,
+            Buffer::Written(_) => easel.canvas.draw_to_read(scene)?,
 
             Buffer::Drawn(drawn) => {
                 let paper = match self.papers.get(&drawn.number) {
@@ -154,10 +159,20 @@ impl Captures {
 
     fn easel(&mut self, capture: &Capture, renderer: &Renderer) -> Result<Easel> {
         let size = capture.view.area.size;
+        let depth = capture.buffer.depth().ok_or_else(|| {
+            Error::Render(vde_render::Error::Vulkan(vde_vk::Error::Format {
+                format: capture.buffer.format_code(),
+            }))
+        })?;
+        let display = capture.colours.clone();
         let reads_back = matches!(capture.buffer, Buffer::Written(_));
 
-        let fits = |easel: &Easel| (easel.size, easel.reads_back) == (size, reads_back);
+        let fits = |easel: &Easel| {
+            (easel.size, easel.depth, &easel.display, easel.reads_back)
+                == (size, depth, &display, reads_back)
+        };
         let is_its_own = |easel: &Easel| easel.drew_for == capture.session();
+
         let known = self
             .idle
             .iter()
@@ -168,15 +183,22 @@ impl Captures {
             return Ok(self.idle.swap_remove(at));
         }
 
-        let mut canvas = renderer.canvas(size, &renderer.modifiers(size)?, &Display::SRGB)?;
-
-        if reads_back {
-            canvas.reads_back()?;
-        }
+        let onto = Onto {
+            size,
+            depth,
+            turn: Turn::Upright,
+        };
+        let canvas = if reads_back {
+            renderer.canvas_to_read(onto, &display)?
+        } else {
+            renderer.canvas_for_papers(onto, &display)?
+        };
 
         Ok(Easel {
             canvas,
             size,
+            depth,
+            display,
             reads_back,
             drew_for: None,
         })

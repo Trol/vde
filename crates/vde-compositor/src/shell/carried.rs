@@ -69,7 +69,7 @@ impl Shell {
                 .as_ref()
                 .and_then(|drag| drag.over.as_ref())
                 .filter(|over| over.is_accepted)
-                .is_some_and(|over| window.is_none() || self.window_of(over.surface) != window);
+                .is_some_and(|over| window.is_some() && self.window_of(over.surface) != window);
         let to = if is_taken {
             SEEN_THROUGH_WHILE_TAKEN
         } else {

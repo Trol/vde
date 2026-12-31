@@ -15,7 +15,7 @@ server = ["dep:wayland-server", "wayland-protocols/server"]
 bitflags.workspace = true
 wayland-backend.workspace = true
 wayland-client = { workspace = true, optional = true }
-wayland-protocols.workspace = true
+wayland-protocols = { workspace = true, features = ["staging"] }
 wayland-scanner.workspace = true
 wayland-server = { workspace = true, optional = true }
 

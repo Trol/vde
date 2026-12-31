@@ -7,7 +7,7 @@ use wayland_protocols::{
     wp::{
         presentation_time::client::{
             wp_presentation::{self, WpPresentation},
-            wp_presentation_feedback::{self, WpPresentationFeedback},
+            wp_presentation_feedback::{self, Kind, WpPresentationFeedback},
         },
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
     },
@@ -59,10 +59,21 @@ impl Dispatch<WpPresentationFeedback, ()> for Heard {
     ) {
         match event {
             wp_presentation_feedback::Event::Presented {
-                tv_sec_lo, tv_nsec, ..
-            } => heard.presented.push(Some(
-                u64::from(tv_sec_lo) * 1_000_000_000 + u64::from(tv_nsec),
-            )),
+                tv_sec_lo,
+                tv_nsec,
+                flags,
+                ..
+            } => {
+                heard.presented.push(Some(
+                    u64::from(tv_sec_lo) * 1_000_000_000 + u64::from(tv_nsec),
+                ));
+                heard.was_copied.push(
+                    !flags
+                        .into_result()
+                        .is_ok_and(|flags| flags.contains(Kind::ZeroCopy)),
+                );
+            }
+
             wp_presentation_feedback::Event::Discarded => heard.presented.push(None),
             _ => {}
         }

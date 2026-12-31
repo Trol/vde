@@ -431,6 +431,7 @@ fn it_hangs_below_the_text_cursor_and_above_it_where_there_is_no_room() {
 #[test]
 fn the_bar_beside_the_grid_is_dragged_to_any_place() {
     let mut trial = Trial::having_used(&["🎉"]);
+
     let laid = trial.picker.laid(WHOLE, &measure());
     let x = laid.lane.x + 2.0;
 

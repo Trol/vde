@@ -95,6 +95,15 @@ pub enum Error {
     NoSmallPicture { path: PathBuf },
     #[error("{} was not made small", path.display())]
     NotMadeSmall { path: PathBuf },
+    #[error("{} could not be read by the program that reads pictures", path.display())]
+    NotRead { path: PathBuf },
+    #[error("{} is not wanted any more", path.display())]
+    CalledOff { path: PathBuf },
+    #[error("memory for a picture could not be shared")]
+    NotShared {
+        #[source]
+        source: io::Error,
+    },
     #[error("{} was changed by another program", path.display())]
     Changed { path: PathBuf },
     #[error("{} is only half written, the whole picture is in {}", path.display(), kept.display())]

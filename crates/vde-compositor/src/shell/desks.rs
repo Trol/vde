@@ -354,6 +354,7 @@ impl Shell {
             .map(|screen| {
                 let asking: Vec<u32> = self.desks_asking(&screen).collect();
                 let shown = self.desktop.shown_on(&screen);
+
                 let states = (0..self.desktop.desks())
                     .map(|desk| {
                         let mut state = State::empty();

@@ -1,9 +1,10 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, io,
     os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,7 +16,7 @@ use rustix::{
     process::{Resource, Rlimit, getrlimit, setrlimit},
     time::{ClockId, clock_gettime},
 };
-use vde_color::{Filter, Sight};
+use vde_color::{Filter, Measured, Sight};
 use vde_config::{
     Bindings, Clicks, Colours, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
     Settings, Stands, SuperAlone, SuperScroll, THE_SECOND_SCREEN, THE_TASK_MANAGER, Text,
@@ -24,7 +25,7 @@ use vde_config::{
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, ZoneWatch, warmth_changes_after};
 use vde_input::{
-    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck,
+    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck, Touch,
     TouchManner, Ways, is_held_with_others,
 };
 use vde_protocol::server::vde_shell_v1::Way;
@@ -38,6 +39,8 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     lens::Lens,
+    measured::Profiles,
+    measures::Measures,
     monitor::{Monitor, Wishes},
     outside::{
         Device,
@@ -65,6 +68,7 @@ enum Source {
     Zone,
     Rules,
     Alarm,
+    Profiles,
     Fence,
     Plugs,
     Card { device: DeviceId },
@@ -99,6 +103,8 @@ struct Server {
     scrolled_by: f64,
     steady: Steady,
     alarm: Option<Alarm>,
+    measures: Option<Measures>,
+    profiles: Profiles,
 }
 
 pub fn served() -> Result<()> {
@@ -159,7 +165,9 @@ impl Server {
 
         settings.speak();
 
-        let wishes = wishes_of(&settings);
+        let mut profiles = Profiles::of_the_person();
+
+        let wishes = wishes_of(&settings, profiles.measured(&settings.screens));
         let mut graphics = Vec::new();
 
         for path in cards()? {
@@ -214,6 +222,8 @@ impl Server {
                     );
                 })
                 .ok(),
+            measures: Measures::asked_for(env::var_os("VDE_MEASURES"), now()),
+            profiles,
         };
 
         server.set_the_alarm(place.as_ref());
@@ -223,6 +233,10 @@ impl Server {
                 .wayland
                 .shell
                 .keeps_the_windows_at(path.into(), now());
+        }
+
+        if let Some(path) = vde_config::state_file("vde/window-places") {
+            server.wayland.shell.keeps_the_places_at(path);
         }
 
         if let Some(path) = vde_config::state_file("vde/window-sessions") {
@@ -356,6 +370,7 @@ impl Server {
         let now = now();
         let shell = &mut self.wayland.shell;
         let pointer = shell.pointer().map(|pointer| pointer.exactly_at.into());
+
         let caret = self.lens.is_needed(now).then(|| shell.caret()).flatten();
         let looked = self.lens.looks(pointer, caret, now);
 
@@ -484,7 +499,8 @@ impl Server {
 
         self.looks_at = None;
 
-        let mut wishes = wishes_of(&self.settings);
+        let measured = self.profiles.measured(&self.settings.screens);
+        let mut wishes = wishes_of(&self.settings, measured);
 
         let mut has_changed = self.take_new_cards(&wishes);
 
@@ -582,11 +598,13 @@ impl Server {
             }
         }
 
+        let at = now();
+
         for (surface, Unread { attached, rows }) in shell.unread() {
             let attached = Rc::new(attached);
 
             for graphics in &mut self.graphics {
-                if let Err(error) = graphics.keep(surface, &attached, &rows) {
+                if let Err(error) = graphics.keep_a_new_one(surface, &attached, &rows, at) {
                     graphics.forget(surface);
                     tracing::warn!(
                         error = &error as &dyn std::error::Error,
@@ -606,6 +624,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.has_changed(&stale);
+            graphics.forget_what_was_before(shell);
 
             if stale != Stale::Nowhere {
                 graphics.look_at_what_fills(shell);
@@ -626,7 +645,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.draw(&mut self.wayland.shell, now)?;
-            graphics.hand_over_pictures(now);
+            graphics.hand_over_pictures();
 
             if graphics.has_to_draw_anew() {
                 tracing::warn!("the graphics card was reset, and all is drawn anew");
@@ -802,6 +821,10 @@ impl Server {
             }
         }
 
+        if let Some(profiles) = self.wayland.shell.profiles_ready() {
+            sources.push((Source::Profiles, profiles));
+        }
+
         for fence in self.graphics.iter().flat_map(Graphics::taking) {
             sources.push((Source::Fence, fence));
         }
@@ -854,25 +877,29 @@ impl Server {
             Source::Zone => self.heed_the_time_zone(),
             Source::Rules => self.heed_the_rules(),
             Source::Alarm => self.strike_the_hour(),
+            Source::Profiles => self.wayland.shell.answers_what_was_asked_of_colours(),
             Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 
             Source::Card { device } => {
-                let failed =
-                    self.graphics_of(device)
-                        .is_some_and(|graphics| match graphics.hear_flips() {
-                            Ok(()) => false,
+                let measures = self.measures.as_mut();
+                let failed = self
+                    .graphics
+                    .iter_mut()
+                    .find(|graphics| graphics.id == device)
+                    .is_some_and(|graphics| match graphics.hear_flips(measures) {
+                        Ok(()) => false,
 
-                            Err(Error::Kms(error)) if error.was_interrupted() => false,
+                        Err(Error::Kms(error)) if error.was_interrupted() => false,
 
-                            Err(error) => {
-                                tracing::warn!(
-                                    error = &error as &dyn std::error::Error,
-                                    "a graphics card stopped saying what it has shown"
-                                );
-                                true
-                            }
-                        });
+                        Err(error) => {
+                            tracing::warn!(
+                                error = &error as &dyn std::error::Error,
+                                "a graphics card stopped saying what it has shown"
+                            );
+                            true
+                        }
+                    });
 
                 if failed {
                     self.take_a_card_anew(device);
@@ -881,11 +908,16 @@ impl Server {
 
             Source::Drawing { card, monitor } => {
                 let drawn = self
-                    .graphics_of(card)
+                    .graphics
+                    .iter_mut()
+                    .find(|graphics| graphics.id == card)
                     .and_then(|graphics| graphics.monitors.get_mut(monitor));
 
-                if let Some(monitor) = drawn {
-                    monitor.was_drawn(now());
+                if let Some(monitor) = drawn
+                    && let Some(cost) = monitor.was_drawn(now())
+                    && let Some(measures) = &mut self.measures
+                {
+                    measures.was_drawn(monitor.name(), cost);
                 }
             }
 
@@ -962,7 +994,7 @@ impl Server {
             return Ok(());
         }
 
-        let wishes = wishes_of(&settings);
+        let wishes = wishes_of(&settings, self.profiles.measured(&settings.screens));
 
         for graphics in &mut self.graphics {
             graphics.heed(&wishes);
@@ -1033,7 +1065,14 @@ impl Server {
             rests_for: ease.rests_for(),
         });
 
-        self.heed_the_inputs(let_go.into_iter().map(typed).collect());
+        let at = now();
+
+        self.heed_the_inputs(
+            let_go
+                .into_iter()
+                .map(|struck| (at, typed(struck)))
+                .collect(),
+        );
     }
 
     fn tell_the_shell(&mut self) {
@@ -1049,6 +1088,9 @@ impl Server {
             self.settings.windows.rests_before_typing(),
             self.settings.windows.comes_forward,
         );
+        shell.darkens_the_unused(self.settings.windows.darkens_unused);
+        shell.enlarges_a_shaken_pointer(self.settings.ease.enlarges_a_shaken_pointer);
+        shell.has_corners_that_do(self.settings.corners);
         shell.has_desks(
             self.settings.desks.there_are(),
             self.settings.desks.are_apart,
@@ -1056,12 +1098,12 @@ impl Server {
         shell.goes_along_with_a_window(self.settings.desks.follows_the_window);
         shell.dresses_the_arranged(self.settings.side_by_side);
         shell.arranges_windows(self.settings.windows.are_arranged);
-        shell.opens_windows_by(&self.settings.windows_of);
         shell.asks_before_a_capture(self.settings.captures.asks);
         shell.sharpens_x11(self.settings.windows.x11_scale == X11Scale::Sharp);
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
-        self.lens.moves_at_once(!self.settings.motion.is_on);
+        shell.is_ruled_by(&self.settings.rules);
+        self.lens.moves_at_once(self.settings.motion.is_reduced());
 
         if let Some(graphics) = self.graphics.first() {
             shell.has_bars(Bars {
@@ -1153,26 +1195,28 @@ impl Server {
         self.heed_the_inputs(steadied)
     }
 
-    fn steadied(&mut self, heard: Vec<Input>) -> Vec<Input> {
+    fn steadied(&mut self, heard: Vec<(Duration, Input)>) -> Vec<(Duration, Input)> {
         let now = now();
         let mut steadied = Vec::with_capacity(heard.len());
 
-        for input in heard {
+        for (at, input) in heard {
+            let at_the_same_time = |struck| (at, typed(struck));
+
             match input {
                 Input::Key { code, is_pressed } => {
                     let struck = self.steady.heard(Struck { code, is_pressed }, now);
 
-                    steadied.extend(struck.into_iter().map(typed));
+                    steadied.extend(struck.into_iter().map(at_the_same_time));
                 }
 
                 Input::Button { code, is_pressed } => {
                     let let_go = self.steady.clicked(Struck { code, is_pressed });
 
-                    steadied.push(input);
-                    steadied.extend(let_go.into_iter().map(typed));
+                    steadied.push((at, input));
+                    steadied.extend(let_go.into_iter().map(at_the_same_time));
                 }
 
-                _ => steadied.push(input),
+                _ => steadied.push((at, input)),
             }
         }
 
@@ -1181,16 +1225,18 @@ impl Server {
 
     fn hear_what_is_due(&mut self) -> Course {
         let now = now();
-        let due: Vec<Input> = self
+        let due: Vec<(Duration, Input)> = self
             .inputs
             .values_mut()
             .filter(|input| input.due().is_some_and(|due| due <= now))
             .flat_map(|input| input.inputs_due(now))
+            .map(|input| (now, input))
             .collect();
 
         let mut due = self.steadied(due);
+        let struck = self.steady.strikes(now);
 
-        due.extend(self.steady.strikes(now).into_iter().map(typed));
+        due.extend(struck.into_iter().map(|struck| (now, typed(struck))));
         self.heed_the_inputs(due)
     }
 
@@ -1262,7 +1308,7 @@ impl Server {
         }
     }
 
-    fn heed_the_inputs(&mut self, heard: Vec<Input>) -> Course {
+    fn heed_the_inputs(&mut self, heard: Vec<(Duration, Input)>) -> Course {
         const A_STEP: f64 = 1.5;
 
         if !heard.is_empty() {
@@ -1271,9 +1317,11 @@ impl Server {
 
         let holds_a_pen = heard
             .iter()
-            .any(|input| matches!(input, Input::Pen(_) | Input::Pad(_)));
+            .any(|(_, input)| matches!(input, Input::Pen(_) | Input::Pad(_)));
 
-        for input in heard {
+        for (at, input) in heard {
+            let typed_on = self.screen_typed_on(input);
+
             if let Input::Key {
                 code,
                 is_pressed: true,
@@ -1328,6 +1376,7 @@ impl Server {
                 && (is_learned || !matches!(command, Some(Command::Turn { .. })));
 
             if self.has_turned_the_lens(input) {
+                self.measure_an_input(at, input, typed_on);
                 continue;
             }
 
@@ -1483,6 +1532,8 @@ impl Server {
                     }
                 }
             }
+
+            self.measure_an_input(at, input, typed_on);
         }
 
         if holds_a_pen {
@@ -1491,6 +1542,26 @@ impl Server {
 
         self.light_the_locks();
         Course::Stay
+    }
+
+    fn screen_typed_on(&self, input: Input) -> Option<String> {
+        (self.measures.is_some() && matches!(input, Input::Key { .. }))
+            .then(|| self.wayland.shell.screen_answering(input))
+            .flatten()
+    }
+
+    fn measure_an_input(&mut self, at: Duration, input: Input, typed_on: Option<String>) {
+        let Some(measures) = &mut self.measures else {
+            return;
+        };
+
+        if matches!(input, Input::Touch(Touch::AllTold)) {
+            return;
+        }
+
+        if let Some(screen) = typed_on.or_else(|| self.wayland.shell.screen_answering(input)) {
+            measures.heard(&screen, at, now());
+        }
     }
 
     fn has_turned_the_lens(&mut self, input: Input) -> bool {
@@ -1654,7 +1725,7 @@ fn allow_many_files() {
     }
 }
 
-fn wishes_of(settings: &Settings) -> Wishes {
+fn wishes_of(settings: &Settings, measured: BTreeMap<String, Arc<Measured>>) -> Wishes {
     for (name, screen) in &settings.screens {
         if let Some(factor) = screen.scale
             && Scale::nearest(factor).is_none()
@@ -1675,6 +1746,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
         accent: wear.accent.into(),
         pointer: Pointers::wished_for(settings.pointer.worn(), settings.pointer.size),
         screens: settings.screens.clone(),
+        measured,
         lights_all: false,
     }
 }

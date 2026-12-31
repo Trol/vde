@@ -43,6 +43,7 @@ pub fn of(editor: &Editor) -> Element<Message> {
 
     match &sheet.state {
         State::Reading => parts.push(said("reading", words::reading().to_owned(), None)),
+
         State::Asking { foreign, chosen } => {
             parts.push(asks_the_encoding(sheet, foreign, *chosen));
         }

@@ -83,6 +83,7 @@ struct Opened {
 impl Moving {
     pub fn open(path: &Path) -> Result<Option<Self>> {
         let (file, size) = opened(path)?;
+
         let bytes = whole(file, path, size, MOST_BYTES)?;
 
         Kind::of(&bytes).ok_or(Error::Unknown)?;
@@ -171,6 +172,7 @@ impl Moving {
 impl Area {
     fn within(left: usize, top: usize, width: usize, height: usize, canvas: Size) -> Self {
         let (wide, tall) = (canvas.width as usize, canvas.height as usize);
+
         let (left, top) = (left.min(wide), top.min(tall));
 
         Self {
@@ -280,6 +282,7 @@ pub(crate) fn moves(bytes: &[u8]) -> bool {
 
 pub(crate) fn first_frame(bytes: &[u8]) -> Result<Pixels> {
     let mut opened = Reel::open(&Arc::from(bytes))?;
+
     let cell = opened.reel.cell()?.ok_or(Error::NoFrame)?;
 
     let mut canvas = Canvas::new(opened.size);
@@ -422,6 +425,7 @@ mod tests {
     fn the_rows_of_an_interlaced_frame_are_put_in_their_order() {
         let order = [0, 8, 4, 2, 6, 1, 3, 5, 7, 9];
         let colour_of = |row: usize| [R, G, B][row % 3];
+
         let indices: Vec<u8> = order.iter().map(|row| colour_of(*row)).collect();
         let bytes = gif_of(
             (1, 10),
@@ -697,6 +701,7 @@ mod tests {
             (1, 0, 2, 2),
             (0, 1, 1, 2),
         ];
+
         let interlaced = |width: u8, height: u8| -> Vec<u8> {
             passes
                 .iter()
@@ -992,11 +997,13 @@ mod tests {
         );
         let vast_frame = gif_of((1, 1), Repeat::Infinite, &[frame((0, 0), (1, 1), &[R])]);
         let mut vast_frame = vast_frame;
+
         let begins = vast_frame.iter().rposition(|byte| *byte == 0x2c).unwrap();
 
         vast_frame[begins + 5..begins + 9].copy_from_slice(&[0xff; 4]);
 
         let mut too_wide = gif_of((1, 1), Repeat::Infinite, &[frame((0, 0), (1, 1), &[R])]);
+
         let begins = too_wide.iter().rposition(|byte| *byte == 0x2c).unwrap();
 
         too_wide[begins + 5..begins + 9].copy_from_slice(&[0x40, 0x9c, 1, 0]);

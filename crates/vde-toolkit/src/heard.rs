@@ -273,6 +273,7 @@ impl Heard {
             window,
             does: HashMap::new(),
         };
+
         let mut taken = HashSet::from([heard.window.id]);
 
         heard.window.children = children
@@ -348,6 +349,8 @@ fn role_of<M>(deed: &Deed<M>) -> Option<Role> {
         | Deed::Peek
         | Deed::Preview { .. }
         | Deed::Raise(_)
+        | Deed::Repeat(_)
+        | Deed::Spin { .. }
         | Deed::OpenTheMenu
         | Deed::Strike(_)
         | Deed::Zoom { .. }
@@ -366,7 +369,7 @@ fn role_of<M>(deed: &Deed<M>) -> Option<Role> {
         Deed::Picks(_) => Role::List,
         Deed::Pick { .. } => Role::ListItem,
         Deed::Stroke { .. } | Deed::Look(_) => Role::Canvas,
-        Deed::Widen(_) | Deed::Nothing => return None,
+        Deed::Widen(_) | Deed::GoAlongTheTabs | Deed::Nothing => return None,
     })
 }
 
@@ -400,9 +403,11 @@ fn node_of<M>(
     let role = match (label.role, role_of(&target.deed)) {
         (Some(role), _) => role,
         (None, Some(role)) => role,
+
         (None, None) if matches!(target.deed, Deed::Nothing) && !label.name.is_empty() => {
             Role::Button
         }
+
         (None, None) => return None,
     };
     let mut node = Node::of(target.who, role).lying_at(bounds_of(target.rect));
@@ -459,6 +464,7 @@ fn node_of<M>(
 
     match &target.deed {
         Deed::Say(_)
+        | Deed::Repeat(_)
         | Deed::Peek
         | Deed::Preview { .. }
         | Deed::Strike(_)
@@ -466,7 +472,7 @@ fn node_of<M>(
         | Deed::Copy(_)
         | Deed::LeaveTheAbout => node.acts.press = true,
 
-        Deed::Raise(_) | Deed::OpenTheMenu => {
+        Deed::Raise(_) | Deed::Spin { .. } | Deed::OpenTheMenu => {
             node.acts.press = true;
             node.states = node.states.with(State::HasPopup);
         }
@@ -585,6 +591,8 @@ fn node_of<M>(
         Deed::Stroke { .. } | Deed::Look(_) => {}
 
         Deed::Widen(_) => return None,
+
+        Deed::GoAlongTheTabs => {}
 
         Deed::Nothing => {
             node.acts.focus = false;
@@ -830,6 +838,7 @@ fn tidied(all: Vec<Built>) -> Vec<Built> {
 
     for place in 1..all.len() {
         let (before, after) = all.split_at_mut(place);
+
         let (Some(label), Some(named_by_it)) = (before.last(), after.first_mut()) else {
             continue;
         };

@@ -108,6 +108,7 @@ impl Mirror {
                 }
 
                 Shape::Mainland(rect) => self.grounds.push(Ground::Mainland(shown(*rect))),
+
                 Shape::ClipTo(next) => {
                     clip = *next;
 
@@ -147,6 +148,7 @@ impl Mirror {
             Held::Nothing => {
                 pointed.is_some_and(|(x, y)| self.island_of(Rect::new(x, y, 0.0, 0.0)).is_some())
             }
+
             Held::Mainland => false,
             Held::Island(_) => true,
         }
@@ -534,6 +536,20 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             is_on: *is_on,
         },
 
+        Moving::Unfolding {
+            who,
+            rect: r,
+            tint,
+            radius,
+            is_on,
+        } => Moving::Unfolding {
+            who: *who,
+            rect: rect(*r),
+            tint: *tint,
+            radius: *radius,
+            is_on: *is_on,
+        },
+
         Moving::Orbit { rect: r, tint } => Moving::Orbit {
             rect: rect(*r),
             tint: *tint,
@@ -597,6 +613,7 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
                 (None, Some(width)) => (axis - coming.at.0 - width, coming.at.1),
                 (None, None) => (-coming.at.0, coming.at.1),
             },
+            hangs_from_its_end: shift.is_none() && coming.width.is_some(),
             ..*coming
         }),
 

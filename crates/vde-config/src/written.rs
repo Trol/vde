@@ -6,15 +6,18 @@ use std::{
 };
 
 use serde::Serialize;
-use toml_edit::{Array, DocumentMut, Item, Table, Value, ser::ValueSerializer};
+use toml_edit::{
+    Array, ArrayOfTables, DocumentMut, Item, Table, Value,
+    ser::{ValueSerializer, to_document},
+};
 use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    DeviceSound, Does, Numbered, Numbers, OwnPlace, OwnText, Power, Settings, SideBySide, VERSION,
+    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Rule, Settings, SideBySide, VERSION,
     error::{Error, Result},
     lock::Lock,
-    screens::{Screen, Varies, turning},
+    screens::{ColourRange, Screen, Varies, turning},
     settings::place,
 };
 
@@ -161,6 +164,26 @@ impl Settings {
                     &self.side_by_side.has_title_bars,
                     &of_its_look.has_title_bars,
                 ),
+            ),
+            (
+                ["windows", "darkens-unused"],
+                unless_usual(&self.windows.darkens_unused, &usual.windows.darkens_unused),
+            ),
+            (
+                ["corners", "top-left"],
+                unless_usual(&self.corners.top_left, &usual.corners.top_left),
+            ),
+            (
+                ["corners", "top-right"],
+                unless_usual(&self.corners.top_right, &usual.corners.top_right),
+            ),
+            (
+                ["corners", "bottom-left"],
+                unless_usual(&self.corners.bottom_left, &usual.corners.bottom_left),
+            ),
+            (
+                ["corners", "bottom-right"],
+                unless_usual(&self.corners.bottom_right, &usual.corners.bottom_right),
             ),
             (
                 ["panel", "edge"],
@@ -399,6 +422,10 @@ impl Settings {
             (
                 ["motion", "speed"],
                 unless_usual(&self.motion.speed, &usual.motion.speed),
+            ),
+            (
+                ["motion", "style"],
+                unless_usual(&self.motion.style, &usual.motion.style),
             ),
             (
                 ["motion", "windows"],
@@ -759,6 +786,13 @@ impl Settings {
                 unless_usual(&self.ease.do_keys_rest_for, &usual.ease.do_keys_rest_for),
             ),
             (
+                ["ease", "shaking-finds-the-pointer"],
+                unless_usual(
+                    &self.ease.enlarges_a_shaken_pointer,
+                    &usual.ease.enlarges_a_shaken_pointer,
+                ),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -769,6 +803,10 @@ impl Settings {
             (
                 ["day", "follows"],
                 unless_usual(&self.day.follows, &usual.day.follows),
+            ),
+            (
+                ["day", "when"],
+                unless_usual(&self.day.when, &usual.day.when),
             ),
             (
                 ["day", "light-from"],
@@ -839,11 +877,11 @@ impl Settings {
         self.write_what_was_asked_for(file.as_table_mut());
         self.write_the_wallpapers(file.as_table_mut());
         self.write_the_own_texts(file.as_table_mut());
-        self.write_the_own_places(file.as_table_mut());
         self.write_the_protocols(file.as_table_mut());
         self.write_who_may_capture(file.as_table_mut());
         self.write_the_powers(file.as_table_mut());
         self.write_the_sound(file.as_table_mut());
+        self.write_the_rules(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -854,6 +892,8 @@ impl Settings {
             let white = Some(i64::from(screen.white_nits))
                 .filter(|white| *white != i64::from(Screen::USUAL_WHITE_NITS))
                 .map(Value::from);
+            let range = unless_usual(&screen.range, &ColourRange::default());
+            let chosen_white = screen.white.map(|kelvin| Value::from(i64::from(kelvin)));
             let turned = turning::NAMES
                 .iter()
                 .find(|(turn, _)| *turn == screen.turned)
@@ -876,6 +916,9 @@ impl Settings {
                 ("corrected", is_corrected),
                 ("hdr", is_hdr),
                 ("white-nits", white),
+                ("range", range),
+                ("profile", screen.profile.as_deref().map(Value::from)),
+                ("white", chosen_white),
             ];
             let is_needed = told.iter().any(|(_, value)| value.is_some());
 
@@ -889,6 +932,49 @@ impl Settings {
         }
 
         Ok(file.to_string())
+    }
+
+    fn write_the_rules(&self, file: &mut Table) {
+        const RULES: &str = "rules";
+
+        let mut written = rules_written_in(file.get(RULES));
+
+        if written
+            .iter()
+            .map(|(_, rule)| Some(rule))
+            .eq(self.rules.iter().map(Some))
+        {
+            return;
+        }
+
+        let position = written
+            .iter()
+            .filter_map(|(table, _)| table.position())
+            .min();
+
+        let rules: ArrayOfTables = tables_of_each(&self.rules, &mut written)
+            .into_iter()
+            .zip(&self.rules)
+            .filter_map(|(found, rule)| {
+                let mut table = match found {
+                    Some((mut table, before)) => {
+                        rewrite(&mut table, &before, rule);
+                        table
+                    }
+
+                    None => as_a_table(rule)?,
+                };
+
+                move_to(&mut table, position);
+                Some(table)
+            })
+            .collect();
+
+        if rules.is_empty() {
+            file.remove(RULES);
+        } else {
+            file.insert(RULES, Item::ArrayOfTables(rules));
+        }
     }
 
     fn write_who_may_capture(&self, file: &mut Table) {
@@ -1014,8 +1100,10 @@ impl Settings {
     fn write_the_sound(&self, file: &mut Table) {
         let sound = &self.sound;
         let is_chosen = |device: &DeviceSound| *device != DeviceSound::default();
+
         let has_devices = sound.devices.values().any(is_chosen);
         let has_programs = !sound.programs.is_empty();
+
         let is_needed = has_devices
             || has_programs
             || !sound.rates.is_empty()
@@ -1135,37 +1223,6 @@ impl Settings {
         }
     }
 
-    fn write_the_own_places(&self, file: &mut Table) {
-        let kept: Vec<(&String, &OwnPlace)> = self
-            .windows_of
-            .iter()
-            .filter(|(_, own)| !own.is_empty())
-            .collect();
-        let Some(programs) = table_in(file, "windows-of", !kept.is_empty()) else {
-            return;
-        };
-
-        programs.retain(|program, _| kept.iter().any(|(kept, _)| kept.as_str() == program));
-
-        for (program, own) in &kept {
-            if let Some(table) = table_in(programs, program, true) {
-                let lies = own
-                    .lies
-                    .and_then(|lies| lies.serialize(ValueSerializer::new()).ok());
-
-                put(table, "lies", lies);
-                put(table, "width", own.width.map(number));
-                put(table, "height", own.height.map(number));
-                put(table, "screen", own.screen.as_deref().map(Value::from));
-                put(table, "desktop", own.desktop.map(number));
-            }
-        }
-
-        if kept.is_empty() {
-            file.remove("windows-of");
-        }
-    }
-
     fn write_the_wallpapers(&self, file: &mut Table) {
         let kept: Vec<(&String, &crate::ScreenWallpaper)> = self
             .wallpaper
@@ -1228,6 +1285,100 @@ fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'
     }
 
     item.as_table_mut()
+}
+
+fn rules_written_in(item: Option<&Item>) -> Vec<(Table, Rule)> {
+    let tables: Vec<Table> = match item {
+        Some(Item::ArrayOfTables(tables)) => tables.iter().cloned().collect(),
+
+        Some(Item::Value(Value::Array(array))) => array
+            .iter()
+            .filter_map(Value::as_inline_table)
+            .map(|inline| inline.clone().into_table())
+            .collect(),
+
+        _ => Vec::new(),
+    };
+
+    tables
+        .into_iter()
+        .filter_map(|table| {
+            let rule = toml::from_str(&DocumentMut::from(table.clone()).to_string()).ok()?;
+
+            Some((table, rule))
+        })
+        .collect()
+}
+
+fn tables_of_each(rules: &[Rule], written: &mut Vec<(Table, Rule)>) -> Vec<Option<(Table, Rule)>> {
+    const ALIKE: [fn(&Rule, &Rule) -> bool; 3] = [
+        |before, rule| before == rule,
+        |before, rule| {
+            (&before.program, &before.title, before.windows)
+                == (&rule.program, &rule.title, rule.windows)
+        },
+        |before, rule| before.program == rule.program,
+    ];
+
+    let is_as_long = written.len() == rules.len();
+    let mut unclaimed: Vec<Option<(Table, Rule)>> = written.drain(..).map(Some).collect();
+    let mut found: Vec<Option<(Table, Rule)>> = rules.iter().map(|_| None).collect();
+
+    for is_alike in ALIKE {
+        for (found, rule) in found.iter_mut().zip(rules) {
+            if found.is_none() {
+                *found = unclaimed
+                    .iter_mut()
+                    .find(|one| {
+                        one.as_ref()
+                            .is_some_and(|(_, before)| is_alike(before, rule))
+                    })
+                    .and_then(Option::take);
+            }
+        }
+    }
+
+    if is_as_long {
+        for (found, one) in found.iter_mut().zip(&mut unclaimed) {
+            if found.is_none() {
+                *found = one.take();
+            }
+        }
+    }
+
+    found
+}
+
+fn as_a_table(rule: &Rule) -> Option<Table> {
+    Some(to_document(rule).ok()?.as_table().clone())
+}
+
+fn rewrite(table: &mut Table, before: &Rule, rule: &Rule) {
+    let Some((before, now)) = as_a_table(before).zip(as_a_table(rule)) else {
+        return;
+    };
+
+    for (key, _) in &before {
+        if !now.contains_key(key) {
+            table.remove(key);
+        }
+    }
+
+    for (key, item) in now {
+        if before.get(&key).map(ToString::to_string) != Some(item.to_string()) {
+            put(table, &key, item.into_value().ok());
+        }
+    }
+}
+
+fn move_to(table: &mut Table, position: Option<isize>) {
+    table.set_position(position);
+
+    for (_, item) in table.iter_mut() {
+        if let Item::Table(within) = item {
+            move_to(within, None);
+        }
+    }
 }
 
 fn number(number: u32) -> Value {
@@ -1318,14 +1469,15 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Colours, Comes, Corner, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does, Ease,
-        Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring,
-        LastPart, Lid, Lies, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
-        OwnPlace, OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power,
-        Powers, Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings,
-        SideBySide, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, SuperScroll, Switcher,
-        Text, Tiles, Time, TitleBars, TitleButtons, Touchpad, Typing, Varies, Wallpaper, When,
-        WhenEmpty, Windows, X11Scale,
+        ColourRange, Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail,
+        DeviceSound, Does, Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours,
+        Icons, InACorner, Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight,
+        Notifications, Numbered, OfDay, Offered, OnDesktop, Opens, OpensAt, OwnText, Pace, Painted,
+        Panel, Part, PictureFile, Pictures, Pointer, Power, Powers, Preferences, ProgramSound,
+        Resampling, Rest, Rule, Ruled, Screen, ScreenWallpaper, Settings, SideBySide, Sorted,
+        Sound, Start, Strangers, Stroked, SuperAlone, SuperScroll, Switcher, Text, Tiles, Time,
+        TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When, WhenEmpty,
+        Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1352,14 +1504,15 @@ mod tests {
             dresses_others: false,
             day: Day {
                 follows: true,
-                light_from: 6,
-                dark_from: 21,
+                when: Turns::Sun,
+                light_from: OfDay::at(6, 30),
+                dark_from: OfDay::at(21, 0),
             },
             night_light: NightLight {
                 is_on: true,
                 when: When::Sunset,
-                from: 21,
-                to: 6,
+                from: OfDay::at(21, 15),
+                to: OfDay::at(6, 0),
                 warmth: 2800,
             },
             keyboard: Keyboard {
@@ -1408,6 +1561,9 @@ mod tests {
                     is_corrected: false,
                     is_hdr: true,
                     white_nits: 250,
+                    range: ColourRange::Limited,
+                    profile: Some("panel.icc".to_owned()),
+                    white: Some(5500),
                 },
             )]),
             text: Text {
@@ -1451,6 +1607,7 @@ mod tests {
                 comes_forward: true,
                 come_back: true,
                 are_arranged: true,
+                darkens_unused: true,
             },
             side_by_side: SideBySide {
                 look: Tiles::WithNames,
@@ -1460,9 +1617,31 @@ mod tests {
                 others_are_paler_by: 20,
                 has_title_bars: true,
             },
+            rules: vec![
+                Rule {
+                    program: "spotify".to_owned(),
+                    ruled: Ruled {
+                        desktop: Some(OnDesktop::One(3)),
+                        opens_at: Some(OpensAt::Place { x: 20, y: 40 }),
+                        ..Ruled::default()
+                    },
+                    ..Rule::default()
+                },
+                Rule {
+                    is_on: false,
+                    program: "org.mozilla.firefox".to_owned(),
+                    title: "Picture-in-Picture".to_owned(),
+                    ruled: Ruled {
+                        stays_on_top: Some(true),
+                        ..Ruled::default()
+                    },
+                    ..Rule::default()
+                },
+            ],
             motion: Motion {
                 is_on: false,
                 speed: 1.5,
+                style: Movement::Depth,
                 windows: Comes::Rising,
                 windows_last: 90,
                 sizes_move: false,
@@ -1643,6 +1822,13 @@ mod tests {
                 do_keys_stick: true,
                 are_keys_held_for: 250,
                 do_keys_rest_for: 300,
+                enlarges_a_shaken_pointer: false,
+            },
+            corners: Corners {
+                top_left: InACorner::AllWindows,
+                top_right: InACorner::TheDesktop,
+                bottom_left: InACorner::StartMenu,
+                bottom_right: InACorner::Lock,
             },
             preferences: Preferences { sidebar: Some(280) },
             programs: BTreeMap::from([
@@ -1659,25 +1845,6 @@ mod tests {
                     OwnText {
                         fixed_font: Some("Hack".to_owned()),
                         ..OwnText::default()
-                    },
-                ),
-            ]),
-            windows_of: BTreeMap::from([
-                (
-                    "org.example.Notes".to_owned(),
-                    OwnPlace {
-                        lies: Some(Lies::Floating),
-                        width: Some(900),
-                        height: Some(600),
-                        screen: Some("DP-1".to_owned()),
-                        desktop: Some(2),
-                    },
-                ),
-                (
-                    "player".to_owned(),
-                    OwnPlace {
-                        lies: Some(Lies::FullScreen),
-                        ..OwnPlace::default()
                     },
                 ),
             ]),
@@ -1846,6 +2013,91 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_rule_keeps_what_was_written_by_hand_and_the_others_stay_as_they_were() {
+        let folder = Folder::new("rules-by-hand");
+        let path = folder.0.join("settings.toml");
+        let first = "# the terminal\n[[rules]]\nprogram = \"terminal\" # mine\nof-the-future = 3\nopacity = 90\n";
+        let second = "\n[[rules]]\nprogram = \"editor\"\ndesktop = 2\n\n[rules.size]\nwidth = 800 # wide\nheight = 600\n";
+
+        fs::write(&path, format!("{first}{second}")).unwrap();
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules[0].ruled.opacity = Some(80);
+            settings.rules[0].ruled.stays_on_top = Some(true);
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert_eq!(
+            text,
+            format!(
+                "{}{second}",
+                first.replace("90\n", "80\nstays-on-top = true\n")
+            )
+        );
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+    }
+
+    #[test]
+    fn rules_that_change_places_or_go_take_what_was_written_about_them() {
+        let folder = Folder::new("rules-order");
+        let path = folder.0.join("settings.toml");
+        let before = "version = 1\n\n# first\n[[rules]]\nprogram = \"one\"\nextra = 1\n\n[rules.size]\nwidth = 800\nheight = 600\n\n# second\n[[rules]]\nprogram = \"two\"\nextra = 2\n\n[desktops]\ncount = 3\n";
+
+        fs::write(&path, before).unwrap();
+
+        let changed = Settings::change_at(&path, |settings| settings.rules.swap(0, 1)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let at = |said: &str| {
+            text.find(said)
+                .unwrap_or_else(|| panic!("{said} in {text}"))
+        };
+
+        assert!(at("# second") < at("extra = 2"), "{text}");
+        assert!(at("extra = 2") < at("# first"), "{text}");
+        assert!(at("# first") < at("width = 800"), "{text}");
+        assert!(at("width = 800") < at("[desktops]"), "{text}");
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules.remove(0);
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(!text.contains("two") && !text.contains("second"), "{text}");
+        assert!(
+            text.contains("# first\n[[rules]]\nprogram = \"one\"\nextra = 1\n"),
+            "{text}"
+        );
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+    }
+
+    #[test]
+    fn a_rule_given_another_program_keeps_its_table_and_one_switched_on_loses_the_word() {
+        let folder = Folder::new("rules-renamed");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(
+            &path,
+            "rules = [{ program = \"one\", on = false, extra = 1 }]\n",
+        )
+        .unwrap();
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules[0].is_on = true;
+            settings.rules[0].program = "two".to_owned();
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(text.contains("extra = 1"), "{text}");
+        assert!(text.contains("\"two\""), "{text}");
+        assert!(!text.contains("on = "), "{text}");
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+    }
+
+    #[test]
     fn a_file_that_is_a_link_stays_one() {
         let folder = Folder::new("link");
         let kept = folder.0.join("kept.toml");
@@ -1857,5 +2109,96 @@ mod tests {
 
         assert!(path.is_symlink());
         assert_eq!(Settings::read(&kept).unwrap(), everything());
+    }
+
+    #[test]
+    fn a_screens_profile_and_white_are_read_written_left_out_when_unset_and_absent_from_older_files()
+     {
+        let folder = Folder::new("screen-profile");
+        let path = folder.0.join("settings.toml");
+        let older = "version = 1\n\n[screens.DP-1]\nhdr = true\ncorrected = false\n";
+
+        fs::write(&path, older).unwrap();
+
+        let loaded = Settings::read(&path).unwrap();
+
+        assert_eq!(loaded.screens["DP-1"].profile, None);
+        assert_eq!(loaded.screens["DP-1"].white, None);
+        assert!(loaded.screens["DP-1"].is_hdr && !loaded.screens["DP-1"].is_corrected);
+
+        Settings::change_at(&path, |settings| {
+            let screen = settings.screens.get_mut("DP-1").unwrap();
+
+            screen.profile = Some("panel.icc".to_owned());
+            screen.white = Some(5000);
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        let read = Settings::read(&path).unwrap();
+
+        assert!(text.contains("profile = \"panel.icc\""), "{text}");
+        assert!(text.contains("white = 5000"), "{text}");
+        assert_eq!(read.screens["DP-1"].profile.as_deref(), Some("panel.icc"));
+        assert_eq!(read.screens["DP-1"].white, Some(5000));
+
+        Settings::change_at(&path, |settings| {
+            let screen = settings.screens.get_mut("DP-1").unwrap();
+
+            screen.profile = None;
+            screen.white = None;
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(
+            !text.contains("profile") && !text.contains("white"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_screens_colour_range_is_read_written_left_out_when_usual_and_loaded_from_older_files() {
+        let folder = Folder::new("colour-range");
+        let path = folder.0.join("settings.toml");
+        let older = "version = 1\n\n[screens.HDMI-A-1]\nhdr = true\n";
+
+        fs::write(&path, older).unwrap();
+
+        let loaded = Settings::read(&path).unwrap();
+
+        assert_eq!(loaded.screens["HDMI-A-1"].range, ColourRange::Automatic);
+
+        for (range, written) in [
+            (ColourRange::Full, "range = \"full\""),
+            (ColourRange::Limited, "range = \"limited\""),
+        ] {
+            let mut settings = loaded.clone();
+
+            settings.screens.get_mut("HDMI-A-1").unwrap().range = range;
+            settings.write(&path).unwrap();
+
+            let text = fs::read_to_string(&path).unwrap();
+
+            assert!(text.contains(written), "{text}");
+            assert_eq!(
+                Settings::read(&path).unwrap().screens["HDMI-A-1"].range,
+                range
+            );
+        }
+
+        let mut back = Settings::read(&path).unwrap();
+
+        back.screens.get_mut("HDMI-A-1").unwrap().range = ColourRange::Automatic;
+        back.write(&path).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(!text.contains("range"), "{text}");
+        assert_eq!(
+            Settings::read(&path).unwrap().screens["HDMI-A-1"].range,
+            ColourRange::Automatic
+        );
     }
 }

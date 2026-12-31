@@ -1,5 +1,6 @@
 use std::{fmt, str::FromStr};
 
+use vde_config::OpensAs;
 use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, WindowId};
 
@@ -229,9 +230,14 @@ impl Shell {
     }
 
     fn desk_it_will_have(&self, window: WindowId, screen: &str) -> u32 {
-        self.toplevels
+        let found = self
+            .toplevels
             .get(&window)
-            .and_then(|toplevel| toplevel.opens_on.or_else(|| toplevel.found?.desk))
+            .and_then(|toplevel| toplevel.found?.desk);
+
+        self.desk_by_its_rule(window)
+            .flatten()
+            .or(found)
             .unwrap_or_else(|| self.desktop.shown_on(screen))
     }
 
@@ -492,6 +498,10 @@ impl Shell {
     }
 
     pub(super) fn decide_whether_it_is_arranged(&mut self, window: WindowId) {
+        if let Some(toplevel) = self.toplevels.get_mut(&window) {
+            toplevel.stays_loose = toplevel.ruled.opens_as == Some(OpensAs::Normal);
+        }
+
         let may_be_arranged = self.may_be_arranged(window);
         let joins = self.joins_the_others(window);
         let Some(toplevel) = self.toplevels.get_mut(&window) else {

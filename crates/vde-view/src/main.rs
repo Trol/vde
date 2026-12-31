@@ -32,10 +32,11 @@ use crate::{
 };
 
 fn main() -> ExitCode {
-    if let Some(made) = vde_picture::makes_pictures_small() {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
         return made;
     }
 
+    vde_picture::warms_up();
     vde_toolkit::config::speak();
     vde_core::outcome("vde-view", done())
 }

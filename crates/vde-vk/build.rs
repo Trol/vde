@@ -6,7 +6,7 @@ use std::{
     process::{Command, ExitCode, ExitStatus},
 };
 
-const SHADERS: [&str; 2] = ["film", "screen"];
+const SHADERS: [&str; 3] = ["film", "measure", "screen"];
 const COMPILER_VARIABLE: &str = "SLANGC";
 const COMPILER: &str = "slangc";
 const OPTIONS: [&str; 6] = [

@@ -71,6 +71,7 @@ impl Decimal {
             } else {
                 (ratio.top().clone(), ratio.bottom().times(&factor))
             };
+
             let (mut quotient, rest) = top.divided(&bottom);
 
             if quotient < least {
@@ -152,6 +153,7 @@ pub(crate) fn answered(number: &Number, unit: Option<&Unit>, ways: &Ways) -> Ans
 
     let (shown, copied, precision) = match number {
         Number::Exact(ratio) if ratio.is_whole() => whole(ratio, mark),
+
         Number::Exact(ratio) => {
             let kept = Decimal::of_ratio(ratio, KEPT_DIGITS);
             let (shown, precision) = if kept.is_cut {
@@ -164,6 +166,7 @@ pub(crate) fn answered(number: &Number, unit: Option<&Unit>, ways: &Ways) -> Ans
 
             (shown, kept.laid(mark, false), precision)
         }
+
         Number::Near(near) => (
             Decimal::of_float(*near, SHOWN_DIGITS).laid(mark, true),
             Decimal::of_float(*near, KEPT_DIGITS).laid(mark, false),
@@ -241,6 +244,7 @@ fn faces(number: &Number) -> Vec<Face> {
         (Some(top), Some(bottom)) if top < MOST_TOP && bottom <= MOST_BOTTOM => {
             vec![Face::Fraction(format!("{sign}{top}/{bottom}"))]
         }
+
         _ => Vec::new(),
     }
 }

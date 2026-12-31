@@ -21,7 +21,7 @@ const NONCE: usize = 24;
 #[serde(try_from = "Bytes", into = "Bytes")]
 pub struct Key(Zeroizing<[u8; LONG]>);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Recipe {
     salt: [u8; 16],
     memory: u32,

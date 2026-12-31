@@ -189,6 +189,8 @@ outlines! {
     Ball => "soccer-ball",
     Bulb => "lightbulb",
     Flag => "flag",
+    Crosshair => "crosshair",
+    Grip => "dots-six-vertical",
 }
 
 impl Icon {
@@ -396,6 +398,8 @@ mod tests {
             Icon::Ball,
             Icon::Bulb,
             Icon::Flag,
+            Icon::Crosshair,
+            Icon::Grip,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

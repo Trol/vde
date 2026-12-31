@@ -154,7 +154,7 @@ fn pasting_into(app_id: &str) -> Pasting {
 }
 
 fn main() -> ExitCode {
-    if let Some(made) = vde_picture::makes_pictures_small() {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
         return made;
     }
 
@@ -212,6 +212,7 @@ fn shown_when_asked(keeper: &Arc<Keeper>) -> Result<()> {
             let (_, remembered) = picks
                 .take_if(|(book, _)| book.language() != language)
                 .unzip();
+
             let (book, remembered) = picks.get_or_insert_with(|| {
                 (
                     Arc::new(Book::in_language(language)),

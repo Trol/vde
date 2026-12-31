@@ -41,8 +41,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A program that sends requests without a pause holds the compositor for as long as it does, since `wayland-backend` hears one program out before the next. Each
   heard for a share of a turn instead.
 - [M] The keyring reviewed for its security by somebody who did not write it, before anyone relies on it: the file, the keys, who is let in and what is asked.
-- [M] What is still decoded in the program itself given to `vde_picture::outside` too: the whole picture in `vde-view`, handed over without a copy, icons and
-  wallpapers, and songs, sounds and archives, which are read by other decoders.
+- [M] What is still decoded in the program itself given to `vde_picture::outside` too: icons, the picture that `vde-shot` opens to mark, the faces that the panel
+  and the settings show, the pictures of a question for a permission, and songs, sounds and archives, which are read by other decoders.
 - [S] What the parts of the shell, the greeter and the services are started with is cut to what each needs, in their systemd units.
 
 ## 3. A window
@@ -55,10 +55,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A window thrown to the edge of the screen or beside another by a finger or a pen lands in the tree as it does by the mouse, tried on real hardware.
 - [S] A maximized window that lies behind arranged ones is not seen through their gaps and through those that are paler.
 - [S] An arranged window without a title bar says on itself that its program does not answer, which only the panel tells.
-- [M] Settings: a place to choose how the windows of a program open, by mock-ups to choose from, as only the file does so now.
 - [S] The compositor comes before other work of the machine (realtime or a lower nice value), as frames are late while all cores are busy, such as during a build.
 - [S] Arranged windows tried for days in a real session, with browsers, terminals, games and Wine.
-- [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.
+- [M] Steam, real games, Wine and older tools that speak X11 tried for hours in a real session. A small SDL game does all it should.
 - [S] Desktops of each screen on their own seen on two real screens, and which one each screen shows kept for the compositor that comes after one that failed.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
@@ -92,43 +91,44 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 5. Right colours, on time
 
-- [S] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its colours.
-- [S] Colours of programs read from ICC profiles.
-- [M] Films in YUV (NV12 and P010) taken from programs as they are and converted by the shader, their coefficients, range and the place of
-  their colour told by `color-representation-v1`, which so far says only how RGB pictures are written.
-- [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's.
+- [S] A photograph in Display P3 seen in `vde-view` on a real wide screen, its window going to half floats and back
+  as the picture and the screen change: the software driver has no such buffers to share.
+- [S] Films in YUV (NV12 and P010) taken from real decoders: `mpv` on NVIDIA, whose planes come in two files, and on Mesa
+  and Intel, with the validation layers of Vulkan on.
+- [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
+  card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
-- [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
-- [S] Refresh ranges from the CTA and DisplayID blocks of an EDID, where the base block has none.
+- [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
-- [S] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen.
-- [S] A measure of latency and missed beats on real hardware.
+- [S] A program's picture on the plane above the rest seen on AMD, Intel and NVIDIA cards: that it goes there and
+  comes back without a flicker or a hole, that `zpos` tells the truth, and which cards take one that is scaled.
+- [S] Latency and missed beats measured on real hardware with `VDE_MEASURES`, among them frames in which only the
+  pointer's plane moves, and what they say written down.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
-- [S] The range of colours over HDMI chosen where a television gets it wrong.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
-- [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
-  `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
-  takes: PQ in BT.2020 with ten bits for HDR, ten bits for wide gamuts, and half floats for who wants light as it is.
-- [M] What a film is written in told over PipeWire: the best is offered first and eight bits in sRGB last, each with its corners, curve, matrix and range, so
-  that nothing is washed out or guessed. How bright white and the brightest light are is told too, as far as PipeWire has a way to.
-- [M] Who takes no HDR gets a picture made for it: rolled off as BT.2390 says and dithered, never cut off, with white as bright as on any screen. Two who
-  look at one screen each get their own, and one of them never makes it worse for the other.
-- [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
-  that protocol says nothing of colours.
-- [S] A film goes on without a break when HDR is turned on or off, a window goes to another screen or its size changes: what it is written in is agreed on anew.
-- [S] Films as quick as the screen, at 144 Hz and more, and in step with variable refresh, each picture with the time it was shown. The game that is filmed
-  loses no picture by it, and none is copied by the processor.
-- [M] Films ready for the encoder: P010 and NV12 drawn by the GPU, where who looks takes them, so that a stream needs no other conversion.
-- [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
-  tried, and written down what each of them takes.
-- [S] What changed in a film told to who looks (`SPA_META_VideoDamage`), and films of windows with what is see-through.
+- [S] Films drawn into dma-bufs in ten bits, half floats and with alpha (`BGRA`, of windows), seen on real cards: the software driver has no
+  modifiers, so only films read back into shared memory are tested by their pixels.
+- [S] PQ that does not say how bright it gets, measured in the picture itself, seen on real cards and screens: what the pass costs on AMD, Intel and
+  NVIDIA, how a cut, a slow fall and the first frame at 1000 nits look, and a window that goes onto a plane and off it.
+- [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
+  loses none by it.
+- [S] Films in NV12 and P010 for encoders seen on real cards, both planes and their modifiers, and taken by a real encoder. OBS, GStreamer and
+  WebRTC name no matrix or range in what they ask for, so they get RGB until they do: ask them to, rather than let them misread the colours.
+- [S] HDR in films tried with OBS and a browser, and written down what each of them takes. What `vde-cast` hands over is measured by a viewer of
+  our own (`crates/vde-cast/tests/cast`).
 
 ## 6. A shell
 
+- [S] What `vde-files` goes on with behind a closed window loses its place in "Undo", and something cut that was brought that way stays in the clipboard.
+- [S] Many small files are copied one after the other. From a drive that has not read them yet, a few at once would be a good deal sooner.
+- [S] Settings → Window rules: the list scrolls along while a rule is dragged beyond what is seen of it. Alt with Up and Down moves it there already.
+- [S] Settings → Window rules: when the settings are started by hand from a terminal and by no part of the shell, they are not told which windows are open,
+  and the page says nothing about it: "Open now" is missing and "Pick a window" picks nothing.
+- [S] Movement, Flow and Hinge: the rows of menus and leaves after one another, the icon in the taskbar that answers a window put away, and the lock's clock
+  that rises.
 - [S] The picker of emoji: a tone of its own for each of two people, which `vde-emoji` knows and only both together are given now, and signs that count how often one is used.
 - [S] The picker of emoji opens by the window that is typed into where the text cursor is not known, as in programs of X11. It opens at the pointer now.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
@@ -242,10 +242,12 @@ the settings say so. For one in a sandbox it is a wall.
   zstd read where they are locked too, and archives made with a password.
 - [M] `vde-space`: what fills a drive or a folder, as Filelight does: rings or blocks to go down into, counted while they are seen, and what
   is found opened in `vde-files` or put in the bin.
-- [L] `vde-disks`: drives and their partitions, as GNOME Disks does: made, resized, formatted, encrypted and mounted at start through UDisks, the health
-  of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
+- [S] `vde-disks`: partitions moved to another place, a drive erased by its own command, the thorough self-test offered beside the short one, and the
+  numbers of a drive kept over the months, so that one that gets worse is told of.
+- [S] `vde-drives`: how fast a drive writes, measured in a file on it. A stick for Windows whose setup is packed as one piece larger than 4 GiB (`.esd`).
 - [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
+  What it shows is read by `vde-load` already; the network of each program and the window, in the design that is chosen, are left.
 - [M] `vde-view` on a screen with more light or colours than sRGB: HDR pictures and those of ten bits and more keep their light, and colours go from the profile in the file to that of
   the screen.
 - [S] `vde-view`: an animated PNG turned, and a GIF with a block of plain text, which are refused now.

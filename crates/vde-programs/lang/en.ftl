@@ -1,6 +1,8 @@
 text-editor = Text Editor
 file-manager = File Manager
 keyring = Keyring
+disks = Disks
+drives-and-partitions = Drives and partitions
 passwords-and-keys = Passwords and Keys
 desktop-settings = Desktop Settings
 screenshot = Screenshot

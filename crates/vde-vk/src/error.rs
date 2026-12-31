@@ -23,6 +23,12 @@ pub enum Error {
     },
     #[error("the Vulkan device {name} is no longer there")]
     DeviceGone { name: String },
+    #[error("the Vulkan device {name} cannot draw")]
+    CannotDraw { name: String },
+    #[error("the Vulkan device {name} cannot share pictures")]
+    CannotShare { name: String },
+    #[error("the Vulkan device was not opened to share pictures")]
+    NotOpenedToShare,
     #[error("the Vulkan device {name} has no queue that draws")]
     NoQueue { name: String },
     #[error("the Vulkan device {name} films nothing")]
@@ -43,6 +49,18 @@ pub enum Error {
     Stride { stride: u32 },
     #[error("a picture in the format {format:#010x} is not known")]
     Format { format: u32 },
+    #[error("a picture whose colour is kept for two pixels at once is not {width} by {height}")]
+    OddSize { width: u32, height: u32 },
+    #[error("a picture in YUV has two planes and not {found}")]
+    Planes { found: usize },
+    #[error("the Vulkan device does not write the planes of a film")]
+    PartsNothing,
+    #[error("the Vulkan device does not measure the light of pictures")]
+    MeasuresNothing,
+    #[error("the light of a picture is still being measured")]
+    StillMeasuring,
+    #[error("a picture is not drawn from the planes it has")]
+    OtherPlanes,
     #[error("a picture needs {needed} bytes, and its memory has {found}")]
     TooShort { needed: u64, found: u64 },
     #[error("the memory of a picture could not be measured")]
@@ -61,8 +79,18 @@ pub enum Error {
     ForeignPicture,
     #[error("a picture is not drawn onto one of another size")]
     OtherSize,
+    #[error("a picture is not parted into planes of another format")]
+    OtherFormat,
+    #[error("a picture is not drawn onto one of another depth")]
+    OtherDepth,
     #[error("the Vulkan device draws none of the layouts the screen takes")]
     NoCommonLayout,
+    #[error("the painter owns no halves to draw into or export")]
+    NoHalves,
+    #[error("the painter does not read pictures back")]
+    NotReading,
+    #[error("the painter does not draw onto papers")]
+    NotOntoPapers,
 }
 
 impl Error {
@@ -98,6 +126,8 @@ pub enum Op {
     AskingWhatIsFilmed,
     BeginningAFilm,
     Filming,
+    BeginningToMeasure,
+    Measuring,
 }
 
 impl Op {
@@ -128,6 +158,8 @@ impl fmt::Display for Op {
             Self::AskingWhatIsFilmed => "asking what is filmed",
             Self::BeginningAFilm => "beginning a film",
             Self::Filming => "filming",
+            Self::BeginningToMeasure => "beginning to measure light",
+            Self::Measuring => "measuring light",
         })
     }
 }

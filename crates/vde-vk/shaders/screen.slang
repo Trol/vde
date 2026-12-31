@@ -1,3 +1,5 @@
+#include "pq.slang"
+
 struct Quad
 {
     float4 area;
@@ -41,14 +43,12 @@ static const uint GAMMA = 1;
 static const uint PQ = 2;
 static const uint LINEAR = 3;
 static const uint HLG = 4;
-
-static const float PQ_PEAK_NITS = 10000.0;
-static const float NITS_OF_A_WHITE = 203.0;
-static const float PQ_M1 = 2610.0 / 16384.0;
-static const float PQ_M2 = 2523.0 / 4096.0 * 128.0;
-static const float PQ_C1 = 3424.0 / 4096.0;
-static const float PQ_C2 = 2413.0 / 4096.0 * 32.0;
-static const float PQ_C3 = 2392.0 / 4096.0 * 32.0;
+static const uint PARAMETRIC = 5;
+static const uint TABLE = 6;
+static const uint TABLE_POINTS = 33;
+static const uint ENCODED_BY_TABLE = 4;
+static const uint ENCODING_POINTS = 256;
+static const float ALMOST_STRAIGHT = 2.4;
 
 [[vk::push_constant]]
 ConstantBuffer<Look> look;
@@ -59,6 +59,8 @@ StructuredBuffer<Quad> quads;
 Texture2D<float4> light;
 [[vk::binding(0, 1)]]
 Sampler2D picture;
+[[vk::binding(1, 1)]]
+Sampler2D plane_of_colour;
 
 struct Corner
 {
@@ -72,20 +74,6 @@ float distance_to_box(float2 from_center, float2 half_size, float radius)
     float2 outside = abs(from_center) - half_size + radius;
 
     return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - radius;
-}
-
-float pq_encoded(float fraction)
-{
-    float powered = pow(saturate(fraction), PQ_M1);
-
-    return pow((PQ_C1 + PQ_C2 * powered) / (1.0 + PQ_C3 * powered), PQ_M2);
-}
-
-float3 pq_decoded(float3 signal)
-{
-    float3 rooted = pow(saturate(signal), 1.0 / PQ_M2);
-
-    return pow(max(rooted - PQ_C1, 0.0) / (PQ_C2 - PQ_C3 * rooted), 1.0 / PQ_M1);
 }
 
 float3 hlg_decoded(float3 signal, float covered)
@@ -102,7 +90,109 @@ float3 hlg_decoded(float3 signal, float covered)
     return scene * pow(dot(scene, BRIGHTNESS), OOTF_GAMMA - 1.0);
 }
 
-float3 decoded(float3 signal, uint kind, float parameter, float covered)
+float parametric_channel(float signal, Quad curve)
+{
+    float clipped = saturate(signal);
+    float gamma = curve.area.x;
+    float scale = curve.area.y;
+    float offset = curve.area.z;
+    float slope = curve.area.w;
+    float from = curve.colour.x;
+    float above = curve.colour.y;
+    float below = curve.colour.z;
+    float light;
+
+    if (clipped >= from)
+    {
+        float base = max(scale * clipped + offset, 0.0);
+
+        light = base > 0.0 ? pow(base, gamma) + above : above;
+    }
+    else
+    {
+        light = slope * clipped + below;
+    }
+
+    return saturate(light);
+}
+
+float quad_word(Quad quad, uint slot)
+{
+    if (slot < 4)
+        return quad.area[slot];
+
+    if (slot < 8)
+        return quad.colour[slot - 4];
+
+    if (slot < 12)
+        return quad.across_and_down[slot - 8];
+
+    if (slot < 14)
+        return quad.origin[slot - 12];
+
+    return slot == 14 ? quad.corner : quad.round;
+}
+
+float table_point(uint base, uint channel, uint index)
+{
+    uint flat = channel * TABLE_POINTS + index;
+
+    return quad_word(quads[base + (flat >> 4)], flat & 15u);
+}
+
+float table_tangent(uint base, uint channel, uint index)
+{
+    if (index == 0)
+    {
+        float y0 = table_point(base, channel, 0);
+        float y1 = table_point(base, channel, 1);
+        float y2 = table_point(base, channel, 2);
+        float rise = y1 - y0;
+        float guess = -1.5 * y0 + 2.0 * y1 - 0.5 * y2;
+
+        return guess * rise <= 0.0 ? 0.0 : sign(rise) * min(abs(guess), 2.0 * abs(rise));
+    }
+
+    if (index == TABLE_POINTS - 1)
+    {
+        float y0 = table_point(base, channel, TABLE_POINTS - 3);
+        float y1 = table_point(base, channel, TABLE_POINTS - 2);
+        float y2 = table_point(base, channel, TABLE_POINTS - 1);
+        float rise = y2 - y1;
+        float guess = 1.5 * y2 - 2.0 * y1 + 0.5 * y0;
+
+        return guess * rise <= 0.0 ? 0.0 : sign(rise) * min(abs(guess), 2.0 * abs(rise));
+    }
+
+    float left = table_point(base, channel, index) - table_point(base, channel, index - 1);
+    float right = table_point(base, channel, index + 1) - table_point(base, channel, index);
+
+    if (left * right <= 0.0)
+        return 0.0;
+
+    return sign(left) * min(0.5 * abs(left + right), 2.0 * min(abs(left), abs(right)));
+}
+
+float table_channel(float signal, uint base, uint channel)
+{
+    float at = saturate(signal) * float(TABLE_POINTS - 1);
+    uint index = min(uint(floor(at)), TABLE_POINTS - 2);
+    float share = at - float(index);
+    float y0 = table_point(base, channel, index);
+    float y1 = table_point(base, channel, index + 1);
+    float m0 = table_tangent(base, channel, index);
+    float m1 = table_tangent(base, channel, index + 1);
+    float squared = share * share;
+    float cubed = squared * share;
+
+    return saturate(
+        (2.0 * cubed - 3.0 * squared + 1.0) * y0
+        + (cubed - 2.0 * squared + share) * m0
+        + (-2.0 * cubed + 3.0 * squared) * y1
+        + (cubed - squared) * m1);
+}
+
+float3 decoded(float3 signal, uint kind, float parameter, uint extra, float covered)
 {
     if (kind == LINEAR)
         return signal / covered;
@@ -112,6 +202,20 @@ float3 decoded(float3 signal, uint kind, float parameter, float covered)
 
     if (kind == HLG)
         return hlg_decoded(signal, covered);
+
+    if (kind == PARAMETRIC)
+        return float3(
+            parametric_channel(signal.r, quads[extra]),
+            parametric_channel(signal.g, quads[extra + 1]),
+            parametric_channel(signal.b, quads[extra + 2]))
+            / covered;
+
+    if (kind == TABLE)
+        return float3(
+            table_channel(signal.r, extra, 0),
+            table_channel(signal.g, extra, 1),
+            table_channel(signal.b, extra, 2))
+            / covered;
 
     float3 bare = abs(signal);
 
@@ -143,9 +247,10 @@ float3 rolled_off(float3 light, float from, float to)
     return light * (pq_decoded(float3(rolled * from)).r / TO_FRACTIONS / brightest);
 }
 
-float3 light_as_described(float3 signal, Quad colours, float covered)
+float3 light_as_described(float3 signal, uint at, float covered)
 {
-    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, covered);
+    Quad colours = quads[at];
+    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, at + 1, covered);
     float3 row = float3(colours.across_and_down.xyz);
     float3 working = float3(
         dot(colours.area.xyz, light), dot(colours.colour.xyz, light), dot(row, light));
@@ -211,8 +316,27 @@ float evened(float covered, float letter, float behind)
     return saturate((mixed - behind) / (letter - behind));
 }
 
-float encoded(float linear_light)
+float encoding_point(uint channel, uint index)
 {
+    uint flat = channel * ENCODING_POINTS + index;
+
+    return quad_word(quads[uint(look.parameter) + (flat >> 4)], flat & 15u);
+}
+
+float encoded_by_table(float linear_light, uint channel)
+{
+    float at = pow(saturate(linear_light), 1.0 / ALMOST_STRAIGHT) * float(ENCODING_POINTS - 1);
+    uint index = min(uint(floor(at)), ENCODING_POINTS - 2);
+
+    return lerp(
+        encoding_point(channel, index), encoding_point(channel, index + 1), at - float(index));
+}
+
+float encoded(float linear_light, uint channel)
+{
+    if (look.curve == LINEAR)
+        return linear_light;
+
     if (look.curve == PQ)
         return pq_encoded(linear_light * look.parameter / PQ_PEAK_NITS);
 
@@ -220,6 +344,9 @@ float encoded(float linear_light)
 
     if (look.curve == GAMMA)
         return pow(shown, 1.0 / look.parameter);
+
+    if (look.curve == ENCODED_BY_TABLE)
+        return encoded_by_table(shown, channel);
 
     return shown <= 0.0031308 ? shown * 12.92 : 1.055 * pow(shown, 1.0 / 2.4) - 0.055;
 }
@@ -312,38 +439,64 @@ float4 filtered_straight(float2 place, float2 texels, float black, float stretch
     return lerp(upper, lower, share.y);
 }
 
+struct Looks
+{
+    uint2 count;
+    float2 half_a_texel;
+
+    __init(Quad quad, float2 texels)
+    {
+        static const float TEXELS_IN_A_LOOK = 2.0;
+        static const float MOST_LOOKS = 8.0;
+
+        float2 seen = float2(
+            length(quad.across_and_down.xy * texels), length(quad.across_and_down.zw * texels));
+        float2 texels_in_a_pixel = seen / quad.area.zw;
+
+        half_a_texel = min(0.5 / seen, 0.5);
+        count = uint2(clamp(ceil(texels_in_a_pixel / TEXELS_IN_A_LOOK), 1.0, MOST_LOOKS));
+    }
+
+    float2 place_of(uint column, uint row, float2 pixel, Quad quad)
+    {
+        float2 beside = (float2(column, row) + 0.5) / float2(count) - 0.5;
+        float2 place = clamp(
+            (pixel + beside - quad.area.xy) / quad.area.zw, half_a_texel, 1.0 - half_a_texel);
+
+        return quad.origin + place.x * quad.across_and_down.xy + place.y * quad.across_and_down.zw;
+    }
+};
+
+float4 shown_in_light(float3 signal, float alpha, float covered, float2 pixel, Quad quad)
+{
+    uint round = uint(quad.round);
+    uint colours = uint(quad.corner);
+    float shown = alpha * quad.colour.a * within_the_window(pixel, round) * opacity_of(round);
+    float3 light = colours > 0 ? light_as_described(signal, colours, covered)
+                               : working_light(saturate(signal)) / covered;
+
+    return float4(light * shown, shown);
+}
+
 [shader("fragment")]
 float4 picture_pixel(Corner corner) : SV_Target
 {
-    static const float TEXELS_IN_A_LOOK = 2.0;
-    static const float MOST_LOOKS = 8.0;
-
     Quad quad = quads[corner.quad];
-    float2 across = quad.across_and_down.xy;
-    float2 down = quad.across_and_down.zw;
     float2 texels;
 
     picture.GetDimensions(texels.x, texels.y);
 
-    float2 seen = float2(length(across * texels), length(down * texels));
-    float2 half_a_texel = min(0.5 / seen, 0.5);
-    float2 texels_in_a_pixel = seen / quad.area.zw;
-    uint2 looks = uint2(clamp(ceil(texels_in_a_pixel / TEXELS_IN_A_LOOK), 1.0, MOST_LOOKS));
+    Looks looks = Looks(quad, texels);
     uint alpha = uint(quad.colour.x);
     float black = quad.colour.y;
     float stretch = quad.colour.z;
     float4 found = float4(0.0);
 
-    for (uint row = 0; row < looks.y; row++)
+    for (uint row = 0; row < looks.count.y; row++)
     {
-        for (uint column = 0; column < looks.x; column++)
+        for (uint column = 0; column < looks.count.x; column++)
         {
-            float2 beside = (float2(column, row) + 0.5) / float2(looks) - 0.5;
-            float2 place = clamp(
-                (corner.pixel + beside - quad.area.xy) / quad.area.zw,
-                half_a_texel,
-                1.0 - half_a_texel);
-            float2 at = quad.origin + place.x * across + place.y * down;
+            float2 at = looks.place_of(column, row, corner.pixel, quad);
 
             if (alpha == STRAIGHT)
             {
@@ -358,21 +511,59 @@ float4 picture_pixel(Corner corner) : SV_Target
         }
     }
 
-    found /= float(looks.x * looks.y);
+    found /= float(looks.count.x * looks.count.y);
 
     if (found.a <= 0.0)
         return float4(0.0);
 
-    uint round = uint(quad.round);
-    float shown = found.a * quad.colour.a * within_the_window(corner.pixel, round) * opacity_of(round);
-
     float covered = alpha == PREMULTIPLIED_OPTICAL ? found.a : 1.0;
     float3 signal = alpha == PREMULTIPLIED_OPTICAL ? found.rgb : found.rgb / found.a;
-    uint colours = uint(quad.corner);
-    float3 light = colours > 0 ? light_as_described(signal, quads[colours], covered)
-                               : working_light(saturate(signal)) / covered;
 
-    return float4(light * shown, shown);
+    return shown_in_light(signal, found.a, covered, corner.pixel, quad);
+}
+
+[shader("fragment")]
+float4 yuv_pixel(Corner corner) : SV_Target
+{
+    static const float HARDLY = 1.0 / 64.0;
+
+    Quad quad = quads[corner.quad];
+    Quad written = quads[uint(quad.colour.x)];
+    float2 opposite = quad.origin + quad.across_and_down.xy + quad.across_and_down.zw;
+    float2 texels;
+    float2 texels_of_colour;
+
+    picture.GetDimensions(texels.x, texels.y);
+    plane_of_colour.GetDimensions(texels_of_colour.x, texels_of_colour.y);
+
+    float2 begins = min(quad.origin, opposite) * texels_of_colour;
+    float2 ends = max(quad.origin, opposite) * texels_of_colour;
+    float2 first = floor(begins + HARDLY) + 0.5;
+    float2 last = max(ceil(ends - HARDLY) - 0.5, first);
+    Looks looks = Looks(quad, texels);
+    float3 found = float3(0.0);
+
+    for (uint row = 0; row < looks.count.y; row++)
+    {
+        for (uint column = 0; column < looks.count.x; column++)
+        {
+            float2 at = looks.place_of(column, row, corner.pixel, quad);
+            float2 of_colour = clamp(at * texels_of_colour + written.origin, first, last);
+
+            found += float3(
+                picture.SampleLevel(at, 0.0).r,
+                plane_of_colour.SampleLevel(of_colour / texels_of_colour, 0.0).rg);
+        }
+    }
+
+    float3 lifted = float3(written.area.w, written.colour.w, written.across_and_down.w);
+    float3 sample = found / float(looks.count.x * looks.count.y) - lifted;
+    float3 signal = float3(
+        dot(written.area.xyz, sample),
+        dot(written.colour.xyz, sample),
+        dot(written.across_and_down.xyz, sample));
+
+    return shown_in_light(saturate(signal), 1.0, 1.0, corner.pixel, quad);
 }
 
 [shader("fragment")]
@@ -489,9 +680,10 @@ float4 corrected(float4 position, float levels)
     float3 display = float3(
         dot(look.rows[0].rgb, working), dot(look.rows[1].rgb, working), dot(look.rows[2].rgb, working));
 
-    float3 shown_as = float3(encoded(display.r), encoded(display.g), encoded(display.b)) * alpha;
+    float3 shown_as =
+        float3(encoded(display.r, 0), encoded(display.g, 1), encoded(display.b, 2)) * alpha;
 
-    return float4(dithered(shown_as, position.xy, levels), alpha);
+    return float4(levels > 0.0 ? dithered(shown_as, position.xy, levels) : shown_as, alpha);
 }
 
 [shader("fragment")]
@@ -504,4 +696,10 @@ float4 screen_pixel(float4 position : SV_Position) : SV_Target
 float4 deep_screen_pixel(float4 position : SV_Position) : SV_Target
 {
     return corrected(position, 1023.0);
+}
+
+[shader("fragment")]
+float4 half_screen_pixel(float4 position : SV_Position) : SV_Target
+{
+    return corrected(position, 0.0);
 }

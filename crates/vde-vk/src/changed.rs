@@ -4,7 +4,7 @@ use vde_core::{Rect, Seen};
 
 use crate::{
     painter::Stroke,
-    pipelines::{Colours, Laid, Round},
+    pipelines::{Colours, Laid, Round, Yuv},
 };
 
 const MOST_AREAS: usize = 4;
@@ -22,6 +22,7 @@ pub(crate) struct Print {
     round: Option<Round>,
     within: Option<[i32; 4]>,
     colours: Option<Colours>,
+    yuv: Option<Yuv>,
     shown: Option<(u64, u64)>,
     lies: Rect,
 }
@@ -66,6 +67,8 @@ impl Print {
         let mut prints = Vec::with_capacity(strokes.len());
 
         for stroke in strokes {
+            let mut yuv = None;
+
             let (laid, colours) = match stroke {
                 Stroke::Within(now) => {
                     within = *now;
@@ -95,7 +98,26 @@ impl Print {
                     stored,
                     colours,
                     ..
-                } => (Laid::picture(*area, *seen, *opacity, *stored, 0), *colours),
+                } => (
+                    Laid::picture(*area, *seen, *opacity, *stored, 0),
+                    colours.copied(),
+                ),
+
+                Stroke::Yuv {
+                    area,
+                    seen,
+                    opacity,
+                    written,
+                    colours,
+                    ..
+                } => {
+                    yuv = Some(*written);
+
+                    (
+                        Laid::picture_in_yuv(*area, *seen, *opacity, 0, 0),
+                        colours.copied(),
+                    )
+                }
 
                 Stroke::Letter {
                     area,
@@ -115,6 +137,7 @@ impl Print {
                 round,
                 within,
                 colours,
+                yuv,
                 shown: stroke.shown(),
                 lies,
             });
@@ -176,6 +199,7 @@ impl Areas {
         let alike = |one: &(&Print, &Print)| one.0 == one.1;
         let above = before.iter().zip(now).take_while(alike).count();
         let most = before.len().min(now.len()) - above;
+
         let below = before
             .iter()
             .rev()
@@ -225,6 +249,7 @@ impl Areas {
         let (wasted, one, other) = pairs
             .map(|(one, other)| {
                 let (first, second) = (self.0[one], self.0[other]);
+
                 let both = shared(first, second);
                 let wasted = size(joined(first, second)) - size(first) - size(second) + size(both);
 

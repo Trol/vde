@@ -10,7 +10,7 @@ use crate::{
 
 const HEADING: char = '\t';
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Group {
     Smileys,
     People,
@@ -116,9 +116,11 @@ impl Group {
             | Self::Objects
             | Self::Symbols
             | Self::Flags => Set::Emoji,
+
             Self::Arrows | Self::Maths | Self::Money | Self::Punctuation | Self::Marks => {
                 Set::Symbols
             }
+
             Self::Letters => Set::Letters,
         }
     }
@@ -180,6 +182,7 @@ impl Book {
         let mut items = items();
         let (headings, names, words) = told_in(language);
         let english = (language != Language::English).then(|| told_in(Language::English));
+
         let own = Index::of(&names, &words);
 
         for (place, item) in items.iter_mut().enumerate() {
@@ -270,6 +273,7 @@ impl Book {
         let exact = self.known(typed).map(|known| known.item);
         let sought = Sought::of(typed);
         let letter = sought.single_letter();
+
         let mut found: Vec<(u32, usize, usize)> = self
             .items
             .iter()
@@ -310,6 +314,7 @@ pub(crate) fn items() -> Vec<Item> {
 
     for line in ITEMS.lines() {
         let mut parts = line.strip_prefix(HEADING).unwrap_or(line).split('\t');
+
         let first = parts.next().unwrap_or_default();
 
         if line.starts_with(HEADING) {
@@ -319,6 +324,7 @@ pub(crate) fn items() -> Vec<Item> {
         }
 
         let mut part = || parts.next().filter(|part| !part.is_empty());
+
         let (second, third) = (part(), part());
         let is_a_letter = group == Group::Letters;
 

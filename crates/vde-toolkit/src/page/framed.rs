@@ -30,6 +30,12 @@ pub struct Spacing {
     above: f32,
 }
 
+pub enum Lead<'a> {
+    Nothing,
+    Dot(Rgb),
+    Drawn(&'a crate::element::Pen),
+}
+
 pub const ROOMY: Spacing = Spacing {
     least: 54.0,
     above: 8.0,
@@ -245,6 +251,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         for (place, element) in all.iter().enumerate() {
             let name = name_of_a_row(element);
             let goes_with = above.filter(|_| says_only_its_name(element));
+
             let who = self.alone(named((who, "row", goes_with, name.ok_or(place))));
             let width = (rect.width - 2.0 * beside).max(1.0);
             let inner = tall(element, width, self.on.measure);
@@ -562,63 +569,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    pub(super) fn draw_colours(
-        &mut self,
-        options: &[(Rgb, M)],
-        chosen: Option<usize>,
-        rect: Rect,
-        who: u64,
-    ) -> Deed<M> {
-        const SIDE: f32 = 20.0;
-        const RING: f32 = 3.0;
-
-        let side = self.on.of(SIDE);
-        let ring = self.on.of(RING);
-        let thick = self.on.of(2.0);
-        let wear = *self.on.wear;
-
-        for (place, ((colour, _), part)) in options
-            .iter()
-            .zip(options_in(options.len(), rect))
-            .enumerate()
-        {
-            let circle = Rect::new(
-                (part.x + (part.width - side) / 2.0).round(),
-                (part.y + (part.height - side) / 2.0).round(),
-                side,
-                side,
-            );
-            let around = circle.inset(-ring - thick);
-            let is_chosen = Some(place) == chosen;
-            let is_pointed = self.is_pointed(part) && !is_chosen;
-
-            self.on.glow(
-                ("colour", who, place),
-                around,
-                wear.lifted,
-                around.width / 2.0,
-                is_pointed,
-            );
-
-            if is_chosen {
-                self.on.border(around, wear.text, around.width / 2.0, thick);
-            }
-
-            let (rim, thin) = (mixed(*colour, wear.text, 0.25), self.on.thin());
-
-            self.on.fill(circle, *colour, side / 2.0);
-            self.on.border(circle, rim, side / 2.0, thin);
-        }
-
-        Deed::Choose {
-            means: options.iter().map(|(_, means)| means.clone()).collect(),
-            chosen,
-            parts: options_in(options.len(), rect),
-        }
-    }
-
-    pub(super) fn draw_what_drops(&mut self, text: &str, rect: Rect, who: u64) {
+    pub(super) fn draw_what_drops(&mut self, (lead, text): (Lead<'_>, &str), rect: Rect, who: u64) {
         const CHEVRON: f32 = 12.0;
+        const DOT: f32 = 10.0;
+        const AFTER_THE_DOT: f32 = 8.0;
 
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
@@ -640,10 +594,37 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .icon_within(mark, CHEVRON, Icon::Down, wear.faint, behind);
+
+        let mut left = rect.x + aside;
+
+        match lead {
+            Lead::Nothing => {}
+
+            Lead::Dot(colour) => {
+                let side = self.on.of(DOT);
+                let within = Rect {
+                    x: left,
+                    width: side,
+                    ..rect
+                };
+
+                self.on.dot(within, DOT, colour);
+                left += side + self.on.of(AFTER_THE_DOT);
+            }
+
+            Lead::Drawn(pen) => {
+                let side = self.on.of(super::LEAD);
+                let top = (rect.y + (rect.height - side) / 2.0).round();
+
+                pen(Rect::new(left, top, side, side), self.on);
+                left += side + self.on.of(super::AFTER_THE_LEAD);
+            }
+        }
+
         self.on.left(
             Rect {
-                x: rect.x + aside,
-                width: (mark.x - rect.x - 2.0 * aside).max(0.0),
+                x: left,
+                width: (mark.x - left - aside).max(0.0),
                 ..rect
             },
             text,
@@ -661,9 +642,11 @@ fn tall_of_a_row<M>(element: &Element<M>, spacing: Spacing, width: f32, measure:
 fn name_of_a_row<M>(element: &Element<M>) -> Option<&str> {
     match element.bare() {
         Element::Area(area) => name_of_a_row(&area.inner),
+
         Element::Setting { name, .. } | Element::Offering { name, .. } => {
             Some(name.as_str()).filter(|name| !name.is_empty())
         }
+
         _ => None,
     }
 }

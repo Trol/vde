@@ -290,6 +290,7 @@ fn devices_are_left_out_and_setuid_bits_and_owners_are_not_taken() {
         mode: 0o106_755,
         ..InZip::stored(b"sharp", b"1")
     };
+
     let zip = scratch.written("a.zip", &zip_of(&[device_in_zip, sharp_in_zip]));
 
     for (at, archive) in [archive, zip].into_iter().enumerate() {
@@ -330,6 +331,7 @@ fn absurdly_many_entries_stop_it_in_every_kind() {
     }
 
     let mut claims_many = zip_of(&[InZip::stored(b"a", b"1")]);
+
     let end = claims_many.len() - 22;
 
     claims_many[end + 8..end + 12].copy_from_slice(&[0xff, 0xfe, 0xff, 0xfe]);
@@ -367,6 +369,7 @@ fn a_size_that_lies_is_bounded_by_what_is_really_there() {
         size: 3,
         ..InZip::stored(b"a", &vec![b'x'; 100_000])
     };
+
     let archive = scratch.written("a.zip", &zip_of(&[lying]));
     let out = scratch.at("out");
 

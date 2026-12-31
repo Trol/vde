@@ -181,6 +181,7 @@ fn pull_down(face: &mut Face<Shelf>, tab: TabId) -> Vec<Wish> {
 #[test]
 fn a_tab_pulled_away_leaves_the_strip_and_hangs_as_a_picture_of_itself() {
     let mut face = lodged(&house(), shelf("one", &["a", "b", "c"]));
+
     let [_, b, c] = ids(&face)[..] else {
         panic!("three tabs")
     };
@@ -207,6 +208,7 @@ fn a_tab_pulled_away_leaves_the_strip_and_hangs_as_a_picture_of_itself() {
 #[test]
 fn a_tab_that_is_escaped_with_is_back_where_it_was() {
     let mut face = lodged(&house(), shelf("one", &["a", "b", "c"]));
+
     let before = ids(&face);
 
     pull_down(&mut face, before[1]);
@@ -222,12 +224,14 @@ fn a_tab_that_is_escaped_with_is_back_where_it_was() {
 #[test]
 fn a_tab_let_go_over_nothing_leaves_for_a_window_of_its_own_with_what_it_had() {
     let mut face = lodged(&house(), shelf("one", &["a", "b", "c"]));
+
     let b = ids(&face)[1];
 
     pull_down(&mut face, b);
     face.tab_carried_over(true, Instant::now());
 
     let mut departures = face.departures();
+
     let departure = departures.pop().unwrap();
 
     assert!(departures.is_empty());
@@ -285,6 +289,7 @@ fn a_tab_held_over_another_window_opens_a_gap_there_and_joins_where_it_is_let_go
 #[test]
 fn a_tab_brought_back_into_its_own_strip_goes_where_the_gap_is() {
     let mut face = lodged(&house(), shelf("one", &["a", "b", "c"]));
+
     let [a, b, _] = ids(&face)[..] else {
         panic!("three tabs")
     };
@@ -292,6 +297,7 @@ fn a_tab_brought_back_into_its_own_strip_goes_where_the_gap_is() {
     pull_down(&mut face, b);
 
     let (x, y) = middle_of(&face, a);
+
     let over = on_the_surface(&face, (x - 14.0, y));
 
     assert!(face.tab_hangs(Some(over), Instant::now()));
@@ -313,6 +319,7 @@ fn a_tab_brought_back_into_its_own_strip_goes_where_the_gap_is() {
 #[test]
 fn a_tab_that_was_taken_and_never_asked_for_is_back_at_the_next_press() {
     let mut face = lodged(&house(), shelf("one", &["a", "b"]));
+
     let [a, b] = ids(&face)[..] else {
         panic!("two tabs")
     };
@@ -333,7 +340,9 @@ fn a_tab_that_was_taken_and_never_asked_for_is_back_at_the_next_press() {
 fn a_drag_that_carries_no_tab_of_this_program_opens_no_gap() {
     let house = house();
     let mut face = lodged(&house, shelf("one", &["a", "b"]));
+
     let (x, y) = middle_of(&face, ids(&face)[0]);
+
     let over = on_the_surface(&face, (x, y));
 
     assert!(!face.tab_hangs(Some(over), Instant::now()));
@@ -360,6 +369,7 @@ fn the_only_tab_moves_its_window_and_the_window_goes_once_another_takes_the_tab(
     assert_eq!(shown(&one), ["a"]);
 
     let (x, y) = middle_of(&two, ids(&two)[0]);
+
     let over = on_the_surface(&two, (x + 60.0, y));
 
     assert!(two.tab_hangs(Some(over), Instant::now()));
@@ -379,6 +389,7 @@ fn the_only_tab_moves_its_window_and_the_window_goes_once_another_takes_the_tab(
 fn a_right_click_and_a_key_move_a_tab_without_dragging_it() {
     let house = house();
     let mut face = lodged(&house, shelf("one", &["a", "b"]));
+
     let b = ids(&face)[1];
     let told = |face: &Face<Shelf>| {
         face.tab_entries(b)
@@ -408,6 +419,7 @@ fn a_right_click_and_a_key_move_a_tab_without_dragging_it() {
     assert_eq!(two.app.notes[&b], "note of b");
 
     let mut face = lodged(&house, shelf("one", &["a", "b"]));
+
     let b = ids(&face)[1];
 
     face.typed(

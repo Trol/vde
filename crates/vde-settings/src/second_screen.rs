@@ -82,6 +82,7 @@ impl Shows {
         let gap = on.of(6.0);
         let wide = ((within.width * FILLS - gap) / 2.0).round();
         let tall = (wide / AS_WIDE_AS_TALL).round();
+
         let left = Rect::new(
             (within.x + (within.width - 2.0 * wide - gap) / 2.0).round(),
             (within.y + (within.height - tall) / 2.0).round(),
@@ -134,6 +135,7 @@ impl Here {
     fn shows(&self, settings: &Settings) -> Option<Shows> {
         let first = self.names.get(self.first)?;
         let is_on = |name: &str| settings.screens.get(name).is_none_or(|screen| screen.is_on);
+
         let repeats =
             |name: &str| repeated_by(&settings.screens, name, |name| is_on(name)) == Some(first);
 
@@ -323,9 +325,11 @@ impl App for SecondScreen {
             _ if self.is_putting => {}
             Message::Step(by) => self.chosen = (self.chosen + by) % Shows::ALL.len(),
             Message::Put(shows) => self.put(shows, desk),
+
             Message::PutTheChosen if self.here.names.len() > 1 => {
                 self.put(Shows::ALL[self.chosen], desk);
             }
+
             Message::PutTheChosen => desk.close(),
         }
     }
@@ -397,6 +401,7 @@ mod tests {
     fn what_is_chosen_is_what_is_found_the_next_time() {
         for names in [&["HDMI-A-1", "eDP-1"][..], &["DP-1", "DP-2", "DP-3"]] {
             let mut settings = Settings::default();
+
             let here = Here::of(&screens(names), &settings);
 
             assert_eq!(here.shows(&settings), Some(Shows::SideBySide));

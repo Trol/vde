@@ -73,6 +73,7 @@ mod tests {
     #[test]
     fn what_is_said_at_one_end_is_heard_at_the_other() {
         let (ours, theirs) = UnixStream::pair().unwrap();
+
         let (mut ours, mut theirs) = (Wire::over(ours), Wire::over(theirs));
         let welcome = Welcome {
             desktops: vec![Desktop {

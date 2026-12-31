@@ -336,6 +336,7 @@ impl Files {
         let Some(chooser) = &self.chooser else {
             return Vec::new();
         };
+
         if !self.shown().is_read {
             return Vec::new();
         }

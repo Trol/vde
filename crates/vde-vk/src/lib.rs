@@ -5,7 +5,9 @@ mod device;
 mod error;
 mod filming;
 mod instance;
+mod measuring;
 mod memory;
+mod pages;
 mod painter;
 mod pipelines;
 mod texture;
@@ -16,12 +18,14 @@ pub use crate::{
     changed::Content,
     device::{Depth, Device},
     error::{Error, Op, Result},
-    filming::{Filmer, Sheet},
+    filming::{Filmer, Parted, Parting, Sheet},
     instance::Instance,
+    measuring::{Gauge, Gauging, LIGHT_STEPS, Written},
+    pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
-        Alpha, Colours, Correction, Curve, Cut, Glass, Paint, Pipelines, Quad, Round, Signal,
-        Stored,
+        Alpha, Colours, Correction, Curve, Cut, ENCODING_POINTS, Glass, Paint, Parametric,
+        Pipelines, Quad, Round, Signal, Stored, Yuv,
     },
     texture::Texture,
     version::{BASELINE, Version},

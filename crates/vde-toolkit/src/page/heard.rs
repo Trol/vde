@@ -174,7 +174,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             }
 
-            Setting::Several { .. } => {}
+            Setting::Several { .. } | Setting::Stepped(_) => {}
         }
     }
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use vde_color::Display;
 use vde_config::Settings;
 use vde_core::{KeyEvent, Pixels, Size};
-use vde_render::{Framed, Half, Renderer, Scene, Sketched};
+use vde_render::{Framed, Onto, Renderer, Scene, Sketched};
 use vde_wayland::Pointed;
 use vde_widgets::{Entry, Measure, Moment, Mover, Rect, Shape, Stand, Tiles};
 
@@ -76,6 +76,30 @@ impl<A: App> Offscreen<A> {
             .map(|target| target.rect)
     }
 
+    pub fn on_the_surface(&self, (x, y): (f32, f32)) -> (f64, f64) {
+        let margins = self.face.extent.margins();
+
+        (
+            f64::from(x) + f64::from(margins.left),
+            f64::from(y) + f64::from(margins.top),
+        )
+    }
+
+    pub fn lies_where(&self, area: &str) -> Option<Rect> {
+        let page = &self.face.page;
+        let (who, _) = page.areas.iter().find(|(_, key)| key == area)?;
+
+        page.targets
+            .iter()
+            .find(|target| target.who == *who)
+            .map(|target| target.rect)
+    }
+
+    pub fn hears_what_is_posted(&mut self) {
+        self.face.take_what_is_posted(Instant::now());
+        self.face.settle(Instant::now());
+    }
+
     pub fn waits(&mut self, time: Duration) {
         self.face.go_on(Instant::now() + time);
         self.face.settle(Instant::now());
@@ -106,6 +130,12 @@ impl<A: App> Offscreen<A> {
 
     pub fn offers(&mut self, menu: Vec<Vec<Entry<A::Message>>>) {
         self.face.desk.offer(menu);
+        self.face.take_back(Instant::now());
+        self.face.settle(Instant::now());
+    }
+
+    pub fn raises(&mut self, leaf: &'static str) {
+        self.face.desk.raise(leaf);
         self.face.take_back(Instant::now());
         self.face.settle(Instant::now());
     }
@@ -224,8 +254,7 @@ pub(crate) fn drawn(
     mover.begin(tiles, moment);
     mover.place(shapes.iter(), moment);
 
-    let modifiers = renderer.modifiers(size)?;
-    let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB)?;
+    let mut canvas = renderer.canvas_to_read(Onto::plain(size), &Display::SRGB)?;
     let mut scene = Scene::default();
 
     scene.framed = Some(Framed::see_through(size));
@@ -236,9 +265,9 @@ pub(crate) fn drawn(
         scale,
         stretched: (1.0, 1.0),
     });
-    canvas.draw(&scene, Half::First)?;
+    canvas.draw_to_read(&scene)?;
 
-    let bytes = canvas.pixels()?.ok_or(Error::NothingWasDrawn)?;
+    let bytes = canvas.read()?.ok_or(Error::NothingWasDrawn)?.to_vec();
 
     Ok(Pixels { size, bytes })
 }

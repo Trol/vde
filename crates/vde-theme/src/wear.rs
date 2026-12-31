@@ -109,6 +109,7 @@ impl Wear {
             Contrasts::USUAL
         };
         let toward_text = |share: f32| mixed(theme.background, theme.foreground, share);
+
         let bar = toward_text(contrasts.bar);
         let raised = toward_text(contrasts.raised);
         let lifted = toward_text(contrasts.lifted);

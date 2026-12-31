@@ -262,6 +262,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_pointed = self.is_pointed(button);
             let is_held = is_pointed && self.look.held == Some(who);
             let radius = self.on.of(RADIUS);
+
             let behind = if is_held {
                 pressed(wear.lifted, &wear)
             } else if is_pointed {

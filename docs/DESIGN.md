@@ -101,6 +101,7 @@ Lengths are in logical pixels at a scale of 1.
 | A floating panel and the edge of the screen | 8 |
 | Corner of the panel at 36, 48 and 60; its tiles have 4 less | 10, 12, 14 |
 | A row with one line, with two | 34, 46 to 50 |
+| A row that folds open, a part below it | 52, 42 |
 | A field or drop-down | 30 to 34 |
 | A button | 28 |
 | A title bar | 34 |
@@ -140,6 +141,8 @@ thin rails, and lie flat.
 ## Parts and when to use them
 
 - **A row** is the usual part: an icon, a name, a quiet second line, and one thing at its end (a tick, a number, a switch, a chevron). The whole of it is pressed.
+- **Things that are changed where they lie** (`Element::Folding`) are rows of one card. The one that is opened parts from the others into a card of its
+  own, outlined towards the accent, and what it holds lies in named rows below it.
 - **A press is seen.** What is held down is lighter than what is pointed at, its sign dips by 2, and it fades back when it is let go. What was copied is answered on the button itself: its sign
   turns into a tick for 1.4 s.
 - **What lies beside a row goes with it.** One card for all of them: it glides to the next row, and grows into a larger one instead of being put in its place. What turns to the other side at
@@ -155,8 +158,17 @@ thin rails, and lie flat.
 - **A drop-down** is for one choice among a few names. Fonts are shown in themselves, colours as dots, places as small pictures.
 - **A dialog** asks one question. What can be undone is done without asking, with a way to undo it.
 - **Settings** of a program are a page of its own (`OwnSettings`), which follows the system until something in it is changed. A changed row has an arrow back.
+- **A page with parts** names them side by side at its head, where it has too much for one view. Ctrl with Page Up and Page Down goes from one to the next,
+  and what is searched for opens the part it lies on.
+- **A choice that is best seen** is a row of large pictures (`Element::Footed`), one above the other where there is no room. A press on a picture chooses it, and says
+  what it will do while it is pointed at. What belongs to one of them stands at its foot. Small pictures go on in a line below (`Element::Wrapped`).
+- **A time** is stepped by a quarter of an hour (`Setting::Stepped`): −, the time and +. The arrows and the wheel step it too, and a press on the time opens
+  the finer choice.
+- **A colour** is picked from dots in one row, those made from a picture or by the person parted from the ready ones.
 - **Nothing here yet**: an icon, a bold line, and a quiet one that says what will come here or what to do.
 - **A message** of a program stands at the foot of its window, in the middle, over nothing that is pressed. A click on it puts it away.
+- **What takes long** goes on without its window. Closing it offers "Keep going" first, then "Stop and close", then "Not now". The end of the taskbar shows how far it is,
+  and a notice says when it is done. Leaving says what is not finished by its name.
 - **What went wrong** is said where it happened, in one sentence and with what to do, and leaves what was typed as it was.
 
 A right click opens a menu wherever something can be done. What a right click offers can be reached in another way as well.
@@ -168,11 +180,34 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
 
 - Inside a window the toolkit moves things by springs (`Mover`): give a thing a lasting name and it glides, comes and goes by itself. There
   are no timers and no curves of one's own.
-- The compositor moves windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220). The person can change or turn off each.
-- Coming is a little slower than going. Nothing takes longer than a quarter of a second, nothing bounces, and nothing can only be done once it rests.
+- What the compositor moves goes by one of four styles, which the person chooses in Settings → Animations. Each is one material and one idea:
+  - **Depth**, the usual one: slow and even. Things come forward and sink back, nothing crosses the screen, and all behind an open leaf of the panel is 30 % darker
+    and softly blurred.
+  - **Flow**: soft. A thing grows out of what was pressed and goes back into it, and a leaf of the panel is its button opened. Only what
+    arrives may go past its goal, by a hair (windows 1 %, menus 3 %).
+  - **Hinge**: quick and exact. Everything is hinged to an edge and unrolls or slides from there, solid all the way. A new size is uncovered, never stretched.
+  - **Calm**: for who feels sick from movement. Nothing changes its place: things fade in and out where they are, a new size is there at once, and inside windows
+    nothing glides either. Only what the hand moves moves. Programs are told to do the same (`reduced-motion`).
+- "Custom" is the fifth choice: windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220) by timed curves, each to be changed or
+  turned off.
+- A window that gets another size is seen as it was until that has faded: Flow stretches both pictures to where the window is by then, Depth and Hinge show each at its
+  own size, so that no letter is ever squeezed.
+- For who turns it on, the windows that are not used are 28 % darker, which goes over from one to the next in 180 ms. One that fills the screen never is.
+- The numbers of a style are springs (`styles.rs`): how quick, how damped, how much of its speed it starts with, and after how long. What turns back half way
+  keeps its place and its speed. A new surface gets a plan in each style, not a movement of its own.
+- Coming is a little slower than going. Nothing takes longer than about a quarter of a second, and nothing can only be done once it rests.
+- With a leaf of the panel open, a press on another button of the panel opens that one at once. It never only closes the first.
 - A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
 - What comes among others waits for the room it needs, and what goes is gone before the others close over it: words never lie on words.
 - The tab that is shown lies over all others while it moves.
+- The shown tab is open, 150 to 220 wide, and every other is folded towards its icon, 28 to 112 wide and all alike. No name decides a width, and the sum
+  of the widths stays when another tab is shown, so the pressed tab stays under the pointer.
+- A name that does not fit fades out over 16 and is told in full below the bar. It never ends in "…", so nothing changes while a tab opens.
+- Where the tabs no longer fit folded, the bar scrolls and an arrow beside the plus lists them all. A tab whose file or folder takes longer than 0.15 s says so in
+  the place of its icon, never sooner, so that nothing flickers.
+- A tab pulled off its bar becomes a small window around itself, the tab staying under the pointer. Over a bar it folds back into a tab, and a gap as wide as
+  it opens there.
+- Where a tab was closed, the next one's cross comes to lie. Widths are kept until the pointer leaves the bar.
 - Springs go at the speed chosen in the settings, as all motion does. In a pile, what stays closes up and what comes waits until there is room.
 - Words that a mark glides over change their colour where the mark is, not all at once (`on_what_glides`).
 - What is dragged or slid is under the finger in the same frame, without a spring. The place it would take is shown and glides.

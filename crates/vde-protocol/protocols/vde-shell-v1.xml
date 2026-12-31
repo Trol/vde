@@ -211,6 +211,23 @@
       <description summary="says that a window was taken, or none"/>
     </event>
   </interface>
+  <interface name="vde_lookout_v1" version="1">
+    <description summary="tells which windows there are, to what the parts of the shell start">
+      For a program of VDE that is no part of the shell itself, such as the settings. It tells what a part is told
+      of the windows, which may then be acted on as a part may, and gives no other right over the shell.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="asks no more"/>
+    </request>
+    <request name="get_windows">
+      <description summary="lists the windows that are open"/>
+      <arg name="id" type="new_id" interface="vde_windows_v1"/>
+    </request>
+    <request name="get_windows_seen">
+      <description summary="says once where the windows are that are seen"/>
+      <arg name="id" type="new_id" interface="vde_windows_seen_v1"/>
+    </request>
+  </interface>
   <interface name="vde_icons_v1" version="1">
     <description summary="finds the icons that are drawn on the title bars of programs"/>
     <request name="destroy" type="destructor">
@@ -236,6 +253,16 @@
       <description summary="says that the program has no icon"/>
       <arg name="app_id" type="string"/>
       <arg name="side" type="uint" summary="as it was asked for"/>
+    </request>
+    <event name="met">
+      <description summary="tells of a program that has a window, once">
+        It is answered where the program is a game, and else not at all.
+      </description>
+      <arg name="app_id" type="string"/>
+    </event>
+    <request name="is_a_game">
+      <description summary="says that a program that was told of is a game"/>
+      <arg name="app_id" type="string"/>
     </request>
     <request name="forget">
       <description summary="says that icons look different from now on, so that they are asked for anew"/>
@@ -278,6 +305,86 @@
     <request name="destroy" type="destructor">
       <description summary="takes the frame away"/>
     </request>
+  </interface>
+  <interface name="vde_film_colours_v1" version="1">
+    <description summary="tells the light of what is filmed and sets the colours pictures are written in">
+      Offered to the parts of the shell and to what they start themselves, such as the program that shares a screen.
+    </description>
+    <enum name="error">
+      <entry name="exists" value="0" summary="the session already has one"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="is done with it, while the objects made from it stay"/>
+    </request>
+    <request name="get_colours">
+      <description summary="attaches to a capture session to hear the light of what is filmed and choose the colours written">
+        Once attached, half-float buffers are offered on the session too, and the light of what is filmed is sent
+        before the session's next done.
+      </description>
+      <arg name="id" type="new_id" interface="vde_film_colour_v1"/>
+      <arg name="session" type="object" interface="ext_image_copy_capture_session_v1"/>
+    </request>
+  </interface>
+  <interface name="vde_film_colour_v1" version="1">
+    <description summary="the colours of one capture session">
+      Tells the light of the screen where what is filmed lies, and sets the colours the pictures of this session
+      are written in from then on.
+    </description>
+    <enum name="error">
+      <entry name="curve" value="0" summary="the curve is none of those listed"/>
+      <entry name="primaries" value="1" summary="the corners are none of those listed"/>
+      <entry name="combination" value="2" summary="the curve and the corners or nits do not go together"/>
+      <entry name="nits" value="3" summary="the nits are out of bounds"/>
+    </enum>
+    <enum name="curve">
+      <entry name="srgb" value="0" summary="sRGB"/>
+      <entry name="pq" value="1" summary="SMPTE ST 2084 PQ"/>
+      <entry name="linear" value="2" summary="linear light with white at 1.0"/>
+    </enum>
+    <enum name="primaries">
+      <entry name="bt709" value="0" summary="BT.709 / sRGB"/>
+      <entry name="display_p3" value="1" summary="Display P3"/>
+      <entry name="bt2020" value="2" summary="BT.2020"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="hears no more of the light and keeps the colours as they were"/>
+    </request>
+    <request name="set">
+      <description summary="sets the colours the pictures of this session are written in from the next capture on">
+        For PQ, primaries must be BT.2020 and white_nits and brightest_nits say how bright white and the brightest
+        light are in nits, with white_nits between 1 and 10000 and brightest_nits between white_nits and 10000.
+        For sRGB and linear, white_nits and brightest_nits are 0.
+      </description>
+      <arg name="curve" type="uint" enum="curve"/>
+      <arg name="primaries" type="uint" enum="primaries"/>
+      <arg name="white_nits" type="uint" summary="nits of white for PQ, 0 otherwise"/>
+      <arg name="brightest_nits" type="uint" summary="brightest light in nits for PQ, 0 otherwise"/>
+    </request>
+    <event name="light">
+      <description summary="tells the light of the screen where what is filmed lies">
+        Sent at first and whenever any of it changes. It holds from the next done on.
+      </description>
+      <arg name="is_hdr" type="uint" summary="1 while the screen shows HDR"/>
+      <arg name="white_nits" type="uint" summary="nits of white"/>
+      <arg name="least_ten_thousandths" type="uint" summary="least light in ten-thousandths of a nit"/>
+      <arg name="brightest_nits" type="uint" summary="brightest light in nits"/>
+    </event>
+    <event name="primaries">
+      <description summary="tells the corners of the screen where what is filmed lies, in millionths">
+        Sent at first and whenever they change. It holds from the next done on.
+      </description>
+      <arg name="r_x" type="int"/>
+      <arg name="r_y" type="int"/>
+      <arg name="g_x" type="int"/>
+      <arg name="g_y" type="int"/>
+      <arg name="b_x" type="int"/>
+      <arg name="b_y" type="int"/>
+      <arg name="w_x" type="int"/>
+      <arg name="w_y" type="int"/>
+    </event>
+    <event name="done">
+      <description summary="says that all of the light of what is filmed was told"/>
+    </event>
   </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
@@ -688,6 +795,10 @@
     <event name="on_top">
       <description summary="says whether the window stays on top, which it does not until told otherwise"/>
       <arg name="stays_on_top" type="uint"/>
+    </event>
+    <event name="kept_from_captures">
+      <description summary="says whether the window is black in pictures, films and shared screens, which it is not until told otherwise"/>
+      <arg name="is_kept" type="uint"/>
     </event>
     <event name="identifier">
       <description summary="says once under which name the window is found in ext_foreign_toplevel_list_v1"/>

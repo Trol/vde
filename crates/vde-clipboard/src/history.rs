@@ -1022,6 +1022,7 @@ impl App for History {
             };
             let program = self.signs.program(kept).map(|program| program.name.clone());
             let pinned = kept.pinned_at.map(|_| words::pinned().to_owned());
+
             let about: Vec<String> = [program, pinned].into_iter().flatten().collect();
 
             Some(Voiced::Item {
@@ -1040,6 +1041,7 @@ impl App for History {
                 words::nothing_found()
             }
         });
+
         let said = nothing
             .into_iter()
             .chain(self.note)

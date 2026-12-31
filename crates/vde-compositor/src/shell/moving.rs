@@ -5,14 +5,17 @@ use std::{
     time::Duration,
 };
 
-use vde_config::{Comes, Corner, Crosses, Motion};
+use vde_config::{Comes, Corner, Crosses, Motion, Movement};
 use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, Window, WindowId};
 
 use super::{
-    Placed, Shell,
+    Fill, Piece, Placed, Plate, Shell,
     filling::Stale,
-    overview::{Laid, between, clipped},
+    frames::Round,
+    overview::{Laid, clipped},
+    springs::{By, Course, Curve, Cut, Look, Moves, Start},
+    styles::{self, Case, Hinge, Passage, Plan, Sizes, Stand},
     surface::SurfaceId,
 };
 
@@ -28,10 +31,13 @@ pub enum Kind {
         placement: Placement,
         is_led_by_hand: bool,
         has_a_desk: bool,
+        is_still: bool,
     },
     Menu {
         grows_from: Option<Point>,
         shows_windows: bool,
+        card: Option<Rect>,
+        hinge: Option<Hinge>,
     },
     At(Edge),
     Ground,
@@ -58,12 +64,6 @@ pub struct Cast {
     pub is_undressed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Look {
-    pub area: Rect,
-    pub opacity: f32,
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Way {
     Grows,
@@ -78,22 +78,6 @@ enum Cause {
     Itself,
     AnotherDesk { is_backwards: bool },
     PutAway { button: Option<Rect> },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Curve {
-    Settles,
-    IntoTheButton,
-    OutOfTheButton,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Course {
-    pub from: Look,
-    pub began: Duration,
-    pub lasts: Duration,
-    pub curve: Curve,
-    pub within: Option<Rect>,
 }
 
 #[derive(Debug)]
@@ -161,6 +145,10 @@ impl Kind {
         )
     }
 
+    const fn is_still(self) -> bool {
+        matches!(self, Self::Window { is_still: true, .. })
+    }
+
     const fn has_a_desk(self) -> bool {
         matches!(
             self,
@@ -174,9 +162,19 @@ impl Kind {
 
 impl Actor {
     const fn at_rest(&self) -> Look {
-        Look {
-            area: self.goes,
-            opacity: 1.0,
+        Look::whole(self.goes)
+    }
+
+    fn stands(&self) -> Stand {
+        let card = match self.kind {
+            Kind::Menu { card, .. } => card,
+            _ => None,
+        };
+
+        Stand {
+            goes: self.goes,
+            card: card.unwrap_or(self.goes),
+            screen: self.screen,
         }
     }
 
@@ -206,6 +204,27 @@ impl Actor {
         self.goes != before.goes && (placement != former || is_put && !is_led)
     }
 
+    const fn is_a_leaf(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Menu {
+                hinge: Some(_),
+                shows_windows: false,
+                ..
+            }
+        )
+    }
+
+    fn turns_into(&self, card: Rect, plan: Plan) -> Plan {
+        Plan {
+            away: Look {
+                cut: Cut::showing(card, self.goes),
+                ..Look::whole(self.goes).unseen()
+            },
+            ..plan
+        }
+    }
+
     const fn shows_windows(&self) -> bool {
         matches!(
             self.kind,
@@ -214,6 +233,13 @@ impl Actor {
                 ..
             }
         )
+    }
+
+    fn is_the_panel_on(&self, screen: Rect) -> bool {
+        matches!((self.kind, self.who), (Kind::At(_), Who::Of(_)))
+            && self.screen == screen
+            && (self.goes.size.width == screen.size.width
+                || self.goes.size.height == screen.size.height)
     }
 
     fn glides_from(&self, before: &Self) -> bool {
@@ -274,7 +300,10 @@ impl Actor {
             ),
         };
 
-        Look { area, opacity }
+        Look {
+            opacity,
+            ..Look::whole(area)
+        }
     }
 }
 
@@ -348,58 +377,39 @@ impl Cast {
             .map(|actor| actor.who)
     }
 
+    fn above_the_panel(&self, actor: &Actor, otherwise: Option<Who>) -> Option<Who> {
+        let place = |who: Who| self.actors.iter().position(|actor| actor.who == who);
+        let panel = self
+            .actors
+            .iter()
+            .rfind(|other| other.is_the_panel_on(actor.screen))
+            .map(|panel| panel.who);
+
+        if otherwise.and_then(place) > panel.and_then(place) {
+            otherwise
+        } else {
+            panel
+        }
+    }
+
     fn holds(&self, surface: SurfaceId) -> bool {
         self.placed.iter().any(|placed| placed.surface == surface)
     }
 }
 
-impl Look {
-    fn toward(self, to: Self, share: f64) -> Self {
-        self.toward_by(to, share, share)
+impl Gone {
+    fn is_the_former(&self, who: Who) -> bool {
+        self.actor.who == who && self.placed.iter().any(|placed| placed.is_former)
     }
 
-    fn toward_by(self, to: Self, share: f64, shown: f64) -> Self {
-        Self {
-            area: between(self.area, to.area, share),
-            opacity: (f64::from(self.opacity)
-                + f64::from(to.opacity - self.opacity) * shown.min(1.0))
-                as f32,
-        }
-    }
-}
+    fn shows(&self, now: Duration) -> Rect {
+        let look = self.course.look(self.to, now);
+        let card = self.actor.stands().card;
 
-impl Course {
-    pub const fn is_over(&self, now: Duration) -> bool {
-        now.saturating_sub(self.began).as_nanos() >= self.lasts.as_nanos()
-    }
-
-    pub fn look(&self, to: Look, now: Duration) -> Look {
-        const STAYS_SEEN_FOR: f64 = 0.45;
-        const IS_SEEN_AFTER: f64 = 0.35;
-
-        if self.is_over(now) {
-            return to;
-        }
-
-        let gone = now.saturating_sub(self.began).as_secs_f64() / self.lasts.as_secs_f64();
-        let gone = gone.min(1.0);
-
-        match self.curve {
-            Curve::Settles => self.from.toward(to, 1.0 - (1.0 - gone).powi(3)),
-
-            Curve::IntoTheButton => {
-                let begun = gone * gone * (3.0 - 2.0 * gone);
-                let faded = ((gone - STAYS_SEEN_FOR) / (1.0 - STAYS_SEEN_FOR)).max(0.0);
-
-                self.from
-                    .toward_by(to, 1.0 - (1.0 - begun).powf(1.5), faded * faded)
-            }
-
-            Curve::OutOfTheButton => {
-                self.from
-                    .toward_by(to, 1.0 - (1.0 - gone).powi(4), gone / IS_SEEN_AFTER)
-            }
-        }
+        look.cut
+            .shows_of(look.area)
+            .and_then(|shown| shown.shared_with(&card))
+            .unwrap_or(card)
     }
 }
 
@@ -408,8 +418,12 @@ impl Moving {
         self.wished = Some(wished);
     }
 
+    pub fn wished(&self) -> Motion {
+        self.wished.unwrap_or_default()
+    }
+
     pub fn lasts(&self, millis: u32) -> Duration {
-        self.wished.unwrap_or_default().lasts(millis)
+        self.wished().lasts(millis)
     }
 
     pub fn still_shows(&self, surface: SurfaceId) -> bool {
@@ -418,6 +432,14 @@ impl Moving {
                 .gone
                 .iter()
                 .any(|gone| gone.placed.iter().any(|placed| placed.surface == surface))
+    }
+
+    pub fn still_shows_the_former(&self, surface: SurfaceId) -> bool {
+        self.gone.iter().any(|gone| {
+            gone.placed
+                .iter()
+                .any(|placed| placed.is_former && placed.surface == surface)
+        })
     }
 
     fn moves_on(&self, screen: Rect, now: Duration) -> bool {
@@ -464,10 +486,102 @@ impl Moving {
         self.gone.clear();
     }
 
-    fn look_of(&self, actor: &Actor, now: Duration) -> Look {
+    fn start_of(&self, actor: &Actor, now: Duration) -> Start {
         self.courses.get(&actor.who).map_or_else(
-            || actor.at_rest(),
-            |course| course.look(actor.at_rest(), now),
+            || Start::from(actor.at_rest()),
+            |course| course.turned(actor.at_rest(), now),
+        )
+    }
+
+    fn plan(&self, wished: &Motion, actor: &Actor, cause: Cause, passage: Passage) -> Option<Plan> {
+        if actor.kind.is_still() {
+            return None;
+        }
+
+        if wished.style == Movement::Custom {
+            return self.plan_of_ones_own(wished, actor, cause, passage);
+        }
+
+        let case = match (actor.kind, cause) {
+            (Kind::Window { .. }, Cause::AnotherDesk { is_backwards }) => {
+                Case::AnotherDesk { is_backwards }
+            }
+
+            (Kind::Window { .. }, Cause::PutAway { button }) => {
+                let into = self.put_into(actor, button);
+
+                Case::PutAway {
+                    into,
+                    toward: nearest_edge(into, actor.screen),
+                }
+            }
+
+            (Kind::Window { .. }, Cause::Itself) => Case::Window { icon: None },
+
+            (
+                Kind::Menu {
+                    hinge: Some(hinge),
+                    shows_windows: true,
+                    ..
+                },
+                _,
+            ) => Case::Preview(hinge),
+
+            (
+                Kind::Menu {
+                    hinge: Some(hinge), ..
+                },
+                _,
+            ) => Case::Leaf(hinge),
+
+            (Kind::Menu { grows_from, .. }, _) => Case::Menu {
+                about: grows_from.unwrap_or_else(|| middle_of(actor.goes)),
+            },
+
+            (Kind::At(edge), _) if actor.is_the_panel_on(actor.screen) => Case::Panel(edge),
+            (Kind::At(edge), _) => Case::Notice(edge),
+            (Kind::Ground, _) => Case::Ground,
+            (Kind::Lock, _) => Case::Lock,
+            (Kind::Cover | Kind::Carried | Kind::AtTheText, _) => return None,
+        };
+
+        Some(styles::plan(wished.style, case, actor.stands(), passage))
+    }
+
+    fn plan_of_ones_own(
+        &self,
+        wished: &Motion,
+        actor: &Actor,
+        cause: Cause,
+        passage: Passage,
+    ) -> Option<Plan> {
+        let (way, lasts) = self.way(wished, actor, cause)?;
+        let by = |lasts: Duration, curve: Curve| By::Curve { lasts, curve };
+
+        let moves = match (cause, passage) {
+            (Cause::PutAway { .. }, Passage::Comes) => {
+                Moves::by(by(lasts, Curve::OutOfTheButton)).fading(by(lasts, Curve::ShowsEarly))
+            }
+
+            (Cause::PutAway { .. }, Passage::Goes) => {
+                Moves::by(by(lasts, Curve::IntoTheButton)).fading(by(lasts, Curve::FadesLate))
+            }
+
+            (Cause::Itself, Passage::Goes) => Moves::by(by(lasts * 3 / 4, Curve::Settles)),
+            _ => Moves::by(by(lasts, Curve::Settles)),
+        };
+        let plan = Plan::of(actor.aside(way), moves);
+
+        Some(match cause {
+            Cause::AnotherDesk { .. } => plan.within(actor.screen),
+            _ => plan,
+        })
+    }
+
+    fn put_into(&self, actor: &Actor, button: Option<Rect>) -> Rect {
+        button.map_or_else(
+            || self.in_the_panel(actor),
+            |button| within_the_button(button, actor.goes.size),
         )
     }
 
@@ -499,12 +613,7 @@ impl Moving {
             }
 
             (Kind::Window { .. }, Cause::PutAway { button }) => (
-                comes(wished.windows).map(|_| {
-                    Way::Into(button.map_or_else(
-                        || self.in_the_panel(actor),
-                        |button| within_the_button(button, actor.goes.size),
-                    ))
-                }),
+                comes(wished.windows).map(|_| Way::Into(self.put_into(actor, button))),
                 wished.windows_last * 3 / 2,
             ),
 
@@ -539,13 +648,7 @@ impl Moving {
             .cast
             .actors
             .iter()
-            .find(|other| {
-                matches!(other.kind, Kind::At(_))
-                    && matches!(other.who, Who::Of(_))
-                    && other.screen == actor.screen
-                    && (other.goes.size.width == actor.screen.size.width
-                        || other.goes.size.height == actor.screen.size.height)
-            })
+            .find(|other| other.is_the_panel_on(actor.screen))
             .map_or_else(
                 || {
                     Rect::new(
@@ -580,68 +683,55 @@ impl Moving {
     }
 
     fn follow(&mut self, wished: &Motion, cast: &Cast, stage: &Stage<'_>) {
-        const HEAD_START: Duration = Duration::from_millis(6);
-
-        let began = stage.now.saturating_sub(HEAD_START);
+        let pace = wished.pace();
+        let sizes = styles::sizes(wished);
 
         for actor in &cast.actors {
             let turned = stage
                 .turned_on(actor.screen)
                 .filter(|_| actor.kind.has_a_desk());
-            let within = turned.map(|_| actor.screen);
 
             if let Some(before) = self.cast.of(actor.who) {
-                let lasts = wished.lasts(wished.sizes_last);
-
                 if actor.kind.is_led_by_hand() && actor.kind.placement() == before.kind.placement()
                 {
                     self.courses
                         .retain(|who, course| *who != actor.who || !course.is_over(stage.now));
-                } else if wished.sizes_move && lasts > Duration::ZERO && actor.glides_from(before) {
-                    let seen = self.look_of(before, stage.now);
+                } else if actor.kind.is_still() {
+                    self.courses.remove(&actor.who);
+                } else if let Some(sizes) = sizes {
+                    let start = self.start_of(before, stage.now);
 
-                    self.courses.insert(
-                        actor.who,
-                        Course {
-                            from: Look {
-                                area: centred_on(actor.goes, seen.area),
-                                ..seen
-                            },
-                            began,
-                            lasts,
-                            curve: Curve::Settles,
-                            within: None,
-                        },
-                    );
-                } else if wished.sizes_move
-                    && lasts > Duration::ZERO
-                    && actor.moves_by_itself(before)
-                {
-                    let mut from = self.look_of(before, stage.now);
-
-                    if stage.made_room.contains(&actor.screen) && actor.keeps_its_placement(before)
+                    let start = if actor.glides_from(before) {
+                        start.sized_about_the_middle(actor.goes.size)
+                    } else if !actor.moves_by_itself(before) {
+                        continue;
+                    } else if stage.made_room.contains(&actor.screen)
+                        && actor.keeps_its_placement(before)
                     {
                         let is_on_its_way = self
                             .courses
                             .get(&actor.who)
                             .is_some_and(|course| !course.is_over(stage.now));
 
-                        if is_on_its_way || from.area.origin == actor.goes.origin {
+                        if is_on_its_way || start.look().area.origin == actor.goes.origin {
                             continue;
                         }
 
-                        from.area.size = actor.goes.size;
+                        start.sized(actor.goes.size)
+                    } else if sizes.is_uncovered {
+                        start.uncovering(actor.goes.size)
+                    } else {
+                        start
+                    };
+
+                    if let Some(former) = self.as_it_was(before, actor, &sizes, (stage.now, pace)) {
+                        self.gone.retain(|gone| !gone.is_the_former(actor.who));
+                        self.gone.push(former);
                     }
 
                     self.courses.insert(
                         actor.who,
-                        Course {
-                            from,
-                            began,
-                            lasts,
-                            curve: Curve::Settles,
-                            within: None,
-                        },
+                        Course::begun(start, actor.at_rest(), &sizes.moves, (stage.now, pace)),
                     );
                 }
 
@@ -661,7 +751,8 @@ impl Moving {
                 .gone
                 .iter()
                 .position(|gone| {
-                    gone.actor.who == actor.who || actor.takes_the_place_of(&gone.actor)
+                    !gone.is_the_former(actor.who)
+                        && (gone.actor.who == actor.who || actor.takes_the_place_of(&gone.actor))
                 })
                 .map(|at| self.gone.remove(at));
 
@@ -669,24 +760,25 @@ impl Moving {
                 continue;
             }
 
-            if let Some((way, lasts)) = self.way(wished, actor, cause) {
-                let from = leaving.map_or_else(
-                    || actor.aside(way),
-                    |gone| gone.course.look(gone.to, stage.now),
+            if let Some(plan) = self.plan(wished, actor, cause, Passage::Comes) {
+                let plan = match self.leaf_before(wished, actor, cast, stage.now) {
+                    Some(card) => actor.turns_into(card, plan),
+                    None => plan,
+                };
+                let start = leaving.map_or_else(
+                    || Start::from(plan.away),
+                    |gone| gone.course.turned(gone.to, stage.now),
                 );
+                let rests = Look {
+                    cut: plan.rests_cut,
+                    ..actor.at_rest()
+                };
 
                 self.courses.insert(
                     actor.who,
-                    Course {
-                        from,
-                        began,
-                        lasts,
-                        curve: match cause {
-                            Cause::PutAway { .. } => Curve::OutOfTheButton,
-                            _ => Curve::Settles,
-                        },
-                        within,
-                    },
+                    Course::begun(start, rests, &plan.moves, (stage.now, pace))
+                        .seen_within(plan.within)
+                        .out_of_a_button(matches!(cause, Cause::PutAway { .. })),
                 );
             }
         }
@@ -721,30 +813,34 @@ impl Moving {
                 continue;
             }
 
-            if let Some((way, lasts)) = self.way(wished, actor, cause) {
-                let within = matches!(cause, Cause::AnotherDesk { .. }).then_some(actor.screen);
-                let is_put_away = matches!(cause, Cause::PutAway { .. });
+            if let Some(plan) = self.plan(wished, actor, cause, Passage::Goes) {
+                let after = cast.actors.iter().find(|other| {
+                    wished.style == Movement::Flow
+                        && actor.is_a_leaf()
+                        && other.is_a_leaf()
+                        && other.screen == actor.screen
+                });
+                let plan = match after {
+                    Some(after) => actor.turns_into(after.stands().card, plan),
+                    None => plan,
+                };
 
                 gone.push(Gone {
                     placed: self.cast.placed[actor.pieces.clone()].to_vec(),
-                    course: Course {
-                        from: self.look_of(actor, stage.now),
-                        began,
-                        lasts: if within.is_some() || is_put_away {
-                            lasts
-                        } else {
-                            lasts * 3 / 4
-                        },
-                        curve: if is_put_away {
-                            Curve::IntoTheButton
-                        } else {
-                            Curve::Settles
-                        },
-                        within,
-                    },
-                    to: actor.aside(way),
+                    course: Course::begun(
+                        self.start_of(actor, stage.now).cut_at_least(plan.rests_cut),
+                        plan.away,
+                        &plan.moves,
+                        (stage.now, pace),
+                    )
+                    .seen_within(plan.within),
+                    to: plan.away,
                     actor: actor.clone(),
-                    above,
+                    above: if matches!(cause, Cause::PutAway { .. }) {
+                        cast.above_the_panel(actor, above)
+                    } else {
+                        above
+                    },
                 });
             }
         }
@@ -754,29 +850,174 @@ impl Moving {
         self.courses.retain(|who, _| cast.of(*who).is_some());
     }
 
+    fn as_it_was(
+        &self,
+        before: &Actor,
+        actor: &Actor,
+        sizes: &Sizes,
+        (now, pace): (Duration, f64),
+    ) -> Option<Gone> {
+        let is_another_size = before.goes.size != actor.goes.size;
+
+        if !is_another_size || !matches!(actor.kind, Kind::Window { .. }) {
+            return None;
+        }
+
+        let start = self.start_of(before, now);
+        let (start, to) = if sizes.is_uncovered {
+            let area = Rect {
+                origin: actor.goes.origin,
+                size: before.goes.size,
+            };
+            let covers = |cut: f64| if cut > Cut::AROUND { cut } else { 0.0 };
+            let Cut { right, bottom, .. } = Cut::showing(actor.goes, area);
+
+            let to = Look {
+                area,
+                opacity: 0.0,
+                cut: Cut {
+                    right: covers(right),
+                    bottom: covers(bottom),
+                    ..Cut::NONE
+                },
+            };
+            let edge = |cut: f64| cut.min(Cut::AROUND);
+
+            (
+                start.cut_at_least(Cut {
+                    right: edge(to.cut.right),
+                    bottom: edge(to.cut.bottom),
+                    ..Cut::NONE
+                }),
+                to,
+            )
+        } else {
+            (start, Look::whole(actor.goes).unseen())
+        };
+
+        Some(Gone {
+            placed: self.cast.placed[before.pieces.clone()]
+                .iter()
+                .filter(|placed| {
+                    placed.piece == Piece::Picture
+                        || placed.piece == Piece::Bar && sizes.is_uncovered
+                })
+                .map(|placed| Placed {
+                    is_former: true,
+                    ..*placed
+                })
+                .collect(),
+            course: Course::begun(start, to, &sizes.moves.fading(sizes.fades), (now, pace)),
+            to,
+            actor: before.clone(),
+            above: Some(actor.who),
+        })
+    }
+
+    fn leaf_before(
+        &self,
+        wished: &Motion,
+        leaf: &Actor,
+        cast: &Cast,
+        now: Duration,
+    ) -> Option<Rect> {
+        if wished.style != Movement::Flow || !leaf.is_a_leaf() {
+            return None;
+        }
+
+        let gives_way = |other: &Actor| other.is_a_leaf() && other.screen == leaf.screen;
+        let leaving = self
+            .gone
+            .iter()
+            .find(|gone| gives_way(&gone.actor) && !gone.course.is_over(now))
+            .map(|gone| gone.shows(now));
+
+        leaving.or_else(|| {
+            self.cast
+                .actors
+                .iter()
+                .find(|other| gives_way(other) && cast.of(other.who).is_none())
+                .map(|other| other.stands().card)
+        })
+    }
+
+    fn shades(&self, now: Duration, cast: &Cast) -> Vec<(Rect, f32)> {
+        if self.wished().style != Movement::Depth {
+            return Vec::new();
+        }
+
+        let there = cast
+            .actors
+            .iter()
+            .filter(|actor| actor.is_a_leaf())
+            .map(|actor| {
+                let look = self.courses.get(&actor.who).map_or_else(
+                    || actor.at_rest(),
+                    |course| course.look(actor.at_rest(), now),
+                );
+
+                (actor.screen, look.opacity)
+            });
+        let gone = self
+            .gone
+            .iter()
+            .filter(|gone| gone.actor.is_a_leaf())
+            .map(|gone| (gone.actor.screen, gone.course.look(gone.to, now).opacity));
+        let mut shades: Vec<(Rect, f32)> = Vec::new();
+
+        for (screen, opacity) in there.chain(gone) {
+            match shades.iter_mut().find(|(known, _)| *known == screen) {
+                Some((_, known)) => *known = known.max(opacity),
+                None => shades.push((screen, opacity)),
+            }
+        }
+
+        shades
+    }
+
     fn leave_the_lock(&self, wished: &Motion, now: Duration) -> Vec<Gone> {
         self.cast
             .actors
             .iter()
             .filter(|actor| actor.kind == Kind::Lock)
             .filter_map(|actor| {
-                let (way, lasts) = self.way(wished, actor, Cause::Itself)?;
+                let plan = self.plan(wished, actor, Cause::Itself, Passage::Goes)?;
+                let start = Start::from(actor.at_rest());
 
                 Some(Gone {
                     actor: actor.clone(),
                     placed: self.cast.placed[actor.pieces.clone()].to_vec(),
-                    course: Course {
-                        from: actor.at_rest(),
-                        began: now,
-                        lasts,
-                        curve: Curve::Settles,
-                        within: None,
-                    },
-                    to: actor.aside(way),
+                    course: Course::begun(start, plan.away, &plan.moves, (now, wished.pace()))
+                        .seen_within(plan.within),
+                    to: plan.away,
                     above: Some(actor.who),
                 })
             })
             .collect()
+    }
+
+    fn comes_out_of_its_button(&self, who: Who, now: Duration) -> bool {
+        self.courses
+            .get(&who)
+            .is_some_and(|course| course.comes_out_of_a_button && !course.is_over(now))
+    }
+
+    fn lay_an_actor(&self, cast: &Cast, actor: &Actor, now: Duration, laid: &mut Vec<Laid>) {
+        let pieces = &cast.placed[actor.pieces.clone()];
+
+        match self
+            .courses
+            .get(&actor.who)
+            .filter(|course| !course.is_over(now))
+        {
+            Some(course) => {
+                let look = course.look(actor.at_rest(), now);
+
+                lay_as(pieces, actor.lies, look, course.within, laid);
+            }
+
+            None => laid.extend(pieces.iter().copied().map(Laid::of)),
+        }
     }
 
     fn lay(&self, now: Duration, cast: &Cast, indicated: Option<Laid>) -> Vec<Laid> {
@@ -797,6 +1038,8 @@ impl Moving {
 
         let below = cast.below_which_landings_are_shown();
         let mut indicated = indicated;
+        let mut above_the_panels: Vec<(Who, &Actor)> = Vec::new();
+        let mut shades = self.shades(now, cast);
 
         gone_above(None, &mut laid);
 
@@ -805,20 +1048,29 @@ impl Moving {
                 laid.extend(indicated.take());
             }
 
-            let pieces = &cast.placed[actor.pieces.clone()];
-
-            match self
-                .courses
-                .get(&actor.who)
-                .filter(|course| !course.is_over(now))
+            for (area, opacity) in
+                shades.extract_if(.., |(screen, _)| actor.is_the_panel_on(*screen))
             {
-                Some(course) => {
-                    let look = course.look(actor.at_rest(), now);
+                laid.push(Laid::Plate(Plate {
+                    area,
+                    fill: Fill::Shade,
+                    opacity,
+                }));
+            }
 
-                    lay_as(pieces, actor.lies, look, course.within, &mut laid);
-                }
+            let rises_above = self
+                .comes_out_of_its_button(actor.who, now)
+                .then(|| cast.above_the_panel(actor, Some(actor.who)))
+                .flatten()
+                .filter(|who| *who != actor.who);
 
-                None => laid.extend(pieces.iter().copied().map(Laid::of)),
+            match rises_above {
+                Some(panel) => above_the_panels.push((panel, actor)),
+                None => self.lay_an_actor(cast, actor, now, &mut laid),
+            }
+
+            for (_, actor) in above_the_panels.extract_if(.., |(panel, _)| *panel == actor.who) {
+                self.lay_an_actor(cast, actor, now, &mut laid);
             }
 
             gone_above(Some(actor.who), &mut laid);
@@ -951,6 +1203,7 @@ impl Shell {
         let is_moving = self.moving.is_going_on(self.now)
             || self.is_the_landing_moving()
             || self.is_what_is_carried_fading()
+            || self.is_an_unused_one_fading()
             || self.is_a_film_frame_fading()
             || self.is_anything_paling();
 
@@ -969,6 +1222,10 @@ impl Shell {
         self.moving.was_moving = is_moving;
     }
 
+    pub fn still_shows_the_former(&self, surface: SurfaceId) -> bool {
+        self.moving.still_shows_the_former(surface)
+    }
+
     pub(super) fn is_something_moving_on(&self, screen: Rect) -> bool {
         self.moving.moves_on(screen, self.now)
     }
@@ -978,7 +1235,11 @@ impl Shell {
 
         let indicated = self.landing_as_it_is_seen();
 
-        if (self.moving.is_going_on(self.now) || indicated.is_some()) && !self.is_locked() {
+        let is_in_motion = self.moving.is_going_on(self.now)
+            || indicated.is_some()
+            || !self.moving.shades(self.now, &cast).is_empty();
+
+        if is_in_motion && !self.is_locked() {
             self.moving.lay(self.now, &cast, indicated)
         } else {
             cast.placed.into_iter().map(Laid::of).collect()
@@ -1004,13 +1265,25 @@ impl Stage<'_> {
     }
 }
 
-const fn centred_on(area: Rect, on: Rect) -> Rect {
-    Rect::new(
-        on.origin.x + (on.size.width - area.size.width) / 2,
-        on.origin.y + (on.size.height - area.size.height) / 2,
-        area.size.width,
-        area.size.height,
-    )
+const fn middle_of(area: Rect) -> Point {
+    Point {
+        x: area.origin.x + area.size.width / 2,
+        y: area.origin.y + area.size.height / 2,
+    }
+}
+
+fn nearest_edge(area: Rect, screen: Rect) -> Edge {
+    let Point { x, y } = middle_of(area);
+
+    [
+        (Edge::Bottom, screen.bottom() - y),
+        (Edge::Top, y - screen.origin.y),
+        (Edge::Left, x - screen.origin.x),
+        (Edge::Right, screen.right() - x),
+    ]
+    .into_iter()
+    .min_by_key(|(_, away)| *away)
+    .map_or(Edge::Bottom, |(edge, _)| edge)
 }
 
 fn within_the_button(button: Rect, window: Size) -> Rect {
@@ -1039,13 +1312,62 @@ fn within_the_button(button: Rect, window: Size) -> Rect {
     )
 }
 
+fn uncovered(placed: Placed, shown: Rect) -> Option<Placed> {
+    const CORNER: f32 = 12.0;
+
+    let cut = |round: Round| Round {
+        area: round.area.shared_with(&shown).unwrap_or_default(),
+        ..round
+    };
+
+    match (placed.piece, placed.round) {
+        (Piece::Bar | Piece::Crown | Piece::Handle, _) => clipped(placed, shown),
+
+        (Piece::Picture, round) => {
+            let round = round.map_or(
+                Round {
+                    area: shown,
+                    corner: CORNER,
+                },
+                cut,
+            );
+
+            clipped(
+                Placed {
+                    round: Some(round),
+                    ..placed
+                },
+                shown,
+            )
+        }
+
+        (Piece::Line | Piece::Seam | Piece::Ring | Piece::Shade | Piece::Shadow, round) => {
+            let whole = round?;
+            let rest = cut(whole);
+            let around = (placed.area.size.width - whole.area.size.width) / 2;
+
+            (!rest.area.is_empty()).then_some(Placed {
+                area: rest.area.inset(-around),
+                round: Some(rest),
+                ..placed
+            })
+        }
+    }
+}
+
 fn lay_as(pieces: &[Placed], lies: Rect, look: Look, within: Option<Rect>, laid: &mut Vec<Laid>) {
+    let shown = look.cut.shows_of(look.area);
+
     laid.extend(
         pieces
             .iter()
             .map(|placed| Placed {
                 opacity: placed.opacity * look.opacity,
                 ..placed.carried(lies, look.area)
+            })
+            .filter_map(|placed| match shown {
+                Some(shown) => uncovered(placed, shown),
+                None => Some(placed),
             })
             .filter_map(|placed| match within {
                 Some(within) => clipped(placed, within),

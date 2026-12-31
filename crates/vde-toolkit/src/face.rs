@@ -20,14 +20,14 @@ use std::{
 
 use parking_lot::Once;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
-use vde_config::{Settings, TitleBars, TitleButtons, Windows};
+use vde_config::{Motion, Settings, TitleBars, TitleButtons, Windows};
 use vde_core::{Chord, Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
-    Around, Asked, Beside, Chrome, ChromeLook, Entry, GrowsFrom, Icon, Measure, Menu, Message,
-    Palette, Panel, Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, Standing, TabId,
-    TextField, Thickness, Tiles,
+    Around, Asked, Beside, Chrome, ChromeLook, Entry, Folds, GrowsFrom, Icon, Measure, Menu,
+    Message, Palette, Panel, Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch,
+    Standing, TabId, TextField, Thickness, Tiles,
 };
 
 pub(crate) use self::tearing::Departure;
@@ -55,6 +55,7 @@ use crate::{
     element::{Element, ShownField, Shuffle, Turned},
     extent::Extent,
     house::{Lodger, RoomKey},
+    mirror::{is_leftward_now, mirror_rect},
     news::{Lies, Lift},
     page::{
         AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Easel, Field, Fields, Look, Page, Regions,
@@ -71,6 +72,7 @@ enum Meant<M> {
     MoveOut(TabId),
     ChooseAWindow(TabId),
     MoveTo(TabId, RoomKey),
+    ShowTheTab(TabId),
     ByKeysInTheField(Chord),
 }
 
@@ -86,6 +88,7 @@ enum Over<M> {
 enum Holding {
     Target(u64),
     Slider(u64),
+    Repeat(u64),
     Stroke(u64),
     Letters(u64),
     PanelSlider,
@@ -202,7 +205,10 @@ pub struct Face<A: App> {
     pub extent: Extent,
     pub measure: Measure,
     pub is_still: bool,
+    pub only_fades: bool,
     pub pace: f32,
+    cards_come_from: f32,
+    pages_come_from: f32,
     pub shapes: Vec<Shape>,
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
@@ -288,6 +294,7 @@ pub struct Face<A: App> {
     pub(crate) lodger: Option<Lodger>,
     pub(crate) carries_windows: bool,
     loose: Option<Loose>,
+    folds: Folds,
     gap: Option<Gap>,
     lands: Option<(TabId, f32)>,
     departing: Vec<Departure>,
@@ -360,7 +367,10 @@ impl<A: App> Face<A> {
             app,
             measure,
             is_still: false,
+            only_fades: settings.motion.only_fades(),
             pace: 1.0,
+            cards_come_from: settings.motion.cards_come_from(),
+            pages_come_from: settings.motion.pages_come_from(),
             shapes: Vec::new(),
             risen: Vec::new(),
             raises_menus: false,
@@ -439,6 +449,7 @@ impl<A: App> Face<A> {
             lodger: None,
             carries_windows: false,
             loose: None,
+            folds: Folds::default(),
             gap: None,
             lands: None,
             departing: Vec::new(),
@@ -558,9 +569,12 @@ impl<A: App> Face<A> {
 
     const fn held(&self) -> Option<u64> {
         match self.holding {
-            Some(Holding::Target(who) | Holding::Slider(who) | Holding::Shuffled { who, .. }) => {
-                Some(who)
-            }
+            Some(
+                Holding::Target(who)
+                | Holding::Slider(who)
+                | Holding::Repeat(who)
+                | Holding::Shuffled { who, .. },
+            ) => Some(who),
 
             _ => None,
         }
@@ -798,6 +812,7 @@ impl<A: App> Face<A> {
     fn shows_who_has_the_keys(&mut self) -> bool {
         let shows_the_focused = std::mem::take(&mut self.shows_the_focused);
         let brought = self.brings_into_view.take();
+
         let brought = brought.or(self.focused.filter(|_| shows_the_focused));
 
         let before = std::mem::replace(&mut self.chosen_spots, self.page.chosen_spots.clone());
@@ -816,7 +831,7 @@ impl<A: App> Face<A> {
             > 0
     }
 
-    fn brings_to(&mut self, who: u64) -> bool {
+    pub(super) fn brings_to(&mut self, who: u64) -> bool {
         const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
 
         let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);
@@ -959,11 +974,20 @@ impl<A: App> Face<A> {
     }
 
     fn tell_what_was_marked(&mut self) {
+        let is_leftward = is_leftward_now();
+        let seen_at = |rect: Rect| {
+            if is_leftward {
+                mirror_rect(rect, self.room.window.width)
+            } else {
+                rect
+            }
+        };
+
         let marks: Vec<(String, vde_core::Rect)> = self
             .page
             .marks
             .iter()
-            .map(|(key, rect)| (key.clone(), self.extent.on_the_surface(*rect)))
+            .map(|(key, rect)| (key.clone(), self.extent.on_the_surface(seen_at(*rect))))
             .collect();
 
         if marks != self.marks {
@@ -1152,6 +1176,7 @@ impl<A: App> Face<A> {
     fn look(&self) -> ChromeLook {
         let is_a_book = self.is_a_book();
         let settings = self.app.settings_tab();
+
         let has_the_settings = is_a_book || settings != SettingsTab::Closed;
 
         ChromeLook {
@@ -1184,9 +1209,20 @@ impl<A: App> Face<A> {
         let window = Rect::new(0.0, 0.0, width, height);
         let look = self.look();
 
+        let mut folds = std::mem::take(&mut self.folds);
+
+        folds.awaits(self.gap.as_ref().map(Gap::tab));
+
         let mut chrome = match self.strip_tabs() {
             Some(tabs) if !self.extent.states.is_full_screen || tabs.open().len() > 1 => {
-                let chrome = Chrome::laid_out(&tabs, window, &self.measure, look);
+                let mut chrome = Chrome::folded(&tabs, window, &self.measure, look, &mut folds);
+
+                chrome.wears(
+                    tabs.open()
+                        .iter()
+                        .filter_map(|tab| Some((tab.id, self.app.sign_of_tab(tab.id)?)))
+                        .collect(),
+                );
 
                 Some(if self.app.has_settings() {
                     chrome
@@ -1201,6 +1237,8 @@ impl<A: App> Face<A> {
 
             _ => None,
         };
+
+        self.folds = folds;
 
         if self.windows.buttons == TitleButtons::Left {
             chrome = chrome.map(Chrome::with_its_buttons_first);
@@ -1471,6 +1509,7 @@ impl<A: App> Face<A> {
                     lifted: self.lifted(),
                     takes_a_card: self.takes_a_card_at,
                     slides: self.slides(),
+                    pages_come_from: self.pages_come_from,
                     is_adrift: self.afloat.is_gliding(),
                     shows_live_windows: false,
                     peeked: self.peeked_tile(),
@@ -1545,6 +1584,7 @@ impl<A: App> Face<A> {
         if let Some(chrome) = &self.chrome {
             match self.strip_tabs() {
                 Some(tabs) => chrome.draw(&tabs, part, look, &mut on),
+
                 None => {
                     let title = self.app.title();
 
@@ -1621,12 +1661,17 @@ impl<A: App> Face<A> {
         self.is_untold |= self.is_heard;
     }
 
-    fn slides(&self) -> f32 {
-        const FROM_THE_SIDE: f32 = 24.0;
+    pub fn moves_as(&mut self, motion: &Motion) {
+        self.only_fades = motion.only_fades();
+        self.pace = motion.pace_inside() as f32;
+        self.cards_come_from = motion.cards_come_from();
+        self.pages_come_from = motion.pages_come_from();
+    }
 
+    fn slides(&self) -> f32 {
         match &self.view {
-            Element::Pile(pile) if pile.lies == Lies::Start => -FROM_THE_SIDE,
-            Element::Pile(pile) if pile.lies == Lies::End => FROM_THE_SIDE,
+            Element::Pile(pile) if pile.lies == Lies::Start => -self.cards_come_from,
+            Element::Pile(pile) if pile.lies == Lies::End => self.cards_come_from,
             _ => 0.0,
         }
     }

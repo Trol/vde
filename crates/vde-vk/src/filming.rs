@@ -1,5 +1,10 @@
 mod coder;
+mod parted;
 mod parter;
+mod parting;
+mod pass;
+#[cfg(any(test, feature = "stand-ins"))]
+mod stand_in;
 mod written;
 
 use std::rc::Rc;
@@ -7,17 +12,15 @@ use std::rc::Rc;
 use ash::vk;
 use vde_core::{DmaBuf, Rect, Size};
 
+pub use crate::filming::{parted::Parted, parting::Parting};
 use crate::{
     device::{Device, Opened, extent_of},
     error::{Error, Op, Result},
-    filming::{
-        coder::Coder,
-        parter::{Part, Parter},
-    },
+    filming::{coder::Coder, parter::Parter, pass::Part},
     memory::Image,
 };
 
-type State = (
+pub(crate) type State = (
     vk::ImageLayout,
     vk::PipelineStageFlags2,
     vk::AccessFlags2,
@@ -25,7 +28,7 @@ type State = (
 );
 
 #[derive(Clone, Copy)]
-struct Change {
+pub(crate) struct Change {
     image: vk::Image,
     range: vk::ImageSubresourceRange,
     from: State,
@@ -34,6 +37,7 @@ struct Change {
 
 pub struct Sheet {
     image: Image,
+    lent_to: u32,
 }
 
 pub struct Filmer {
@@ -47,6 +51,7 @@ impl Filmer {
     pub fn new(device: &Device, of: Size, part: Rect, at_most_a_second: u32) -> Result<Self> {
         let opened = &device.opened;
         let part = within(of, part);
+
         let coder = Coder::new(opened, extent_of(part.size)?, at_most_a_second)?;
 
         Ok(Self {
@@ -83,9 +88,7 @@ impl Filmer {
             return Err(Error::OtherSize);
         }
 
-        Ok(Sheet {
-            image: Image::of_a_program(&self.opened, picture)?,
-        })
+        Sheet::lent(&self.opened, picture)
     }
 
     pub fn film(&mut self, sheet: &Sheet, is_key: bool) -> Result<&[u8]> {
@@ -94,6 +97,24 @@ impl Filmer {
             .map_err(Op::Filming.failed())?;
         self.coder.encodes(self.parter.done, is_key)
     }
+}
+
+impl Sheet {
+    fn lent(opened: &Rc<Opened>, picture: &DmaBuf) -> Result<Self> {
+        Image::of_a_program(opened, picture).map(|image| Self {
+            image,
+            lent_to: vk::QUEUE_FAMILY_FOREIGN_EXT,
+        })
+    }
+}
+
+const fn left_to(family: u32) -> State {
+    (
+        vk::ImageLayout::GENERAL,
+        vk::PipelineStageFlags2::NONE,
+        vk::AccessFlags2::NONE,
+        family,
+    )
 }
 
 fn within(of: Size, part: Rect) -> Rect {
@@ -110,6 +131,7 @@ fn part_of(of: Size, part: Rect, film: vk::Extent2D) -> Part {
     let size = [film.width.cast_signed(), film.height.cast_signed()];
     let taken = [part.size.width, part.size.height];
     let whole = [of.width as f32, of.height as f32];
+
     let fits = (0..size.len()).all(|along| taken[along] <= size[along] + LOST_TO_BE_EVEN);
     let pixels = if fits {
         1.0
@@ -191,6 +213,7 @@ mod tests {
 
         let instance = Instance::open().unwrap();
         let adapters = instance.adapters().unwrap();
+
         let device = adapters
             .iter()
             .filter(|adapter| adapter.can_draw_the_desktop())
@@ -200,6 +223,7 @@ mod tests {
 
         let mut painter = Painter::new(&pipelines, Onto::plain(SCREEN), &modifiers).unwrap();
         let mut filmer = Filmer::new(&device, SCREEN, part, 60).unwrap();
+
         let sheet = filmer
             .sheet(&painter.exported(Half::First).unwrap())
             .unwrap();

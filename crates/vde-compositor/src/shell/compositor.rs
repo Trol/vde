@@ -124,7 +124,10 @@ const fn turned_by(transform: Transform) -> Option<Turned> {
 }
 
 fn attached(raw: WlBuffer) -> Option<Attached> {
-    let buffer = raw.data::<Option<Buffer>>()?.clone()?;
+    let buffer = raw
+        .data::<Option<Buffer>>()?
+        .clone()
+        .filter(Buffer::is_for_windows)?;
 
     Some(Attached {
         raw,

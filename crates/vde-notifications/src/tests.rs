@@ -48,6 +48,7 @@ fn titles(element: &Element<Message>) -> Vec<String> {
         Element::Pile(Pile { all, .. }) | Element::Several(_, all) => {
             all.iter().flat_map(titles).collect()
         }
+
         Element::News(news) => vec![news.title.clone()],
         Element::Waiting(_, text) => vec![text.clone()],
         Element::Caption(caption) => vec![format!("{} {}", caption.name, caption.count)],
@@ -205,6 +206,7 @@ fn lifts(element: &Element<Message>) -> Vec<Option<(Edge, String)>> {
         Element::Pile(Pile { all, .. }) | Element::Several(_, all) => {
             all.iter().flat_map(lifts).collect()
         }
+
         Element::News(news) => {
             vec![
                 news.lift
@@ -212,6 +214,7 @@ fn lifts(element: &Element<Message>) -> Vec<Option<(Edge, String)>> {
                     .map(|lift| (lift.toward, lift.told.clone())),
             ]
         }
+
         _ => Vec::new(),
     }
 }

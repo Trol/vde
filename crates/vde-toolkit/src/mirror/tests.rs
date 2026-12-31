@@ -263,6 +263,7 @@ fn what_unfolds_in_a_turned_window_does_so_where_it_is_seen() {
         [Shape::Moving(Moving::Enter(Coming {
             at: (680.0, 6.0),
             from: (-0.0, 0.0),
+            hangs_from_its_end: true,
             ..tab
         }))]
     );
@@ -583,6 +584,7 @@ fn a_clip_given_back_within_a_field_is_that_of_the_page_again() {
     let mut mirror = Mirror::for_window(true, 400.0);
     let page = Rect::new(100.0, 0.0, 300.0, 200.0);
     let field = Rect::new(120.0, 50.0, 100.0, 30.0);
+
     let shapes = vec![
         Shape::ClipTo(Some(page)),
         Shape::Island(Some(field)),

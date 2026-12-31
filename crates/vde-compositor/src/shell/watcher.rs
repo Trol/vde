@@ -5,19 +5,22 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{Picture, Pixels, Point, Rect, Size};
+use vde_core::{Picture, Point, Rect, Size};
 use vde_protocol::server::{
+    vde_lookout_v1::{self, VdeLookoutV1},
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
 use vde_wm::{Placement, WindowId};
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId,
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
     protocol::wl_surface::WlSurface,
 };
 
-use super::{Shell, screens::Screen, surface::SurfaceId, toplevels::identifier_of};
+use super::{
+    Shell, offering::Audience, screens::Screen, surface::SurfaceId, toplevels::identifier_of,
+};
 use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +36,7 @@ struct Said {
     is_maximized: bool,
     is_filling: bool,
     stays_on_top: bool,
+    is_kept_from_captures: bool,
     is_hung: bool,
     asks_to_be_seen: bool,
 }
@@ -116,6 +120,11 @@ impl Known {
 
         if self.said.stays_on_top != now.stays_on_top {
             self.raw.on_top(now.stays_on_top.into());
+        }
+
+        if self.said.is_kept_from_captures != now.is_kept_from_captures {
+            self.raw
+                .kept_from_captures(now.is_kept_from_captures.into());
         }
 
         if self.said.is_hung != now.is_hung {
@@ -247,6 +256,10 @@ impl Watcher {
 
         if now.stays_on_top {
             made.on_top(1);
+        }
+
+        if now.is_kept_from_captures {
+            made.kept_from_captures(1);
         }
 
         if now.is_hung {
@@ -443,6 +456,7 @@ impl Shell {
             .toplevels
             .iter()
             .filter(|(id, _)| self.desktop.head_of(**id) == **id)
+            .filter(|(_, toplevel)| toplevel.ruled.in_the_taskbar != Some(false))
             .filter_map(|(id, toplevel)| {
                 let window = self.desktop.window(*id)?;
                 let screen = self.screen_below(self.area_of_window(window));
@@ -476,6 +490,7 @@ impl Shell {
                         is_maximized: window.placement == Placement::Maximized,
                         is_filling: window.placement == Placement::Fullscreen,
                         stays_on_top: window.stays_on_top,
+                        is_kept_from_captures: self.is_kept_from_captures(toplevel.surface),
                         is_hung,
                         asks_to_be_seen: toplevel.asks_to_be_seen,
                     },
@@ -485,6 +500,51 @@ impl Shell {
 
         open.sort_by_key(|(window, _)| window.0);
         open
+    }
+}
+
+impl GlobalDispatch<VdeLookoutV1, Audience> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<VdeLookoutV1>,
+        _: &Audience,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
+    }
+}
+
+impl Dispatch<VdeLookoutV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &VdeLookoutV1,
+        request: vde_lookout_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            vde_lookout_v1::Request::GetWindows { id } => {
+                let made = data.init(id, ());
+
+                shell.let_watch(made);
+            }
+
+            vde_lookout_v1::Request::GetWindowsSeen { id } => {
+                let made = data.init(id, ());
+
+                shell.tell_what_is_seen(&made);
+            }
+
+            _ => {}
+        }
     }
 }
 
@@ -587,9 +647,9 @@ fn send_icon(raw: &VdeWindowV1, picture: &Picture) {
     }
 }
 
-fn held(pixels: &Pixels) -> io::Result<File> {
+fn held(picture: &Picture) -> io::Result<File> {
     let memory = File::from(memfd_create("icon", MemfdFlags::CLOEXEC)?);
 
-    memory.write_all_at(&pixels.bytes, 0)?;
+    memory.write_all_at(&picture.bytes, 0)?;
     Ok(memory)
 }

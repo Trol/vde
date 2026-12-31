@@ -37,7 +37,8 @@ pub enum Extension {
 }
 
 impl Extension {
-    pub const NEEDED: [Self; 6] = [
+    pub const TO_DRAW: [Self; 0] = [];
+    pub const TO_SHOW: [Self; 6] = [
         Self::DmaBuf,
         Self::DrmModifiers,
         Self::ExternalMemory,
@@ -77,8 +78,12 @@ pub struct Adapter {
 }
 
 impl Adapter {
+    pub fn can_draw(&self) -> bool {
+        self.version >= BASELINE
+    }
+
     pub fn can_draw_the_desktop(&self) -> bool {
-        self.version >= BASELINE && self.missing.is_empty()
+        self.can_draw() && self.missing.is_empty()
     }
 }
 
@@ -104,12 +109,12 @@ mod tests {
             ..able.clone()
         };
         let lacking = Adapter {
-            missing: vec![Extension::DmaBuf],
+            missing: vec![Extension::DrmModifiers],
             ..able.clone()
         };
 
-        assert!(able.can_draw_the_desktop());
-        assert!(!old.can_draw_the_desktop());
-        assert!(!lacking.can_draw_the_desktop());
+        assert!(able.can_draw() && able.can_draw_the_desktop());
+        assert!(!old.can_draw() && !old.can_draw_the_desktop());
+        assert!(lacking.can_draw() && !lacking.can_draw_the_desktop());
     }
 }

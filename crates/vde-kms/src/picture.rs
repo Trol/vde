@@ -4,7 +4,7 @@ use drm::{
     buffer::{DrmFourcc, DrmModifier, Handle, PlanarBuffer},
     control::{Device as ControlDevice, FbCmd2Flags, framebuffer},
 };
-use vde_core::{DmaBuf, PlaneLayout};
+use vde_core::{DmaBuf, PlaneLayout, Size};
 
 use crate::{
     error::{Error, Result},
@@ -50,6 +50,7 @@ impl PlanarBuffer for Laid {
 
 pub struct Picture {
     pub(crate) handle: framebuffer::Handle,
+    pub(crate) size: Size,
     node: Rc<Node>,
 }
 
@@ -103,6 +104,7 @@ impl Picture {
 
         Ok(Self {
             handle: made.map_err(refused)?,
+            size: buffer.size,
             node: Rc::clone(node),
         })
     }

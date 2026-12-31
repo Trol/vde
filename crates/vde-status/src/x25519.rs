@@ -61,7 +61,9 @@ fn multiplied(scalar: &[u8; LONG], point: &[u8; LONG]) -> [u8; LONG] {
         is_swapped = bit;
 
         let (a, b) = (x2.add(&z2), x2.sub(&z2));
+
         let (aa, bb) = (a.square(), b.square());
+
         let e = aa.sub(&bb);
         let (da, cb) = (x3.sub(&z3).mul(&a), x3.add(&z3).mul(&b));
 
@@ -113,6 +115,7 @@ mod tests {
     #[test]
     fn the_rounds_of_rfc_7748_come_out_as_they_are_written() {
         let mut key = bytes("0900000000000000000000000000000000000000000000000000000000000000");
+
         let mut point = key;
 
         for round in 1..=1000 {

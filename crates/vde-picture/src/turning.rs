@@ -5,10 +5,14 @@ pub(crate) mod of_png;
 mod of_webp;
 mod replacing;
 
-use std::{fs, path::Path};
+use std::{
+    fs::{self, File},
+    path::Path,
+};
 
 use crate::{
     error::{Error, Result},
+    outside,
     read::{Kind, MOST_BYTES, opened, whole},
     turn::Side,
 };
@@ -27,7 +31,14 @@ pub fn turn_the_file(path: &Path, side: Side) -> Result<()> {
         path: path.to_path_buf(),
         source,
     })?;
-    let bytes = whole(file, &aim, size, MOST_BYTES)?;
+
+    let turned = outside::turned(path, file, size, side)?;
+
+    replacing::replace(&aim, &held, &before, &turned)
+}
+
+pub(crate) fn turned_bytes(file: File, path: &Path, size: u64, side: Side) -> Result<Vec<u8>> {
+    let bytes = whole(file, path, size, MOST_BYTES)?;
 
     let turned = match Kind::of(&bytes).ok_or(Error::Unknown)? {
         Kind::Jpeg => of_jpeg::turned(&bytes, side),
@@ -36,11 +47,10 @@ pub fn turn_the_file(path: &Path, side: Side) -> Result<()> {
         Kind::Gif => of_gif::turned(&bytes, side)?,
         Kind::Svg => None,
     };
-    let turned = turned.ok_or_else(|| Error::CannotBeTurned {
-        path: path.to_path_buf(),
-    })?;
 
-    replacing::replace(&aim, &held, &before, &turned)
+    turned.ok_or_else(|| Error::CannotBeTurned {
+        path: path.to_path_buf(),
+    })
 }
 
 #[cfg(test)]
@@ -237,6 +247,7 @@ mod tests {
         let folder = scratch("turn-round");
         let tiff = Written { is_little: false }.tiff(Some(5), b"");
         let whole = photo(&[exif_segment(&tiff)]);
+
         let path = put(&folder, "a.jpg", &whole);
 
         for _ in 0..4 {
@@ -264,6 +275,7 @@ mod tests {
 
             let exif = exif_of(&new);
             let (read, first) = Tiff::of(&exif).unwrap();
+
             let numbers: Vec<u16> = read.tags(first).iter().map(|tag| tag.number).collect();
 
             assert_eq!(orientation_of(&new), 6);
@@ -354,6 +366,7 @@ mod tests {
             .position(|window| window == b"MPF\0")
             .unwrap()
             + 4;
+
         let index = mpf(
             order,
             blank.len() as u32,
@@ -370,6 +383,7 @@ mod tests {
             .unwrap()
             + 4;
         let (read, first) = Tiff::of(&bytes[header_at..]).unwrap();
+
         let start = read.value_at(&read.tags(first)[0]).unwrap();
         let number = |at: usize| read.long(start + at).unwrap() as usize;
 
@@ -435,9 +449,12 @@ mod tests {
         decoder.set_transformations(png::Transformations::IDENTITY);
 
         let mut reader = decoder.read_info().unwrap();
+
         let mut raw = vec![0; reader.output_buffer_size().unwrap()];
+
         let info = reader.next_frame(&mut raw).unwrap();
         let bits = info.color_type.samples() * info.bit_depth as usize;
+
         let pixels = raw
             .chunks(info.line_size)
             .flat_map(|row| {
@@ -466,6 +483,7 @@ mod tests {
             _ => 1,
         };
         let line = (width as usize * samples * usize::from(depth)).div_ceil(8);
+
         let padding = (line * 8 - width as usize * samples * usize::from(depth)) as u32;
         let rows: Vec<u8> = (0..height as usize)
             .flat_map(|row| {
@@ -485,6 +503,7 @@ mod tests {
 
             (*b"PLTE", entries)
         });
+
         let chunks = [
             vec![png_header(width, height, depth, colour)],
             palette.into_iter().collect(),
@@ -634,6 +653,7 @@ mod tests {
             (*b"VP8L", chunk()),
             (*b"XMP ", b"<x/>x".to_vec()),
         ]);
+
         let with_exif = webp_of(&[
             extended_header(0x08, 3, 2),
             (*b"VP8L", chunk()),
@@ -824,6 +844,7 @@ mod tests {
             is_interlaced: false,
         };
         let (first, second) = (indexed(6, 3, 2), indexed(5, 4, 3));
+
         let gif = gif_of(
             (4, 4),
             Repeat::Infinite,

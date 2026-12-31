@@ -101,6 +101,7 @@ fn written(path: &Path, picture: &[u8], like: &Path) -> io::Result<()> {
         .create_new(true)
         .mode(ONLY_THE_OWNER)
         .open(path)?;
+
     let put = fill(&mut file, picture, like);
 
     if put.is_err() {

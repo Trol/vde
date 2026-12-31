@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use vde_config::Ruled;
 use vde_core::{Edge, Point, Rect, Size};
 use vde_protocol::x11::server::vde_x11_window_v1::VdeX11WindowV1;
 use vde_wm::{Desktop, Placement, Window, WindowId};
@@ -54,6 +55,10 @@ pub struct Toplevel {
     pub frame: SurfaceId,
     pub decoration: Option<ZxdgToplevelDecorationV1>,
     pub wants_a_bar: bool,
+    pub asks_for_a_bar: bool,
+    pub ruled: Ruled,
+    pub is_named_like_a_game: bool,
+    pub has_filled_and_locked: bool,
     pub is_bare: bool,
     pub shown: Option<Rect>,
     pub geometry: Option<Rect>,
@@ -76,10 +81,7 @@ pub struct Toplevel {
     pub asks_to_be_seen: bool,
     pub wanted: Placement,
     pub wanted_on: Option<String>,
-    pub opens_on: Option<u32>,
-    pub floats_at: Option<Size>,
     pub stays_loose: bool,
-    pub is_called: bool,
     before_it_filled: Placement,
     told: Vec<Told>,
     accepted: Option<Told>,
@@ -99,17 +101,16 @@ impl Told {
 }
 
 impl Toplevel {
-    pub const fn new(
-        surface: SurfaceId,
-        frame: SurfaceId,
-        wanted: Placement,
-        voice: Voice,
-    ) -> Self {
+    pub fn new(surface: SurfaceId, frame: SurfaceId, wanted: Placement, voice: Voice) -> Self {
         Self {
             surface,
             frame,
             decoration: None,
             wants_a_bar: false,
+            asks_for_a_bar: false,
+            ruled: Ruled::default(),
+            is_named_like_a_game: false,
+            has_filled_and_locked: false,
             is_bare: false,
             shown: None,
             geometry: None,
@@ -141,10 +142,7 @@ impl Toplevel {
             asks_to_be_seen: false,
             wanted,
             wanted_on: None,
-            opens_on: None,
-            floats_at: None,
             stays_loose: false,
-            is_called: false,
             before_it_filled: Placement::Floating,
             told: Vec::new(),
             accepted: None,
@@ -152,14 +150,6 @@ impl Toplevel {
             is_to_be_told_again: false,
             left_its_place: Vec::new(),
         }
-    }
-
-    pub fn wants(&mut self, placement: Placement) {
-        if placement == Placement::Fullscreen && self.wanted != placement {
-            self.before_it_filled = self.wanted;
-        }
-
-        self.wanted = placement;
     }
 
     pub fn ask_to_close(&self) {
@@ -244,7 +234,7 @@ impl Toplevel {
     }
 
     fn is_shown_at_any_size(&mut self) {
-        let has_a_size = self.wanted == Placement::Arranged || self.floats_at.is_some();
+        let has_a_size = self.wanted == Placement::Arranged;
         let is_waited_for = self.is_of_x11() && self.accepted.is_none() && has_a_size;
 
         if is_waited_for && let Some(told) = self.told.last() {
@@ -289,10 +279,7 @@ impl Toplevel {
         self.held = None;
         self.sight = Sight::Seen;
         self.found = None;
-        self.opens_on = None;
-        self.floats_at = None;
         self.stays_loose = false;
-        self.is_called = false;
         self.fills_its_place = false;
     }
 
@@ -323,7 +310,8 @@ impl Shell {
             .is_some_and(|toplevel| !toplevel.is_of_x11() || toplevel.was_told());
 
         if !is_told_already {
-            self.decide_where_it_opens(window);
+            self.opens_by_its_rule(window);
+            self.decide_whether_it_is_arranged(window);
             self.tell(window);
             self.frame_the_window(window);
         }
@@ -349,7 +337,8 @@ impl Shell {
                 self.tell_windows();
             } else if has_not_been_told {
                 self.restore_from_its_session(window);
-                self.decide_where_it_opens(window);
+                self.opens_by_its_rule(window);
+                self.decide_whether_it_is_arranged(window);
                 self.tell(window);
             }
 
@@ -393,15 +382,7 @@ impl Shell {
                 self.desktop.lies_at(window, floating);
             }
 
-            let grows_yet = toplevel.is_of_x11()
-                && toplevel.floats_at.is_some()
-                && !toplevel
-                    .told
-                    .last()
-                    .is_some_and(|told| told.is_met_by(Some(size)));
-
-            if toplevel.has_followed() && !grows_yet {
-                toplevel.floats_at = None;
+            if toplevel.has_followed() {
                 toplevel.asked = None;
                 toplevel.held = None;
             }
@@ -421,14 +402,7 @@ impl Shell {
             .wanted_on(window)
             .map_or_else(|| self.free_in_use(), |screen| self.free_on(screen));
         let placement = self.placement_instead_of(window, wanted);
-        let floats_at = self
-            .toplevels
-            .get(&window)
-            .and_then(|toplevel| toplevel.floats_at)
-            .filter(|_| placement != Placement::Floating);
-        let size = if let Some(chosen) = floats_at {
-            chosen
-        } else if placement == Placement::Arranged {
+        let size = if placement == Placement::Arranged {
             self.size_once_it_floats(window, size, free)
         } else {
             size
@@ -454,12 +428,11 @@ impl Shell {
             .toplevels
             .get_mut(&window)
             .and_then(|toplevel| toplevel.found.take().inspect(|_| toplevel.asked = None));
-        let chosen = self
-            .toplevels
-            .get(&window)
-            .and_then(|toplevel| toplevel.opens_on);
-        let desk = chosen.or(restored.or(stood).and_then(|stood| stood.desk));
+
         let stood = restored.or(stood);
+        let ruled = self.place_by_its_rule(window, size, free);
+        let desk = self.desk_by_its_rule(window);
+        let had_the_keys = self.desktop.focused().map(|focused| focused.id);
         let mut opened = Window {
             id: window,
             floating: stood.as_ref().map_or(floating, |stood| Rect {
@@ -474,14 +447,22 @@ impl Shell {
             ..Window::default()
         };
 
+        if let Some(place) = ruled {
+            opened.floating = place;
+        }
+
         if let Some(toplevel) = self.toplevels.get_mut(&window) {
             toplevel.wanted_on = None;
             opened.parent = toplevel.parent;
             opened.is_modal = toplevel.is_modal;
-            opened.desk = Some(desk.map_or_else(
+            opened.desk = Some(stood.as_ref().and_then(|stood| stood.desk).map_or_else(
                 || self.desktop.shown_at(opened.floating),
                 |desk| desk.min(self.desktop.desks() - 1),
             ));
+
+            if let Some(desk) = desk {
+                opened.desk = desk;
+            }
         }
 
         self.desktop.open(opened);
@@ -510,7 +491,7 @@ impl Shell {
             self.minimize(window);
         }
 
-        self.comes_where_it_was_called(window);
+        self.has_opened_by_its_rule(window, had_the_keys);
     }
 
     pub(super) fn tell_windows(&mut self) {
@@ -790,6 +771,7 @@ impl Shell {
             0
         };
         let bounds_before = before.and_then(|before| before.bounds);
+
         let bounds = (has_a_screen && toplevel.hears_its_bounds())
             .then(|| Size {
                 width: free.size.width,
@@ -1217,6 +1199,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                 if let Some(toplevel) = shell.toplevels.get_mut(window) {
                     toplevel.title = title;
                     shell.is_stale |= toplevel.wants_a_bar;
+                    shell.rule(*window);
                     shell.tell_the_watchers();
                 }
             }
@@ -1225,6 +1208,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                 if let Some(toplevel) = shell.toplevels.get_mut(window) {
                     toplevel.app_id = app_id;
                     shell.is_stale |= toplevel.wants_a_bar;
+                    shell.rule(*window);
                     shell.ask_for_icons();
                     shell.tell_the_watchers();
                 }

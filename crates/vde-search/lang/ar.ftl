@@ -12,3 +12,16 @@ sleep-also = إسبات, تعليق, نوم, وضع الاستعداد
 restart-also = إعادة تشغيل, أعد التشغيل, ريستارت
 turn-off-also = إطفاء, أطفئ الحاسوب, إيقاف, أغلق الحاسوب
 enter-copies-it = مفتاح Enter ينسخه
+one-is-unfinished = «{ $what }» لم ينتهِ بعد.
+things-are-unfinished =
+    { $count ->
+        [one] عملية واحدة لم تنتهِ بعد.
+        [two] عمليتان لم تنتهيا بعد.
+        [few] { $count } عمليات لم تنتهِ بعد.
+       *[other] { $count } عملية لم تنتهِ بعد.
+    }
+stop-and-log-out = الإيقاف وتسجيل الخروج؟
+stop-and-restart = الإيقاف وإعادة التشغيل؟
+stop-and-turn-off = الإيقاف وإطفاء الحاسوب؟
+cannot-be-stopped = لا يمكن إيقاف «{ $what }» في منتصفه. انتظر حتى ينتهي.
+did-not-stop = لم يتوقف «{ $what }»، لذلك لم يُغلق شيء.

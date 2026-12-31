@@ -1,5 +1,6 @@
 use std::{env, fs, process, time::Duration};
 
+use vde_config::{Large, OpensAs, Rule, Ruled};
 use vde_core::{Edge, Point, Rect};
 use vde_wm::{Placement, WindowId};
 use wayland_client::protocol::wl_region::WlRegion;
@@ -761,4 +762,50 @@ fn the_compositor_that_comes_after_one_that_failed_arranges_the_windows_as_they_
     assert!(!desk.shell.arranges_on("DP-1", 2));
 
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_program_that_opens_as_normal_by_its_rule_floats_until_it_is_arranged_by_hand() {
+    let mut desk = arranging();
+
+    desk.shell.is_ruled_by(&[Rule {
+        program: "org.example.Notes".to_owned(),
+        ruled: Ruled {
+            opens_as: Some(OpensAs::Normal),
+            size: Some(Large {
+                width: 640,
+                height: 480,
+            }),
+            ..Ruled::default()
+        },
+        ..Rule::default()
+    }]);
+
+    let other = Shown::on(&mut desk);
+    let mut program = desk.enter();
+    let pane = program.uncommitted();
+
+    pane.toplevel.set_app_id("org.example.Notes".to_owned());
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert_eq!(last_told(&program), (640, 480));
+
+    program.show(&pane, 640, 480);
+    desk.talk(&mut program);
+
+    let notes = desk.shell.desktop.latest_first()[0].0;
+    let placement = |desk: &Desk| desk.shell.desktop.window(notes).unwrap().placement;
+
+    assert_eq!(placement(&desk), Placement::Floating);
+    assert_eq!(other.area(&desk), Rect::new(0, 0, 1000, 800));
+
+    desk.shell.arranges_windows(false);
+    desk.shell.arranges_windows(true);
+
+    assert_eq!(placement(&desk), Placement::Floating);
+
+    desk.shell.float_the_focused_or_not();
+
+    assert_eq!(placement(&desk), Placement::Arranged);
 }

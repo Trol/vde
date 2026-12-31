@@ -164,6 +164,7 @@ impl Around {
         } else {
             &playing.by
         };
+
         let named = Element::close(vec![
             Element::Text(Text {
                 text: playing.title.clone(),

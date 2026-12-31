@@ -115,6 +115,7 @@ impl<'a> Tree<'a> {
         } else {
             ResolveFlags::empty()
         };
+
         let root = openat2(
             CWD,
             at,
@@ -424,6 +425,7 @@ impl<'a> Tree<'a> {
             match self.nodes.get(&made) {
                 Some(Node::Folder) => {}
                 Some(Node::File | Node::Link) => return Err(self.twice(&made)),
+
                 None => {
                     self.count(&made)?;
                     self.has_room(0)?;
@@ -568,6 +570,7 @@ fn stays_inside(link: &Path, target: &[u8], floor: usize, links: &Links) -> bool
     };
 
     let mut here: PathBuf = link.parent().unwrap_or(Path::new("")).to_path_buf();
+
     let mut depth = here.components().count();
     let mut followed = 0;
     let Some(mut ahead) = parts(target).map(VecDeque::from) else {

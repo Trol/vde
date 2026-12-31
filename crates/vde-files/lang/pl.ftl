@@ -253,9 +253,29 @@ undo-nothing = Nie ma czego cofnąć
 redo-nothing = Nie ma czego ponowić
 gone-now = Tego już nie ma
 
-leave-title = Zatrzymać trwającą pracę i zamknąć?
-leave-about = To, co zrobione w połowie, zostanie cofnięte.
+leave-title = Coś jeszcze trwa
+leave-about = Może trwać dalej bez tego okna. Jeśli to zatrzymasz, niedokończona część zostanie cofnięta.
+leave-going-on = Niech trwa
 leave-accept = Zatrzymaj i zamknij
+behind-copied = Skopiowano do { $folder }
+behind-moved = Przeniesiono do { $folder }
+behind-unpacked = Rozpakowano do { $folder }
+behind-packed = Spakowano w { $folder }
+behind-deleted = Usunięto na zawsze
+behind-done = Gotowe
+behind-items = { $count ->
+    [one] 1 element
+    [few] { $count } elementy
+    [many] { $count } elementów
+   *[other] { $count } elementu
+}
+behind-failed = Nie wszystko się udało
+behind-needs-an-answer = Pliki potrzebują odpowiedzi
+behind-look = Zobacz
+behind-of = { $done } z { $whole }
+behind-left-a-moment = Mniej niż minuta
+behind-left-minutes = jeszcze { $count } min
+behind-left-hours = jeszcze { $count } godz.
 
 unbinned-one = Nie można przenieść { $name } do kosza
 unbinned-many = Nie można przenieść { $count } elementów do kosza

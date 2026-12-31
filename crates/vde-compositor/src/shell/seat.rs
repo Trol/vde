@@ -37,6 +37,7 @@ use super::{
     arranging::Held,
     offering::Audience,
     sharing::Lines,
+    styles::Landed,
     surface::{Role, SurfaceId},
 };
 
@@ -62,6 +63,7 @@ pub struct Pointer {
     pub at: Point,
     pub exactly_at: [f64; 2],
     pub look: Look,
+    pub larger_by: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -270,6 +272,7 @@ fn edges_near(at: Point, area: Rect) -> Edges {
     };
     let (left, right, is_right) = sides(at.x, area.origin.x, area.size.width);
     let (top, bottom, is_low) = sides(at.y, area.origin.y, area.size.height);
+
     let is_in_the_middle = !(left || right || top || bottom);
 
     if is_in_the_middle {
@@ -501,6 +504,7 @@ impl Shell {
             } else {
                 self.seat.look
             },
+            larger_by: self.pointer_is_larger_by(),
         })
     }
 
@@ -929,7 +933,7 @@ impl Shell {
 
     fn drop_the_grab(&mut self) {
         if self.landing.take().is_some() {
-            self.stop_indicating();
+            self.stop_indicating(Landed::Elsewhere);
         }
 
         match self.seat.grab.take() {
@@ -1378,6 +1382,7 @@ impl Shell {
                 let Some(before) = self.desktop.window(window).map(|known| known.floating) else {
                     return;
                 };
+
                 let now = Rect {
                     origin: Point {
                         x: from.x.saturating_add(by.x),

@@ -146,6 +146,7 @@ fn what_each_may(
     } else {
         words::security_other_programs_refused()
     };
+
     let others = Element::setting(
         words::security_other_programs(),
         about,
@@ -161,6 +162,7 @@ fn what_each_may(
             .map(|(power, may)| {
                 let is_forbidden = administrator.forbids(power);
                 let about = format!("{} \u{b7} {program}", power.name());
+
                 let about = if is_forbidden {
                     format!("{} \u{b7} {about}", words::security_set_by_admin())
                 } else {
@@ -171,6 +173,7 @@ fn what_each_may(
                 } else {
                     allowed_or_not(may, |may| saying_of(&program, power, Some(may)))
                 };
+
                 let element = Element::setting(
                     &name,
                     &about,
@@ -219,6 +222,7 @@ fn who_may_see(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row>
                 settings.captures.programs.remove(&program);
             })
         };
+
         let row = Element::setting(
             &name,
             &program,
@@ -516,6 +520,7 @@ mod tests {
         settings.captures.programs.insert(FILMS.to_owned(), false);
 
         let mut sheet = Sheet::of(&settings);
+
         let rows = who_may_see(&mut sheet, &[], &Faces::default());
 
         assert_eq!(rows.len(), 2);

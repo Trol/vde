@@ -34,10 +34,14 @@ pub struct IconsWanted {
     raw: VdeIconsV1,
 }
 
-type Finds = Box<dyn FnMut(&str, u32) -> Option<Pixels> + Send>;
+pub trait KnowsPrograms: Send + 'static {
+    fn icon(&mut self, app_id: &str, side: u32) -> Option<Pixels>;
+
+    fn is_a_game(&self, app_id: &str) -> bool;
+}
 
 struct Heard {
-    finds: Finds,
+    knows: Box<dyn KnowsPrograms>,
 }
 
 impl IconsLookElse {
@@ -58,16 +62,13 @@ impl IconsWanted {
         Ok(Self { queue, raw })
     }
 
-    pub fn answer(
-        mut self,
-        finds: impl FnMut(&str, u32) -> Option<Pixels> + Send + 'static,
-    ) -> IconsLookElse {
+    pub fn answer(mut self, knows: impl KnowsPrograms) -> IconsLookElse {
         let look_else = IconsLookElse {
             raw: self.raw,
             connection: self.queue.connection().clone(),
         };
         let mut heard = Heard {
-            finds: Box::new(finds),
+            knows: Box::new(knows),
         };
 
         thread::spawn(move || while self.queue.hear(&mut heard).is_ok() {});
@@ -105,19 +106,27 @@ impl Dispatch<VdeIconsV1, ()> for Heard {
         connection: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let vde_icons_v1::Event::Wanted { app_id, side } = event else {
-            return;
-        };
+        match event {
+            vde_icons_v1::Event::Wanted { app_id, side } => {
+                let found = heard
+                    .knows
+                    .icon(&app_id, side)
+                    .and_then(|pixels| Some((pixels.size, held(&pixels).ok()?)));
 
-        let found = (heard.finds)(&app_id, side)
-            .and_then(|pixels| Some((pixels.size, held(&pixels).ok()?)));
+                match found {
+                    Some((size, memory)) => {
+                        raw.show(app_id, side, size.width, size.height, memory.as_fd());
+                    }
 
-        match found {
-            Some((size, memory)) => {
-                raw.show(app_id, side, size.width, size.height, memory.as_fd());
+                    None => raw.show_none(app_id, side),
+                }
             }
 
-            None => raw.show_none(app_id, side),
+            vde_icons_v1::Event::Met { app_id } if heard.knows.is_a_game(&app_id) => {
+                raw.is_a_game(app_id);
+            }
+
+            _ => return,
         }
 
         let _ = connection.flush();

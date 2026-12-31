@@ -226,6 +226,7 @@ pub fn name_with_a_mark(
             } else {
                 wear.raised
             };
+
             let ink = Ink::of(wear.text, behind);
             let whole = on.measure.width_as(Size::Plain, false, &text);
             let Some(marked) = marked.clone().filter(|_| whole <= rect.width) else {

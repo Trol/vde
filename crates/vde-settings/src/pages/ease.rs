@@ -34,6 +34,11 @@ pub fn fill(sheet: &mut Sheet) {
             words::ease_animations_about(),
             |settings| &mut settings.motion.is_on,
         ),
+        sheet.switch(
+            words::ease_shaken_pointer(),
+            words::ease_shaken_pointer_about(),
+            |settings| &mut settings.ease.enlarges_a_shaken_pointer,
+        ),
     ];
     let magnifier = [Does::Enlarge, Does::Reduce, Does::UsualSize]
         .into_iter()

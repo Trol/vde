@@ -1,4 +1,4 @@
-use std::{ffi::CStr, io::Cursor, rc::Rc};
+use std::{ffi::CStr, io::Cursor, rc::Rc, sync::Arc};
 
 use ash::vk;
 use vde_core::{Seen, Turn};
@@ -26,6 +26,13 @@ pub struct Stored {
     pub alpha: Alpha,
     pub black: f32,
     pub stretch: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Yuv {
+    pub rows: [[f32; 3]; 3],
+    pub lifted: [f32; 3],
+    pub colour_moved: [f32; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -149,6 +156,8 @@ impl Laid {
             Signal::Pq => (2.0, 0.0),
             Signal::Linear => (3.0, 0.0),
             Signal::Hlg => (4.0, 0.0),
+            Signal::Parametric(_) => (5.0, 0.0),
+            Signal::Table(_) => (6.0, 0.0),
         };
         let [from, to] = match colours.rolls_off {
             Some(ends) => ends,
@@ -165,6 +174,44 @@ impl Laid {
         }
     }
 
+    pub const fn parametric(curve: &Parametric) -> Self {
+        Self {
+            area: [curve.gamma, curve.scale, curve.offset, curve.slope],
+            colour: [curve.from, curve.above, curve.below, 0.0],
+            across_and_down: [[0.0; 2]; 2],
+            origin: [0.0; 2],
+            corner: 0.0,
+            round: 0.0,
+        }
+    }
+
+    pub fn packed(points: impl Iterator<Item = u16>) -> Vec<Self> {
+        let points: Vec<f32> = points
+            .map(|point| f32::from(point) / f32::from(u16::MAX))
+            .collect();
+
+        points
+            .chunks(16)
+            .map(|chunk| {
+                let mut words = [0.0; 16];
+
+                words[..chunk.len()].copy_from_slice(chunk);
+                Self::words(words)
+            })
+            .collect()
+    }
+
+    const fn words(words: [f32; 16]) -> Self {
+        Self {
+            area: [words[0], words[1], words[2], words[3]],
+            colour: [words[4], words[5], words[6], words[7]],
+            across_and_down: [[words[8], words[9]], [words[10], words[11]]],
+            origin: [words[12], words[13]],
+            corner: words[14],
+            round: words[15],
+        }
+    }
+
     pub const fn blurred(
         area: [f32; 4],
         along: [f32; 2],
@@ -178,6 +225,33 @@ impl Laid {
             origin: seen,
             corner: 0.0,
             round: 0.0,
+        }
+    }
+
+    pub const fn yuv(yuv: &Yuv) -> Self {
+        let [[a, b, c], [d, e, f], [g, h, i]] = yuv.rows;
+        let [luma, blue, red] = yuv.lifted;
+
+        Self {
+            area: [a, b, c, luma],
+            colour: [d, e, f, blue],
+            across_and_down: [[g, h], [i, red]],
+            origin: yuv.colour_moved,
+            corner: 0.0,
+            round: 0.0,
+        }
+    }
+
+    pub const fn picture_in_yuv(
+        area: [f32; 4],
+        seen: Seen,
+        opacity: f32,
+        written: usize,
+        colours: usize,
+    ) -> Self {
+        Self {
+            colour: [written as f32, 0.0, 0.0, opacity],
+            ..Self::picture(area, seen, opacity, Stored::AS_USUAL, colours)
         }
     }
 
@@ -213,11 +287,15 @@ impl Laid {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+pub const ENCODING_POINTS: usize = 256;
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
     Srgb,
     Gamma(f32),
     Pq { white_nits: f32 },
+    Linear,
+    Table(Arc<[[u16; ENCODING_POINTS]; 3]>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -226,11 +304,24 @@ pub struct Glass {
     pub from: [f32; 2],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Correction {
     pub rows: [[f32; 3]; 3],
     pub curve: Curve,
     pub glass: Option<Glass>,
+}
+
+pub const TABLE_POINTS: usize = 33;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Parametric {
+    pub gamma: f32,
+    pub scale: f32,
+    pub offset: f32,
+    pub slope: f32,
+    pub from: f32,
+    pub above: f32,
+    pub below: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -240,6 +331,8 @@ pub enum Signal {
     Linear,
     Pq,
     Hlg,
+    Parametric([Parametric; 3]),
+    Table([[u16; TABLE_POINTS]; 3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,12 +358,20 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    pub const fn new(extent: vk::Extent2D, correction: &Correction, cut: &Cut, turn: Turn) -> Self {
+    pub const fn new(
+        extent: vk::Extent2D,
+        correction: &Correction,
+        cut: &Cut,
+        turn: Turn,
+        table_at: usize,
+    ) -> Self {
         let [[a, b, c], [d, e, f], [g, h, i]] = correction.rows;
-        let (curve, parameter) = match correction.curve {
+        let (curve, parameter) = match &correction.curve {
             Curve::Srgb => (0, 0.0),
-            Curve::Gamma(gamma) => (1, gamma),
-            Curve::Pq { white_nits } => (2, white_nits),
+            Curve::Gamma(gamma) => (1, *gamma),
+            Curve::Pq { white_nits } => (2, *white_nits),
+            Curve::Linear => (3, 0.0),
+            Curve::Table(_) => (4, table_at as f32),
         };
 
         let (enlarged, enlarged_from) = match correction.glass {
@@ -310,10 +411,12 @@ pub struct Pipelines {
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) quads: vk::Pipeline,
     pub(crate) picture: vk::Pipeline,
+    pub(crate) yuv: vk::Pipeline,
     pub(crate) letters: vk::Pipeline,
     pub(crate) blurs: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
     pub(crate) deep_screen: vk::Pipeline,
+    pub(crate) half_screen: vk::Pipeline,
 }
 
 impl Pipelines {
@@ -326,10 +429,12 @@ impl Pipelines {
             layout: vk::PipelineLayout::null(),
             quads: vk::Pipeline::null(),
             picture: vk::Pipeline::null(),
+            yuv: vk::Pipeline::null(),
             letters: vk::Pipeline::null(),
             blurs: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
             deep_screen: vk::Pipeline::null(),
+            half_screen: vk::Pipeline::null(),
         };
 
         pipelines
@@ -342,13 +447,14 @@ impl Pipelines {
     fn build(&mut self) -> ash::prelude::VkResult<()> {
         const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/screen.spv"));
 
-        let binding = |binding, kind| {
+        let seen_by = |stages, binding, kind| {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(binding)
                 .descriptor_type(kind)
                 .descriptor_count(1)
-                .stage_flags(SEEN_BY_BOTH)
+                .stage_flags(stages)
         };
+        let binding = |at, kind| seen_by(SEEN_BY_BOTH, at, kind);
         let bindings = [
             binding(0, vk::DescriptorType::STORAGE_BUFFER),
             binding(1, vk::DescriptorType::SAMPLED_IMAGE),
@@ -358,7 +464,13 @@ impl Pipelines {
 
         self.set_layout = unsafe { raw.create_descriptor_set_layout(&set, None) }?;
 
-        let pictures = [binding(0, vk::DescriptorType::COMBINED_IMAGE_SAMPLER)];
+        let pictures = [0, 1].map(|at| {
+            seen_by(
+                SEEN_BY_BOTH | vk::ShaderStageFlags::COMPUTE,
+                at,
+                vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            )
+        });
         let picture = vk::DescriptorSetLayoutCreateInfo::default().bindings(&pictures);
 
         self.picture_layout = unsafe { raw.create_descriptor_set_layout(&picture, None) }?;
@@ -405,11 +517,13 @@ impl Pipelines {
 
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
+        let yuv = self.built(module, [c"quad_corner", c"yuv_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
         let blurs = self.built(module, [c"quad_corner", c"blurred_pixel"], LIGHT, replaced);
-        let [screen, deep_screen] = [
+        let [screen, deep_screen, half_screen] = [
             (Depth::Eight, c"screen_pixel"),
             (Depth::Ten, c"deep_screen_pixel"),
+            (Depth::Half, c"half_screen_pixel"),
         ]
         .map(|(depth, pixel)| {
             self.built(module, [c"screen_corner", pixel], depth.format(), replaced)
@@ -419,17 +533,21 @@ impl Pipelines {
 
         self.quads = quads.unwrap_or_default();
         self.picture = picture.unwrap_or_default();
+        self.yuv = yuv.unwrap_or_default();
         self.letters = letters.unwrap_or_default();
         self.blurs = blurs.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
         self.deep_screen = deep_screen.unwrap_or_default();
+        self.half_screen = half_screen.unwrap_or_default();
 
         quads
             .and(picture)
+            .and(yuv)
             .and(letters)
             .and(blurs)
             .and(screen)
             .and(deep_screen)
+            .and(half_screen)
             .map(drop)
     }
 
@@ -499,10 +617,12 @@ impl Drop for Pipelines {
         unsafe {
             raw.destroy_pipeline(self.quads, None);
             raw.destroy_pipeline(self.picture, None);
+            raw.destroy_pipeline(self.yuv, None);
             raw.destroy_pipeline(self.letters, None);
             raw.destroy_pipeline(self.blurs, None);
             raw.destroy_pipeline(self.screen, None);
             raw.destroy_pipeline(self.deep_screen, None);
+            raw.destroy_pipeline(self.half_screen, None);
             raw.destroy_pipeline_layout(self.layout, None);
             raw.destroy_sampler(self.sampler, None);
             raw.destroy_descriptor_set_layout(self.picture_layout, None);

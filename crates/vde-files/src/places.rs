@@ -74,6 +74,7 @@ fn write_into(file: &Path, path: &Path, is_kept: bool) -> io::Result<()> {
 
         path_of(address).is_some_and(|known| known == path)
     };
+
     let after: String = before
         .lines()
         .filter(|line| !is_of_it(line))

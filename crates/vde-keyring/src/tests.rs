@@ -1109,6 +1109,7 @@ fn what_is_in_a_wallet_reaches_the_keeper_sealed_and_what_is_there_is_not_counte
             ..Listed::default()
         })
     };
+
     let (hands, heard) = hands(vec![vec![
         with(vec![there]),
         with(Vec::new()),
@@ -1116,6 +1117,7 @@ fn what_is_in_a_wallet_reaches_the_keeper_sealed_and_what_is_there_is_not_counte
         Reply::IsClosed,
     ]]);
     let mut hands = hands.with_wallets_in(&folder);
+
     let [Answer::FoundWallets(found)] = &hands.does(Errand::FindsWallets)[..] else {
         panic!("the wallet was not found");
     };
@@ -1199,6 +1201,7 @@ fn the_others_are_shut_out_only_once_the_keeper_has_answered_this_program() {
     ]);
 
     assert_eq!(hands.does(Errand::Looks), [Answer::Stands(standing)]);
+
     hands.does(Errand::Looks);
     hands.does(Errand::Reconnects);
 
@@ -1265,6 +1268,7 @@ fn the_password_of_this_computer_is_checked_before_the_keeper_is_asked_to_open()
         Reply::Stands(open),
         Reply::Listed(listed()),
     ]]);
+
     let mut hands = hands.checking(
         move || {
             Some(Who {

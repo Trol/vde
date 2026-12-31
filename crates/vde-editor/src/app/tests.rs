@@ -861,6 +861,23 @@ fn titles_of_the_buttons(editor: &Editor) -> Vec<(&'static str, Tone, bool)> {
 }
 
 #[test]
+fn a_narrow_window_leaves_its_room_to_the_tabs_and_keeps_the_buttons_in_the_menu() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::New);
+
+    assert!(!trial.editor.is_fitted(900.0, 660.0));
+    assert_eq!(titles_of_the_buttons(&trial.editor).len(), 4);
+    assert!(trial.editor.is_fitted(640.0, 660.0));
+    assert!(!trial.editor.is_fitted(620.0, 660.0));
+    assert_eq!(
+        titles_of_the_buttons(&trial.editor),
+        [("More", Tone::Plain, true)]
+    );
+    assert!(trial.editor.is_fitted(900.0, 660.0));
+}
+
+#[test]
 fn a_start_without_a_file_shows_no_tab_until_a_text_is_begun_or_opened() {
     let folder = Folder::new("start");
     let path = folder.holds("a.txt", "a");
@@ -1042,6 +1059,7 @@ fn the_keys_that_turn_tabs_reach_the_settings_after_the_last_text() {
     let [first, .., last] = trial.editor.tabs.open() else {
         panic!("several texts are open");
     };
+
     let (first, last) = (first.id, last.id);
 
     trial.say(Message::NextTab);
@@ -1309,6 +1327,7 @@ fn a_text_that_did_not_change_is_not_written_again() {
             }
 
             assert!(since.elapsed() < Duration::from_secs(30), "{holding:?}");
+
             thread::sleep(Duration::from_millis(5));
         }
     };
@@ -1333,6 +1352,7 @@ fn the_start_screen_comes_when_the_last_tab_is_closed_and_closing_it_once_more_e
     let folder = Folder::new("last-tab");
     let path = folder.holds("a.txt", "a");
     let mut trial = Trial::opening(&path);
+
     let tab = trial.editor.focused();
 
     trial.say(Message::Find);
@@ -1585,6 +1605,7 @@ fn a_new_text_that_moves_keeps_what_it_holds_and_takes_a_free_number() {
 
     one.typed("from the first");
     two.typed("from the second");
+
     let first = one.tab(0);
 
     moves(&mut one, &mut two, first, 1);
@@ -1673,6 +1694,6 @@ fn the_picture_of_a_tab_shows_its_first_lines_that_say_something() {
 
     assert_eq!(
         trial.editor.sheet().glimpse(),
-        ["    alpha", "beta", "gamma", "delta"]
+        ["    alpha", "beta", "gamma", "delta", "epsilon"]
     );
 }

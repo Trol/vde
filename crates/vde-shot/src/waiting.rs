@@ -38,6 +38,7 @@ impl Listener {
                 self.is_stopped.store(true, Ordering::Relaxed);
 
                 let _ = self.stops.send(());
+
                 return;
             }
         }
@@ -85,8 +86,10 @@ async fn counts_down(delay: u32, over: Instant, stops: Sender<()>) -> zbus::Resu
         .msg_type(Type::Signal)
         .interface(NOTIFICATIONS)
         .build()?;
+
     let signals = MessageStream::for_match_rule(signals, &bus, None).await?;
     let (shown, is_stopped) = (Arc::default(), Arc::default());
+
     let listener = Listener {
         shown: Arc::clone(&shown),
         is_stopped: Arc::clone(&is_stopped),

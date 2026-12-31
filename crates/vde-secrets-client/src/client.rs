@@ -121,6 +121,7 @@ impl Client {
                 .asked(&item.0, ITEM, "GetSecret", &(&self.session,))
                 .await?;
             let ((_, begins, sent, _),): (Sent,) = read(&answer)?;
+
             let revealed = self
                 .sealing
                 .0
@@ -150,6 +151,7 @@ impl Client {
                 Variant::from(attributes),
             ),
         ]);
+
         let secret: Sent = (
             self.session.clone(),
             begins,

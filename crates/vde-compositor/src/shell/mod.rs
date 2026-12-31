@@ -5,10 +5,10 @@ mod blurring;
 mod buffer;
 mod capture;
 mod carried;
-mod choosing;
 mod clipboard;
 mod colours;
 mod compositor;
+mod corners;
 mod density;
 mod desks;
 mod dragging;
@@ -43,18 +43,23 @@ mod parts;
 mod pointers;
 mod popup;
 mod presented;
+mod profiles;
 mod representation;
 mod returning;
+mod ruling;
 mod sandbox;
 mod scaling;
 mod screencopy;
 mod screens;
 mod seat;
 mod sessions;
+mod shaken;
 mod sharing;
 mod shm;
 mod sight;
 mod snapping;
+mod springs;
+mod styles;
 mod surface;
 mod switching;
 mod tablets;
@@ -65,6 +70,7 @@ mod timeline;
 mod toplevels;
 mod touching;
 mod typed;
+mod unused;
 mod watcher;
 mod window;
 mod writing;
@@ -72,7 +78,7 @@ mod x11;
 mod x11_drags;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     io, mem,
     os::fd::{AsFd, BorrowedFd},
     sync::Arc,
@@ -80,13 +86,14 @@ use std::{
 };
 
 use vde_color::{Described, Stored};
-use vde_config::{Corner, OwnPlace, Permitted};
+use vde_config::{Corner, Permitted};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
 use vde_protocol::{
     server::{
-        vde_film_frames_v1::VdeFilmFramesV1, vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1,
+        vde_film_colours_v1::VdeFilmColoursV1, vde_film_frames_v1::VdeFilmFramesV1,
+        vde_knobs_v1::VdeKnobsV1, vde_lookout_v1::VdeLookoutV1, vde_shell_v1::VdeShellV1,
         vde_switching_v1::VdeSwitchingV1,
     },
     session_management::server::xdg_session_manager_v1::XdgSessionManagerV1,
@@ -184,10 +191,10 @@ use self::{
     answering::Pulses,
     arranging::Exception,
     asked_keys::AskedKeys,
-    buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
     colours::Preferring,
+    corners::AtTheCorners,
     desks::Pager,
     dragging::Dragging,
     drawn::{Advised, Assembled},
@@ -214,7 +221,9 @@ use self::{
     parts::{Layer, ShellPart},
     pointers::Pointers,
     popup::Popup,
+    profiles::ProfileReader,
     returning::Returning,
+    ruling::Ruling,
     sandbox::Gate,
     screens::Screen,
     seat::Seat,
@@ -226,6 +235,7 @@ use self::{
     toplevels::{ForeignManager, Listener},
     touching::Touches,
     typed::Typed,
+    unused::Unused,
     watcher::Watcher,
     window::Toplevel,
     writing::Writing,
@@ -243,9 +253,11 @@ pub use self::{
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
     presented::Due,
+    ruling::Filling,
     sandbox::{Guest, Visitor},
     screens::Shown,
     seat::{Look, Pointer},
+    shaken::Shaken,
     shm::Buffer as Written,
     surface::{Rows, SurfaceId, Unread},
 };
@@ -333,6 +345,7 @@ pub struct Placed {
     pub piece: Piece,
     pub round: Option<Round>,
     pub is_a_miniature: bool,
+    pub is_former: bool,
 }
 
 pub struct Shell {
@@ -362,8 +375,10 @@ pub struct Shell {
     corner: Corner,
     landing: Option<Landing>,
     indicator: Option<Indicator>,
+    ruling: Ruling,
     film_frames: Vec<FilmFrame>,
     buttons: HashMap<(WindowId, String), Rect>,
+    buttons_elsewhere: HashMap<WindowId, (SurfaceId, Rect)>,
     switching: Option<Switching>,
     listed: Vec<(WindowId, Rect)>,
     miniatures: Miniatures,
@@ -374,6 +389,9 @@ pub struct Shell {
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     following: Following,
+    unused: Unused,
+    shaken: Shaken,
+    corners: AtTheCorners,
     writing: Writing,
     methods: Methods,
     typed: Typed,
@@ -390,7 +408,6 @@ pub struct Shell {
     arranged: Vec<String>,
     arranges_windows: bool,
     dress: Dress,
-    places: BTreeMap<String, OwnPlace>,
     arranged_otherwise: Vec<Exception>,
     follows_the_window: bool,
     gone: Vec<(Duration, GlobalId)>,
@@ -415,11 +432,14 @@ pub struct Shell {
     stale: Stale,
     advised: Vec<Advised>,
     filling: HashMap<String, SurfaceId>,
+    raised: HashMap<String, SurfaceId>,
+    shown_above: HashMap<String, Vec<(u32, u64)>>,
     shown_as_they_are: HashMap<String, Vec<(u32, u64)>>,
     has_the_pointer_moved: bool,
     coloured_screens: Vec<WpColorManagementOutputV1>,
     preferring: Vec<Preferring>,
     asked_of_colours: Vec<(WpImageDescriptionInfoV1, Described)>,
+    profile_reader: Option<ProfileReader>,
 }
 
 impl Shell {
@@ -503,6 +523,8 @@ impl Shell {
         offering.offer::<ZwlrGammaControlManagerV1>(&handle, INHIBITS);
         offering.offer::<VdeShellV1>(&handle, PARTS);
         offering.offer::<VdeFilmFramesV1>(&handle, PARTS);
+        offering.offer::<VdeLookoutV1>(&handle, PARTS);
+        offering.offer::<VdeFilmColoursV1>(&handle, PARTS);
         offering.offer::<VdeX11V1>(&handle, PARTS);
         offering.offer::<XwaylandShellV1>(&handle, PARTS);
         offering.offer::<ZwpXwaylandKeyboardGrabManagerV1>(&handle, MANNERS);
@@ -550,8 +572,10 @@ impl Shell {
             corner: Corner::default(),
             landing: None,
             indicator: None,
+            ruling: Ruling::default(),
             film_frames: Vec::new(),
             buttons: HashMap::new(),
+            buttons_elsewhere: HashMap::new(),
             switching: None,
             listed: Vec::new(),
             miniatures: Miniatures::default(),
@@ -562,6 +586,9 @@ impl Shell {
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             following: Following::default(),
+            unused: Unused::default(),
+            shaken: Shaken::default(),
+            corners: AtTheCorners::default(),
             writing: Writing::default(),
             methods: Methods::default(),
             typed: Typed::default(),
@@ -578,7 +605,6 @@ impl Shell {
             arranged: Vec::new(),
             arranges_windows: false,
             dress: Dress::default(),
-            places: BTreeMap::new(),
             arranged_otherwise: Vec::new(),
             follows_the_window: true,
             gone: Vec::new(),
@@ -603,11 +629,14 @@ impl Shell {
             stale: Stale::Nowhere,
             advised: Vec::new(),
             filling: HashMap::new(),
+            raised: HashMap::new(),
+            shown_above: HashMap::new(),
             shown_as_they_are: HashMap::new(),
             has_the_pointer_moved: false,
             coloured_screens: Vec::new(),
             preferring: Vec::new(),
             asked_of_colours: Vec::new(),
+            profile_reader: None,
         })
     }
 
@@ -638,7 +667,8 @@ impl Shell {
     pub fn fences(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         self.surfaces
             .values()
-            .filter_map(|surface| surface.queued.front()?.fence.as_ref())
+            .filter_map(|surface| surface.queued.front())
+            .flat_map(|queued| &queued.fences)
             .map(|fence| fence.0.as_fd())
     }
 
@@ -667,6 +697,7 @@ impl Shell {
             self.tell_x11_where_windows_lie();
             self.tell_the_input_popups_where_the_text_is();
             self.let_the_others_pale();
+            self.look_which_are_unused();
             self.set_in_motion();
         }
 
@@ -811,6 +842,7 @@ impl Shell {
             placement: window.placement,
             is_led_by_hand: self.is_led_by_hand(window.id),
             has_a_desk: self.desktop.desk_of(window.id).is_some(),
+            is_still: toplevel.ruled.animated == Some(false),
         };
         let screen = self.screen_area_below(area);
         let is_dressed = !cast.is_undressed;
@@ -825,6 +857,7 @@ impl Shell {
                 self.place_a_window(window, placed);
 
                 if is_dressed {
+                    self.darken_if_unused(window, placed);
                     self.dress_the_window(window, placed, first);
                     self.place_the_line_in_hand(window, placed);
                 }
@@ -849,11 +882,15 @@ impl Shell {
             .unwrap_or_default();
 
         let area = Rect { origin: at, size };
-        let grows_from = Some(self.where_it_grows_from(area, screen));
+        let grows_from = self
+            .what_it_is_beside(popup)
+            .or_else(|| Some(self.where_it_grows_from(area, screen)));
 
         let kind = Kind::Menu {
             grows_from,
             shows_windows: self.has_miniatures(popup.surface),
+            card: None,
+            hinge: self.hinge_of(popup, area, screen),
         };
 
         cast.enters(
@@ -871,18 +908,19 @@ impl Shell {
 
     fn where_it_grows_from(&self, card: Rect, screen: Rect) -> Point {
         const NEAR: i32 = 96;
-        const AT_THE_EDGE: i32 = 12;
+        const BY_THE_CORNER: i32 = 32;
 
-        let pointed = self
-            .pointer()
-            .map(|pointer| pointer.at)
-            .filter(|at| card.inset(-NEAR).holds(*at) && !card.inset(AT_THE_EDGE).holds(*at));
+        let corner = self.pointer().map(|pointer| pointer.at).and_then(|at| {
+            let x = nearest(at.x, card.origin.x, card.right());
+            let y = nearest(at.y, card.origin.y, card.bottom());
 
-        if let Some(at) = pointed {
-            return Point {
-                x: at.x.clamp(card.origin.x, card.right()),
-                y: at.y.clamp(card.origin.y, card.bottom()),
-            };
+            let is_by_it = (at.x - x).abs() <= BY_THE_CORNER && (at.y - y).abs() <= BY_THE_CORNER;
+
+            is_by_it.then_some(Point { x, y })
+        });
+
+        if let Some(corner) = corner {
+            return corner;
         }
 
         let along = |start: i32, end: i32, first: i32, last: i32| {
@@ -919,8 +957,18 @@ impl Shell {
         Some(self.surfaces.get(&surface)?.colours)
     }
 
+    pub fn leaves_light_unsaid(&self) -> bool {
+        const ROOM_OF_THE_DIMMEST_SCREEN: f64 = 1.0;
+
+        self.surfaces.values().any(|surface| {
+            surface
+                .colours
+                .has_to_be_measured_for(ROOM_OF_THE_DIMMEST_SCREEN)
+        })
+    }
+
     pub fn stored_of(&self, surface: SurfaceId) -> Option<Stored> {
-        Some(self.surfaces.get(&surface)?.stored)
+        Some(self.surfaces.get(&surface)?.stored())
     }
 
     pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
@@ -944,10 +992,11 @@ impl Shell {
                     seen,
                     opacity: surface.opacity,
                     colours: surface.colours,
-                    stored: surface.stored,
+                    stored: surface.stored(),
                     piece: Piece::Picture,
                     round: None,
                     is_a_miniature: false,
+                    is_former: false,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {
@@ -1002,21 +1051,20 @@ impl Shell {
         let waits_too_long = surface.queued.len() >= MOST_THAT_WAIT;
         let mut change = surface.next();
 
-        let fence = match &surface.timed {
-            Some(timed) => timeline::agreed(timed, &mut change),
+        let fences = match &surface.timed {
+            Some(timed) => timeline::agreed(timed, &mut change).into_iter().collect(),
             None => change
                 .attached
                 .iter()
                 .flatten()
-                .filter_map(Attached::drawn)
-                .find_map(|drawn| drawn.memory.memory.try_clone().ok())
-                .map(Fence),
+                .flat_map(Attached::fences)
+                .collect(),
         };
 
         surface.queued.push_back(Queued {
             number,
             change,
-            fence,
+            fences,
         });
         self.let_through(id);
 
@@ -1064,15 +1112,11 @@ impl Shell {
             return false;
         };
 
-        if first
-            .fence
-            .as_ref()
-            .is_some_and(|fence| !fence.is_reached())
-        {
+        first.fences.retain(|fence| !fence.is_reached());
+
+        if !first.fences.is_empty() {
             return false;
         }
-
-        first.fence = None;
 
         let number = first.number;
         let parts = first
@@ -1317,9 +1361,14 @@ impl Shell {
         self.drags_without(id);
         self.holds_without(id);
         self.forgotten.push(id);
+        self.raised.retain(|_, raised| *raised != id);
         self.is_stale = true;
         self.look_at_the_miniatures();
     }
+}
+
+const fn nearest(at: i32, first: i32, last: i32) -> i32 {
+    if at - first <= last - at { first } else { last }
 }
 
 fn shifted(at: Point, geometry: Option<Rect>) -> Point {

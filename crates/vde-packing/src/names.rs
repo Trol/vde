@@ -59,6 +59,7 @@ pub(crate) fn decoded(raw: &[u8], is_marked_as_utf8: bool) -> String {
     match std::str::from_utf8(raw) {
         Ok(text) => text.to_owned(),
         Err(_) if is_marked_as_utf8 => String::from_utf8_lossy(raw).into_owned(),
+
         Err(_) => {
             let high: Vec<char> = HIGH.chars().collect();
 

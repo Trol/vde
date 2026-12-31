@@ -300,9 +300,11 @@ fn label_of_a_plate<M>(plate: &Plate<M>) -> Label {
         End::Switch(is_on, _) => Label::of(Role::Switch, plate.text.as_str())
             .about(plate.about.as_str())
             .turned(*is_on),
+
         End::Told(told) if !plate.about.is_empty() => {
             Label::named(plate.text.as_str()).about(words::named_and_told(&plate.about, told))
         }
+
         End::Told(told) => Label::named(plate.text.as_str()).about(told.as_str()),
         _ => Label::named(plate.text.as_str()).about(plate.about.as_str()),
     }

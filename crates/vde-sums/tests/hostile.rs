@@ -26,6 +26,7 @@ fn ends_soon(text: &str) {
         let start = Instant::now();
 
         looks_like_a_sum(text);
+
         let outcome = reckoned(text, ways);
 
         let taken = start.elapsed();
@@ -65,6 +66,7 @@ fn a_sum_too_long_or_too_deep_is_refused() {
             matches!(reckoned(&text, &WAYS[0]), Err(Trouble::TooDeep { .. })),
             "{text}"
         );
+
         ends_soon(&text);
     }
 }
@@ -97,6 +99,7 @@ fn numbers_that_would_take_for_ever_are_refused() {
             "{text}: {:?}",
             reckoned(text, &WAYS[0])
         );
+
         ends_soon(text);
     }
 }
@@ -152,6 +155,7 @@ fn whatever_is_typed_nothing_breaks_and_everything_ends() {
     ];
 
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+
     let mut next = move || {
         state ^= state << 13;
         state ^= state >> 7;

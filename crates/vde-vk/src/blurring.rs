@@ -109,6 +109,7 @@ impl Sight {
 
     pub const fn of(&self, area: Rect) -> Rect {
         let (left, top) = (area.origin.x - self.from.0, area.origin.y - self.from.1);
+
         let (right, bottom) = (left + area.size.width, top + area.size.height);
         let (from_left, from_top) = (left.div_euclid(self.one_in), top.div_euclid(self.one_in));
 
@@ -157,6 +158,7 @@ impl Blur {
         const ROOM_TO_GROW: u32 = 64;
 
         let vk::Extent2D { width, height } = asked.extent();
+
         let extent = vk::Extent2D {
             width: width.next_multiple_of(ROOM_TO_GROW),
             height: height.next_multiple_of(ROOM_TO_GROW),
@@ -205,6 +207,7 @@ impl Blur {
     pub fn seen(&self, [x, y, width, height]: [f32; 4]) -> Seen {
         let [first, _] = &self.halves;
         let one_in = ONE_IN as f32;
+
         let (wide, tall) = (
             first.extent().width as f32 * one_in,
             first.extent().height as f32 * one_in,
@@ -220,6 +223,7 @@ impl Blur {
 
     pub fn laid(&self) -> [Laid; 2] {
         let Rect { origin, size } = self.asked.lies;
+
         let area = [origin.x, origin.y, size.width, size.height].map(|side| side as f32);
         let seen = [self.asked.seen_wide as f32, self.asked.seen_tall as f32];
         let spread = self.asked.spread / ONE_IN as f32;

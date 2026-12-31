@@ -28,6 +28,7 @@ pub fn parts_of_a_zip(
     file.seek(SeekFrom::Start(0)).ok()?;
 
     let mut zip = ZipArchive::new(BufReader::new(file)).ok()?;
+
     let names: Vec<String> = zip
         .file_names()
         .filter_map(|name| Some(name.ok()?.into_owned()))

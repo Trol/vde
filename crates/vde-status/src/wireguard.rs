@@ -215,6 +215,7 @@ impl WireGuard {
             }
 
             let (key, value) = line.split_once('=').ok_or(wrong(Trouble::Unknown))?;
+
             let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
 
             match section {
@@ -555,6 +556,7 @@ pub fn endpoint(text: &str) -> Option<String> {
             let is_numbered = host
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || byte == b'.');
+
             let is_a_host = if is_numbered {
                 host.parse::<Ipv4Addr>().is_ok()
             } else {
@@ -882,6 +884,7 @@ pub(crate) mod tests {
 
         let whole = a_file();
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+
         let mut next = move |below: usize| {
             state ^= state << 13;
             state ^= state >> 7;

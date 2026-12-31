@@ -38,6 +38,7 @@ minimize = تصغير
 maximize = تكبير
 restore-the-window = استعادة النافذة
 new-tab = لسان جديد
+all-tabs = كل الألسنة
 close-the-tab = إغلاق اللسان
 tabs = الألسنة
 volume = مستوى الصوت

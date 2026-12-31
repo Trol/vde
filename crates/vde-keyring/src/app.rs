@@ -589,6 +589,7 @@ impl Keyring {
         } else if self.held.has(Modifiers::SHIFT) {
             let from = self.entry_in_hand().unwrap_or_else(|| place.clone());
             let at = |place: &Place| rows.iter().position(|row| row == place).unwrap_or(0);
+
             let (one, other) = (at(&from), at(&place));
 
             self.chosen = rows
@@ -837,6 +838,7 @@ impl Keyring {
             Answer::Stands(stands) => self.stands(stands, desk),
             Answer::Listed(listed) => self.lists(listed),
             Answer::Changed => self.sends(Errand::Looks),
+
             Answer::Opened => {
                 self.password.clear();
                 self.unlocking = Unlocking::Awaited;
@@ -1026,6 +1028,7 @@ impl Keyring {
             None if by < 0 => last,
             None => 0,
         };
+
         let place = rows[next].clone();
 
         if extends {
@@ -1369,6 +1372,7 @@ impl Keyring {
 
             Message::Answered(answer) => self.answered(answer, desk),
             Message::Looked(found) => self.faces.learns(found),
+
             Message::OwnIcons(small, large) => {
                 self.small_icon = small;
                 self.large_icon = large;

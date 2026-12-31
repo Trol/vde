@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc, thread};
+use std::{ops::Deref, path::PathBuf, sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_core::{Picture, Pixels, Rgb, Size};
@@ -81,7 +81,7 @@ impl Hung {
                     (Seen::Whole(pixels.into()), Some(accent))
                 }
 
-                Source::File(path, fitting) => match vde_picture::read(path, longest) {
+                Source::File(path, fitting) => match vde_picture::read_outside(path, longest) {
                     Ok(pixels) => {
                         let accent = accent_of(&pixels);
                         let placed = match fitting {
@@ -112,7 +112,7 @@ impl Hung {
     }
 }
 
-fn accent_of(pixels: &Pixels) -> Rgb {
+fn accent_of<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>) -> Rgb {
     const ENOUGH: usize = 6000;
 
     let (pixels, _) = pixels.bytes.as_chunks::<4>();
@@ -128,10 +128,20 @@ fn accent_of(pixels: &Pixels) -> Rgb {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, path::PathBuf, process, sync::mpsc::channel, time::Duration};
+    use std::{
+        env, fs,
+        os::{fd::AsFd, unix::net::UnixStream},
+        path::PathBuf,
+        process::{self, Command},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc::channel,
+        },
+        time::Duration,
+    };
 
     use vde_core::{Pixels, Size};
-    use vde_toolkit::{config::Fitting, widgets::Rect};
+    use vde_toolkit::{config::Fitting, render::Pages, widgets::Rect};
 
     use super::{Hung, Seen, Source};
 
@@ -223,6 +233,79 @@ mod tests {
         assert_eq!(at(&tiled, 7, 7), [0, 0, 255, 255]);
 
         fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_picture_decoded_apart_is_hung_the_same_and_one_that_crashes_leaves_it_broken() {
+        let path = env::temp_dir().join(format!("vde-scenery-apart-{}.png", process::id()));
+        let pixels = Pixels {
+            size: Size {
+                width: 40,
+                height: 20,
+            },
+            bytes: [200, 30, 10, 255].repeat(40 * 20),
+        };
+
+        vde_picture::write_an_opaque_png(&pixels, fs::File::create(&path).unwrap()).unwrap();
+
+        let hang = || {
+            let (sender, ready) = channel();
+            let hung = Hung::from(Source::File(path.clone(), Fitting::Filled), move || {
+                sender.send(()).is_ok()
+            });
+
+            hung.seen(SCREEN);
+            ready.recv_timeout(PATIENCE).unwrap();
+            (hung.seen(SCREEN), hung.accent())
+        };
+        let bytes = |seen: &Seen| match seen {
+            Seen::Whole(picture) => picture.bytes.to_vec(),
+            other => panic!("{other:?}"),
+        };
+        let (here, accent) = hang();
+        let started = AtomicUsize::new(0);
+
+        vde_picture::makes_pictures_by(
+            move || {
+                if started.fetch_add(1, Ordering::Relaxed) == 0 {
+                    let mut program = Command::new("/bin/sh");
+
+                    program.args(["-c", "exit 1"]);
+                    program
+                } else {
+                    let mut program = Command::new("/proc/self/exe");
+
+                    program.args([
+                        "--ignored",
+                        "--exact",
+                        "picture::tests::the_picture_is_decoded_here_for_the_test_above",
+                    ]);
+                    program
+                }
+            },
+            &Pages,
+            PATIENCE,
+        );
+
+        assert_eq!(hang(), (Seen::Broken, None));
+
+        let (apart, accent_apart) = hang();
+
+        assert_eq!(bytes(&apart), bytes(&here));
+        assert_eq!(accent_apart, accent);
+        assert!(accent.is_some_and(|accent| accent.blue > accent.red));
+
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "only the test above starts it"]
+    fn the_picture_is_decoded_here_for_the_test_above() {
+        let talk = std::io::stdin().as_fd().try_clone_to_owned().unwrap();
+
+        if UnixStream::from(talk).local_addr().is_ok() {
+            vde_picture::made_until_left_by(&Pages).unwrap();
+        }
     }
 
     #[test]

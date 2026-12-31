@@ -12,6 +12,7 @@ const INSIDE_A_ROW: f32 = 3.0;
 fn ground_of(ground: Ground, wear: &Wear, behind: Rgb) -> Rgb {
     match ground {
         Ground::Clear => behind,
+
         Ground::Button => {
             if behind == wear.raised {
                 wear.lifted
@@ -19,6 +20,7 @@ fn ground_of(ground: Ground, wear: &Wear, behind: Rgb) -> Rgb {
                 wear.raised
             }
         }
+
         Ground::Bar => wear.bar,
         Ground::Card | Ground::Strip => wear.raised,
         Ground::Well => wear.ground,
@@ -46,6 +48,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let who = who_of_an_area(&area.key);
         let can_be_pressed = area.means.is_some() || area.menu.is_some();
         let is_pointed = can_be_pressed && self.is_pointed(rect);
+
         let is_held = is_pointed && self.look.held == Some(who);
         let radius = self.on.of(match area.ground {
             Ground::Clear => RADIUS + 1.0,
@@ -65,6 +68,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             mixed(rest, wear.text, 0.07)
         };
+
         let behind = if is_held {
             mixed(rest, wear.text, 0.13)
         } else if is_pointed && !area.is_chosen {
@@ -120,6 +124,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (across, down) = (self.on.of(area.around.0), self.on.of(area.around.1));
         let width = (rect.width - 2.0 * across).max(1.0);
         let height = (rect.height - 2.0 * down).max(0.0);
+
         let inner = if super::stretches(&area.inner) {
             height
         } else {
@@ -130,6 +135,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             (rect.height - inner) / 2.0
         };
+
         let within = Rect::new(rect.x + across, (rect.y + above).round(), width, inner);
         let outer = std::mem::replace(&mut self.behind, behind);
 
@@ -152,6 +158,7 @@ pub fn wide_of_an_area<M>(area: &Area<M>, measure: &Measure) -> f32 {
     match area.wide {
         Wide::Stretched => f32::MAX,
         Wide::Fixed(wide_as) => measure.of(wide_as),
+
         Wide::Snug => {
             let inner = wide(&area.inner, measure);
 

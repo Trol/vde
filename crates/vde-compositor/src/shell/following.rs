@@ -46,6 +46,9 @@ impl Shell {
     }
 
     pub(super) fn the_pointer_was_moved(&mut self) {
+        self.look_whether_the_pointer_is_shaken();
+        self.look_at_the_corners();
+
         let window = self
             .seat
             .pointed_at
@@ -114,7 +117,7 @@ impl Shell {
             && !self.is_seen_from_above()
     }
 
-    fn window_below_the_pointer(&self) -> Option<WindowId> {
+    pub(super) fn window_below_the_pointer(&self) -> Option<WindowId> {
         let placed = self.below(self.seat.place()?)?;
 
         self.window_of(placed.surface)

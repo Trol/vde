@@ -1,3 +1,4 @@
+use vde_color::Display;
 use vde_core::{DmaBuf, Point, Rect, Size};
 use wayland_protocols_wlr::screencopy::v1::server::{
     zwlr_screencopy_frame_v1::{self, Flags, ZwlrScreencopyFrameV1},
@@ -206,7 +207,8 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
             return;
         }
 
-        let fits = |buffer: &Buffer| buffer.size() == framed.region.size;
+        let fits =
+            |buffer: &Buffer| buffer.size() == framed.region.size && buffer.is_for_screencopy();
 
         let Some(buffer) = buffer_of(&buffer).filter(fits) else {
             raw.post_error(
@@ -223,6 +225,8 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
         shell.capture_later(
             Source::Screen(framed.screen.clone()),
             Some(framed.region),
+            Display::SRGB,
+            false,
             framed.has_the_pointer,
             seen,
             buffer,

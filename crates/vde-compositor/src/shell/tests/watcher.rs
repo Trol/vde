@@ -3,6 +3,7 @@ use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 use vde_core::{Pixels, Rect, Size};
 use vde_input::Input;
 use vde_protocol::client::{
+    vde_lookout_v1::VdeLookoutV1,
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
@@ -10,7 +11,7 @@ use vde_protocol::client::{
 };
 use vde_wm::{Placement, Tile};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum, delegate_noop, event_created_child,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
 use wayland_protocols::xdg::{
     activation::v1::client::xdg_activation_v1::XdgActivationV1,
@@ -18,7 +19,7 @@ use wayland_protocols::xdg::{
 };
 
 use super::{
-    Desk, Heard, LEFT, LETTER, Pane, Program, Typed,
+    Desk, Guest, Heard, LEFT, LETTER, Pane, Program, Typed,
     parts::{PART, bottom_panel, wallpaper},
     screen,
 };
@@ -38,6 +39,7 @@ pub struct Told {
     asks_to_be_seen: bool,
     is_maximized: bool,
     stays_on_top: bool,
+    is_kept_from_captures: bool,
     menus: Vec<(String, i32, i32)>,
 }
 
@@ -89,8 +91,10 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 asks_to_be_seen: false,
                 is_maximized: false,
                 stays_on_top: false,
+                is_kept_from_captures: false,
                 menus: Vec::new(),
             }),
+
             vde_windows_v1::Event::Desks {
                 screen,
                 count,
@@ -100,9 +104,11 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 heard.desks = [count, shown, asking];
                 heard.desks_of.insert(screen, [count, shown, asking]);
             }
+
             vde_windows_v1::Event::Menu { output, x, y } => {
                 heard.menus_of_the_desktop.push((output, x, y));
             }
+
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
         }
@@ -159,6 +165,10 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::OnTop { stays_on_top } => told.stays_on_top = stays_on_top == 1,
+
+            vde_window_v1::Event::KeptFromCaptures { is_kept } => {
+                told.is_kept_from_captures = is_kept == 1;
+            }
 
             vde_window_v1::Event::Size { width, height } => told.size = (width, height),
 
@@ -268,12 +278,14 @@ fn a_right_click_beside_all_windows_asks_the_panel_for_the_menu_of_the_desktop()
     const RIGHT: u16 = 0x111;
 
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
 
     panel.shown_part(&mut desk, bottom_panel);
     panel.shown_part(&mut desk, wallpaper);
 
     let mut program = desk.enter();
+
     let _pane = program.named(&mut desk, "First");
     let Rect { origin, .. } = desk.areas()[1];
 
@@ -408,6 +420,43 @@ fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
     assert_eq!(areas.len(), 2);
     assert_eq!(panel.heard.seen, seen);
     assert_eq!(panel.heard.news, 1);
+}
+
+#[test]
+fn what_the_shell_starts_is_told_of_the_windows_without_being_a_part_of_it() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut helper = desk.let_in(Guest::Helper);
+
+    let _window = program.named(&mut desk, "First");
+    let _other = program.named(&mut desk, "Second");
+    let lookout = helper.global::<VdeLookoutV1>();
+
+    lookout.get_windows(&helper.handle, ());
+    lookout.get_windows_seen(&helper.handle, ());
+    desk.talk(&mut helper);
+
+    let titles: Vec<_> = helper.told().into_iter().map(|(title, _)| title).collect();
+    let is_offered = |who: &Program, interface: &str| {
+        who.heard
+            .globals
+            .iter()
+            .any(|(_, offered, _)| offered == interface)
+    };
+
+    assert_eq!(titles, ["First", "Second"]);
+    assert_eq!(helper.heard.seen.len(), 2);
+    assert!(!is_offered(&helper, VdeShellV1::interface().name));
+    assert!(!is_offered(&program, VdeLookoutV1::interface().name));
+
+    helper.heard.windows[0].raw.activate();
+    desk.talk(&mut helper);
+
+    assert_eq!(
+        helper.told(),
+        [("First", State::Active), ("Second", State::Behind)]
+    );
 }
 
 #[test]
@@ -608,6 +657,48 @@ fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
         panel.told(),
         [("First", State::Behind), ("Second", State::Active)]
     );
+}
+
+#[test]
+fn the_panel_is_told_which_windows_are_kept_from_captures_whoever_ruled_it() {
+    let kept = |is_kept| vde_config::Rule {
+        program: "org.example.Vault".to_owned(),
+        ruled: vde_config::Ruled {
+            hidden_from_captures: Some(is_kept),
+            ..vde_config::Ruled::default()
+        },
+        ..vde_config::Rule::default()
+    };
+    let told = |panel: &Program| {
+        panel
+            .heard
+            .windows
+            .iter()
+            .map(|told| told.is_kept_from_captures)
+            .collect::<Vec<_>>()
+    };
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+
+    program.opened_as(&mut desk, ("org.example.Vault", ""));
+    program.opened_as(&mut desk, ("org.example.Notes", ""));
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [false, false]);
+
+    desk.shell.is_ruled_by(&[kept(true)]);
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [true, false]);
+
+    let mut later = watching(&mut desk);
+
+    desk.talk(&mut later);
+    assert_eq!(told(&later), [true, false]);
+
+    desk.shell.is_ruled_by(&[]);
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [false, false]);
 }
 
 #[test]

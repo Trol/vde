@@ -180,6 +180,7 @@ fn heard(known: &Mutex<Option<Vec<Running>>>, running: Vec<Running>) -> bool {
     }
 
     let mut known = known.lock();
+
     let is_news = known
         .as_deref()
         .is_none_or(|before| programs_in(before) != programs_in(&running));
@@ -371,6 +372,7 @@ mod tests {
         let (client, _server) = reached(None, Windows::default());
         let handle = ObjectPath::try_from("/request/one").unwrap();
         let said = (handle, "../odd", "Mail");
+
         let (response, results): (u32, HashMap<String, OwnedVariant>) =
             call(&client, "NotifyBackground", &said)
                 .unwrap()

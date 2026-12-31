@@ -5,12 +5,20 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::fs::FileExt,
     },
+    time::{Duration, Instant},
 };
 
-use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{DmaBuf, Pixels, Size};
+use rustix::{
+    fs::{MemfdFlags, memfd_create},
+    time::{ClockId, clock_gettime},
+};
+use vde_core::{DmaBuf, Pixels, Rect, Size};
+use vde_protocol::client::{
+    vde_film_colour_v1::{self, Curve, Primaries, VdeFilmColourV1},
+    vde_film_colours_v1::VdeFilmColoursV1,
+};
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum,
     backend::WaylandError,
     delegate_noop, event_created_child,
     protocol::{
@@ -67,9 +75,45 @@ pub struct WindowHere {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CastNews {
     Sized(Size),
-    Taken,
+    Lit(Light),
+    Taken { shown: Instant },
     Failed,
     Over,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    Eight,
+    EightSeeThrough,
+    Ten,
+    Half,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gamut {
+    Bt709,
+    DisplayP3,
+    Bt2020,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Writing {
+    Srgb(Gamut),
+    Linear(Gamut),
+    Pq {
+        white_nits: u32,
+        brightest_nits: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Light {
+    pub is_hdr: bool,
+    pub white_nits: u32,
+    pub brightest_nits: u32,
+    pub red: (i32, i32),
+    pub green: (i32, i32),
+    pub blue: (i32, i32),
 }
 
 #[derive(Debug)]
@@ -89,6 +133,9 @@ pub struct Cast {
     frame: Option<ExtImageCopyCaptureFrameV1>,
     shm: WlShm,
     dmabuf: Option<ZwpLinuxDmabufV1>,
+    colours: Option<VdeFilmColoursV1>,
+    colour: Option<VdeFilmColourV1>,
+    writing: Option<Writing>,
 }
 
 #[derive(Debug, Default)]
@@ -96,9 +143,62 @@ struct Heard {
     screens: Vec<(WlOutput, String)>,
     windows: Vec<(ExtForeignToplevelHandleV1, WindowHere)>,
     size: Option<Size>,
-    modifiers: Vec<u64>,
+    modifiers: Vec<(Depth, Vec<u64>)>,
+    in_memory: Vec<Depth>,
     device: Option<u64>,
+    telling: Light,
+    light: Option<Light>,
+    awaits_the_light: bool,
+    shown: Option<Duration>,
+    damage: Vec<Rect>,
+    changed: Vec<Rect>,
     news: Vec<CastNews>,
+}
+
+impl Depth {
+    const ALL: [Self; 4] = [Self::Eight, Self::EightSeeThrough, Self::Ten, Self::Half];
+
+    const fn in_memory(self) -> Format {
+        match self {
+            Self::Eight => Format::Xrgb8888,
+            Self::EightSeeThrough => Format::Argb8888,
+            Self::Ten => Format::Xrgb2101010,
+            Self::Half => Format::Xbgr16161616f,
+        }
+    }
+
+    const fn on_the_gpu(self) -> u32 {
+        match self {
+            Self::Eight => DmaBuf::XRGB8888,
+            Self::EightSeeThrough => DmaBuf::ARGB8888,
+            Self::Ten => DmaBuf::XRGB2101010,
+            Self::Half => DmaBuf::XBGR16161616F,
+        }
+    }
+}
+
+impl Gamut {
+    const fn primaries(self) -> Primaries {
+        match self {
+            Self::Bt709 => Primaries::Bt709,
+            Self::DisplayP3 => Primaries::DisplayP3,
+            Self::Bt2020 => Primaries::Bt2020,
+        }
+    }
+}
+
+impl Writing {
+    fn set(self, colour: &VdeFilmColourV1) {
+        match self {
+            Self::Srgb(gamut) => colour.set(Curve::Srgb, gamut.primaries(), 0, 0),
+            Self::Linear(gamut) => colour.set(Curve::Linear, gamut.primaries(), 0, 0),
+
+            Self::Pq {
+                white_nits,
+                brightest_nits,
+            } => colour.set(Curve::Pq, Primaries::Bt2020, white_nits, brightest_nits),
+        }
+    }
 }
 
 impl Drop for Sheet {
@@ -108,7 +208,7 @@ impl Drop for Sheet {
 }
 
 pub fn windows_here() -> Result<Vec<WindowHere>> {
-    let (globals, mut queue) = reached()?;
+    let (globals, mut queue) = known(&connected()?)?;
     let mut heard = Heard::default();
 
     hear_of_the_windows(&globals, &mut queue, &mut heard)?;
@@ -139,6 +239,7 @@ pub fn picture_of(what: &ToCast) -> Result<Option<Pixels>> {
         memory.as_fd(),
         size,
         size.width * Pixels::BYTES_OF_ONE as i32,
+        Depth::Eight,
     );
 
     cast.take(&sheet)?;
@@ -147,7 +248,12 @@ pub fn picture_of(what: &ToCast) -> Result<Option<Pixels>> {
         cast.queue.hear(&mut cast.heard).map_err(not_understood)?;
     }
 
-    if !cast.heard.news.contains(&CastNews::Taken) {
+    if !cast
+        .heard
+        .news
+        .iter()
+        .any(|news| matches!(news, CastNews::Taken { .. }))
+    {
         return Ok(None);
     }
 
@@ -164,7 +270,11 @@ pub fn picture_of(what: &ToCast) -> Result<Option<Pixels>> {
 
 impl Cast {
     pub fn of(what: &ToCast, has_the_pointer: bool) -> Result<Option<Self>> {
-        let (globals, mut queue) = reached()?;
+        Self::over(&connected()?, what, has_the_pointer)
+    }
+
+    fn over(connection: &Connection, what: &ToCast, has_the_pointer: bool) -> Result<Option<Self>> {
+        let (globals, mut queue) = known(connection)?;
         let handle = queue.handle();
         let mut heard = Heard::default();
 
@@ -191,6 +301,9 @@ impl Cast {
             frame: None,
             shm: bound(&globals, &handle)?,
             dmabuf: globals.bind(&handle, 3..=3, ()).ok(),
+            colours: globals.bind(&handle, 1..=1, ()).ok(),
+            colour: None,
+            writing: None,
             queue,
             heard,
         };
@@ -207,24 +320,78 @@ impl Cast {
             frame.destroy();
         }
 
+        self.heard.damage.clear();
+
+        if let Some(colour) = self.colour.take() {
+            colour.destroy();
+        }
+
         self.session.destroy();
         self.session =
             self.captures
                 .create_session(&self.source, self.options, &self.queue.handle(), ());
+        self.attach_the_colours();
 
         let _ = self.queue.flush();
+    }
+
+    pub fn hears_of_the_light(&mut self) -> Result<()> {
+        self.attach_the_colours();
+        self.queue.catch_up(&mut self.heard).map_err(not_understood)
+    }
+
+    pub const fn light(&self) -> Option<Light> {
+        self.heard.light
+    }
+
+    pub const fn awaits_the_light(&self) -> bool {
+        self.heard.awaits_the_light
+    }
+
+    pub fn writes(&mut self, writing: Writing) -> Result<()> {
+        self.writing = Some(writing);
+
+        if let Some(colour) = &self.colour {
+            writing.set(colour);
+        }
+
+        self.queue
+            .flush()
+            .map_err(|source| Error::ConnectionLost { source })
+    }
+
+    fn attach_the_colours(&mut self) {
+        let Some(colours) = &self.colours else {
+            return;
+        };
+        let colour = colours.get_colours(&self.session, &self.queue.handle(), ());
+
+        if let Some(writing) = self.writing {
+            writing.set(&colour);
+        }
+
+        self.heard.awaits_the_light = true;
+        self.colour = Some(colour);
     }
 
     pub const fn size(&self) -> Option<Size> {
         self.heard.size
     }
 
-    pub fn modifiers(&self) -> &[u64] {
-        if self.dmabuf.is_some() {
-            &self.heard.modifiers
-        } else {
-            &[]
-        }
+    pub fn changed(&self) -> &[Rect] {
+        &self.heard.changed
+    }
+
+    pub fn modifiers(&self, depth: Depth) -> &[u64] {
+        self.heard
+            .modifiers
+            .iter()
+            .find(|(of, _)| *of == depth && self.dmabuf.is_some())
+            .map_or(&[], |(_, modifiers)| modifiers)
+    }
+
+    pub fn is_written_in_memory(&self, depth: Depth) -> bool {
+        self.heard.in_memory.contains(&depth)
     }
 
     pub const fn device(&self) -> Option<u64> {
@@ -263,7 +430,7 @@ impl Cast {
 
         if news
             .iter()
-            .any(|news| matches!(news, CastNews::Taken | CastNews::Failed))
+            .any(|news| matches!(news, CastNews::Taken { .. } | CastNews::Failed))
             && let Some(frame) = self.frame.take()
         {
             frame.destroy();
@@ -303,7 +470,7 @@ impl Cast {
         })
     }
 
-    pub fn sheet(&self, memory: BorrowedFd<'_>, size: Size, stride: i32) -> Sheet {
+    pub fn sheet(&self, memory: BorrowedFd<'_>, size: Size, stride: i32, depth: Depth) -> Sheet {
         let handle = self.queue.handle();
         let pool = self
             .shm
@@ -314,7 +481,7 @@ impl Cast {
             size.width,
             size.height,
             stride,
-            Format::Xrgb8888,
+            depth.in_memory(),
             &handle,
             (),
         );
@@ -340,11 +507,23 @@ impl Cast {
     }
 }
 
-fn reached() -> Result<(Globals, Queue<Heard>)> {
-    let connection =
-        Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
+fn at_the_clock(shown: Duration) -> Instant {
+    const FARTHEST: Duration = Duration::from_secs(1);
 
-    Globals::offered(&connection).map_err(|source| Error::NoRegistry { source })
+    let instant = Instant::now();
+    let now = Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default();
+    let ago = now.saturating_sub(shown).min(FARTHEST);
+    let ahead = shown.saturating_sub(now).min(FARTHEST);
+
+    instant.checked_sub(ago).unwrap_or(instant) + ahead
+}
+
+fn connected() -> Result<Connection> {
+    Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })
+}
+
+fn known(connection: &Connection) -> Result<(Globals, Queue<Heard>)> {
+    Globals::offered(connection).map_err(|source| Error::NoRegistry { source })
 }
 
 fn bound<I: Proxy + 'static>(globals: &Globals, handle: &QueueHandle<Heard>) -> Result<I>
@@ -521,6 +700,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Heard {
         match event {
             ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => {
                 heard.modifiers.clear();
+                heard.in_memory.clear();
                 heard.size = i32::try_from(width)
                     .ok()
                     .zip(i32::try_from(height).ok())
@@ -531,24 +711,87 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Heard {
                 heard.device = device.try_into().ok().map(u64::from_ne_bytes);
             }
 
-            ext_image_copy_capture_session_v1::Event::DmabufFormat { format, modifiers }
-                if format == DmaBuf::XRGB8888 =>
-            {
-                heard.modifiers = modifiers
+            ext_image_copy_capture_session_v1::Event::ShmFormat {
+                format: WEnum::Value(format),
+            } => {
+                let depth = Depth::ALL
+                    .into_iter()
+                    .find(|depth| depth.in_memory() == format);
+
+                heard.in_memory.extend(depth);
+            }
+
+            ext_image_copy_capture_session_v1::Event::DmabufFormat { format, modifiers } => {
+                let depth = Depth::ALL
+                    .into_iter()
+                    .find(|depth| depth.on_the_gpu() == format);
+                let modifiers = modifiers
                     .as_chunks()
                     .0
                     .iter()
                     .map(|modifier| u64::from_ne_bytes(*modifier))
                     .collect();
+
+                heard
+                    .modifiers
+                    .extend(depth.map(|depth| (depth, modifiers)));
             }
 
             ext_image_copy_capture_session_v1::Event::Done => {
-                heard.news.extend(heard.size.map(CastNews::Sized));
+                if !heard.awaits_the_light {
+                    heard.news.extend(heard.size.map(CastNews::Sized));
+                }
             }
 
             ext_image_copy_capture_session_v1::Event::Stopped => {
                 heard.size = None;
                 heard.news.push(CastNews::Over);
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeFilmColourV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeFilmColourV1,
+        event: vde_film_colour_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_film_colour_v1::Event::Light {
+                is_hdr,
+                white_nits,
+                brightest_nits,
+                ..
+            } => {
+                heard.telling.is_hdr = is_hdr != 0;
+                heard.telling.white_nits = white_nits;
+                heard.telling.brightest_nits = brightest_nits;
+            }
+
+            vde_film_colour_v1::Event::Primaries {
+                r_x,
+                r_y,
+                g_x,
+                g_y,
+                b_x,
+                b_y,
+                ..
+            } => {
+                heard.telling.red = (r_x, r_y);
+                heard.telling.green = (g_x, g_y);
+                heard.telling.blue = (b_x, b_y);
+            }
+
+            vde_film_colour_v1::Event::Done => {
+                heard.awaits_the_light = false;
+                heard.light = Some(heard.telling);
+                heard.news.push(CastNews::Lit(heard.telling));
             }
 
             _ => {}
@@ -566,9 +809,33 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            ext_image_copy_capture_frame_v1::Event::Ready => heard.news.push(CastNews::Taken),
+            ext_image_copy_capture_frame_v1::Event::PresentationTime {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+            } => {
+                let seconds = u64::from(tv_sec_hi) << 32 | u64::from(tv_sec_lo);
+
+                heard.shown = Some(Duration::new(seconds, tv_nsec));
+            }
+
+            ext_image_copy_capture_frame_v1::Event::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => heard.damage.push(Rect::new(x, y, width, height)),
+
+            ext_image_copy_capture_frame_v1::Event::Ready => {
+                let shown = heard.shown.take().map_or_else(Instant::now, at_the_clock);
+
+                heard.changed = std::mem::take(&mut heard.damage);
+
+                heard.news.push(CastNews::Taken { shown });
+            }
 
             ext_image_copy_capture_frame_v1::Event::Failed { reason } => {
+                heard.damage.clear();
                 heard.news.push(match reason.into_result() {
                     Ok(FailureReason::Stopped) => CastNews::Over,
                     _ => CastNews::Failed,
@@ -581,6 +848,7 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Heard {
 }
 
 delegate_noop!(Heard: ExtImageCaptureSourceV1);
+delegate_noop!(Heard: VdeFilmColoursV1);
 delegate_noop!(Heard: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(Heard: ExtForeignToplevelImageCaptureSourceManagerV1);
 delegate_noop!(Heard: ExtImageCopyCaptureManagerV1);
@@ -589,3 +857,6 @@ delegate_noop!(Heard: ignore ZwpLinuxBufferParamsV1);
 delegate_noop!(Heard: ignore WlShm);
 delegate_noop!(Heard: WlShmPool);
 delegate_noop!(Heard: ignore WlBuffer);
+
+#[cfg(test)]
+mod tests;

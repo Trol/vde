@@ -29,6 +29,7 @@ use super::{
     offering::Audience,
     panels::Bearing,
     screens::Screen,
+    styles::Hinge,
     surface::{Role, Surface, SurfaceId},
 };
 
@@ -204,6 +205,7 @@ impl ShellPart {
         match self.station {
             Station::Wallpaper | Station::Lock => whole,
             Station::Notices | Station::Overlay | Station::List => free,
+
             Station::Panel { edge, thickness } => {
                 let Bearing { floats, shades, .. } = self.bearing;
 
@@ -475,25 +477,96 @@ impl Shell {
             (_, Layer::Lock) => Kind::Lock,
             (_, Layer::Ground | Layer::Below) => Kind::Ground,
             (Station::Layered(_), _) if area == screen => Kind::Cover,
-            _ => Kind::Menu {
-                shows_windows: false,
-                grows_from: part.card.map(|card| {
-                    let card = Rect {
-                        origin: Point {
-                            x: area.origin.x.saturating_add(card.origin.x),
-                            y: area.origin.y.saturating_add(card.origin.y),
-                        },
-                        ..card
-                    };
 
-                    self.where_it_grows_from(card, screen)
-                }),
-            },
+            _ => {
+                let card = part.card.map(|card| moved_by(card, area.origin));
+                let grows_from = card.map(|card| self.where_it_grows_from(card, screen));
+
+                Kind::Menu {
+                    grows_from,
+                    shows_windows: false,
+                    card,
+                    hinge: card.zip(grows_from).and_then(|(card, from)| {
+                        self.hinge_at(card, Rect::new(from.x, from.y, 0, 0), screen)
+                    }),
+                }
+            }
         }
     }
 
+    pub(super) fn is_a_panel(&self, surface: SurfaceId) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.surface == surface && matches!(part.station, Station::Panel { .. }))
+    }
+
+    pub(super) fn hinge_at(&self, card: Rect, beside: Rect, screen: Rect) -> Option<Hinge> {
+        const NEAR: i32 = 24;
+        const SIDE: i32 = 40;
+
+        let (panel, edge) = self.parts.iter().find_map(|part| {
+            let Station::Panel { edge, thickness } = part.station else {
+                return None;
+            };
+            let is_here = self.area_of(&part.screen) == Some(screen) && !part.bearing.is_away;
+            let size = self.size_of(part.surface).filter(|_| is_here)?;
+
+            let bar = match edge {
+                Edge::Left | Edge::Right => Size {
+                    width: thickness,
+                    ..size
+                },
+                Edge::Top | Edge::Bottom => Size {
+                    height: thickness,
+                    ..size
+                },
+            };
+
+            Some((
+                Rect {
+                    origin: along_the(edge, bar, screen),
+                    size: bar,
+                },
+                edge,
+            ))
+        })?;
+
+        let (line, away) = match edge {
+            Edge::Left => (panel.right(), card.origin.x - panel.right()),
+            Edge::Right => (panel.origin.x, panel.origin.x - card.right()),
+            Edge::Top => (panel.bottom(), card.origin.y - panel.bottom()),
+            Edge::Bottom => (panel.origin.y, panel.origin.y - card.bottom()),
+        };
+
+        let button = if beside.is_empty() {
+            let Point { x, y } = beside.origin;
+
+            match edge {
+                Edge::Left | Edge::Right => {
+                    Rect::new(panel.origin.x, y - SIDE / 2, panel.size.width, SIDE)
+                }
+
+                Edge::Top | Edge::Bottom => {
+                    Rect::new(x - SIDE / 2, panel.origin.y, SIDE, panel.size.height)
+                }
+            }
+        } else {
+            beside
+        };
+
+        (away.abs() <= NEAR).then_some(Hinge { edge, line, button })
+    }
+
     pub(super) fn buttons_of_the_windows(&self) -> HashMap<WindowId, Rect> {
-        self.buttons
+        let on_other_panels =
+            self.buttons_elsewhere
+                .iter()
+                .filter_map(|(window, (panel, button))| {
+                    Some((*window, moved_by(*button, self.origin_of(*panel)?)))
+                });
+
+        let on_ours = self
+            .buttons
             .iter()
             .filter_map(|((window, screen), button)| {
                 let known = self.desktop.window(*window)?;
@@ -506,18 +579,10 @@ impl Shell {
                     .origin_of_a_part(panel.surface)
                     .filter(|_| screen == on || screen.is_empty())?;
 
-                Some((
-                    *window,
-                    Rect {
-                        origin: Point {
-                            x: origin.x.saturating_add(button.origin.x),
-                            y: origin.y.saturating_add(button.origin.y),
-                        },
-                        size: button.size,
-                    },
-                ))
-            })
-            .collect()
+                Some((*window, moved_by(*button, origin)))
+            });
+
+        on_other_panels.chain(on_ours).collect()
     }
 
     pub(super) fn has_its_button_at(&mut self, window: WindowId, screen: String, at: Rect) {
@@ -528,6 +593,22 @@ impl Shell {
             self.buttons.remove(&(window, screen));
         } else if self.toplevels.contains_key(&window) {
             self.buttons.insert((window, screen), at);
+        }
+    }
+
+    pub(super) fn has_its_button_elsewhere(
+        &mut self,
+        window: WindowId,
+        panel: SurfaceId,
+        at: Rect,
+    ) {
+        self.buttons_elsewhere
+            .retain(|known, _| self.toplevels.contains_key(known));
+
+        if at.is_empty() {
+            self.buttons_elsewhere.remove(&window);
+        } else if self.toplevels.contains_key(&window) {
+            self.buttons_elsewhere.insert(window, (panel, at));
         }
     }
 
@@ -783,6 +864,7 @@ impl Shell {
                     Station::Panel { edge, .. } if wanted.station == Station::Notices => {
                         part.leaves_free(free).without(edge, part.bearing.floats)
                     }
+
                     _ => part.leaves_free(free),
                 }),
         )
@@ -922,6 +1004,16 @@ const fn along_the(edge: Edge, size: Size, area: Rect) -> Point {
             y: area.bottom() - size.height,
             ..area.origin
         },
+    }
+}
+
+pub(super) fn moved_by(area: Rect, by: Point) -> Rect {
+    Rect {
+        origin: Point {
+            x: area.origin.x.saturating_add(by.x),
+            y: area.origin.y.saturating_add(by.y),
+        },
+        ..area
     }
 }
 

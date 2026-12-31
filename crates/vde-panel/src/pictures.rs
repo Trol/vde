@@ -10,9 +10,10 @@ use vde_connections::{
 };
 use vde_core::{Edge, Picture, Pixels, Secret, Size};
 use vde_picture::write_a_png;
+use vde_search::Ending;
 use vde_status::{
-    Around, Battery, Device, Emblem, Image, Link, Lock, Missed, Nearby, Network, Notice, Power,
-    Radios, Sound,
+    Around, Battery, Device, Drive, Emblem, Image, Link, Lock, Missed, Nearby, Network, Notice,
+    OfADrive, Ongoing, Power, Radios, Sound,
 };
 use vde_toolkit::{
     App, BESIDE_WHAT_IS_RAISED, Crew, Desk, Dock, Docked, Element, Leaf, Offscreen, Peek, Place,
@@ -25,7 +26,7 @@ use vde_toolkit::{
 };
 use vde_words::Language;
 
-use crate::{Message, Panel, arranging, missed, status::News, words};
+use crate::{Message, Panel, arranging, missed, ongoing, plugged, start, status::News, words};
 
 const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/h/pictures");
 const LONG: u32 = 900;
@@ -208,6 +209,7 @@ impl Stage<'_> {
         } else {
             BEHIND
         };
+
         let mut screen = Pixels {
             size: Size {
                 width: width as i32,
@@ -236,6 +238,7 @@ impl Stage<'_> {
             };
             let under = at.1 + card.y.round() as i32;
             let tall = card.height.round() as i32;
+
             let top = if under + tall > height as i32 {
                 under - tall
             } else {
@@ -269,8 +272,10 @@ impl Stage<'_> {
         const GAP: i32 = 8;
 
         let (width, height) = self.screen();
+
         let (width, height) = (width as i32, height as i32);
         let (wide, tall) = (wide.ceil() as i32, tall.ceil() as i32);
+
         let (x, y) = match self.look.edge {
             Edge::Bottom => ((width - wide) / 2, height - down - GAP - tall),
             Edge::Top => ((width - wide) / 2, down + GAP),
@@ -286,6 +291,7 @@ impl Stage<'_> {
         let settings = self.settings();
         let measure = Offscreen::<Taskbar>::measure_of(self.renderer, &settings);
         let thick = settings.panel.thick();
+
         let app = Taskbar {
             edge: self.look.edge,
             thickness: thick,
@@ -396,6 +402,7 @@ impl Stage<'_> {
         };
         let points = |bar: &mut Offscreen<Panel>, (x, y)| bar.points(Pointed::Moved { x, y });
         let clock = bar.lies_at(arranging::name_of(Part::Time)).unwrap();
+
         let (x, y) = middle(clock);
 
         points(&mut bar, (x, y));
@@ -459,11 +466,13 @@ impl Stage<'_> {
         self.takes("shelf-open", &mut bar);
 
         let mut bar = self.bar(settings);
+
         let at = bar.lies_at("Parley").unwrap();
         let (x, y) = (
             f64::from(at.x + at.width / 2.0),
             f64::from(at.y + at.height / 2.0),
         );
+
         let along = |by: f64| {
             if self.is_upright() {
                 (x, y + by)
@@ -498,6 +507,7 @@ fn square(colour: [u8; 3]) -> Image {
     const CUT: i32 = 10;
 
     let [red, green, blue] = colour;
+
     let bytes = (0..SIDE)
         .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
         .flat_map(|(x, y)| {
@@ -611,7 +621,7 @@ fn laid_over(screen: &mut Pixels, part: &Pixels, (left, top): (i32, i32)) {
 fn the_taskbar_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language, edge) in [
         ("dark", Appearance::Dark, Language::English, Edge::Bottom),
@@ -668,7 +678,7 @@ fn the_windows_of_a_button_are_drawn_in_every_look() {
 
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language, edge, thickness) in [
         (
@@ -793,6 +803,7 @@ fn letters(bar: &mut Offscreen<Panel>, language: Language) {
             "Your train leaves at 18:04.",
         ],
     };
+
     let notices = vec![
         Notice {
             is_urgent: true,
@@ -820,7 +831,7 @@ fn letters(bar: &mut Offscreen<Panel>, language: Language) {
 fn the_notification_centre_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language) in [
         ("dark", Appearance::Dark, Language::English),
@@ -884,6 +895,7 @@ fn the_notification_centre_is_drawn_in_every_look() {
         } else {
             middle
         };
+
         let from = (f64::from(along), f64::from(card.y) + 100.0);
 
         click(&mut bar, from);
@@ -928,7 +940,7 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
 
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let around = Around {
         has_an_antenna: true,
         is_on: true,
@@ -988,6 +1000,7 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
                 },
             };
             let measure = Offscreen::<Card>::measure_of(&renderer, &settings);
+
             let mut window = Offscreen::of(card, &settings, measure);
 
             window.is_sized(WIDE, 560);
@@ -1004,5 +1017,79 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
 
             write_a_png(&pixels, File::create(path).unwrap()).unwrap();
         }
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn what_goes_on_and_what_is_plugged_in_are_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    for (name, appearance, language) in [
+        ("dark", Appearance::Dark, Language::English),
+        ("light", Appearance::Light, Language::English),
+        ("german", Appearance::Dark, Language::German),
+        ("arabic", Appearance::Dark, Language::Arabic),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance,
+                language,
+                edge: Edge::Bottom,
+                thickness: 48,
+            },
+        };
+        let copying = Ongoing {
+            number: 1,
+            what: vde_words::common::files().to_owned(),
+            about: "2.1 GB / 4.8 GB".to_owned(),
+            share: Some(0.42),
+            can_be_stopped: true,
+            ..Ongoing::default()
+        };
+        let formatting = Ongoing {
+            number: 2,
+            share: None,
+            about: String::new(),
+            can_be_stopped: false,
+            ..copying.clone()
+        };
+        let sticks = [("/dev/sdy1", 32_000_000_000), ("/dev/sdz1", 8_000_000_000)]
+            .map(|(device, size)| Drive::stick(device, size));
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Ongoing(ongoing::Asked::Told(vec![
+            copying.clone(),
+            formatting,
+        ])));
+        bar.raises(ongoing::NAME);
+        bar.waits(Duration::from_secs(2));
+        stage.takes("going-on", &mut bar);
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Plugged(plugged::Asked::Told(OfADrive::All(
+            sticks.clone().into(),
+        ))));
+
+        bar.raises(plugged::NAME);
+        bar.waits(Duration::from_secs(2));
+        bar.says(Message::Plugged(plugged::Asked::Told(OfADrive::LetGo(
+            sticks[1].clone(),
+        ))));
+        stage.takes("plugged-in", &mut bar);
+
+        let mut bar = stage.bar(stage.settings());
+
+        bar.says(Message::Ongoing(ongoing::Asked::Told(vec![copying])));
+        bar.raises(start::NAME);
+        bar.says(Message::Start(start::Asked::End(Some(Ending::LogOut))));
+        bar.waits(Duration::from_secs(2));
+        stage.takes("leaving", &mut bar);
     }
 }

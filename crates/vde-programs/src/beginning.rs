@@ -462,6 +462,7 @@ mod tests {
 
         assert!(text.contains("X-Flatpak=org.example.Mail\nDBusActivatable=true\n"));
         assert_eq!(shown[0].entry.name, "Mail");
+
         let words: Vec<String> = crate::command::words_of(&shown[0].entry.command, "", &[])
             .into_iter()
             .map(|word| word.into_string().unwrap())

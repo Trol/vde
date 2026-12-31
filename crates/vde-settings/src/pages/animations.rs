@@ -1,4 +1,4 @@
-use vde_config::{Comes, Crosses, Motion, Settings};
+use vde_config::{Comes, Crosses, Motion, Movement, Settings};
 use vde_words::common;
 
 use crate::{
@@ -35,8 +35,27 @@ pub fn fill(sheet: &mut Sheet) {
         return;
     }
 
+    let styles = [
+        (words::movement_depth(), Movement::Depth),
+        (words::movement_flow(), Movement::Flow),
+        (words::movement_hinge(), Movement::Hinge),
+        (words::movement_calm(), Movement::Calm),
+        (words::movement_custom(), Movement::Custom),
+    ];
+    let style = sheet.now(|settings: &mut Settings| &mut settings.motion.style);
+    let about = match style {
+        Movement::Flow => words::movement_flow_about(),
+        Movement::Hinge => words::movement_hinge_about(),
+        Movement::Depth => words::movement_depth_about(),
+        Movement::Calm => words::movement_calm_about(),
+        Movement::Custom => words::movement_custom_about(),
+    };
+
     let whole = vec![
         switch,
+        sheet.choice(words::movement(), about, &styles, |settings| {
+            &mut settings.motion.style
+        }),
         sheet.choice(words::speed(), "", &speeds, |settings| {
             &mut settings.motion.speed
         }),
@@ -52,6 +71,13 @@ pub fn fill(sheet: &mut Sheet) {
             |settings| &mut settings.motion.speed,
         ),
     ];
+
+    sheet.group("", whole);
+
+    if style != Movement::Custom {
+        return;
+    }
+
     let windows = vec![
         sheet.choice(
             words::opening_and_closing(),
@@ -86,7 +112,6 @@ pub fn fill(sheet: &mut Sheet) {
         lasting(sheet, |settings| &mut settings.motion.notices_last),
     ];
 
-    sheet.group("", whole);
     sheet.group(words::group_windows(), windows);
     sheet.group(words::group_desktops(), desktops);
     sheet.group(words::group_menus_and_search(), menus);

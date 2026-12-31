@@ -135,12 +135,12 @@ pub fn is_there(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-pub fn weight_of(path: &Path, going: &Going) -> u64 {
+pub fn weight_of(path: &Path, is_wanted: &impl Fn() -> bool) -> u64 {
     let Ok(about) = fs::symlink_metadata(path) else {
         return 0;
     };
 
-    if !about.is_dir() || going.is_stopped() {
+    if !about.is_dir() || !is_wanted() {
         return about.len().max(1);
     }
 
@@ -148,7 +148,7 @@ pub fn weight_of(path: &Path, going: &Going) -> u64 {
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| weight_of(&entry.path(), going))
+        .map(|entry| weight_of(&entry.path(), is_wanted))
         .sum::<u64>()
         + 1
 }

@@ -7,6 +7,7 @@ use vde_config::Settings;
 use vde_core::{Edge, Key, KeyEvent, Modifiers, Size};
 use vde_wayland::{Bearing, Pointed, PointerButton, States};
 use vde_widgets::{Entry, Icon, Measure, Rect};
+use vde_words::Language;
 
 use crate::{
     app::{App, Place},
@@ -34,6 +35,8 @@ enum Said {
 struct Bar {
     edge: Edge,
     shows_windows: bool,
+    shows_names: bool,
+    marked: Vec<(String, vde_core::Rect)>,
     programs: Vec<(&'static str, Vec<String>)>,
     chosen: Option<&'static str>,
     said: Vec<Said>,
@@ -46,6 +49,8 @@ impl Bar {
         Self {
             edge,
             shows_windows: true,
+            shows_names: false,
+            marked: Vec::new(),
             programs: vec![
                 ("Editor", named(&["notes"])),
                 ("Files", named(&["home", "pictures", "music"])),
@@ -82,7 +87,7 @@ impl Bar {
         Tile {
             key: program.to_owned(),
             name: program.to_owned(),
-            shows_its_name: false,
+            shows_its_name: self.shows_names,
             icon: Icon::Window,
             picture: None,
             windows: windows.to_vec(),
@@ -132,6 +137,10 @@ impl App for Bar {
             edge: self.edge,
             parts: std::iter::once(knob).chain(tiles).collect(),
         })
+    }
+
+    fn lies(&mut self, marked: &[(String, vde_core::Rect)]) {
+        self.marked = marked.to_vec();
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Said>> {
@@ -204,14 +213,18 @@ struct Stage {
 
 impl Stage {
     fn along(edge: Edge) -> Self {
-        let is_upright = matches!(edge, Edge::Left | Edge::Right);
+        Self::of(Bar::along(edge))
+    }
+
+    fn of(bar: Bar) -> Self {
+        let is_upright = matches!(bar.edge, Edge::Left | Edge::Right);
         let (width, height) = if is_upright {
             (THICK, SCREEN.1)
         } else {
             (SCREEN.0, THICK)
         };
         let mut face = Face::new(
-            Bar::along(edge),
+            bar,
             &Settings::default(),
             Desk::default(),
             Measure::like(1.0, 8.0, 17.0),
@@ -317,6 +330,7 @@ impl Stage {
         let Some((beside, _)) = rise.beside else {
             return;
         };
+
         let card = match self.face.app.edge {
             Edge::Left => Rect::new(
                 beside.right(),
@@ -761,4 +775,36 @@ fn without_pictures_a_button_says_its_name_and_opens_its_list() {
     stage.release(PointerButton::Left);
 
     assert!(matches!(stage.face.over, Some(Over::Menu(_))));
+}
+
+#[test]
+fn a_button_with_a_name_is_told_to_lie_where_its_icon_is_seen_whichever_way_is_read() {
+    const AROUND_A_BUTTON: i32 = 4;
+
+    let told = |language: Language| {
+        vde_words::settle(Some(language));
+
+        let mut stage = Stage::of(Bar {
+            shows_names: true,
+            ..Bar::along(Edge::Bottom)
+        });
+
+        stage.after(500);
+
+        let button = stage.lies_at("Editor");
+        let (_, icon) = &stage.face.app.marked[0];
+
+        (button, *icon)
+    };
+
+    let (button, icon) = told(Language::English);
+
+    assert!(button.width > 100.0, "{button:?}");
+    assert!(icon.size.width < 50, "{icon:?}");
+    assert!((icon.origin.x - button.x.round() as i32).abs() <= AROUND_A_BUTTON);
+
+    let (button, icon) = told(Language::Arabic);
+
+    assert!(icon.size.width < 50, "{icon:?}");
+    assert!((icon.right() - SCREEN.0 as i32 + button.x.round() as i32).abs() <= AROUND_A_BUTTON);
 }

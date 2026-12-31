@@ -8,6 +8,7 @@ use crate::{
     canvas::Canvas,
     error::{Error, Result},
     letters::Letters,
+    meter::Meter,
     picture::Picture,
     pictures::Pictures,
 };
@@ -29,6 +30,21 @@ impl Renderer {
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
         let device = instance.device(&adapter)?;
 
+        Self::of(adapter, device)
+    }
+
+    pub fn open_to_draw() -> Result<Self> {
+        let instance = Instance::open()?;
+        let adapters = instance.adapters()?;
+        let found = adapters.len();
+
+        let adapter = preferred_to_draw(adapters).ok_or(Error::NoAdapter { found })?;
+        let device = instance.device_to_draw(&adapter)?;
+
+        Self::of(adapter, device)
+    }
+
+    fn of(adapter: Adapter, device: Device) -> Result<Self> {
         let pipelines = Pipelines::new(&device)?;
 
         Ok(Self {
@@ -75,7 +91,11 @@ impl Renderer {
     }
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
-        Ok(self.device.modifiers(size, Depth::Eight)?)
+        self.modifiers_in(size, Depth::Eight)
+    }
+
+    pub fn modifiers_in(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
+        Ok(self.device.modifiers(size, depth)?)
     }
 
     pub fn letters(&self) -> &Letters {
@@ -84,6 +104,15 @@ impl Renderer {
 
     pub fn picture(&self, size: Size, has_alpha: bool) -> Result<Picture> {
         Picture::new(&self.pipelines, size, has_alpha)
+    }
+
+    pub fn picture_in(&self, size: Size, depth: Depth, has_alpha: bool) -> Result<Picture> {
+        Picture::in_depth(&self.pipelines, size, depth, has_alpha)
+    }
+
+    #[cfg(any(test, feature = "stand-ins"))]
+    pub fn picture_in_yuv(&self, size: Size, format: u32, planes: [&[u8]; 2]) -> Result<Picture> {
+        Picture::in_yuv(&self.pipelines, size, format, planes)
     }
 
     pub fn layouts(&self) -> Vec<Layout> {
@@ -102,6 +131,10 @@ impl Renderer {
         Ok(Paper::over(&self.pipelines, memory)?)
     }
 
+    pub fn meter(&self) -> Result<Meter> {
+        Meter::new(&self.pipelines)
+    }
+
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
         self.canvas_onto(Onto::plain(size), modifiers, display)
     }
@@ -116,6 +149,26 @@ impl Renderer {
             display,
         )
     }
+
+    pub fn canvas_to_read(&self, onto: Onto, display: &Display) -> Result<Canvas> {
+        Canvas::to_read(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            onto,
+            display,
+        )
+    }
+
+    pub fn canvas_for_papers(&self, onto: Onto, display: &Display) -> Result<Canvas> {
+        Canvas::onto_papers(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            onto,
+            display,
+        )
+    }
 }
 
 pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapter> {
@@ -123,6 +176,13 @@ pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<A
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)
         .min_by_key(|adapter| (!is_of(adapter, card), woken_last(adapter.kind)))
+}
+
+pub fn preferred_to_draw(adapters: Vec<Adapter>) -> Option<Adapter> {
+    adapters
+        .into_iter()
+        .filter(Adapter::can_draw)
+        .min_by_key(|adapter| (woken_last(adapter.kind), !adapter.can_draw_the_desktop()))
 }
 
 fn is_of(adapter: &Adapter, card: Option<DeviceNumber>) -> bool {
@@ -144,7 +204,7 @@ mod tests {
     use vde_core::DeviceNumber;
     use vde_vk::{Adapter, BASELINE, Extension, Kind};
 
-    use super::preferred;
+    use super::{preferred, preferred_to_draw};
 
     fn adapter(kind: Kind, missing: Vec<Extension>) -> Adapter {
         Adapter {
@@ -164,6 +224,10 @@ mod tests {
         let discrete = adapter(Kind::Discrete, Vec::new());
         let integrated = adapter(Kind::Integrated, Vec::new());
         let lacking = adapter(Kind::Integrated, vec![Extension::DmaBuf]);
+        let software = adapter(
+            Kind::Software,
+            vec![Extension::DrmModifiers, Extension::DrmNode],
+        );
 
         assert_eq!(
             preferred(vec![discrete.clone(), integrated.clone()], None),
@@ -171,9 +235,27 @@ mod tests {
         );
         assert_eq!(
             preferred(vec![lacking.clone(), discrete.clone()], None),
+            Some(discrete.clone())
+        );
+        assert_eq!(preferred(vec![lacking, software.clone()], None), None);
+        assert_eq!(
+            preferred_to_draw(vec![software.clone(), discrete.clone()]),
             Some(discrete)
         );
-        assert_eq!(preferred(vec![lacking], None), None);
+        assert_eq!(preferred_to_draw(vec![software.clone()]), Some(software));
+    }
+
+    #[test]
+    fn the_desktop_refuses_an_adapter_without_modifiers() {
+        let without_modifiers = adapter(Kind::Integrated, vec![Extension::DrmModifiers]);
+
+        assert!(without_modifiers.can_draw());
+        assert!(!without_modifiers.can_draw_the_desktop());
+        assert_eq!(preferred(vec![without_modifiers.clone()], None), None);
+        assert_eq!(
+            preferred_to_draw(vec![without_modifiers.clone()]),
+            Some(without_modifiers)
+        );
     }
 
     #[test]

@@ -464,6 +464,7 @@ pub fn palette<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Leaf<M> {
                 .into_iter()
                 .map(|colour| (colour, M::from(Act::Turn(Turn::Colour(colour)))))
                 .collect(),
+            more: Vec::new(),
         },
         None,
     )];

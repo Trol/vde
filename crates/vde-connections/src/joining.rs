@@ -433,6 +433,7 @@ impl Form {
         } else {
             ("join password", &self.password, Told::Password)
         };
+
         let typing = SecretTyping {
             key: key.to_owned(),
             text: text.clone(),
@@ -539,13 +540,19 @@ mod tests {
         let mut form = account();
 
         assert_eq!(form.domain, "example.edu");
+
         typed(&mut form, Field::Identity, "person@other.edu");
+
         assert_eq!(form.domain, "other.edu");
+
         typed(&mut form, Field::Domain, "radius.other.edu");
         typed(&mut form, Field::Identity, "person@third.edu");
+
         assert_eq!(form.domain, "radius.other.edu");
+
         typed(&mut form, Field::Domain, "");
         typed(&mut form, Field::Identity, "person@fourth.edu");
+
         assert_eq!(form.domain, "fourth.edu");
     }
 
@@ -559,27 +566,42 @@ mod tests {
         );
 
         typed(&mut form, Field::Domain, "");
+
         assert!(form.joining().is_none());
+
         typed(&mut form, Field::Identity, "person");
+
         assert!(form.joining().is_none());
+
         typed(&mut form, Field::Domain, "edu");
+
         assert!(form.joining().is_none());
         assert!(form.trouble(Field::Domain).is_some());
 
         form.take(Told::OwnAuthority(true));
+
         assert!(form.joining().is_none());
+
         typed(&mut form, Field::Authority, "eduroam.pem");
         typed(&mut form, Field::Domain, "");
+
         assert!(form.joining().is_none());
         assert!(form.trouble(Field::Authority).is_some());
+
         typed(&mut form, Field::Authority, "/home/x/eduroam.pem");
+
         assert!(matches!(server(&form), Server::Own { domain: None, .. }));
 
         form.take(Told::OwnAuthority(false));
+
         assert!(form.joining().is_none());
+
         form.take(Told::Unchecked(true));
+
         assert_eq!(server(&form), Server::Unchecked);
+
         form.take(Told::Unchecked(false));
+
         assert!(form.joining().is_none());
     }
 
@@ -589,7 +611,9 @@ mod tests {
 
         form.take(Told::WayIn(WayIn::Certificate));
         password(&mut form, "");
+
         assert!(form.joining().is_none());
+
         typed(&mut form, Field::Certificate, "/c.pem");
         typed(&mut form, Field::Key, "/k.pem");
 
@@ -608,19 +632,30 @@ mod tests {
         let mut form = Form::hidden();
 
         assert!(form.joining().is_none());
+
         typed(&mut form, Field::Name, "Cellar");
+
         assert!(form.joining().is_none());
+
         password(&mut form, "seven77");
+
         assert!(form.joining().is_none());
+
         password(&mut form, "eight888");
+
         assert!(form.joining().is_some());
+
         password(&mut form, &"x".repeat(64));
+
         assert!(form.joining().is_none());
         assert!(form.password_trouble().is_some());
+
         password(&mut form, &"a".repeat(64));
+
         assert!(form.joining().is_some());
 
         typed(&mut form, Field::Name, &"n".repeat(33));
+
         assert!(form.joining().is_none());
         assert!(form.trouble(Field::Name).is_some());
 

@@ -209,6 +209,7 @@ fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
 fn a_session_counts_as_locked_once_the_screens_that_repeat_another_show_it_or_are_gone() {
     for is_unplugged in [false, true] {
         let mut desk = Desk::new();
+
         let mut locker = Locker::enters(&mut desk);
 
         desk.shell.repeats_on(vec!["HDMI-A-1".to_owned()]);

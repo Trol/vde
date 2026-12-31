@@ -1,5 +1,6 @@
 use std::process;
 
+use vde_core::Rect;
 use vde_wm::{Placement, WindowId};
 use wayland_protocols::ext::foreign_toplevel_list::v1::server::{
     ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
@@ -18,6 +19,7 @@ use super::{
     Shell,
     offering::{Audience, Withdrawn},
     screens::Screen,
+    surface::SurfaceId,
 };
 
 const FULLSCREEN_SINCE: u32 = 2;
@@ -550,12 +552,20 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, WindowId> for Shell {
                 shell.ask_to_close(*window);
             }
 
-            zwlr_foreign_toplevel_handle_v1::Request::SetRectangle { width, height, .. } => {
+            zwlr_foreign_toplevel_handle_v1::Request::SetRectangle {
+                surface,
+                x,
+                y,
+                width,
+                height,
+            } => {
                 if width < 0 || height < 0 {
                     raw.post_error(
                         zwlr_foreign_toplevel_handle_v1::Error::InvalidRectangle,
                         "a rectangle cannot have a negative size",
                     );
+                } else if let Some(panel) = surface.data::<SurfaceId>() {
+                    shell.has_its_button_elsewhere(*window, *panel, Rect::new(x, y, width, height));
                 }
             }
 

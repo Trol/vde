@@ -1,4 +1,4 @@
-use std::{fs::File, io::Write, os::fd::AsFd, process};
+use std::{fs::File, io::Write, mem, os::fd::AsFd, process};
 
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Pixels, Size};
@@ -55,6 +55,7 @@ pub(crate) struct OfACard;
 pub(crate) struct Seen {
     pub surface: WlSurface,
     buffer: WlBuffer,
+    former: Option<WlBuffer>,
 }
 
 impl Carrier {
@@ -79,6 +80,33 @@ impl Carrier {
 
 impl Seen {
     pub fn of(pixels: &Pixels, shm: &WlShm, canvas: &Canvas) -> Option<Self> {
+        let buffer = Self::buffer_of(pixels, shm, canvas)?;
+
+        Some(Self {
+            surface: canvas.compositor.create_surface(&canvas.queue, ()),
+            buffer,
+            former: None,
+        })
+    }
+
+    pub fn changes_to(&mut self, pixels: &Pixels, shm: &WlShm, canvas: &Canvas) -> bool {
+        let Some(buffer) = Self::buffer_of(pixels, shm, canvas) else {
+            return false;
+        };
+        let shown = mem::replace(&mut self.buffer, buffer);
+
+        self.surface.attach(Some(&self.buffer), 0, 0);
+        self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+        self.surface.commit();
+
+        if let Some(former) = self.former.replace(shown) {
+            former.destroy();
+        }
+
+        true
+    }
+
+    fn buffer_of(pixels: &Pixels, shm: &WlShm, canvas: &Canvas) -> Option<WlBuffer> {
         let Size { width, height } = pixels.size;
 
         if width % FINER != 0 || height % FINER != 0 {
@@ -106,11 +134,7 @@ impl Seen {
         );
 
         pool.destroy();
-
-        Some(Self {
-            surface: canvas.compositor.create_surface(handle, ()),
-            buffer,
-        })
+        Some(buffer)
     }
 
     pub fn show_from(&self, (x, y): (i32, i32)) {
@@ -132,6 +156,10 @@ impl Drop for Seen {
     fn drop(&mut self) {
         self.surface.destroy();
         self.buffer.destroy();
+
+        if let Some(former) = &self.former {
+            former.destroy();
+        }
     }
 }
 

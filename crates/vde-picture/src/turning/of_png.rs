@@ -34,6 +34,7 @@ impl Stored {
             32 => laid::<4>(&self.raw, wide, turn),
             48 => laid::<6>(&self.raw, wide, turn),
             64 => laid::<8>(&self.raw, wide, turn),
+
             _ => {
                 let apart = unpacked(&self.raw, wide, tall, bits);
 
@@ -57,6 +58,7 @@ impl Stored {
             part.origin.x as usize * pixel,
             part.size.width as usize * pixel,
         );
+
         let raw = self
             .raw
             .chunks(line)
@@ -210,6 +212,7 @@ pub(crate) fn stored(bytes: &[u8]) -> Result<Stored> {
     decoder.set_transformations(Transformations::IDENTITY);
 
     let mut reader = decoder.read_info().map_err(failed)?;
+
     let info = reader.info();
 
     let size = sized(info.width as usize, info.height as usize)?;
@@ -288,6 +291,7 @@ fn is_still_true(kind: [u8; 4]) -> bool {
 fn swapped_scale(body: &[u8]) -> Option<Vec<u8>> {
     let (unit, numbers) = body.split_first()?;
     let middle = numbers.iter().position(|byte| *byte == 0)?;
+
     let (width, height) = (&numbers[..middle], &numbers[middle + 1..]);
 
     Some([&[*unit][..], height, &[0], width].concat())

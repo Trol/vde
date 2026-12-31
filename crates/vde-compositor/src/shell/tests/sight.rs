@@ -214,6 +214,7 @@ fn a_window_uncovered_by_dragging_the_one_above_away_goes_on() {
 
     let (mut below, _pane) = a_window(&mut desk, (100, 50));
     let mut above = desk.enter();
+
     let _pointer = above.seat();
     let over = above.opened(&mut desk, 400, 300);
 
@@ -259,6 +260,7 @@ fn a_window_that_opens_while_the_screen_is_locked_rests_once_it_has_a_picture() 
     desk.shell.ask_to_lock();
 
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     assert_eq!(told(&mut desk, &mut program), [false]);
@@ -328,6 +330,7 @@ fn a_window_that_is_captured_on_its_own_counts_as_seen() {
 
     let (mut program, _pane) = a_window(&mut desk, (200, 100));
     let mut film = desk.enter();
+
     let _list: ExtForeignToplevelListV1 = film.global();
 
     desk.talk(&mut film);
@@ -356,6 +359,7 @@ fn a_window_shown_in_the_list_of_windows_counts_as_seen_until_the_list_closes() 
 
     let (mut program, _pane) = a_window(&mut desk, (200, 100));
     let mut part = desk.let_in(PART);
+
     let switching = part.global::<VdeShellV1>().get_switching(&part.handle, ());
 
     desk.talk(&mut part);
@@ -400,8 +404,10 @@ fn a_program_that_knows_an_older_shell_is_never_told_to_rest() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
+
     let base: XdgWmBase = program.older(5);
     let surface = program.surface();
+
     let shell = base.get_xdg_surface(&surface, &program.handle, ());
     let toplevel = shell.get_toplevel(&program.handle, ());
 

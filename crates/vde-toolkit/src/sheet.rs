@@ -1,11 +1,11 @@
 use std::{fmt, rc::Rc, sync::Arc};
 
 use vde_config::{Settings, Text};
-use vde_core::Chord;
+use vde_core::{Chord, Rgb};
 use vde_widgets::{Entry, Icon, Number};
 use vde_words::common;
 
-use crate::element::{Area, Drops, Element, Leaf, Setting, Text as Written, Tone, Typing};
+use crate::element::{Area, Drops, Element, Leaf, Setting, Stepper, Text as Written, Tone, Typing};
 
 pub const POINTS: f64 = 10.0;
 pub const MARKED: &str = "marked setting";
@@ -225,6 +225,16 @@ impl<M: From<Change> + Clone + 'static> Sheet<M> {
         options: Vec<(String, T)>,
         lens: impl Lens<T>,
     ) -> Row<M> {
+        self.dotted_drops((name, about), None, options, lens)
+    }
+
+    pub fn dotted_drops<T: Kept>(
+        &mut self,
+        (name, about): (&str, &str),
+        dot: Option<Rgb>,
+        options: Vec<(String, T)>,
+        lens: impl Lens<T>,
+    ) -> Row<M> {
         let now = self.now(lens.clone());
         let text = options
             .iter()
@@ -252,10 +262,11 @@ impl<M: From<Change> + Clone + 'static> Sheet<M> {
 
             vec![entries]
         });
-        let control = Setting::Drops {
-            text,
-            drops: Drops::Menu(menu),
+        let drops = match dot {
+            Some(dot) => Drops::Dotted(dot, menu),
+            None => Drops::Menu(menu),
         };
+        let control = Setting::Drops { text, drops };
 
         self.row((name, about), control, lens)
     }
@@ -273,6 +284,15 @@ impl<M: From<Change> + Clone + 'static> Sheet<M> {
         };
 
         self.row((name, about), control, lens)
+    }
+
+    pub fn stepped<T: Kept>(
+        &mut self,
+        name: &str,
+        stepper: Stepper<M>,
+        lens: impl Lens<T>,
+    ) -> Row<M> {
+        self.row((name, ""), Setting::Stepped(stepper), lens)
     }
 
     pub fn number(

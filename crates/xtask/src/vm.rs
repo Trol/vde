@@ -66,10 +66,10 @@ impl<'a> News<'a> {
     }
 }
 
-struct Folder(PathBuf);
+pub struct Folder(pub PathBuf);
 
 impl Folder {
-    fn new() -> Result<Self> {
+    pub fn new() -> Result<Self> {
         let folder = env::var_os("XDG_RUNTIME_DIR")
             .map_or_else(env::temp_dir, PathBuf::from)
             .join(format!("vde-vm-{}", process::id()));
@@ -88,7 +88,7 @@ impl Drop for Folder {
     }
 }
 
-struct Running(Child);
+pub struct Running(pub Child);
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -292,7 +292,7 @@ pub fn programs() -> Result<PathBuf> {
         .ok_or(Error::NoPrograms)
 }
 
-fn files_served(folder: &Path) -> Result<Running> {
+pub fn files_served(folder: &Path) -> Result<Running> {
     const PLACES: [&str; 2] = ["/usr/lib/virtiofsd", "/usr/libexec/virtiofsd"];
     const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -328,7 +328,7 @@ fn files_served(folder: &Path) -> Result<Running> {
     Ok(serving)
 }
 
-fn spawned(mut command: Command, program: &'static str, tool: Tool) -> Result<Running> {
+pub fn spawned(mut command: Command, program: &'static str, tool: Tool) -> Result<Running> {
     match command.spawn() {
         Ok(child) => Ok(Running(child)),
         Err(source) if source.kind() == io::ErrorKind::NotFound => Err(Error::ToolMissing { tool }),
@@ -336,7 +336,7 @@ fn spawned(mut command: Command, program: &'static str, tool: Tool) -> Result<Ru
     }
 }
 
-fn kernel() -> Result<PathBuf> {
+pub fn kernel() -> Result<PathBuf> {
     const RELEASE: &str = "/proc/sys/kernel/osrelease";
     const MODULES: &str = "/usr/lib/modules";
 
@@ -350,7 +350,7 @@ fn kernel() -> Result<PathBuf> {
     }
 }
 
-fn lines_of(output: Option<ChildStdout>) -> Receiver<String> {
+pub fn lines_of(output: Option<ChildStdout>) -> Receiver<String> {
     let (sender, lines) = channel();
 
     if let Some(output) = output {

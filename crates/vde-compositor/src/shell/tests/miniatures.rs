@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use vde_core::{Rect, Size};
+use vde_color::Stored;
+use vde_core::{DmaBuf, Rect, Size};
 use vde_protocol::client::{vde_miniatures_v1::VdeMiniaturesV1, vde_shell_v1::VdeShellV1};
 use wayland_client::delegate_noop;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{Desk, Heard, Menu, Pane, Program, Stale, locking::Locker, parts, parts::PART, screen};
-use crate::shell::{Laid, Piece, Placed, Subject, toplevels::identifier_of};
+use crate::shell::{Laid, Piece, Placed, Subject, filling::Spoilt, toplevels::identifier_of};
 
 const LEAF: Size = Size {
     width: 500,
@@ -51,6 +52,7 @@ fn raised_on(
 
 fn a_leaf_beside(desk: &mut Desk, beside: Rect) -> Leaf {
     let mut shell = desk.let_in(PART);
+
     let part = shell.shown_part(desk, parts::panel);
     let (menu, made) = raised_on(desk, &mut shell, &part, beside);
 
@@ -116,6 +118,7 @@ impl Desk {
 
 fn a_window(desk: &mut Desk, (width, height): (i32, i32)) -> (Program, Pane) {
     let mut program = desk.enter();
+
     let pane = program.opened(desk, width, height);
 
     program.heard.configured.clear();
@@ -158,6 +161,26 @@ fn a_window_is_drawn_small_in_the_middle_of_its_place_on_the_leaf_and_never_stre
             .round
             .is_some_and(|round| round.area.contains(&placed.area) && round.corner > 0.0)
     }));
+}
+
+#[test]
+fn a_film_drawn_small_is_read_as_the_large_one_is() {
+    let mut desk = Desk::that_takes_films();
+
+    let (mut program, pane) = a_window(&mut desk, (64, 32));
+
+    program.shows_a_film(&pane, DmaBuf::NV12, (64, 32));
+    desk.talk(&mut program);
+
+    let names = identifiers(&desk);
+    let mut leaf = a_leaf(&mut desk);
+
+    leaf.shows(&mut desk, &[(&names[0], Rect::new(20, 30, 32, 16))]);
+
+    let small = desk.small();
+
+    assert_eq!(small.len(), 1);
+    assert_eq!(small[0].stored, Stored::usual_for_yuv(32));
 }
 
 #[test]
@@ -450,7 +473,13 @@ fn a_window_put_away_draws_anew_only_where_it_is_seen_small() {
     leaf.shows(&mut desk, &[(&names[0], Rect::new(0, 0, 100, 100))]);
     desk.shell.was_stale(Duration::ZERO);
 
-    assert_eq!(draws(&mut desk), Stale::On(vec!["DP-1".to_owned()]));
+    assert_eq!(
+        draws(&mut desk),
+        Stale::On(vec![Spoilt {
+            screen: "DP-1".to_owned(),
+            only_in: None,
+        }])
+    );
 
     leaf.made.destroy();
     desk.talk(&mut leaf.shell);

@@ -8,7 +8,7 @@ use xtask::{Error, Result};
 
 use crate::run::lay_the_pointers;
 
-pub const PROGRAMS: [&str; 26] = [
+pub const PROGRAMS: [&str; 27] = [
     "vde-afar",
     "vde-askpass",
     "vde-begin",
@@ -16,6 +16,7 @@ pub const PROGRAMS: [&str; 26] = [
     "vde-clipboard",
     "vde-compositor",
     "vde-consent",
+    "vde-disks",
     "vde-dm",
     "vde-editor",
     "vde-files",
@@ -36,7 +37,7 @@ pub const PROGRAMS: [&str; 26] = [
     "vde-wallpaper",
     "vde-x11",
 ];
-const PLACES: [(&str, &str); 17] = [
+const PLACES: [(&str, &str); 18] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
@@ -47,6 +48,7 @@ const PLACES: [(&str, &str); 17] = [
         "usr/share/licenses/vde/unicode",
     ),
     ("packaging/vde.desktop", "usr/share/wayland-sessions"),
+    ("packaging/vde-disks.desktop", "usr/share/applications"),
     ("packaging/vde-editor.desktop", "usr/share/applications"),
     ("packaging/vde-files.desktop", "usr/share/applications"),
     ("packaging/vde-keyring.desktop", "usr/share/applications"),
@@ -84,7 +86,8 @@ const RENAMED: [(&str, &str, &str); 6] = [
     ),
 ];
 
-const HAVE_ICONS: [&str; 6] = [
+const HAVE_ICONS: [&str; 7] = [
+    "vde-disks",
     "vde-editor",
     "vde-files",
     "vde-keyring",

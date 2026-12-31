@@ -11,6 +11,7 @@ doctest = false
 serde.workspace = true
 thiserror.workspace = true
 unicode-width.workspace = true
+vde-color.workspace = true
 zeroize.workspace = true
 
 [lints]

@@ -8,6 +8,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("{}", words::cannot_open(path.display()))]
     NothingOpens { path: PathBuf },
+    #[error("{}", words::cannot_be_stopped(what))]
+    CannotBeStopped { what: String },
+    #[error("{}", words::did_not_stop(what))]
+    DidNotStop { what: String },
     #[error(transparent)]
     Programs(#[from] vde_programs::Error),
 }

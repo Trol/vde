@@ -63,6 +63,7 @@ impl Packing {
 
                 stem.to_string_lossy().into_owned()
             }
+
             [path] => name_of(path),
             _ => folder.file_name().map_or_else(
                 || words::pack_default_name().to_owned(),
@@ -210,6 +211,7 @@ impl Files {
         }) else {
             return;
         };
+
         let locked = Locked {
             archive: archive.clone(),
             into: into.clone(),
@@ -256,6 +258,7 @@ impl Files {
                     post.send(Message::Packs(Packs::UnpackInto(archives, into)));
                 }
             }
+
             Err(_) => {
                 post.send(Message::Say(words::unpack_to_failed().to_owned()));
             }
@@ -298,11 +301,13 @@ pub fn leaf(files: &Files) -> Option<Leaf<Message>> {
     let packing = files.packer.dialog.as_ref()?;
     let says = |said| Message::Packs(said);
     let checked = packing.checked();
+
     let done = checked.is_ok().then(|| says(Packs::Done));
     let heading = match packing.paths.as_slice() {
         [path] => words::pack_one(name_of(path)),
         several => words::pack_many(several.len() as u64),
     };
+
     let mut parts = vec![
         Element::heading(heading),
         Element::Typing(Typing {
@@ -355,6 +360,7 @@ pub fn leaf(files: &Files) -> Option<Leaf<Message>> {
 pub fn password_leaf(files: &Files) -> Option<Leaf<Message>> {
     let locked = files.packer.asked.as_ref()?;
     let done = (!locked.secret.is_empty()).then_some(Message::Packs(Packs::Unlock));
+
     let mut parts = vec![
         Element::heading(words::unpack_password_of(name_of(&locked.archive))),
         Element::Secret(SecretTyping {

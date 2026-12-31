@@ -4,7 +4,7 @@ use vde_core::Edge;
 use vde_wayland::Along;
 use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch, draw_chords, width_of_chords};
 
-use super::{Face, Meant, Over};
+use super::{Face, Meant, Over, typing::MARGIN};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
@@ -110,7 +110,15 @@ impl<A: App> Face<A> {
             )),
             (Some(Over::Leaf(open)), _) => Some(rise(
                 self.card_of(open),
-                open.beside.map(|beside| (beside, away)),
+                open.beside.map(|beside| {
+                    let edge = if self.app.leaf_opens_above(open.name) {
+                        Edge::Top
+                    } else {
+                        away
+                    };
+
+                    (beside, edge)
+                }),
                 None,
                 open.takes_the_keys,
             )),
@@ -329,13 +337,39 @@ impl<A: App> Face<A> {
             .map(|target| (target.who, target.rect));
 
         match from {
-            Some((who, rect)) => self.raise_a_leaf(leaf, who, Some(self.beside(rect))),
+            Some((who, rect)) => {
+                let rect = self.scrolled_into_sight(who, rect);
+
+                self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
+            }
+
             None if self.app.leaves_below_live(leaf) => {
                 self.raise_a_leaf(leaf, 0, Some(self.beside(self.room.window)));
             }
+
             None if self.app.place() == Place::Window => self.raise_a_leaf(leaf, 0, None),
             None => {}
         }
+    }
+
+    fn scrolled_into_sight(&mut self, who: u64, rect: Rect) -> Rect {
+        if self.page.visible_of(who).is_some() {
+            return rect;
+        }
+
+        let before = self
+            .page
+            .region_of(who)
+            .map_or(self.scrolled, |region| region.scrolled);
+        let margin = self.measure_for_the_page().of(MARGIN);
+        let wanted = self.page.scrolled_to(who, rect, margin);
+
+        if !self.brings_to(who) {
+            return rect;
+        }
+
+        self.is_stale = true;
+        rect.moved(0.0, before - wanted)
     }
 
     pub(super) fn turn_the_leaf_over(&mut self) {
@@ -706,6 +740,7 @@ impl<A: App> Face<A> {
                         lifted: self.lifted(),
                         takes_a_card: None,
                         slides: 0.0,
+                        pages_come_from: self.pages_come_from,
                         is_adrift: false,
                         shows_live_windows: self.shows_live_windows,
                         peeked: None,
@@ -791,6 +826,7 @@ fn within_a_leaf(told_of: Rect, hint: Rect, leaf: Rect, gap: f32) -> Rect {
     let is_of_a_rail = told_of.x - leaf.x < told_of.width
         && told_of.width < leaf.width * NARROW
         && told_of.right() + gap + hint.width <= inside.right();
+
     let (x, y) = if is_of_a_rail {
         (
             told_of.right() + gap,
@@ -830,6 +866,7 @@ mod tests {
         let leaf = Rect::new(100.0, 50.0, 400.0, 300.0);
         let hint = Rect::new(0.0, 0.0, 120.0, 24.0);
         let on_the_rail = Rect::new(108.0, 200.0, 32.0, 32.0);
+
         let hinted = within_a_leaf(on_the_rail, hint, leaf, 6.0);
 
         assert_eq!((hinted.x, hinted.y), (146.0, 204.0));
@@ -837,6 +874,7 @@ mod tests {
         for (x, y) in [(250.0, 200.0), (460.0, 60.0), (460.0, 310.0), (250.0, 55.0)] {
             let told_of = Rect::new(x, y, 32.0, 32.0);
             let hinted = within_a_leaf(told_of, hint, leaf, 6.0);
+
             let shared = hinted.shared_with(&told_of);
 
             assert_eq!(hinted.shared_with(&leaf), hinted);

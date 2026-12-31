@@ -200,6 +200,7 @@ fn wait_until(is_so: impl Fn() -> bool) {
 
     while !is_so() {
         assert!(Instant::now() < until, "it never came to be");
+
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -299,6 +300,7 @@ fn what_is_remembered_is_given_to_nobody_but_the_tool_that_reads_it_itself() {
     stage.succeeds("ssh-add", &[&key]);
 
     stage.will_answer(2, true, "typed now");
+
     let direct = stage.run(&program, &[&question]);
 
     assert_eq!(direct.stdout, b"typed now\n");
@@ -306,6 +308,7 @@ fn what_is_remembered_is_given_to_nobody_but_the_tool_that_reads_it_itself() {
     assert!(matches!(stage.question(2).asker, Asker::Program { .. }));
 
     stage.will_answer(3, true, "typed now");
+
     let through_a_shell = stage.run("sh", &["-c", "\"$0\" \"$1\"", &program, &question]);
 
     assert_eq!(through_a_shell.stdout, b"typed now\n");
@@ -371,6 +374,7 @@ fn ssh_asks_about_an_unknown_host_and_the_passphrase_once() {
 
     let through = format!("ProxyCommand=/usr/bin/sshd -i -f {} -e", at("sshd_config"));
     let known = format!("UserKnownHostsFile={}", at("known_hosts"));
+
     let connects = [
         "-F",
         "/dev/null",
@@ -453,6 +457,7 @@ fn served_to_whoever_has_the_token(token: Arc<Mutex<String>>) -> u16 {
                 "Authorization: Basic {}",
                 in_base_64(format!("ada:{}", token.lock()).as_bytes())
             );
+
             let status = if !asked.contains(&right) {
                 "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"repositories\""
             } else if asked.contains("/info/refs") {

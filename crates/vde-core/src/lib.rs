@@ -8,6 +8,7 @@ pub mod frame;
 mod geometry;
 mod keys;
 mod letters;
+mod maps;
 mod outcome;
 mod pixels;
 mod scale;
@@ -25,8 +26,9 @@ pub use crate::{
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
     letters::{LetterSpan, columns, is_read_leftward},
+    maps::Maps,
     outcome::outcome,
-    pixels::{Drawing, Picture, Pixels},
+    pixels::{Bytes, Drawing, Picture, Pixels},
     scale::Scale,
     scaled::{centred, covering, fitting, scaled, tiled},
     secret::Secret,

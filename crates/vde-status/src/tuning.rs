@@ -587,12 +587,14 @@ impl Graph {
             .copied()
             .unwrap_or_default();
         let (samples, rates) = self.offers(id, node);
+
         let format = chosen.bits.and_then(|bits| {
             samples_of(bits)
                 .iter()
                 .find(|written| samples.iter().any(|offered| offered == *written))
         });
         let rate = chosen.rate.filter(|rate| rates.contains(rate));
+
         let shape = (format.is_some() || rate.is_some()).then(|| {
             format!(
                 "{} {}",
@@ -896,6 +898,7 @@ fn follow(
                         key,
                         value,
                     } => server.set_property(*subject, key, value.as_deref())?,
+
                     Deed::Param { node, of, param } => {
                         server.set_param(*node, *of, param.clone())?;
                     }
@@ -932,6 +935,7 @@ fn follow(
         match poll(&mut waited, wakes_in.map(timespec).as_ref()) {
             Ok(0) if may_rest => return Ok(Followed::NothingIsChosen),
             Ok(_) | Err(Errno::INTR) => {}
+
             Err(errno) => {
                 return Err(vde_stream::Error::Lost {
                     source: errno.into(),

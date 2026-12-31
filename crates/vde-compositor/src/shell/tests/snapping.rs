@@ -78,6 +78,7 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
 #[test]
 fn a_window_on_half_of_the_screen_keeps_its_corners_its_line_and_its_shadow() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     let pane = program.opened(&mut desk, 500, 800);
@@ -323,6 +324,7 @@ fn a_window_that_lies_over_the_line_is_pressed_and_not_the_line() {
 
     let _both = side_by_side(&mut desk);
     let mut program = desk.enter();
+
     let _pane = program.opened(&mut desk, 200, 100);
 
     desk.point_at(501, 400);

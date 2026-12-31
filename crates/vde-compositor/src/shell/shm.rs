@@ -9,7 +9,8 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::Size;
+use vde_core::{DmaBuf, Size};
+use vde_render::Depth;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     protocol::{
@@ -23,8 +24,6 @@ use super::{
     offering::Audience,
     tally::{Counted, Counts},
 };
-
-const BYTES_OF_A_PIXEL: i64 = 4;
 
 #[derive(Debug)]
 struct Memory {
@@ -43,17 +42,20 @@ pub struct Buffer {
     offset: u64,
     pub size: Size,
     pub stride: u32,
+    pub format: Format,
     pub has_alpha: bool,
 }
 
 impl Buffer {
-    fn within(pool: &Pool, offset: i32, size: Size, stride: i32, has_alpha: bool) -> Option<Self> {
+    fn within(pool: &Pool, offset: i32, size: Size, stride: i32, format: Format) -> Option<Self> {
+        let (depth, has_alpha) = properties_of(format)?;
+        let bytes_of_a_pixel = depth.bytes_of_a_pixel() as i64;
         let is_whole = offset >= 0 && size.width > 0 && size.height > 0;
-        let row = i64::from(size.width) * BYTES_OF_A_PIXEL;
+        let row = i64::from(size.width) * bytes_of_a_pixel;
         let end = i64::from(offset) + i64::from(stride) * i64::from(size.height);
 
         let fits = i64::from(stride) >= row
-            && i64::from(stride) % BYTES_OF_A_PIXEL == 0
+            && i64::from(stride) % bytes_of_a_pixel == 0
             && end <= i64::from(pool.length.load(Ordering::Relaxed));
 
         (is_whole && fits).then_some(Self {
@@ -61,8 +63,33 @@ impl Buffer {
             offset: u64::try_from(offset).ok()?,
             size,
             stride: u32::try_from(stride).ok()?,
+            format,
             has_alpha,
         })
+    }
+
+    pub const fn depth(&self) -> Depth {
+        match self.format {
+            Format::Argb8888 | Format::Xrgb8888 => Depth::Eight,
+            Format::Argb2101010 | Format::Xrgb2101010 => Depth::Ten,
+            Format::Xbgr16161616f => Depth::Half,
+            _ => Depth::Eight,
+        }
+    }
+
+    pub const fn format_code(&self) -> u32 {
+        match self.format {
+            Format::Argb8888 => DmaBuf::ARGB8888,
+            Format::Xrgb8888 => DmaBuf::XRGB8888,
+            Format::Argb2101010 => DmaBuf::ARGB2101010,
+            Format::Xrgb2101010 => DmaBuf::XRGB2101010,
+            Format::Xbgr16161616f => DmaBuf::XBGR16161616F,
+            _ => 0,
+        }
+    }
+
+    pub const fn is_for_windows(&self) -> bool {
+        matches!(self.format, Format::Argb8888 | Format::Xrgb8888)
     }
 
     pub fn of_one(pixel: [u8; 4]) -> io::Result<Self> {
@@ -80,13 +107,22 @@ impl Buffer {
                 width: 1,
                 height: 1,
             },
-            stride: BYTES_OF_A_PIXEL as u32,
+            stride: Depth::Eight.bytes_of_a_pixel() as u32,
+            format: Format::Argb8888,
             has_alpha: true,
         })
     }
 
     pub fn write(&self, rows: &[u8]) -> io::Result<()> {
-        let row = self.size.width.unsigned_abs() as usize * BYTES_OF_A_PIXEL as usize;
+        let row = self.size.width.unsigned_abs() as usize * self.depth().bytes_of_a_pixel();
+        let needed = row.saturating_mul(self.size.height.unsigned_abs() as usize);
+
+        if rows.len() != needed {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the picture does not fit the buffer",
+            ));
+        }
 
         if self.stride as usize == row {
             return self.memory.file.write_all_at(rows, self.offset);
@@ -105,6 +141,17 @@ impl Buffer {
         let row = u64::from(from_row) * u64::from(self.stride);
 
         self.memory.file.read_exact_at(into, self.offset + row)
+    }
+}
+
+const fn properties_of(format: Format) -> Option<(Depth, bool)> {
+    match format {
+        Format::Argb8888 => Some((Depth::Eight, true)),
+        Format::Xrgb8888 => Some((Depth::Eight, false)),
+        Format::Argb2101010 => Some((Depth::Ten, true)),
+        Format::Xrgb2101010 => Some((Depth::Ten, false)),
+        Format::Xbgr16161616f => Some((Depth::Half, false)),
+        _ => None,
     }
 }
 
@@ -178,16 +225,15 @@ impl Dispatch<WlShmPool, Pool> for Shell {
                 stride,
                 format,
             } => {
-                let has_alpha = match format {
-                    WEnum::Value(Format::Argb8888) => Some(true),
-                    WEnum::Value(Format::Xrgb8888) => Some(false),
+                let known = match format {
+                    WEnum::Value(format) if properties_of(format).is_some() => Some(format),
                     _ => None,
                 };
-                let made = has_alpha.and_then(|has_alpha| {
-                    Buffer::within(pool, offset, Size { width, height }, stride, has_alpha)
+                let made = known.and_then(|format| {
+                    Buffer::within(pool, offset, Size { width, height }, stride, format)
                 });
 
-                if has_alpha.is_none() {
+                if known.is_none() {
                     raw.post_error(wl_shm::Error::InvalidFormat, "the format was not offered");
                 } else if made.is_none() {
                     raw.post_error(wl_shm::Error::InvalidStride, "the buffer leaves its pool");

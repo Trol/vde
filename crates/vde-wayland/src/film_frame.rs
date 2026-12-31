@@ -51,6 +51,7 @@ impl FilmFrame {
             Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
         let (globals, queue) = Globals::offered::<Nothing>(&connection)
             .map_err(|source| Error::NoRegistry { source })?;
+
         let frames: VdeFilmFramesV1 =
             globals
                 .bind(&queue.handle(), 1..=1, ())

@@ -45,6 +45,11 @@ impl Faces {
         }
     }
 
+    #[cfg(test)]
+    pub fn knows(&mut self, icon: &str, picture: Picture) {
+        self.known.get_mut().insert(icon.to_owned(), Some(picture));
+    }
+
     pub fn of(&self, program: Option<&Entry>) -> Option<Picture> {
         const UNKNOWN: &str = "application-x-executable";
 

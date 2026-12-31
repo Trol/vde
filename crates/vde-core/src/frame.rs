@@ -118,6 +118,7 @@ pub fn sized_in_shape(
         match (starts, ends) {
             (true, _) => (length - by, from + length),
             (_, true) => (length + by, whole - from),
+
             _ => {
                 let middle = from + length / 2.0;
 
@@ -143,6 +144,7 @@ pub fn sized_in_shape(
         down,
         whole.height,
     );
+
     let wished = match (sides.left || sides.right, sides.top || sides.bottom) {
         (true, true) => width.max(height * shape),
         (true, false) => width,

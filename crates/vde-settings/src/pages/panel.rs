@@ -228,6 +228,7 @@ fn icons_of(taskbar: &Panel, remembered: &[Remembered]) -> Vec<Row> {
     let own = OwnSign::ALL.into_iter().map(|sign| {
         let (name, icon) = match sign {
             OwnSign::Clipboard => (words::clipboard(), Icon::Paste),
+            OwnSign::Drives => (words::panel_icon_drives(), Icon::Usb),
             OwnSign::Bluetooth => (Page::Bluetooth.name(), Icon::Bluetooth),
             OwnSign::Network => (Page::Network.name(), Icon::Strong),
             OwnSign::Sound => (Page::Sound.name(), Icon::Loud),
@@ -275,6 +276,7 @@ fn row_of_an_icon(taskbar: &Panel, id: &str, name: &str, face: Face) -> Row {
 
         Change::by(move |settings| settings.panel.show(&id, shows)).into()
     };
+
     let control = Setting::Choice {
         chosen: choices.iter().position(|(_, known)| *known == shows),
         options: choices
@@ -423,6 +425,7 @@ mod tests {
                 "Parley",
                 "Cloud",
                 "Clipboard",
+                "Drives you plugged in",
                 "Bluetooth",
                 "Network",
                 "Sound",

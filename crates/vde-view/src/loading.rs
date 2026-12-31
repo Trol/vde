@@ -6,8 +6,8 @@ use std::{
 };
 
 use parking_lot::{Condvar, Mutex};
-use vde_core::{Picture, Pixels, Rect, Size};
-use vde_picture::{Grid, Looked, Side};
+use vde_core::{Bytes, Picture, Pixels, Rect, Size};
+use vde_picture::{Call, Grid, Seen, Side, Wanted};
 use vde_toolkit::Piece;
 
 const HANDS: usize = 2;
@@ -45,7 +45,7 @@ enum Job {
 struct Plan {
     wanted: Vec<PathBuf>,
     held: HashMap<PathBuf, Held>,
-    in_hand: HashSet<PathBuf>,
+    in_hand: HashMap<PathBuf, Call>,
     being_written: HashSet<PathBuf>,
     closer: Option<(PathBuf, Vec<Piece>)>,
     changes: u64,
@@ -76,7 +76,7 @@ impl Shown {
         let halvings: Arc<[Picture]> = self
             .halvings
             .iter()
-            .map(|level| side.applied(level).into())
+            .map(|level| in_the_colours_of(level, side.applied(level)))
             .collect();
 
         Self {
@@ -100,8 +100,9 @@ impl Shown {
 impl Plan {
     fn next(&self) -> Option<Job> {
         let (shown, around) = self.wanted.split_first()?;
-        let is_free =
-            |path: &&PathBuf| !self.in_hand.contains(*path) && !self.being_written.contains(*path);
+        let is_free = |path: &&PathBuf| {
+            !self.in_hand.contains_key(*path) && !self.being_written.contains(*path)
+        };
         let has_closer = |path: &Path| {
             self.closer
                 .as_ref()
@@ -124,6 +125,14 @@ impl Plan {
             .find(|path| !self.held.contains_key(*path))
             .cloned()
             .map(Job::Small)
+    }
+
+    fn calls_off(&self, is_off: impl Fn(&Path) -> bool) {
+        for (path, call) in &self.in_hand {
+            if is_off(path) {
+                call.off();
+            }
+        }
     }
 
     fn wants(&self, path: &Path) -> bool {
@@ -156,6 +165,7 @@ impl Loader {
             plan.closer = None;
         }
 
+        plan.calls_off(|path| !wanted.iter().any(|wanted| wanted == path));
         plan.wanted = wanted;
         drop(plan);
         changed.notify_all();
@@ -166,6 +176,7 @@ impl Loader {
         let mut plan = plan.lock();
 
         plan.changes += 1;
+        plan.calls_off(|in_hand| in_hand == path);
         plan.held.remove(path);
         plan.closer.take_if(|(closer, _)| closer == path);
         drop(plan);
@@ -176,6 +187,7 @@ impl Loader {
         let mut plan = self.0.0.lock();
 
         plan.changes += 1;
+        plan.calls_off(|in_hand| in_hand == path);
         plan.being_written.insert(path.to_path_buf());
         plan.closer.take_if(|(closer, _)| closer == path);
 
@@ -215,7 +227,7 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
     let (plan, changed) = shared;
 
     loop {
-        let (job, before) = {
+        let (job, before, call) = {
             let mut plan = plan.lock();
 
             loop {
@@ -225,9 +237,10 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
 
                 if let Some(job) = plan.next() {
                     let (Job::Whole(path) | Job::Small(path)) = &job;
+                    let call = Call::default();
 
-                    plan.in_hand.insert(path.clone());
-                    break (job, plan.changes);
+                    plan.in_hand.insert(path.clone(), call.clone());
+                    break (job, plan.changes, call);
                 }
 
                 changed.wait(&mut plan);
@@ -236,49 +249,53 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
 
         let (Job::Whole(path) | Job::Small(path)) = &job;
 
-        do_the(&job, path, before, plan, told);
+        do_the(&job, path, before, &call, plan, told);
         plan.lock().in_hand.remove(path);
         changed.notify_all();
     }
 }
 
-fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl Fn(Told) -> bool) {
+fn do_the(
+    job: &Job,
+    path: &Path,
+    before: u64,
+    call: &Call,
+    plan: &Mutex<Plan>,
+    told: &impl Fn(Told) -> bool,
+) {
     const SIDE_OF_A_DRAWING: u32 = 2048;
 
-    let looked = vde_picture::look(path, SIDE_OF_A_DRAWING);
-    let Ok(Looked {
-        pixels,
+    let wanted = Wanted {
+        side: SIDE_OF_A_DRAWING,
+        apart: 2 * LEAST_LONG,
+        with_the_large: matches!(job, Job::Whole(_)),
+        with_colours: true,
+    };
+    let Ok(Seen {
+        size,
+        large,
+        kept,
         is_moving,
         grid,
         is_only_looked_at,
-    }) = looked
+    }) = vde_picture::seen(path, wanted, call)
     else {
-        if hold(plan, path, before, Held::Broken) {
+        if !call.is_off() && hold(plan, path, before, Held::Broken) {
             told(Told::Held(path.to_path_buf()));
         }
 
         return;
     };
 
-    let levels = halvings(pixels);
-    let left_out = levels
-        .iter()
-        .take_while(|level| {
-            let Size { width, height } = level.size;
-
-            !is_moving && width.max(height) >= 2 * LEAST_LONG
-        })
-        .count()
-        .min(levels.len() - 1);
     let shown = Shown {
-        size: levels[0].size,
-        is_see_through: !levels[levels.len() - 1].is_opaque(),
+        size,
+        is_see_through: kept.last().is_some_and(|smallest| !smallest.is_opaque()),
         is_moving,
         grid,
         is_only_looked_at,
-        halvings: levels[left_out..].iter().cloned().collect(),
+        halvings: kept.iter().cloned().collect(),
     };
-    let is_whole = left_out == 0;
+    let is_whole = shown.is_whole();
     let is_new = {
         let is_held = matches!(plan.lock().held.get(path), Some(Held::Shown(_)));
 
@@ -289,11 +306,12 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
         told(Told::Held(path.to_path_buf()));
     }
 
-    if is_whole || matches!(job, Job::Small(_)) || !plan.lock().shows(path) {
+    if is_whole || large.is_empty() || !plan.lock().shows(path) {
         return;
     }
 
-    let pieces = cut_up(&levels[..=left_out]);
+    let levels: Vec<Picture> = large.into_iter().chain(kept.into_iter().take(1)).collect();
+    let pieces = cut_up(&levels);
     let mut plan = plan.lock();
 
     if plan.shows(path) && plan.changes == before {
@@ -305,6 +323,7 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
 
 fn hold(plan: &Mutex<Plan>, path: &Path, before: u64, held: Held) -> bool {
     let mut plan = plan.lock();
+
     let is_wanted = plan.wants(path) && plan.changes == before;
 
     if is_wanted {
@@ -312,22 +331,6 @@ fn hold(plan: &Mutex<Plan>, path: &Path, before: u64, held: Held) -> bool {
     }
 
     is_wanted
-}
-
-pub fn halvings(pixels: Pixels) -> Vec<Picture> {
-    const SHORT_ENOUGH: i32 = 256;
-
-    let mut all = Vec::new();
-    let mut level = pixels;
-
-    while level.size.width.max(level.size.height) > SHORT_ENOUGH {
-        let half = level.halved();
-
-        all.push(Picture::from(std::mem::replace(&mut level, half)));
-    }
-
-    all.push(level.into());
-    all
 }
 
 fn cut_up(levels: &[Picture]) -> Vec<Piece> {
@@ -343,12 +346,23 @@ fn cut_up(levels: &[Picture]) -> Vec<Piece> {
             let halvings = levels
                 .iter()
                 .enumerate()
-                .map(|(halved, level)| level.cut(halved_so_often(at, halved, level.size)).into())
+                .map(|(halved, level)| {
+                    in_the_colours_of(level, level.cut(halved_so_often(at, halved, level.size)))
+                })
                 .collect();
 
             Piece { at, halvings }
         })
         .collect()
+}
+
+fn in_the_colours_of(level: &Picture, Pixels { size, bytes }: Pixels) -> Picture {
+    let pixels = Pixels {
+        size,
+        bytes: Bytes::from(bytes),
+    };
+
+    Picture::written_in(pixels, level.colours())
 }
 
 fn halved_so_often(at: Rect, halved: usize, within: Size) -> Rect {
@@ -365,15 +379,26 @@ fn halved_so_often(at: Rect, halved: usize, within: Size) -> Rect {
 #[cfg(test)]
 mod tests {
     use std::{
+        env,
+        os::fd::AsFd,
         path::PathBuf,
-        sync::mpsc::{Receiver, channel},
-        time::Duration,
+        process::Command,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc::{Receiver, channel},
+        },
+        thread,
+        time::{Duration, Instant},
     };
 
-    use vde_core::Size;
+    use vde_core::{Rect, Size};
+    use vde_picture::{Call, Coding, Format, Playing, Side, Wanted};
+    use vde_toolkit::render::Pages;
 
-    use super::{Held, Job, LEAST_LONG, Loader, Plan, Told, cut_up, halvings};
+    use super::{Held, Job, LEAST_LONG, Loader, Plan, Told, cut_up};
     use crate::scratch::Scratch;
+
+    const PATIENCE: Duration = Duration::from_secs(20);
 
     fn loader() -> (Loader, Receiver<Told>) {
         let (says, heard) = channel();
@@ -446,6 +471,45 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_keeps_its_colours_when_it_is_cut_into_pieces_and_turned() {
+        let scratch = Scratch::new("wider");
+        let path = scratch.wider_picture("wider.png", (2 * LEAST_LONG + 100, 300));
+
+        let (loader, heard) = loader();
+
+        loader.want(vec![path.clone()]);
+        next(&heard);
+        next(&heard);
+
+        let Some(Held::Shown(shown)) = loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+        let colours = shown.halvings[0].colours();
+        let pieces = loader.closer(&path).unwrap();
+
+        assert!(colours.is_some());
+        assert!(
+            pieces
+                .iter()
+                .flat_map(|piece| piece.halvings.iter())
+                .all(|level| level.colours() == colours)
+        );
+
+        loader.is_being_turned(&path, Side::Right);
+
+        let Some(Held::Shown(turned)) = loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+
+        assert!(
+            turned
+                .halvings
+                .iter()
+                .all(|level| level.colours() == colours)
+        );
+    }
+
+    #[test]
     fn what_is_no_picture_is_told_to_be_broken() {
         let scratch = Scratch::new("broken");
         let path = scratch.at("broken.png");
@@ -470,7 +534,7 @@ mod tests {
 
         assert_eq!(plan.next(), Some(Job::Whole(paths[0].clone())));
 
-        plan.in_hand.insert(paths[0].clone());
+        plan.in_hand.insert(paths[0].clone(), Call::default());
 
         assert_eq!(plan.next(), Some(Job::Small(paths[1].clone())));
 
@@ -493,7 +557,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let levels = halvings(numbered);
+        let levels = vde_picture::halvings(numbered);
         let pieces = cut_up(&levels[..3]);
 
         assert_eq!(pieces.len(), 3 * 2);
@@ -502,6 +566,7 @@ mod tests {
             for (halved, part) in piece.halvings.iter().enumerate() {
                 let (x, y) = (piece.at.origin.x >> halved, piece.at.origin.y >> halved);
                 let level = &levels[halved];
+
                 let at = ((y * level.size.width + x) * 4) as usize;
 
                 assert_eq!(part.bytes[..4], level.bytes[at..at + 4]);
@@ -520,7 +585,7 @@ mod tests {
         next(&heard);
         next(&heard);
 
-        loader.is_being_turned(&path, vde_picture::Side::Right);
+        loader.is_being_turned(&path, Side::Right);
 
         let Some(Held::Shown(shown)) = loader.held(&path) else {
             panic!("nothing is shown");
@@ -530,7 +595,7 @@ mod tests {
         assert_eq!(shown.halvings[0].size.height, LEAST_LONG + 50);
         assert!(loader.closer(&path).is_none());
 
-        vde_picture::turn_the_file(&path, vde_picture::Side::Right).unwrap();
+        vde_picture::turn_the_file(&path, Side::Right).unwrap();
         loader.is_written(&path);
 
         assert!(matches!(next(&heard), Told::Closer(_)));
@@ -539,5 +604,285 @@ mod tests {
         let bottom = pieces.iter().map(|piece| piece.at.bottom()).max();
 
         assert_eq!(bottom, Some(2 * LEAST_LONG + 100));
+    }
+
+    #[test]
+    #[ignore = "measures time and tells nothing in a debug build"]
+    fn how_long_a_large_jpeg_takes_to_be_there() {
+        how_long("large.jpg", (6000, 4000), Format::Jpeg);
+    }
+
+    #[test]
+    #[ignore = "measures time and tells nothing in a debug build"]
+    fn how_long_a_png_of_4k_takes_to_be_there() {
+        how_long("4k.png", (3840, 2160), Format::Png);
+    }
+
+    #[test]
+    #[ignore = "measures time and tells nothing in a debug build"]
+    fn how_long_a_small_picture_takes_to_be_there() {
+        how_long("small.jpg", (800, 600), Format::Jpeg);
+    }
+
+    #[test]
+    fn what_a_process_of_its_own_shows_is_what_would_be_shown_here() {
+        let scratch = Scratch::new("apart");
+        let large = scratch.picture("large.png", (2 * LEAST_LONG + 100, 700));
+        let small = scratch.picture("small.png", (90, 60));
+        let moving = scratch.moving("moving.gif", 3);
+        let wanted = |with_the_large| Wanted {
+            side: 2048,
+            apart: 2 * LEAST_LONG,
+            with_the_large,
+            with_colours: false,
+        };
+
+        let here: Vec<_> = [&large, &small, &moving]
+            .map(|path| vde_picture::seen(path, wanted(true), &Call::default()).unwrap())
+            .into();
+
+        vde_picture::makes_pictures_by(well_behaved, &Pages, PATIENCE);
+
+        let (loader, heard) = loader();
+
+        for (path, here) in [&large, &small, &moving].into_iter().zip(&here) {
+            loader.want(vec![path.clone()]);
+            next(&heard);
+
+            let Some(Held::Shown(shown)) = loader.held(path) else {
+                panic!("nothing is shown");
+            };
+
+            assert_eq!(shown.size, here.size);
+            assert_eq!(shown.is_moving, here.is_moving);
+            assert_eq!(shown.halvings.len(), here.kept.len());
+            assert!(
+                shown
+                    .halvings
+                    .iter()
+                    .zip(&here.kept)
+                    .all(|(apart, here)| apart.bytes == here.bytes)
+            );
+        }
+
+        loader.want(vec![large.clone()]);
+        next(&heard);
+        next(&heard);
+
+        let levels: Vec<_> = here[0]
+            .large
+            .iter()
+            .chain(here[0].kept.iter().take(1))
+            .cloned()
+            .collect();
+        let pieces = loader.closer(&large).unwrap();
+
+        assert!(
+            pieces
+                .iter()
+                .zip(cut_up(&levels))
+                .all(|(apart, here)| apart.at == here.at
+                    && apart.halvings[0].bytes == here.halvings[0].bytes)
+        );
+
+        assert_eq!(vde_picture::shot(&small).unwrap().size, Some((90, 60)));
+
+        let cut = vde_picture::cut_out(&small, Rect::new(0, 0, 10, 8), Coding::Anew).unwrap();
+
+        assert_eq!(
+            vde_picture::decoded(&cut, 0).unwrap().size,
+            Size {
+                width: 10,
+                height: 8
+            }
+        );
+
+        vde_picture::turn_the_file(&small, Side::Right).unwrap();
+
+        assert_eq!(vde_picture::shot(&small).unwrap().size, Some((60, 90)));
+
+        let mut playing = Playing::open(&moving, &Call::default()).unwrap().unwrap();
+
+        assert!(playing.advance().unwrap().is_some());
+        assert_eq!(playing.frame().unwrap()[0].bytes, here[2].kept[0].bytes);
+    }
+
+    #[test]
+    fn after_one_that_crashes_hangs_or_lies_the_next_picture_is_shown() {
+        let scratch = Scratch::new("badly");
+        let paths: Vec<PathBuf> = ["a.png", "b.png", "c.png", "d.png"]
+            .map(|name| scratch.picture(name, (40, 30)))
+            .into();
+        let lie = scratch.at("lie");
+        let mut said = [0_u8; 32];
+
+        said[0] = 1;
+        said[4..8].copy_from_slice(&30_000_i32.to_ne_bytes());
+        said[8..12].copy_from_slice(&30_000_i32.to_ne_bytes());
+        std::fs::write(&lie, said).unwrap();
+
+        let told = format!("cat {} >&0; exec sleep 30", lie.display());
+        let started = AtomicUsize::new(0);
+
+        vde_picture::makes_pictures_by(
+            move || match started.fetch_add(1, Ordering::Relaxed) {
+                0 => shell("kill -SEGV $$"),
+                1 => shell("exec sleep 30"),
+                2 => shell(&told),
+                _ => well_behaved(),
+            },
+            &Pages,
+            Duration::from_secs(2),
+        );
+
+        let (loader, heard) = loader();
+
+        for path in &paths[..3] {
+            loader.want(vec![path.clone()]);
+            next(&heard);
+
+            assert!(matches!(loader.held(path), Some(Held::Broken)));
+        }
+
+        loader.want(vec![paths[3].clone()]);
+        next(&heard);
+
+        assert!(matches!(loader.held(&paths[3]), Some(Held::Shown(_))));
+    }
+
+    #[test]
+    fn a_picture_that_is_stepped_past_is_called_off_and_is_not_told_to_be_broken() {
+        let scratch = Scratch::new("past");
+        let (slow, wanted) = (
+            scratch.picture("slow.png", (40, 30)),
+            scratch.picture("wanted.png", (40, 30)),
+        );
+        let started = AtomicUsize::new(0);
+
+        vde_picture::makes_pictures_by(
+            move || match started.fetch_add(1, Ordering::Relaxed) {
+                0 => shell("exec sleep 60"),
+                _ => well_behaved(),
+            },
+            &Pages,
+            Duration::from_secs(50),
+        );
+
+        let (loader, heard) = loader();
+
+        loader.want(vec![slow.clone()]);
+        thread::sleep(Duration::from_millis(300));
+        loader.want(vec![wanted.clone()]);
+
+        assert!(matches!(next(&heard), Told::Held(path) if path == wanted));
+
+        let began = Instant::now();
+
+        loader.want(vec![slow.clone()]);
+
+        assert!(matches!(next(&heard), Told::Held(path) if path == slow));
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert!(matches!(loader.held(&slow), Some(Held::Shown(_))));
+    }
+
+    fn shell(script: &str) -> Command {
+        let mut program = Command::new("/bin/sh");
+
+        program.args(["-c", script]);
+        program
+    }
+
+    fn well_behaved() -> Command {
+        let mut program = Command::new("/proc/self/exe");
+
+        program.args([
+            "--ignored",
+            "--exact",
+            "loading::tests::pictures_are_made_here_for_the_tests_above",
+        ]);
+        program
+    }
+
+    #[test]
+    #[ignore = "only the tests above start it"]
+    fn pictures_are_made_here_for_the_tests_above() {
+        if std::os::unix::net::UnixStream::from(
+            std::io::stdin().as_fd().try_clone_to_owned().unwrap(),
+        )
+        .local_addr()
+        .is_ok()
+        {
+            vde_picture::made_until_left_by(&Pages).unwrap();
+        }
+    }
+
+    fn how_long(name: &str, (width, height): (i32, i32), format: Format) {
+        const ROUNDS: usize = 15;
+
+        if env::var_os("VDE_VIEW_DECODES_HERE").is_none() {
+            vde_picture::makes_pictures_by(well_behaved, &Pages, PATIENCE);
+        }
+
+        let scratch = Scratch::new(name);
+        let path = scratch.at(name);
+
+        std::fs::write(&path, format.encoded(&photo(width, height)).unwrap()).unwrap();
+
+        let (mut held, mut closer) = (Vec::new(), Vec::new());
+
+        vde_picture::warms_up();
+        thread::sleep(Duration::from_millis(5));
+
+        let began = Instant::now();
+
+        vde_picture::shot(&path).unwrap();
+        println!("{name} its size, before the window: {:?}", began.elapsed());
+
+        for _ in 0..ROUNDS {
+            let (loader, heard) = loader();
+            let began = Instant::now();
+
+            loader.want(vec![path.clone()]);
+            next(&heard);
+            held.push(began.elapsed());
+
+            if width >= 2 * LEAST_LONG {
+                next(&heard);
+                closer.push(began.elapsed());
+            }
+        }
+
+        for (what, mut times) in [("there", held), ("closer", closer)] {
+            if let Some(first) = times.first().copied() {
+                times.sort_unstable();
+                println!(
+                    "{name} {what}: first {first:?}, quickest {:?}, middle {:?}",
+                    times[0],
+                    times[times.len() / 2]
+                );
+            }
+        }
+    }
+
+    fn photo(width: i32, height: i32) -> vde_core::Pixels {
+        let bytes = (0..height)
+            .flat_map(|y| {
+                (0..width).flat_map(move |x| {
+                    let grain = (x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) >> 3 & 15;
+
+                    [
+                        (x / 24 + grain) as u8,
+                        (y / 16 + grain) as u8,
+                        ((x + y) / 40 + grain) as u8,
+                        255,
+                    ]
+                })
+            })
+            .collect();
+
+        vde_core::Pixels {
+            size: Size { width, height },
+            bytes,
+        }
     }
 }

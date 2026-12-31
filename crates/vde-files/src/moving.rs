@@ -29,7 +29,7 @@ pub struct Moved {
 
 impl Seen {
     pub(crate) fn glimpse(&self) -> Vec<String> {
-        const NAMES: usize = 4;
+        const NAMES: usize = 10;
 
         (0..NAMES)
             .filter_map(|place| self.listing.entry(place))

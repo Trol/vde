@@ -7,7 +7,9 @@ use vde_theme::{Appearance, Theme};
 use vde_wayland::{
     Bearing, Files, Hung, KnownPlace, Opening, PointerButton, Screen, Station, Wire,
 };
-use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
+use vde_widgets::{
+    Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, TabSign, Tabs,
+};
 
 use crate::{
     about::About,
@@ -201,6 +203,10 @@ pub trait App {
         false
     }
 
+    fn leaf_opens_above(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn keys_left(&mut self, _desk: &mut Desk<Self::Message>) {}
 
     fn is_fitted(&mut self, _width: f32, _height: f32) -> bool {
@@ -355,6 +361,10 @@ pub trait App {
     }
 
     fn tabs(&self) -> Option<&Tabs> {
+        None
+    }
+
+    fn sign_of_tab(&self, _tab: TabId) -> Option<TabSign> {
         None
     }
 
@@ -640,6 +650,7 @@ impl Ready {
     ) -> Result<()> {
         let name = own_name();
         let title = app.title();
+
         let opening = Opening {
             app_id: &name,
             title: &title,
@@ -648,6 +659,7 @@ impl Ready {
         };
         let is_new_here = opening.hung.is_none() && size.is_none() && views.is_none();
         let place = known_place(&app).filter(|_| is_new_here);
+
         let window = vde_wayland::Window::open_where_it_was(&self.wire, opening, place)?;
 
         Window::new(
@@ -655,6 +667,7 @@ impl Ready {
             window,
             Rc::clone(&self.renderer),
             Rc::clone(&self.desktop),
+            Some(house.door()),
         )?
         .lodged(house, size, views)
         .run()?;
@@ -691,6 +704,7 @@ impl Ready {
             window,
             Rc::clone(&self.renderer),
             Rc::clone(&self.desktop),
+            None,
         )?
         .run()?;
         let is_a_fixture = matches!(station, Some(Station::Panel { .. } | Station::Wallpaper));

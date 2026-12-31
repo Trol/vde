@@ -37,6 +37,7 @@ impl Panel {
                 })),
 
                 Part::Desks => docked.extend(self.pager()),
+
                 Part::Windows => {
                     let tiles = self.tiles();
 
@@ -52,6 +53,7 @@ impl Panel {
 
                 Part::Space => docked.push(Docked::Space),
                 Part::Clipboard if following.first() == Some(&Part::Signs) => {}
+
                 Part::Clipboard => {
                     let arrow = self.arrow();
                     let is_alone_behind = !parts.contains(&Part::Signs)
@@ -133,7 +135,9 @@ impl Panel {
             OwnSign::Bluetooth => has_signs && self.teeth.sign::<Message>().is_some(),
             OwnSign::Network => has_signs && self.status.network().is_some(),
             OwnSign::Sound => has_signs && self.status.sound().and_then(Sound::output).is_some(),
+            OwnSign::Drives => has_signs && self.plugged.is_there(),
             OwnSign::Power => has_signs && self.status.has_a_sign_of_power(),
+
             OwnSign::Notifications => {
                 has_signs && !self.basket.signs(self.keeps_quiet()).is_empty()
             }
@@ -143,6 +147,8 @@ impl Panel {
     fn alerts(&self) -> impl Iterator<Item = Docked<Message>> {
         [
             self.what_is_filmed(),
+            self.at_work.sign(),
+            self.what_is_plugged_in(),
             self.status.sign_of_the_listener(),
             self.what_keeps_the_screens_lit(),
         ]
@@ -173,6 +179,7 @@ impl Panel {
         let has_missed = waiting
             .iter()
             .any(|told| matches!(told, Told::Count { .. }));
+
         let waiting = waiting.into_iter().filter(|_| {
             arrow.shows(
                 OwnSign::Notifications.id(),
@@ -217,6 +224,7 @@ impl Panel {
 
     fn upright_clock(&self) -> Told<Message> {
         let (hours, minutes, half) = self.dates.time_in_parts(self.now.time());
+
         let figures = [hours, minutes].map(|figures| (figures, Tone::Plain));
         let half = half.map(|half| (half.to_owned(), Tone::Faint));
 
@@ -334,6 +342,16 @@ impl Panel {
             leaf: None,
             order: None,
         })
+    }
+
+    fn what_is_plugged_in(&self) -> Option<Small<Message>> {
+        let is_awaited =
+            self.plugged.is_letting_go() || self.open_leaf == Some(crate::plugged::NAME);
+
+        self.arrow()
+            .shows(OwnSign::Drives.id(), is_awaited)
+            .then(|| self.plugged.sign())
+            .flatten()
     }
 
     fn what_keeps_the_screens_lit(&self) -> Option<Small<Message>> {

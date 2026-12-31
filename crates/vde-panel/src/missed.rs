@@ -335,6 +335,7 @@ impl Basket {
             .flat_map(|(place, kept)| {
                 let under = usize::from(!is_open && hidden > 0);
                 let draft = self.drafts.get(&kept.notice.id);
+
                 let card = card_of(
                     kept,
                     (under, wanted.is_silenced(program)),

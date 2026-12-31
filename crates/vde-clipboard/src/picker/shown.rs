@@ -143,6 +143,7 @@ impl Shown {
             (Set::Symbols, words::found_symbols()),
             (Set::Letters, words::found_letters()),
         ];
+
         let (best, others): (Vec<_>, Vec<_>) =
             sets.into_iter().partition(|(set, _)| Some(*set) == first);
 
@@ -258,6 +259,7 @@ impl Shown {
             .iter()
             .position(|placed| placed.line.cells().contains(&cell))?;
         let has_cells = |placed: &&Placed| !placed.line.cells().is_empty();
+
         let next = if is_down {
             self.lines[here + 1..].iter().find(has_cells)
         } else {

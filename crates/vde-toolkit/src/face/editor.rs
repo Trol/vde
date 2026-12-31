@@ -618,6 +618,7 @@ impl<A: App> Face<A> {
 
         let Writing { editor, board } = self.written(who)?;
         let view = self.editors.get(&editor.key)?;
+
         let at = board.place_at(view, &editor.shown.text, self.pointed?);
 
         Some((editor.key, at))
@@ -631,6 +632,7 @@ impl<A: App> Face<A> {
         let Some(view) = self.editors.get(&editor.key) else {
             return 0.0;
         };
+
         let (can_go_up, can_go_down) = board.can_scroll(view, &editor.shown.text);
 
         self.pull_near_the_edge(board.area, y, (can_go_up, can_go_down))
@@ -654,6 +656,7 @@ impl<A: App> Face<A> {
         };
         let view = *self.viewport(&editor);
         let shown = &editor.shown;
+
         let at = board.place_at(&view, &shown.text, pointed);
 
         let carried = self.carried_text.take().filter(|carried| {
@@ -1246,6 +1249,7 @@ mod tests {
     fn drop_at(face: &mut Face<Writer>, (x, y): (f32, f32), text: &str) {
         let margins = face.extent.margins();
         let (x, y) = (x + margins.left as f32, y + margins.top as f32);
+
         let at = Some((f64::from(x), f64::from(y)));
 
         face.is_brought_files(false);
@@ -1301,6 +1305,7 @@ mod tests {
     #[test]
     fn what_is_chosen_is_carried_and_dropped_where_the_pointer_is() {
         let mut face = face("one two\nthree", false);
+
         let (inside, below) = (cell(&mut face, 0, 5), cell(&mut face, 1, 5));
 
         choose(&mut face, 4, 7);
@@ -1329,6 +1334,7 @@ mod tests {
     #[test]
     fn what_is_carried_with_control_is_copied_and_what_is_let_go_at_once_is_chosen_no_more() {
         let mut face = face("one two\nthree", false);
+
         let (inside, below) = (cell(&mut face, 0, 5), cell(&mut face, 1, 5));
 
         choose(&mut face, 4, 7);

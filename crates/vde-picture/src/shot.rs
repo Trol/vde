@@ -4,13 +4,13 @@ use std::{
     path::Path,
 };
 
-use crate::{error::Result, read::opened, turn::Turn};
+use crate::{error::Result, outside, turn::Turn};
 
 pub(crate) const EXIF: &[u8] = b"Exif\0\0";
 const MOST_PARTS: usize = 1024;
 const MOST_EXIF: u64 = 256 << 10;
 const MOST_TAGS: u16 = 512;
-const MOST_LETTERS: usize = 128;
+pub(crate) const MOST_LETTERS: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Taken {
@@ -326,9 +326,7 @@ impl<'a> Tiff<'a> {
 }
 
 pub fn shot(path: &Path) -> Result<Shot> {
-    let (mut file, _) = opened(path)?;
-
-    Ok(shot_in(&mut file))
+    outside::told(path)
 }
 
 pub fn shot_in(from: &mut (impl Read + Seek)) -> Shot {

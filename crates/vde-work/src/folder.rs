@@ -897,6 +897,7 @@ mod tests {
     #[test]
     fn the_bins_of_other_drives_are_shown_in_the_one_bin() {
         let mut drives = Drives::new("one-bin");
+
         let plain = drives.mounted("plain", "vfat");
         let shared = drives.mounted("shared", "ext4");
         let share = drives.mounted("share", "cifs");
@@ -940,6 +941,7 @@ mod tests {
     #[test]
     fn what_is_on_a_drive_goes_back_where_it_was_or_is_deleted_for_good() {
         let mut drives = Drives::new("drive-back");
+
         let top = drives.mounted("usb", "vfat");
         let root = top.join(own_name());
         let kept = thrown(&root, "a.txt", "notes/a.txt");
@@ -965,6 +967,7 @@ mod tests {
     #[test]
     fn a_note_on_a_drive_leads_nowhere_off_it() {
         let mut drives = Drives::new("drive-escape");
+
         let top = drives.mounted("usb", "ext4");
         let root = top.join(own_name());
         let outside = drives.at("outside");
@@ -995,6 +998,7 @@ mod tests {
     #[test]
     fn a_note_that_is_a_link_a_pipe_or_endless_holds_nothing_up() {
         let mut drives = Drives::new("drive-notes");
+
         let top = drives.mounted("usb", "ext4");
         let root = top.join(own_name());
         let note = |name: &str| root.join("info").join(format!("{name}.trashinfo"));
@@ -1005,6 +1009,7 @@ mod tests {
         }
 
         symlink("/dev/zero", note("linked")).unwrap();
+
         assert!(
             Command::new("mkfifo")
                 .arg(note("piped"))
@@ -1012,6 +1017,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
+
         File::create(note("long"))
             .unwrap()
             .set_len(1 << 40)

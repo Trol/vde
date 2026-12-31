@@ -120,6 +120,7 @@ impl OwnSettings {
         } else {
             tabs.focused_place()
         };
+
         let next = match neighbour {
             Neighbour::Next => (place + 1) % places,
             Neighbour::Previous => (place + places - 1) % places,

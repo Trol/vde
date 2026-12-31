@@ -333,7 +333,9 @@ impl Taker {
 
             self.is_opening = true;
 
-            thread::spawn(move || post.send(Message::Opened(Arc::new(Opened::of(&picture)))));
+            thread::spawn(move || {
+                post.send(Message::Opened(Arc::new(Opened::of(&picture.copied()))))
+            });
         }
     }
 
@@ -1307,6 +1309,7 @@ fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, sign: Option<&Sig
         width: name_wide,
         ..within
     };
+
     let sized = widgets::Rect {
         x: named.right(),
         width: within.right() - named.right(),

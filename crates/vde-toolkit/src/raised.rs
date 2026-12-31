@@ -157,6 +157,7 @@ impl Raised {
                     scale: extent.factor(),
                 },
                 is_still: face.is_still,
+                only_fades: face.only_fades,
                 pace: face.pace,
                 shown: Shown {
                     serial: None,
@@ -205,6 +206,7 @@ impl Raised {
     ) {
         match event {
             Event::CloseAsked => face.has_what_is_raised_taken_away(now),
+
             Event::Seen => {
                 self.stage.is_seen();
 
@@ -214,6 +216,7 @@ impl Raised {
             }
 
             Event::Freed { buffer } => self.stage.was_freed(buffer),
+            Event::Recoloured => face.what_is_raised_needs_a_frame(),
 
             Event::Configured(configured) => {
                 self.at = self.wire.put_at();

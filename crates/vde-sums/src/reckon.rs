@@ -91,6 +91,7 @@ impl Reckoner {
         let value = match action {
             Action::Number(number) => Value::plain(number, at),
             Action::Constant(constant) => Value::plain(Number::Near(constant.value()), at),
+
             Action::Unit(unit) => {
                 let value = self.pop(&at)?;
                 let span = value.at.start..at.end;
@@ -110,12 +111,14 @@ impl Reckoner {
                     ..value
                 }
             }
+
             Action::Join => {
                 let right = self.pop(&at)?;
                 let left = self.pop(&at)?;
 
                 self.added(left, right, false)?
             }
+
             Action::Negate => {
                 let value = self.pop(&at)?;
 
@@ -125,6 +128,7 @@ impl Reckoner {
                     ..value
                 }
             }
+
             Action::Not => {
                 let value = self.pop(&at)?;
                 let span = at.start..value.at.end;
@@ -136,6 +140,7 @@ impl Reckoner {
 
                 Value::plain(inverted, span)
             }
+
             Action::Percent => {
                 let value = self.pop(&at)?;
                 let span = value.at.start..at.end;
@@ -154,6 +159,7 @@ impl Reckoner {
                     ..value
                 }
             }
+
             Action::Factorial => {
                 let value = self.pop(&at)?;
                 let span = value.at.start..at.end;
@@ -167,18 +173,21 @@ impl Reckoner {
 
                 Value::plain(product, span)
             }
+
             Action::Binary(operator) => {
                 let right = self.pop(&at)?;
                 let left = self.pop(&at)?;
 
                 self.joined(operator, left, right)?
             }
+
             Action::Call(function, given) => {
                 let from = self.stack.len().saturating_sub(given);
                 let arguments = self.stack.split_off(from);
 
                 self.called(function, arguments, at)?
             }
+
             Action::Convert(target) => {
                 let value = self.pop(&at)?;
                 let span = value.at.start..at.end;
@@ -228,9 +237,11 @@ impl Reckoner {
         } else {
             let amount = match (left.unit, right.unit) {
                 (None, None) => Ok(right.number.clone()),
+
                 (Some(ours), Some(theirs)) if ours.kind == theirs.kind => {
                     theirs.difference(&right.number, ours)
                 }
+
                 _ => {
                     return Err(Trouble::MixedKinds {
                         at,
@@ -268,14 +279,17 @@ impl Reckoner {
             Operator::Of => Err(Trouble::NotAShare { at: left.at }),
             Operator::Divide => self.divided(left, right),
             Operator::Power => self.raised(left, right),
+
             Operator::Modulo => {
                 self.spend(&left.number, &right.number, true, &at)?;
 
                 let divisor = match (left.unit, right.unit) {
                     (None, None) => Ok(right.number.clone()),
+
                     (Some(ours), Some(theirs)) if ours.kind == theirs.kind => {
                         theirs.difference(&right.number, ours)
                     }
+
                     _ => {
                         return Err(Trouble::MixedKinds {
                             at,
@@ -294,6 +308,7 @@ impl Reckoner {
                     ..Value::plain(rest, at)
                 })
             }
+
             Operator::And | Operator::Or | Operator::Xor | Operator::Up | Operator::Down => {
                 let (ours, theirs) = (left.without_unit()?, right.without_unit()?);
 
@@ -327,6 +342,7 @@ impl Reckoner {
                     (Kind::Length, Kind::Area) | (Kind::Area, Kind::Length) => Kind::Volume,
                     (Kind::Speed, Kind::Time) | (Kind::Time, Kind::Speed) => Kind::Length,
                     (Kind::Power, Kind::Time) | (Kind::Time, Kind::Power) => Kind::Energy,
+
                     _ => {
                         return Err(Trouble::NoSuchKind {
                             at,
@@ -338,6 +354,7 @@ impl Reckoner {
 
                 combined(kind, (&left, ours), (&right, theirs), Number::times, at)
             }
+
             (ours, theirs) => {
                 let product = left
                     .number
@@ -370,6 +387,7 @@ impl Reckoner {
             (Some(ours), Some(theirs)) => {
                 let kind = match (ours.kind, theirs.kind) {
                     (Kind::Temperature, _) => return Err(no_such_kind),
+
                     (first, second) if first == second => {
                         let share = theirs
                             .difference(&right.number, ours)
@@ -378,6 +396,7 @@ impl Reckoner {
 
                         return Ok(Value::plain(share, at));
                     }
+
                     (Kind::Length, Kind::Time) => Kind::Speed,
                     (Kind::Length, Kind::Speed) | (Kind::Energy, Kind::Power) => Kind::Time,
                     (Kind::Energy, Kind::Time) => Kind::Power,
@@ -387,6 +406,7 @@ impl Reckoner {
 
                 return combined(kind, (&left, ours), (&right, theirs), Number::divided, at);
             }
+
             (None, Some(_)) => return Err(no_such_kind),
             _ => left.number.divided(&right.number),
         };
@@ -406,6 +426,7 @@ impl Reckoner {
         let unit = match left.unit {
             None => None,
             Some(unit) if *exponent == Number::whole(1) => Some(unit),
+
             Some(unit) => {
                 let kind = if unit.kind == Kind::Length && *exponent == Number::whole(2) {
                     Some(Kind::Area)
@@ -452,6 +473,7 @@ impl Reckoner {
         at: Range<usize>,
     ) -> Result<Value> {
         let mut arguments = arguments.into_iter();
+
         let mut result = arguments
             .next()
             .ok_or_else(|| Trouble::MissingNumber { at: at.clone() })?;
@@ -465,9 +487,11 @@ impl Reckoner {
                 for next in arguments {
                     let amount = match (result.unit, next.unit) {
                         (None, None) => next.number.clone(),
+
                         (Some(ours), Some(theirs)) if ours.kind == theirs.kind => {
                             theirs.converted(&next.number, ours).map_err(snagged)?
                         }
+
                         _ => {
                             return Err(Trouble::MixedKinds {
                                 at: at.clone(),
@@ -488,6 +512,7 @@ impl Reckoner {
 
                 (result.number, result.unit)
             }
+
             Function::Gcd | Function::Lcm => {
                 let together: fn(&Number, &Number) -> Reckoned = if function == Function::Gcd {
                     Number::common_divisor
@@ -507,6 +532,7 @@ impl Reckoner {
 
                 (number, None)
             }
+
             Function::Root => {
                 let number = arguments
                     .next()
@@ -519,10 +545,12 @@ impl Reckoner {
 
                 (root, None)
             }
+
             Function::Abs | Function::Round | Function::Floor | Function::Ceil => (
                 of_one(function, &result.number, &self.ways).map_err(snagged)?,
                 result.unit,
             ),
+
             Function::Sin | Function::Cos | Function::Tan if result.kind() == Some(Kind::Angle) => {
                 let number = match result.unit {
                     Some(unit) => of_an_angle(function, &result.number, unit),
@@ -531,6 +559,7 @@ impl Reckoner {
 
                 (number.map_err(snagged)?, None)
             }
+
             _ => (
                 of_one(function, result.without_unit()?, &self.ways).map_err(snagged)?,
                 None,

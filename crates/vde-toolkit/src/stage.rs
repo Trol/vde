@@ -4,7 +4,7 @@ use std::{
 };
 
 use vde_core::Size;
-use vde_render::{Framed, Renderer, Scene, Sketched};
+use vde_render::{Depth, Framed, Renderer, Scene, Sketched};
 use vde_wayland::{Canvas, Shown, is_ready};
 use vde_widgets::{GrowsFrom, Moment, Mover, Shape, Stand, Tiles};
 
@@ -25,6 +25,7 @@ pub struct Picture<'a> {
     pub stand: Stand,
     pub grows_from: Option<GrowsFrom>,
     pub is_still: bool,
+    pub only_fades: bool,
     pub pace: f32,
     pub shown: Shown,
 }
@@ -106,14 +107,17 @@ impl Stage {
             stand,
             grows_from,
             is_still,
+            only_fades,
             pace,
             shown,
         } = picture;
 
+        let depth = depth_of(shapes, wire.shows_more_than_srgb());
+
         if self
             .sheets
             .as_ref()
-            .is_some_and(|sheets| sheets.size != size)
+            .is_some_and(|sheets| sheets.size != size || sheets.asked != depth)
         {
             self.former.extend(self.sheets.take());
         }
@@ -122,7 +126,7 @@ impl Stage {
             Some(sheets) => sheets,
             None => self
                 .sheets
-                .insert(Sheets::new(renderer, wire, size, self.format)?),
+                .insert(Sheets::new(renderer, wire, size, self.format, depth)?),
         };
 
         if !sheets.has_a_free_one() {
@@ -136,6 +140,7 @@ impl Stage {
         };
 
         self.mover.goes_at(pace);
+        self.mover.only_fades(only_fades);
         self.mover.grows_from(grows_from);
         self.mover.begin(tiles, moment);
         self.moves_at = self.mover.place(shapes.iter(), moment);
@@ -177,5 +182,56 @@ impl Stage {
                 .show_changed(sheets.buffer(at), sheets.changed());
             self.awaits_a_frame = true;
         }
+    }
+}
+
+fn depth_of(shapes: &[Shape], shows_more_than_srgb: bool) -> Depth {
+    let reaches_past_srgb = |shape: &Shape| matches!(shape, Shape::Picture { picture, .. } if picture.colours().is_some());
+
+    if shows_more_than_srgb && shapes.iter().any(reaches_past_srgb) {
+        Depth::Half
+    } else {
+        Depth::Eight
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_color::{Colours, Primaries, Signal};
+    use vde_core::{Bytes, Picture, Pixels, Size};
+    use vde_render::Depth;
+    use vde_widgets::{Rect, Shape};
+
+    use super::depth_of;
+
+    fn shown(colours: Option<Colours>) -> Shape {
+        let pixels = Pixels {
+            size: Size {
+                width: 1,
+                height: 1,
+            },
+            bytes: Bytes::from(vec![0; 4]),
+        };
+
+        Shape::Picture {
+            rect: Rect::new(0.0, 0.0, 1.0, 1.0),
+            picture: Picture::written_in(pixels, colours),
+            opacity: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_window_is_in_half_floats_only_while_a_wide_picture_is_in_it_on_a_screen_that_shows_more() {
+        let in_display_p3 = Colours {
+            primaries: Primaries::DISPLAY_P3,
+            signal: Signal::Srgb,
+        };
+        let wide = [shown(None), shown(Some(in_display_p3))];
+        let usual = [shown(None)];
+
+        assert_eq!(depth_of(&wide, true), Depth::Half);
+        assert_eq!(depth_of(&wide, false), Depth::Eight);
+        assert_eq!(depth_of(&usual, true), Depth::Eight);
+        assert_eq!(depth_of(&[], true), Depth::Eight);
     }
 }

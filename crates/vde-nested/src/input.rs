@@ -62,7 +62,9 @@ impl Device {
         Vec::new()
     }
 
-    pub fn inputs(&mut self, _: Duration) -> Result<Vec<Input>> {
-        Ok(std::mem::take(&mut self.0.told().inputs))
+    pub fn inputs(&mut self, now: Duration) -> Result<Vec<(Duration, Input)>> {
+        let told = std::mem::take(&mut self.0.told().inputs);
+
+        Ok(told.into_iter().map(|input| (now, input)).collect())
     }
 }

@@ -19,6 +19,10 @@ impl Grid {
         Self { block, turn }
     }
 
+    pub(crate) const fn parts(self) -> (Size, Turn) {
+        (self.block, self.turn)
+    }
+
     #[must_use]
     pub fn turned(self, side: Side) -> Self {
         Self {
@@ -55,6 +59,7 @@ impl Grid {
     pub fn shifted(self, frame: Rect, whole: Size) -> Rect {
         self.along_both(frame, whole, |lines, from, to, length| {
             let (start, end) = lines.grown(from, to, length);
+
             let by = (start - from) + (end - to);
 
             (from + by, to + by)
@@ -121,6 +126,7 @@ impl Lines {
         } else {
             from
         };
+
         let away = ((wished + self.every / 2) / self.every).min(room / self.every) * self.every;
         let start = if self.are_from_the_end {
             room - away

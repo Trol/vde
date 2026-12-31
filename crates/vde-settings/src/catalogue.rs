@@ -30,6 +30,7 @@ fn read(bytes: &[u8]) -> Option<Vec<(&str, &str)>> {
     let text = |table: usize, place: usize| {
         let entry = table.checked_add(place.checked_mul(ENTRY)?)?;
         let (length, from) = (number(entry)?, number(entry.checked_add(4)?)?);
+
         let all = std::str::from_utf8(bytes.get(from..from.checked_add(length)?)?).ok()?;
 
         all.split('\0').next()
@@ -50,6 +51,7 @@ pub(crate) mod tests {
 
         let count = all.len();
         let originals = HEAD;
+
         let translations = originals + count * 8;
         let mut tables = [Vec::new(), Vec::new()];
         let mut strings = Vec::new();

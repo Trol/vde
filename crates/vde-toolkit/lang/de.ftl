@@ -38,6 +38,7 @@ minimize = Minimieren
 maximize = Maximieren
 restore-the-window = Fenster wiederherstellen
 new-tab = Neuer Tab
+all-tabs = Alle Tabs
 close-the-tab = Tab schließen
 tabs = Tabs
 volume = Lautstärke

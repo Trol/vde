@@ -121,6 +121,7 @@ impl Shelf {
             }
 
             Asked::Turn(key, down) => source.turn(key, down),
+
             Asked::Choose(key, line) => {
                 let source = source.clone();
 
@@ -189,6 +190,7 @@ impl Shelf {
             .map(|(emblem, _)| emblem.id.clone())
             .filter(|other| other != id)
             .collect();
+
         let (mut behind, mut kept) = (others(&behind), others(&kept));
 
         let shows = if place <= seen.len() {

@@ -401,6 +401,7 @@ impl Hands {
         for request in requests {
             match self.asks(&request) {
                 Ok(Reply::Done) => {}
+
                 other => {
                     answers.push(refused(other));
                     break;
@@ -420,6 +421,7 @@ impl Hands {
             why: error.to_string(),
         };
         let recipe = Recipe::fresh().map_err(not_made)?;
+
         let key = recipe.makes(password).map_err(not_made)?;
         let copy = match self.asks(&Request::Copies { recipe, key }) {
             Ok(Reply::Copied(copy)) => copy,

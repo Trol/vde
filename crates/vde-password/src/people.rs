@@ -62,6 +62,7 @@ pub fn administrators(groups: &str) -> impl Iterator<Item = &str> {
 
     groups.lines().flat_map(|line| {
         let mut parts = line.split(':');
+
         let is_of_them = parts
             .next()
             .is_some_and(|group| OF_ADMINISTRATORS.contains(&group));

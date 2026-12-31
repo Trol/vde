@@ -10,15 +10,15 @@ use std::{
 use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Size};
 
+#[cfg(any(test, feature = "stand-ins"))]
+use crate::memory::extent_of_the_colour;
 use crate::{
-    device::{Opened, extent_of},
+    device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
-    memory::{Drawn, For, Image, Mapped},
+    memory::{Drawn, For, Image, InTwoPlanes, Mapped},
     painter::Change,
     pipelines::Pipelines,
 };
-
-const BYTES_OF_A_PIXEL: u32 = 4;
 
 #[derive(Default)]
 struct Sending {
@@ -31,16 +31,18 @@ struct Sender {
     pool: vk::CommandPool,
     commands: vk::CommandBuffer,
     finished: vk::Fence,
+    bytes_of_a_pixel: u32,
     sending: RefCell<Sending>,
     opened: Rc<Opened>,
 }
 
 impl Sender {
-    fn new(opened: &Rc<Opened>) -> VkResult<Self> {
+    fn new(opened: &Rc<Opened>, bytes_of_a_pixel: u32) -> VkResult<Self> {
         let mut sender = Self {
             pool: vk::CommandPool::null(),
             commands: vk::CommandBuffer::null(),
             finished: vk::Fence::null(),
+            bytes_of_a_pixel,
             sending: RefCell::default(),
             opened: Rc::clone(opened),
         };
@@ -69,8 +71,9 @@ impl Sender {
     ) -> Result<()> {
         let extent = image.extent;
         let whole = 0..extent.height;
+        let bytes_of_a_pixel = self.bytes_of_a_pixel;
 
-        if !stride.is_multiple_of(BYTES_OF_A_PIXEL) || stride / BYTES_OF_A_PIXEL < extent.width {
+        if !stride.is_multiple_of(bytes_of_a_pixel) || stride / bytes_of_a_pixel < extent.width {
             return Err(Error::Stride { stride });
         }
 
@@ -96,7 +99,7 @@ impl Sender {
                 &mut sending,
                 image,
                 sent.raw,
-                stride / BYTES_OF_A_PIXEL,
+                stride / bytes_of_a_pixel,
                 rows,
             )
             .map_err(Op::SendingAPicture.failed())?;
@@ -160,7 +163,9 @@ impl Sender {
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
         let part = vk::BufferImageCopy::default()
             .buffer_offset(
-                u64::from(rows.start) * u64::from(pixels_of_a_row) * u64::from(BYTES_OF_A_PIXEL),
+                u64::from(rows.start)
+                    * u64::from(pixels_of_a_row)
+                    * u64::from(self.bytes_of_a_pixel),
             )
             .buffer_row_length(pixels_of_a_row)
             .image_offset(vk::Offset3D {
@@ -234,13 +239,39 @@ impl Drop for Sender {
     }
 }
 
+struct Plane {
+    sender: Option<Sender>,
+    image: Image,
+}
+
+impl Plane {
+    const fn drawn_elsewhere(image: Image) -> Self {
+        Self {
+            sender: None,
+            image,
+        }
+    }
+
+    fn fill(
+        &self,
+        stride: u32,
+        rows: Range<u32>,
+        read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
+    ) -> Result<()> {
+        self.sender
+            .as_ref()
+            .ok_or(Error::NotOurs)?
+            .fill(&self.image, stride, rows, read)
+    }
+}
+
 pub struct Texture {
     pub(crate) number: u64,
     filled: Cell<u64>,
     pub(crate) set: vk::DescriptorSet,
     sets: vk::DescriptorPool,
-    sender: Option<Sender>,
-    image: Image,
+    first: Plane,
+    of_colour: Option<Plane>,
     bits: Option<u32>,
     pipelines: Rc<Pipelines>,
 }
@@ -249,42 +280,123 @@ impl fmt::Debug for Texture {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Texture")
-            .field("width", &self.image.extent.width)
-            .field("height", &self.image.extent.height)
+            .field("width", &self.extent().width)
+            .field("height", &self.extent().height)
             .finish_non_exhaustive()
     }
 }
 
 impl Texture {
     pub fn new(pipelines: &Rc<Pipelines>, size: Size, has_alpha: bool) -> Result<Self> {
-        let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, has_alpha)?;
+        Self::in_depth(pipelines, size, Depth::Eight, has_alpha)
+    }
+
+    pub fn in_depth(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        depth: Depth,
+        has_alpha: bool,
+    ) -> Result<Self> {
+        let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, depth, has_alpha)?;
         let width = image.extent.width;
-        let sender = Sender::new(&pipelines.opened).map_err(Op::CreatingAnImage.failed())?;
+        let bytes_of_a_pixel = depth.bytes_of_a_pixel() as u32;
+        let sender = Sender::new(&pipelines.opened, bytes_of_a_pixel)
+            .map_err(Op::CreatingAnImage.failed())?;
+        let bits = match depth {
+            Depth::Eight => Some(8),
+            Depth::Ten => Some(10),
+            Depth::Half => None,
+        };
 
-        let texture = Self::of(pipelines, image, Some(8), Some(sender))?;
+        let texture = Self::of(
+            pipelines,
+            Plane {
+                sender: Some(sender),
+                image,
+            },
+            None,
+            bits,
+        )?;
 
-        texture.fill(width * BYTES_OF_A_PIXEL, |_| Ok(()))?;
+        texture.fill(width * bytes_of_a_pixel, |_| Ok(()))?;
         Ok(texture)
     }
 
     pub fn over(pipelines: &Rc<Pipelines>, drawn: &DmaBuf) -> Result<Self> {
-        let image = Image::of_a_program(&pipelines.opened, drawn)?;
+        let opened = &pipelines.opened;
+        let bits = Drawn::bits_of_a_code(drawn.format);
 
-        Self::of(pipelines, image, Drawn::bits_of_a_code(drawn.format), None)
+        if let Some(written) = InTwoPlanes::of_code(drawn.format) {
+            let [first, of_colour] =
+                Image::planes_of_a_program(opened, drawn, written)?.map(Plane::drawn_elsewhere);
+
+            return Self::of(pipelines, first, Some(of_colour), bits);
+        }
+
+        let image = Image::of_a_program(opened, drawn)?;
+
+        Self::of(pipelines, Plane::drawn_elsewhere(image), None, bits)
+    }
+
+    #[cfg(any(test, feature = "stand-ins"))]
+    pub fn in_yuv(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        format: u32,
+        planes: [&[u8]; 2],
+    ) -> Result<Self> {
+        let written = InTwoPlanes::of_code(format).ok_or(Error::Format { format })?;
+        let extent = extent_of(size)?;
+        let bytes_of_a_sample = written.bits.div_ceil(8);
+
+        let plane = |extent: vk::Extent2D, format, samples: u32, bytes: &[u8]| {
+            let opened = &pipelines.opened;
+            let bytes_of_a_pixel = samples * bytes_of_a_sample;
+
+            let sender =
+                Sender::new(opened, bytes_of_a_pixel).map_err(Op::CreatingAnImage.failed())?;
+            let plane = Plane {
+                sender: Some(sender),
+                image: Image::of_a_plane(opened, extent, format)?,
+            };
+
+            plane.fill(
+                extent.width * bytes_of_a_pixel,
+                0..extent.height,
+                |_, into| {
+                    into.copy_from_slice(bytes);
+                    Ok(())
+                },
+            )?;
+            Ok(plane)
+        };
+        let [of_light, of_colour] = written.planes;
+
+        Self::of(
+            pipelines,
+            plane(extent, of_light, 1, planes[0])?,
+            Some(plane(
+                extent_of_the_colour(extent)?,
+                of_colour,
+                2,
+                planes[1],
+            )?),
+            Some(written.bits),
+        )
     }
 
     pub(crate) fn of_light(pipelines: &Rc<Pipelines>, extent: vk::Extent2D) -> Result<Self> {
         let image = Image::of_light(&pipelines.opened, extent)?;
 
-        Self::of(pipelines, image, None, None)
+        Self::of(pipelines, Plane::drawn_elsewhere(image), None, None)
     }
 
     pub(crate) const fn image(&self) -> &Image {
-        &self.image
+        &self.first.image
     }
 
     pub(crate) const fn extent(&self) -> vk::Extent2D {
-        self.image.extent
+        self.first.image.extent
     }
 
     pub const fn bits_of_a_code(&self) -> Option<u32> {
@@ -292,7 +404,7 @@ impl Texture {
     }
 
     pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {
-        self.fill_rows(stride, 0..self.image.extent.height, |_, bytes| read(bytes))
+        self.fill_rows(stride, 0..self.height(), |_, bytes| read(bytes))
     }
 
     pub fn fill_rows(
@@ -302,22 +414,31 @@ impl Texture {
         read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
     ) -> Result<()> {
         self.filled.set(self.filled.get() + 1);
-        self.sender
-            .as_ref()
-            .ok_or(Error::NotOurs)?
-            .fill(&self.image, stride, rows, read)
+        self.first.fill(stride, rows, read)
     }
 
-    pub(crate) const fn height(&self) -> u32 {
-        self.image.extent.height
+    pub const fn height(&self) -> u32 {
+        self.extent().height
+    }
+
+    pub const fn is_in_yuv(&self) -> bool {
+        self.of_colour.is_some()
     }
 
     pub(crate) const fn version(&self) -> u64 {
         self.filled.get()
     }
 
-    pub(crate) fn of_a_program(&self) -> Option<vk::Image> {
-        self.sender.is_none().then_some(self.image.raw)
+    pub(crate) fn of_a_program(&self) -> impl Iterator<Item = vk::Image> {
+        self.planes()
+            .filter_map(|(image, is_of_a_program)| is_of_a_program.then_some(image))
+    }
+
+    pub(crate) fn planes(&self) -> impl Iterator<Item = (vk::Image, bool)> {
+        [Some(&self.first), self.of_colour.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|plane| (plane.image.raw, plane.sender.is_none()))
     }
 
     pub(crate) fn is_kept_by(&self, opened: &Rc<Opened>) -> bool {
@@ -326,9 +447,9 @@ impl Texture {
 
     fn of(
         pipelines: &Rc<Pipelines>,
-        image: Image,
+        first: Plane,
+        of_colour: Option<Plane>,
         bits: Option<u32>,
-        sender: Option<Sender>,
     ) -> Result<Self> {
         static LAST_NUMBER: AtomicU64 = AtomicU64::new(1 << 63);
 
@@ -337,8 +458,8 @@ impl Texture {
             filled: Cell::default(),
             set: vk::DescriptorSet::null(),
             sets: vk::DescriptorPool::null(),
-            sender,
-            image,
+            first,
+            of_colour,
             bits,
             pipelines: Rc::clone(pipelines),
         };
@@ -351,7 +472,7 @@ impl Texture {
         let raw = &self.pipelines.opened.raw;
         let kinds = [vk::DescriptorPoolSize {
             ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-            descriptor_count: 1,
+            descriptor_count: 2,
         }];
         let sets = vk::DescriptorPoolCreateInfo::default()
             .max_sets(1)
@@ -366,18 +487,23 @@ impl Texture {
 
         self.set = unsafe { raw.allocate_descriptor_sets(&set) }?[0];
 
-        let seen = [vk::DescriptorImageInfo {
-            sampler: self.pipelines.sampler,
-            image_view: self.image.view,
-            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        }];
-        let write = vk::WriteDescriptorSet::default()
-            .dst_set(self.set)
-            .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .image_info(&seen);
+        let of_colour = self.of_colour.as_ref().unwrap_or(&self.first);
+        let seen = [&self.first, of_colour].map(|plane| {
+            [vk::DescriptorImageInfo {
+                sampler: self.pipelines.sampler,
+                image_view: plane.image.view,
+                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            }]
+        });
+        let writes = [0, 1].map(|binding| {
+            vk::WriteDescriptorSet::default()
+                .dst_set(self.set)
+                .dst_binding(binding)
+                .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                .image_info(&seen[binding as usize])
+        });
 
-        unsafe { raw.update_descriptor_sets(&[write], &[]) };
+        unsafe { raw.update_descriptor_sets(&writes, &[]) };
         Ok(())
     }
 }

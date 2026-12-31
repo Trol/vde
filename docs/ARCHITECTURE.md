@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring and vde-view
+vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks and vde-view
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
@@ -162,6 +162,9 @@ of squares no smaller than a set size, and what is blurred by those means run sm
 finer than that is left in the file. The toolkit's `Canvas` is what shows it: it fits the picture, zooms it by Ctrl and
 the wheel, and tells where it was drawn on in shares of the picture.
 
+**A page of the settings may show one part at a time.** All its parts are written into one `Sheet`, from which the search of the settings and of the launcher take
+their rows, so a setting is found whichever part is shown, and leads to it.
+
 **Settings are open once.** `vde-settings` holds a lock in `$XDG_RUNTIME_DIR` and listens at a socket beside it, one for each
 session. Started again, it says there which page is wanted and hands over the token that lets a window come to the front,
 and ends as soon as the first has heard it, before anything is loaded. `Started::as_the_only` of the toolkit does it for any program.
@@ -247,9 +250,9 @@ the whole picture, and only up to 4 MiB of it. Either is turned as the camera wa
 
 **A raw file of a camera is shown by a picture it carries** (`raw.rs` of `vde-picture`), never developed. The directories of
 TIFF-like files and the notes of their makers, the boxes of a CR3 and the head of a RAF say where JPEGs lie, and no more is read
-than leads to the one taken: for a preview the smallest that is large enough, to look at the largest. The walk is made in the
-process that may open nothing, and `vde-view` is told only where the picture lies and how it is held. Such a file is never written
-to, and a TIFF picture that no sensor wrote is not taken for one.
+than leads to the one taken: for a preview the smallest that is large enough, to look at the largest. The walk and the decoding
+are made in the process that may open nothing. Such a file is never written to, and a TIFF picture that no sensor wrote is not
+taken for one.
 
 **On a drive of the machine the small picture a camera wrote is there first**, however small, and the whole one is drawn after
 it. That second drawing has a queue and hands of its own (`pictures.rs` of `vde-files`), so that it holds up no first picture, and
@@ -347,13 +350,6 @@ How they are seen is `[side-by-side]`: a look, and what differs from what that l
 a window is its place without half a gap on each side, and what is free is made as much smaller, so that lines are found and dragged in the gap too.
 `dressing.rs` adds the mark, the paleness and the line in hand only to what is shown on the screen: miniatures, the overview and a film of one
 window have none of them. One that is pale hides nothing below it.
-
-**How the windows of a program open is the person's choice** (`[windows-of."org.example.Notes"]`, `choosing.rs`): floating, maximized or over the
-whole screen (`lies`), how large they float (`width` and `height`, with the title bar), and on which `screen` and `desktop`, counted from 1. It is
-looked up by the name the program gives itself, large letters or small, as the window is first told its size, and comes before what the program
-remembers of itself. A screen or desktop that is not there counts for nothing. Dialogs, windows of one size, what is put somewhere by hand and
-what comes back after a compositor that failed are left alone. One that opens on another desktop takes the person there only if it was
-started by them, which its token tells, and else asks to be looked at. One that is to float joins the arranged ones once it is put there by hand.
 
 **Where the person chose so, the keys follow the pointer** (`following.rs`): to the window it rested on for as long as
 `typing-after` says, 120 ms unless chosen otherwise and at once with 0, which comes to
@@ -477,7 +473,15 @@ is lost; a PNG has its pixels turned and keeps depth, colour type and what else 
 for the size of its screen and the place and pixels of each frame, which are turned and packed again, so that timing, loops,
 palettes and comments stay. The new file is written beside the old, synced and renamed over it.
 
-**A picture is there before it is whole** (`vde-view`). Two threads read what is shown, and then the two before and after it, so
+**A still picture that reaches past sRGB keeps its colours for who asks** (`Wanted::with_colours`, which `vde-view` alone sets).
+Its corners have to reach past sRGB and at least one of its pixels too, which the reading process looks for; then its eight bits
+are handed over as they are in the file, with corners and curve beside them (`Colours` of `vde-color`, carried by
+`vde_core::Picture`). What the reading process says of them is checked again by who asked (`are_plausible`) and dropped if no
+picture could have them. Who does not ask, and every other picture, gets sRGB as above. So do, even where asked, moving
+pictures and GIF, films, raw files and a profile that `Profile::described` does not take (not of a screen or a colour space, no
+white, or curves it cannot hold).
+
+**A picture is there before it is whole** (`vde-view`). Two threads have what is shown decoded, and then the two before and after it, so
 that a step shows what is ready. A large one is first shown from a halving of at most 4096 pixels, and what is closer comes in
 pieces of 512, each with its own halvings, of which the smallest that is large enough is drawn. Its small picture in the strip is
 made from those as well, and only what lies further off is read for the strip alone. Turned, it is seen turned at once from what
@@ -631,6 +635,27 @@ its own in the settings (`put-away`, `never-shown`, `icon-order`). One that is d
 it goes, and written down once it is let go. Only the panel sees which programs have an icon, so it keeps their names and pictures
 in the state folder (`taskbar-icons`), where `vde-settings` reads them while they are not running.
 
+**What a program is in the middle of is told on the session bus for as long as it lasts** (`ongoing.rs` of `vde-status`). There is
+no service that keeps it: whoever is at work owns a name of its own, `vde.Ongoing1.p<PID>`, answers what goes on, how far it is and
+whether it can be stopped, and says when that changed, at most four times a second. The name is given up once all is done, and is
+gone with a program that fails, so nothing is ever left standing. Work that is done within 0.4 seconds is not told at all. While
+something is told, logind is held back from sleeping by itself and from turning off (`idle:shutdown`).
+
+The panel listens to these names, shows an icon with how far all of it is, and a leaf with each and its "Stop". Work of `vde-files`
+goes through a `Line` (`behind.rs`), which leads to its window for as long as there is one, and else to what is kept behind it: a
+process without a window stays for as long as somebody holds a `Stay` of its house. The next window takes up what goes on. What
+needs an answer is kept until the notice about it is pressed or put away. Copying begins at once, and what there is to copy is
+weighed beside it, so how far it is comes a moment later.
+
+**Nothing is cut off by leaving.** The start menu and the launcher ask about what is not finished before logging out, restarting and
+turning off, and `Ending::once_nothing_goes_on` stops it and waits for it to be cleared away before anything is closed. What cannot
+be stopped halfway, such as formatting, keeps the session open. A copy that is cut off all the same, by a power cut, leaves no half
+file under a real name, since each is written beside its place and renamed once it is whole.
+
+**Drives that can be taken out have an icon while there are any** (`plugged.rs` of `vde-panel`). "Take out" closes every part of the
+drive and turns it off (`Drives::take_out`), and says that it can be pulled out only once UDisks has written everything. While the
+leaf is open, and only then, the counters of the kernel for each drive are read, which tell that something is written to it.
+
 **The panel is arranged on itself.** Its parts are drawn as blocks that are carried along it, and a leaf beside it holds those that
 are off. It is the one leaf under which the surface that raised it stays live (`App::leaves_below_live`): the targets of both are one
 page, so a part can be carried from either onto the other, and Tab goes through them all. What is carried is written down to
@@ -688,10 +713,29 @@ turning the sound with a key, asking about a hung program or answering Bluetooth
 does, and the start menu opens on the one whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
 the panel keeps the order of what is pinned once it is let go.
 
+**Windows go by the rules of the person** (`rules` in the settings, `ruling.rs`). A rule names a program, a part of a title and a kind of window, and
+says some of what may be said of a window; the later of two has the last word on what both say. What all rules together say of a window is worked out when
+it is called something else, belongs to another or the rules change, never while it is drawn. How it opens is settled before it is told its first size, so that
+its first picture is right. A window kept from captures is black in every picture and film that leaves the compositor, with its title, its menus and the
+small pictures of it. A window that gets all keys gives them back by the keys that always do that.
+The menu of its title bar turns that on and off, which writes the rule for all windows of the program and shows what the compositor says of it. Where a rule for
+one title or kind of window decides, the page of rules opens instead.
+Where windows are arranged, one that opens as normal by its rule floats, until it is put among the others by hand.
+
+The page of the settings changes the rules where they are written: each rule keeps its own table, so that what a person wrote beside it, and keys the page
+does not know, stay with it. The settings are a helper and no part of the shell, so they learn of the open windows through `vde_lookout_v1`. "Pick a window" is a
+second run of them (`vde-settings --pick-window`) that lies over every screen and prints the identifier of the window that is clicked; the settings step aside
+for it and come back however it ends. It ends by itself after two minutes, or once the settings are gone.
+
 **What moves is only drawn as if it moved** (`moving.rs`). Whenever something changes, who was on the screen is
 held against who is now, and the difference takes a short way: from where it was seen last to where it lies. Where
-it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. A program that is gone keeps
-its last picture until it has faded. Under the hand nothing moves by itself, a screen is not lent to a game while
+it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. The way is a `Course` (`springs.rs`): each edge, the
+opacity and what is cut off at each side is a spring of its own, worked out from the time alone, so that a slow and a quick screen show the same and
+one that turns back starts where it is, as fast as it is. `styles.rs` holds nothing but the numbers: for each style and each case where a thing
+comes from and by which springs. What is cut is measured from outside its shadow, so that a card shows its shadow as soon as its edge is there, and a leaf
+of the panel knows the button it hangs on (`Hinge`) from the rectangle its popup was placed by. A program that is gone keeps
+its last picture until it has faded. So does a window that gets another size: its pieces from before (`Placed::is_former`) leave above it like those of a window
+that closed, drawn with the picture that `Graphics` kept back when one of another size came in its place. Under the hand nothing moves by itself, a screen is not lent to a game while
 something moves on it, and a locked screen shows nothing that was still leaving.
 
 **One connection is heard by many threads**, one for each screen and each who waits. Whoever hears
@@ -745,9 +789,16 @@ kept to the parts of the session.
 **Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
 memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. The first picture of any capture shows
-everything at rest and nothing that is on its way out, so no menu is caught fading; a film goes on as the screen moves. What is
-captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
-cover it. Programs outside sandboxes are offered both, unless the person or the administrator turned that off.
+everything at rest and nothing that is on its way out, so no menu is caught fading; a film goes on as the screen moves.
+`ext-image-copy-capture-v1` offers ten-bit buffers (`XR30`, `AR30`) beside eight-bit ones in shared memory and dma-buf;
+a program that asks for nothing else gets sRGB in every format it picks, with HDR windows rolled off by BT.2390 and
+white as bright as on any screen. VDE's own helpers (`vde_film_colours_v1`) are told the light and corners of the screen
+where what is filmed lies whenever they change, are offered red-first half floats (`XB4H`) as well, and may ask for
+pictures straight from the working space in sRGB, PQ in BT.2020 or unclamped linear light with BT.709, Display P3 or
+BT.2020 corners. Each session keeps an easel of its own for its size, depth and colours, so two programs filming one
+screen in different colours never get in each other's way and keep their own damage. Night light, colours for weak eyes
+and the magnifier stay out of captures, and a window is captured whole even where others cover it. Programs outside
+sandboxes are offered both capture protocols, unless the person or the administrator turned that off.
 
 **A program sees the screen once the person said yes** (`leaves.rs`). The first time one that is not VDE's own wants a picture, the
 compositor tells `vde-portal` its process (`vde_captures_v1`), and goes on: the program is told neither a size nor a refusal
@@ -761,9 +812,15 @@ Three pictures within two seconds of each other are a film over `wlr-screencopy-
 `ext-image-copy-capture-v1` it is whoever waits for a change after a first picture, until they let go. The panel shows it and for how long.
 Whoever films over the older one and is stopped there gets no more pictures until it is started anew.
 
+**A film keeps the pace it was asked for on any screen** (`Pace` in `vde-wayland`). Pictures are due on a grid of their own, and each is asked for a
+little less than half a step before it is due, so that a screen of 144 Hz gives 60 a second and not the 48 that waiting from picture to picture comes to.
+Each carries the time the screen showed it, not when it was handed over.
+
 **A film is coded by the graphics card.** `vde-film` takes pictures of a screen or a window as `vde-cast` does, straight into memory of
 the GPU, parts them into light and colour with a shader (`film.slang`) and has the card write H.264 over Vulkan Video (`filming` in
 `vde-vk`), so that a film costs the processor next to nothing and no picture is copied by it. A still screen is written down once a second.
+The same pass (`filming/pass.rs`) makes the films `vde-cast` hands to other programs' encoders, NV12 through one entry of the shader and
+P010 through another. A test holds the very numbers `vde-film` is given, so a change made for the one shows in the other.
 What the computer plays and what the microphone hears are laid over each other by the clock the pictures go by, and coded in Opus.
 `vde-reel` writes the MP4 in parts of a second, so that a film cut off by a crash still plays; at the end one table of the whole
 is added and the head of the file overwritten, after which it is a plain MP4. The film ends when the sign on the panel is clicked, when the
@@ -776,11 +833,76 @@ with: a larger window is made smaller, a smaller one lies in the middle on black
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a
 helper of the portal, so that turning captures off does not end a share the person agreed to, straight into memory of
-the GPU that the other program reads, so none is copied. It asks for the next picture once
+the GPU that the other program reads, so none is copied; only a film in YUV is made from a picture taken before. It asks for the next picture once
 there is a change to see, no sooner than the other wants one, and a still screen costs nothing. PipeWire hands them over:
 `vde-stream` speaks its protocol, and drives the graph so that who looks is woken by the picture and not by a clock. Its records
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
 ends it.
+
+**What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in
+looks, best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its
+corners reach past sRGB, by more than a measurement is out; Display P3 with the sRGB curve in ten bits where its corners reach
+past sRGB; a film in YUV for encoders; and `BGRx` in sRGB, always and last. Of a window `BGRA` in sRGB comes right before it. A look is there only where the
+session offers its pixels, for the GPU or in shared memory, and within each the settled modifier comes before the open ones and
+shared memory last. Every format tells corners, curve, matrix and range. All but NV12 and the two in sRGB flag curve and corners
+`MANDATORY`, so that a program that says nothing of colours gets `BGRA` or `BGRx` and never numbers it would misread. What was
+agreed on is read back from the format and refused where it is none of what was offered, and the compositor is told to write those
+colours before the first picture, again in a session made anew. PipeWire has no field for how bright white and the brightest light
+are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept up to date as the light changes.
+
+**A film for an encoder needs no other conversion**: P010 in PQ and BT.2020 while the screen shows HDR, NV12 told as BT.709
+otherwise, both of limited range with the colour at the left. NV12 carries the sRGB signal as it is, as `vde-film` does. Matrix
+and range are `MANDATORY` in both, curve and corners in P010 too, so who names no matrix never gets one. OBS, GStreamer and
+WebRTC name none in what they ask for (as of the end of 2026), so they go on in RGB until they do. PipeWire goes by the list of who looks first, as a
+source that drives the graph has the lower say; the order here decides only within one format of theirs that takes several kinds
+of pixels. Films stand before `BGRA` and `BGRx` for that case: after them, who takes either would never get one.
+
+It is offered only over dma-buf, where the GPU writes both planes in a modifier and reads what the compositor writes. The
+compositor is asked for eight or ten bits in RGB as ever, into one sheet that is never handed over, and the GPU parts it into the
+buffer (`Parting` in `vde-vk`, `crates/vde-cast/src/sheets.rs`). The buffer is handed over once the GPU is done, and no picture is
+taken meanwhile. A GPU that fails at it goes on in RGB. A buffer has two blocks of data, one for each plane, as OBS, GStreamer and WebRTC read a
+file, an offset and a stride for each. Both planes lie in one memory, whose file is sent once for each as the daemon closes them
+one by one. No side of a film is odd: the last column or row that is over is left off, never scaled.
+
+**Who looks is waited for.** A picture is handed over only once who looks has finished with the one before, which the record
+of its node in the graph says, both where the film drives the graph and where another does. The record of that other one is left
+aside, as it only says whether the whole round is over, with whatever else is in it. The picture taken meanwhile waits, no
+further one is asked for, and what changes is told with the one after. After a quarter of a second it is handed over all the
+same, so that who hangs or leaves stops no film, and who joins beside one that hangs is shown the picture then. With several
+looking, the slowest sets the pace of all, as the graph waits for each of them. Nothing wakes the film when who looks is done,
+so it looks every three milliseconds while a picture waits.
+
+**A film goes on in the same node** when the light or the size changes (`crates/vde-cast/src/negotiation.rs`). A change of size is
+offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when a better look has
+come, and never to one in PQ, P010 too, or linear half floats, which hold any light: only the nits and what the compositor writes follow.
+A film in YUV is no better look to who has agreed on RGB. The
+look agreed on stays in every new list at its place in the order, so that who can take nothing else goes on. PipeWire reaches an
+agreement anew for each new list. Until it stands, only a change of size is offered, and the light is looked at again afterwards;
+a format PipeWire chose from a list that was replaced meanwhile is refused and chosen again.
+
+**What is see-through in a window stays so.** The compositor writes into a picture of a window how much of each point the window
+covers, multiplied into the encoded colours, as PipeWire's users expect. `BGRA` and half floats hand that on. `BGRx` and the ten
+bits have no alpha to say it with, so what is clear lies over black there. Of a screen alpha is 1.0.
+
+**What arrives is measured** (`crates/vde-cast/tests/cast`). The real `vde-cast` films a screen and a window of a compositor that
+is made up: it speaks the protocols of capture and of film colours and draws patches with `vde-render` in the colours it is told.
+A viewer of our own (`stand_ins` of `vde-stream`) names pixels, curve and corners as OBS would, takes each patch apart by nothing
+but the agreed format and the nits of the node, and holds it to the light that was drawn within one step of its depth, in every
+look: black, sRGB white, mid grey, the corners of BT.709, P3 and BT.2020, 100, 203, 600 and 1000 nits and, in a window, a half
+see-through white. A step is one code either side, which is what dithering and the rounding of a half float may cost. It proves
+that what is written, what the format says and what the node tells agree from end to end. It does not prove what the compositor
+of VDE draws or how it reads a session's colours: that is a program and no library, which `vde-cast` cannot drive without
+reaching above itself, so its own drawn tests hold it and the made-up one repeats it. Nor does it prove anything of OBS or a
+browser, which read a format their own way, nor of dma-bufs, of which it has none. The same made-up compositor, changing
+without end, holds how a slow viewer is waited for (`waiting.rs` there), under the film's own driving and under a driver of the
+daemon.
+
+**A film says what changed in it** where who looks asks for `SPA_META_VideoDamage`: up to sixteen areas, clipped to the picture,
+past that the one area around them, and an empty one ends the list. They are what changed since the picture handed over before,
+from what the compositor says of each capture. Those of a picture that was taken and never handed over, or that who looks had not
+finished with when the next one came, are added to the next. The first picture after an agreement, a pause or someone joining is
+whole, and so is one shown again (`crates/vde-stream/src/damage.rs`). In a film in YUV the areas are rounded out to even, and reach
+one point of colour further right where the last column that changed is odd, as colour at the left is mixed from it too.
 
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
@@ -807,14 +929,26 @@ may have made. `vde_picture::made_small_outside` has them made small by a proces
 the pixels that were asked for, or none. The login screen reads faces in the same way. Of what plays, the lock tells the title, the
 artist and the cover, and can pause it or go to another song; a setting keeps all of it back.
 
-**Previews are made by a process that can do nothing else.** `vde-files`, `vde-view`, `vde-notifications` and `vde-clipboard`, which take pictures from programs in
-sandboxes too, hand each file, already open, to a process of
-their own program that was started anew (`crates/vde-picture/src/outside.rs`). `seccomp` leaves it reading what it was given, writing its
-answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`). A picture that
-breaks a decoder or asks for all memory ends that process and nobody else, and the next picture gets another. One lives on for ten
-seconds after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
+**Pictures are decoded by a process that can do nothing else.** `vde-files`, `vde-view`, `vde-notifications` and `vde-clipboard`, which
+take pictures from programs in sandboxes too, hand each file, already open, to a process of their own program that was started anew
+(`crates/vde-picture/src/outside.rs`), and so do the wallpaper and what else shows it. `seccomp` leaves it reading what it was given,
+writing its answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`).
+It has a set measure of memory and of processor time, and twenty seconds for each answer. A picture that breaks a decoder or asks for
+all memory ends that process and nobody else, and the next picture gets another. One that makes previews lives on for ten seconds
+after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
 A notification waits two seconds for its picture, which may lie on a share that is gone, and is shown without it then.
-A program has to call `makes_pictures_small` first in its `main`; one that does not decodes by itself, as tests do.
+A program has to call `makes_pictures` first in its `main`; one that does not decodes by itself, as tests do.
+
+**What is looked at comes back without a copy.** The program makes memory by `memfd_create`, forbids it to grow or shrink and hands
+it over with the file. The process decodes straight into it (`Pages` of `vde-vk`, the one crate that may map memory), with huge
+pages where the kernel gives them, and a thread beside the decoder has the pages of a large picture made ready ahead of it, which
+counts where the kernel gives small ones alone. The program then forbids writing to it, which fails while the other side still
+could, and only then maps it, so nobody changes or cuts short what is being drawn. What is said of it is checked: the size against the limits, every
+length is worked out by the program itself, and that much must have been filled. `vde-view` starts its process as it starts itself,
+keeps it for a minute after the last picture, and ends it to call off a picture that was stepped past. It never waits for it where
+it draws; only the size of the first picture, which the window opens at, is waited for, a quarter of a second at most. What a camera
+wrote, a crop and a turn go the same way: the process reads the file and gives back what is to be written, and the program writes it.
+A moving picture has a process of its own for as long as it is shown, which holds it and hands over one frame at a time.
 
 **A document is an archive, and Files reads only the parts it needs.** `vde_work::Document` knows which parts of an OpenDocument, Office or EPUB
 file hold its words and which one is the picture of its first page. The search takes the words out of the XML without building a tree, joins those that were
@@ -850,10 +984,10 @@ person used last is remembered. A desktop that closes within seconds is told of 
 ```
 vde-compositor        bin
   ├── vde-render          a scene, turned into what the GPU draws
-  │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
+  │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`, so memory is mapped there too
   │     └── vde-text          fonts found, text laid out, and letters shaped
   ├── vde-color           primaries, transfer curves, the conversion to a display
-  ├── vde-dates           when the night light is warm, by the hour or the sun
+  ├── vde-dates           when it is light and when the night light is warm, by the clock or the sun
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
   ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU
@@ -888,6 +1022,8 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
+vde-load              what runs and what it uses, from /proc and /sys, as programs
+vde-drives            drives and their parts through UDisks: made, resized, locked, written to and measured
 vde-status            sound and how it is played, network, Bluetooth, battery and missed notifications, as they change
 vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
@@ -899,6 +1035,7 @@ vde-programs          desktop entries, icon themes, starting programs
       └── vde-color           the curves and primaries their colours are brought into sRGB by
 vde-stream            PipeWire's own protocol: pictures handed to other programs, and the sound graph heard and tuned
 vde-core              geometry, scale, colour, shared memory, secrets, how a program ends
+  └── vde-color           the colours a picture says it is written in
 xtask                 the checks
 ```
 
@@ -944,6 +1081,43 @@ whether there is anything to show at all, so that a name, a number or a word one
 - A sum with units answers in the first one. Temperatures that are added count as degrees of the second scale, a month is
   a twelfth of a year of 365.2425 days, and a volume over a length (`l/100km`) is refused.
 
+## Drives
+
+`vde-drives` does what `vde-disks` shows. UDisks does the work and asks for permission. Nothing in it is run as root by VDE.
+
+- **What the system runs from is never touched.** A part that holds `/`, `/home`, `/boot` and the like, or swap that is used, is refused before UDisks is asked at all.
+- **What UDisks does goes on without a window**, as it is a service. Its jobs are read along with the drives (`job.rs`), whoever began them.
+- **A part is made smaller from the inside out** and larger from the outside in: its files, the lock around them, the part. Before it is made smaller its files are put
+  in order, which their own tools ask for.
+- **Mounted at start** is a line of `/etc/fstab` with `nofail`, so that a drive that is missing holds no start up. Turned off, a line stays and is only told `noauto`,
+  so that what somebody else wrote into it is not lost.
+- **An image is written and read back** before it counts as done, packed ones (`.gz`, `.xz`, `.zst`, `.bz2`) unpacked on the way. Every 32 MiB is written out for good, so what is
+  told of it is true for slow sticks as well. An image that is saved leaves out what is empty, and says how much could not be read.
+- **A disc that starts nothing as it is**, such as that of Windows, is put onto a stick file by file (`starting.rs`): one FAT32 part, from which UEFI starts. What is larger than 4 GiB
+  is split into `install.swm`, `install2.swm` and so on (`wim.rs`), which setup reads by itself. Computers without UEFI do not start from it.
+- **Permission is asked once.** Entries in `fstab` and `crypttab` are only touched, which UDisks asks for separately, when a part has one there. Otherwise a part
+  is closed and locked first and then emptied.
+- **What was begun belongs to the process and not to the window** (`bench.rs` of `vde-disks`). It holds the process open once the window is closed, is told to the
+  taskbar as `Ongoing`, and shows again in the next window. Its end is said in the window if there is one, else as a notification.
+- **What is not empty is only erased once its name was typed.** Drives the system runs from offer neither that nor an image to be written.
+- **A drive counts as worth watching** when it says so itself, when the life it was rated for is used up, or when it had errors.
+- **It is tried on drives that are made up.** `cargo xtask drives-test` does all of this in a virtual machine. The tests are not even built without the feature
+  `throwaway-drives`, and refuse to run anywhere else, since they empty drives.
+
+## What runs
+
+`vde-load` reads what each process uses, for `vde-tasks` *(open)*. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
+
+- **A program is where it was begun**: the scope or service of systemd its processes are in, which `vde-begin`, Flatpak and other desktops name after it. What is in none
+  goes with the first program above it, or stands for itself.
+- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others, and **disk** is told for the person's
+  own processes alone, as the kernel keeps the rest to itself.
+- **Graphics** come from the `drm-` lines of `fdinfo`: the busiest engine of a card counts. Which files of a process are a card is looked up a moment after it is first
+  seen and every 16th time after, as that is the slow part. NVIDIA's own driver tells nothing there.
+- **A process is a number and when it began.** It is ended, paused and given a priority through a pidfd that was opened and then compared with that, so a number
+  that was given to another process is never hit.
+- **The past** is kept by the second for five minutes and by twelve seconds for an hour.
+
 ## Drawing
 
 One renderer serves the compositor and every client.
@@ -958,11 +1132,26 @@ EGL, nor libwayland is linked, and VDE decides when a frame is shown rather than
 **A screen has two images**: one is shown while the other is drawn. What the KMS state held before VDE, a colour
 table or a cursor of another desktop among it, is cleared when a card is taken.
 
+**A painter owns only the images it draws into.** A screen or a toolkit window owns two exportable images, one shown
+while the other is drawn. A capture read back to memory owns one plain image with no DRM modifier and no export, so
+drawing and reading back work on any Vulkan 1.3 driver, lavapipe among them, without the sharing extensions the desktop
+needs. A capture drawn onto a program's own memory owns none. Dropping a painter waits only on its own fence, never for
+the whole GPU.
+
 **What programs show is kept by each card for itself**, and drawn in the working space as everything else is.
 The state of windows, `Shell`, knows of no GPU, and is tested by a client in the same process.
 
 **What a program drew with the GPU is shown from where it is**, without a copy, and is lent: the program has it
 back once no frame that shows it is under way. The layouts offered are those the first card's GPU can read.
+
+**A film in YUV is two pictures over one memory**: its luma and its colour at half the size (`R8` and `RG8`, or `R16` and
+`RG16`), each with its own barriers, and drawn by a pipeline of its own, so that RGB takes no longer way. Vulkan's own
+conversion is not used, as no test could hold it to `vde-color`. Offered are the modifiers both planes can be read in with
+one plane each, so those with a compression plane beside them are not. NVIDIA's VA-API driver hands over each plane in a file
+of its own, so `DmaBuf` may hold a second one (`memory_of_colour`), both count for the program, and a commit waits for both. lavapipe
+has no modifiers, so tests fill such pictures from memory, behind the feature `stand-ins` that only tests turn on.
+Films the GPU writes and lends (`filming/parted.rs`) are two such pictures over one memory as well. The colour begins with a whole
+row, as Intel's media driver counts its place in rows. Modifiers that ask for a memory of their own for each picture are left out.
 
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
@@ -1075,6 +1264,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
   its keyboard come from `Panel`.
 - **A dialog is drawn in its window**, not as a surface of its own: `App::dialog` says what it shows, and it has a bar, holds
   the keys and the pointer, and lets menus, popups and questions rise above it. Whatever is behind it hears nothing.
+- **Tabs of programs fold** (`chrome/folded.rs` of `vde-widgets`). Where each one goes is laid out at once and clicks are read against that; `Mover` lets
+  the edges follow, and `Moving::Unfolding` is a ground as wide as its tab is by now. What has to be known from one layout to the next, how
+  far the bar is scrolled and which widths are kept after a close, is in `Folds`. `App::sign_of_tab` gives the picture of a file or folder.
+- **The picture of a carried tab is drawn again while it changes** (`Growing` in `card.rs`), into a buffer of its own each time, on the surface the drag
+  began with. The data source is told whether a bar would take the tab, and that decides whether it goes toward a window or a tab.
 - **A program puts its own buttons in the title bar** with `App::title_buttons`, before the window buttons. Tabs make way
   for them, and a press on one never moves the window.
 - **A program says what it is** with `App::about`. A click on its icon then offers all commands and About, which is a
@@ -1182,6 +1376,11 @@ a session without such programs pays for a socket.
   Many games keep no such counter, and the X server paints a window black that it makes larger. There the X Present extension tells
   when frames were shown, and the second after the new size is taken for one drawn at it. A window that shows none is waited for
   once, a fifth of a second long.
+- **A game that sets a lower resolution gets one, and the screen keeps its own.** Xwayland writes what the program set each screen to on its
+  windows (`_XWAYLAND_RANDR_EMU_MONITOR_RECTS`). A window that fills such a screen is made that large by `vde-x11`, Xwayland
+  has it scaled up to the whole screen, and the compositor knows only the whole. A window that fills the screen is told that nothing is above
+  it, as games wait for that before they believe their size.
+- **A window that gives its title bar away, or takes it back, draws as much as before**; the window as a whole gets smaller or taller by the bar.
 - **A window that does not answer is one window**, not the X server: its pulse is kept by the window, asked by `_NET_WM_PING`,
   and ending it is left to `vde-x11`, which kills the process the X server says is at the other end, where it runs on this
   machine, and cuts its connection.
@@ -1249,22 +1448,95 @@ keys from the keyboard.
 - **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
   nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
   so that white is 1 in all of them. A plain sRGB picture takes a shorter way through the shader.
+- **Colours of programs can also come from an ICC profile** (`icc_v2_v4`). One reader in `vde-color` serves both the
+  compositor and `vde-picture`: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
+  and `para`), undoing the `chad` matrix or Bradford from `wtpt` back to the profile's true white and corners. Curves
+  within half an eight-bit step of sRGB, linear or a pure gamma take those quick paths so direct scanout and the short
+  shader still apply; other parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
+  error against the profile is checked) are drawn per channel through the shader's quad buffer, and profiles whose
+  curves cannot be met closely enough or that carry only lookup tables are refused with `failed(unsupported)`. A
+  client's file is checked to be a readable, seekable regular file, never mapped, and read on a worker thread with
+  positioned reads of only the header, tag table and needed tags so a slow or stalled file never holds the
+  compositor. Profiles wait their turn: one is read at a time for each client, so a file that hangs holds up only the
+  program that brought it, and at most 64 threads read altogether, those stuck for a client long gone included, past
+  which clients wait in the order they came. At most 64 profiles of a client wait, as each holds a file open, and only
+  one past that is told `failed(operating_system)`; a description destroyed, or whose client is gone, leaves the queue
+  unread. The next is started on the compositor's thread as a result is delivered, never by a worker.
+- **A window of VDE's own goes into half floats for a wide picture, and only then.** While a picture with colours of its own
+  is in what a window draws, and the compositor says over `color-management-v1` that the surface prefers corners past sRGB,
+  its sheets are half floats in linear BT.2020 with white at 1 (`vde-wayland/src/colouring.rs`, `depth_of` in
+  `vde-toolkit/src/stage.rs`). That takes parametric descriptions, the curve `ext_linear` or a power of 1, BT.2020 by name or
+  by numbers, and a half-float layout that both the GPU draws and the compositor takes. Otherwise the GPU brings the picture
+  to sRGB as it draws, clipped. A buffer says that it is in linear light (`Buffer::in_linear_light`), and the surface is
+  described or no longer described in the commit that attaches it, so no frame has the wrong colours. The same shapes drawn
+  either way look alike within an eight-bit step, which a drawn test holds.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it
-  is on a plane. Only RGB pictures are taken, so no other coefficients are offered *(open)*.
+  is on a plane.
+- **Films in YUV are turned into RGB by the shader**, NV12 and P010 alike, by the coefficients of BT.601, BT.709 or BT.2020
+  (not of constant luminance), full or limited. That gives the signal the picture's own curve and corners go on from. Where a
+  program says nothing it is limited, BT.709 or BT.601 under 720 lines, with the colour at the left (type 0). All six
+  places the protocol names for the colour work, and an edge or a cut mixes in nothing from beyond it. `Yuv` in `vde-color` holds the numbers,
+  both ways, and drawn tests hold the shader to it, and the one that writes films (`film.slang`) as well. What is said of RGB over a film, or of a film over RGB, the place of the colour
+  included, is the protocol's `pixel_format` error at the commit. A film is always drawn, never put on a plane as it is.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
-  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and
-  what is darker is left alone. A screen that refuses the signal goes on without it.
+  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and what is darker
+  is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
+  linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
+  that refuses the signal goes on without it.
+- **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
+  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
+  there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
+  the very number `rolled_off` is given, into 512 even steps of PQ, from what is seen of the picture. It takes at most 512 by 288 looks, each at one
+  texel, so a lamp smaller than 8 pixels of a 4K picture may be missed or counted for more than it is.
+  - The brightest light is what all but one look in 5000 stay under. The greatest value would let one bright speck dim the whole picture, and a
+    lower share would cut off lamps and the sun. Light less than a twentieth past white counts as white, so that white stays white.
+  - It goes up at once, as light past it is cut off. It goes down only once the picture has been darker for a second, and then slowly, by a tenth of
+    the PQ signal a second, so that flicker does not pump. A cut is followed at once both ways, but not within a second of another. A cut is told from a fade
+    by how far the light of the whole picture moved within 40 ms. All of it goes by time, never by frames.
+  - The answer is kept for the surface, not the buffer, and goes with it, or once the program describes it otherwise or its picture is shown past the
+    shader. No frame waits: the loop hears of the answer by a fence as of a capture's, and the frames after are drawn by it.
+    It hears of it while another console is shown too, as a fence that nobody answers would keep it awake.
+  - A picture is measured once. The answer has it drawn again only if a screen that shows it would look otherwise, by more than a twentieth.
+    A still picture darker than the one before it settles on its own light after a second, with one frame. Then all is at rest.
+  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at 1000 nits.
+  - A card that cannot do the pass, or fails at it once, goes on at 1000 nits.
+- **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
+  every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
+  another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
-  gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display hardware
-  where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
+  or a measured profile gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display
+  hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
   could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
-- **White is the panel's own.** Its white point is adapted to by Bradford, so white stays as bright as the
-  panel goes.
-- **A measured profile wins over the EDID** where the person has one *(open)*.
+- **White is the panel's own, unless a white is chosen.** The panel's white point is adapted to by Bradford, so white
+  stays as bright as the panel goes. A chosen white (`white` of a screen, 4000 to 10000 K, the CIE daylight of that
+  heat) takes its place, with HDR too, and all is scaled so that no channel passes 1: never brighter than the panel
+  can. The night light dims from the chosen white, by table and by matrix alike, never past it.
+- **A measured profile wins over the EDID** while the screen is corrected: `profile` of a screen is the plain name of
+  a file in `profiles/` beside the settings file, and a name with a path in it is refused. `Measured` in `vde-color`
+  takes a display-class version 2 or 4 RGB profile with a matrix and curves that rise, reach white and start near
+  black. The compositor reads it from a regular file of at most 32 MiB when the settings or screens change, never for
+  a frame; one that cannot be used leaves the screen to its EDID, with one warning for each new reason. With HDR the
+  profile is left out, its calibration too, as it was measured without.
+- **The settings program copies a chosen profile, never points at it.** `ProfileFile` in `vde-color` is the one reader
+  and limit for it and the compositor. What was checked is what is written, on the writing thread and under the lock of
+  the settings, for its owner alone. The compositor reads again only when the settings change, so a copy never takes a
+  name that holds something else. A copy says so in its name (`panel.copy.icc`). One that a change leaves named by no
+  screen is removed, unless a trial of the screens may still give it back; a file put there by hand is never removed.
+  The chosen white is apart from all this: it holds with HDR and with colours uncorrected.
+- **A screen's curves are met by the short way or by a table.** Where all three meet sRGB or one pure gamma within
+  half an eight-bit step, `Transfer` stays that. Otherwise each channel has 256 points from light to signal, even over
+  light to the power of 1/2.4 and linear between them, within half a ten-bit step of the exact inverse (sampled over
+  sRGB-encoded light, whose toe is straight, a pure gamma would miss black by many steps). The last pass reads them
+  from the quad buffer. Programs are told the corners and the curve, or for a table the nearest pure gamma, as the
+  protocol can name no curve for each channel.
+- **The calibration of the card (`vcgt`) lies in `GAMMA_LUT` with the night light**: the night light's table first,
+  then `vcgt` on its result, one table laid. Where the card has none or refuses it, `vcgt` is composed onto the curve
+  of the last pass, and pictures are drawn. A table lent over `wlr-gamma-control-v1` replaces both, as calibration
+  loaders expect. A `vcgt` that falls, is dark in its middle or at its top, or starts bright spoils the whole profile.
 - **The night light is warm light, not a tint over the signal.** The screen's white moves to that of a black body
   of so many kelvin, black stays black. It is laid into the screen's own table (`GAMMA_LUT`), which decodes, dims each
   channel in light and encodes again, the same for SDR and PQ: nothing is drawn, a program's picture is still shown as
@@ -1292,7 +1564,13 @@ keys from the keyboard.
   is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time`.
-- **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is
+- **Variable refresh** is for games unless the screen or a rule says otherwise: a browser that fills the screen would make a lit screen flicker for nothing.
+  A window that fills the screen is taken for a game if it says so (`wp_content_type_v1`), asks to be shown at once, holds the pointer still while it
+  fills the screen, is named as Steam, gamescope and Minecraft name theirs, or has a desktop entry that says so, for which `vde-launcher` is asked
+  once for each program (`vde_icons_v1`). One that says it shows a film or a photo never is.
+  It needs both the connector's word and a range in the EDID: the base block first, then the
+  variable-refresh blocks of CTA-861 (AMD, HDMI Forum) and DisplayID (Adaptive-Sync), and lastly
+  DisplayID's timing range limits. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.
@@ -1304,11 +1582,41 @@ keys from the keyboard.
   fills a screen, or was put away, changes nothing there.
 - **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other, and so is a film that is said to be
-  brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do.
+  brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do. Nothing is shown as it is past a correction
+  it needs: a chosen white, with HDR too, or a calibration the card's table cannot hold.
+- **A picture that does not fill the screen may lie on a plane of its own above the rest**, one for each screen (`raised.rs`): the largest opaque,
+  upright picture of a window that lies wholly on the screen with nothing over it but the pointer on its plane, neither a line nor a round
+  corner, while nothing moves there and its colours are written as the screen reads them. It has to change often: four pictures within
+  half a second in the same place bring it up, and only a frame drawn after two still seconds takes it down, so a still window never
+  goes on and off. A game that does not wait for the beat is drawn, as such a plane always waits.
+  - `vde-kms` gives every CRTC at most one overlay plane, for good, whichever screens are lit, so that screens that come and go never
+    take one from another (`stacking.rs`). It must lie above the primary and below the pointer by `zpos`, which is told again with every
+    commit where it can be chosen. A card that does not say `zpos` has no such plane.
+  - Under it the primary holds the whole scene with the window in it, so there is never a hole. Going up and coming down is one
+    commit with that scene; between them a new picture of that surface alone changes only the plane. `Stale` says in which surface
+    alone something changed. What else changes is drawn as ever, and pictures taken of the screen are always drawn.
+  - The card is asked first (`TEST_ONLY`). What it refused, there or in earnest, is kept by layout, sizes and place (the last 16) until the
+    screen is lit anew. A commit refused while the plane is up, be it for a pointer over it, is drawn without it in the same
+    frame, and is never blamed on the pointer or the screen. Three in a row refused in earnest end it until the screen is lit anew.
+  - A buffer is held until the flip that replaced it. The program is told the layouts the plane takes, and keeps that advice until
+    another takes its place, so that a menu over it does not have it make its buffers anew. `presentation-time` says `zero_copy` for what
+    is shown as it is, on either plane, and for nothing else.
+  - The commits are tried by an ignored test of `vde-kms` on any card with overlay planes that nobody uses, such as `vkms` in a
+    virtual machine (which says no `zpos`, so the test chooses the plane itself).
 - **A program whose window nobody can see is told to rest** (`suspended` of `xdg-shell` 6): put away, on a desktop that is not shown,
   off every screen, or while the screens are locked or dark or another console is shown at once, and covered by opaque windows once that has lasted a second.
   It is told otherwise in the same message that brings it back. What is filmed on its own, or shown in the list of windows or
   from above, counts as seen. It is decided when windows, desktops or screens change and never while drawing (`shell/sight.rs`).
+- **How quickly VDE answers is measured only when asked** (`VDE_MEASURES` names a file; without it there is no tally, thread
+  or file). `vde-pace`'s `Tally`, one for each screen, is told times and knows no clock: latency runs from the kernel's
+  time of the oldest input a frame answers to the page flip that showed it, a frame answers what was heard before it began
+  and no earlier one answered, and what no frame began for within 100 ms is never counted. The pointer, fingers and pens
+  belong to the screen they are on, keys to that of the window typed into (else the pointer's). A frame planned for a beat
+  and shown more than half a period late missed as many beats as it is late, rounded (the shortest period where the
+  refresh varies); one that could wait, was shown at once or is the first of a screen misses none. Cost is what `Clock`
+  is told. A tab-separated line per screen is written for every ten seconds in which it showed something (with its next
+  frame, so a still screen is not woken) and the rest on leaving, by a thread of its own behind a bounded channel:
+  a slow disk loses lines, never frames (`measures.rs`).
 - **A serial is not looked at**, as most programs hand on any they have. What it would prove is known better: a window is moved, resized or dragged from only while
   a button or a finger is down on it, and only the program that is typed into copies, opens menus or gets a token that brings a window up.
 
@@ -1431,6 +1739,10 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   secret field never tells its letters or their number, and the lock, the keyring and the windows of `vde-consent` are read
   and never worked over the bus.
 
+- **What a program says of its planes is checked before Vulkan hears of it**: how many there are, that they are of one
+  layout and lie within their file, and for a film that no side is odd, that every row holds its pixels, that a linear luma
+  and colour do not overlap, and that only its colour lies in another file. A program that lies is refused or cut off alone.
+
 ### Who is offered what
 
 **One table names every global** (`PROTOCOLS` in `vde-config`): its interface, a plain name, what it is for and what
@@ -1506,7 +1818,8 @@ kept from everybody but VDE's own, and the log and the settings say so. Where it
 environment.
 
 **VDE's own keep everything**: the parts of the shell, and the programs they start, such as `vde-cast`, `vde-shot` and
-the windows of `vde-settings` that ask over the screens. The compositor knows such a helper by the kernel's word alone
+the windows of `vde-settings` that ask over the screens; `vde_film_frames_v1` and `vde_film_colours_v1` are offered to
+them alone. The compositor knows such a helper by the kernel's word alone
 (`session.rs`). Every process from it up to the session must run a program from the folder the compositor runs from
 (`/proc/<pid>/exe`), in the compositor's mounts, so that no other file can be put in that place. Each is held by a pidfd
 while it is looked at, and looked at again afterwards. A process that made itself unreadable, as one does once a

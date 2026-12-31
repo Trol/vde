@@ -186,6 +186,7 @@ impl KeptText {
 
     fn read_from(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes;
+
         let mut line = || {
             let end = rest.iter().position(|byte| *byte == b'\n')?;
             let (line, after) = rest.split_at(end);
@@ -210,6 +211,7 @@ impl KeptText {
             written => Some(Stamp::read(written)?),
         };
         let mut sizes = line()?.split(' ');
+
         let path_length: usize = sizes.next()?.parse().ok()?;
         let text_length: usize = sizes.next()?.parse().ok()?;
         let checksum: u64 = sizes.next()?.parse().ok()?;
@@ -243,6 +245,7 @@ impl Position {
 
     fn read_from(written: &str) -> Option<Self> {
         let mut parts = written.strip_suffix('\n')?.split(' ');
+
         let mut next = || parts.next()?.parse().ok();
 
         Some(Self {
@@ -378,6 +381,7 @@ impl Drawer {
             let whole = folder.join(format!("{stem}.text"));
             let part = folder.join(format!("{stem}.text.new"));
             let is_the_newer_one_whole = read_kept(&part).is_ok();
+
             let file = if is_the_newer_one_whole || !whole.exists() {
                 &part
             } else {
@@ -568,6 +572,7 @@ fn keep_as_told(mut drawer: Drawer, to_do: &Receiver<Told>, pace: Pace, heard: i
     loop {
         let told = match due {
             None => to_do.recv().map_err(|_| RecvTimeoutError::Disconnected),
+
             Some((first, last)) => {
                 let until = (last + pace.rest).min(first + pace.longest);
 
@@ -616,10 +621,12 @@ fn keep_as_told(mut drawer: Drawer, to_do: &Receiver<Told>, pace: Pace, heard: i
 
             match written(&mut drawer, &mut waiting) {
                 Ok(()) => has_told_of_a_failure = false,
+
                 Err(error) if !has_told_of_a_failure => {
                     has_told_of_a_failure = true;
                     heard(Heard::NotKept(error));
                 }
+
                 Err(_) => {}
             }
         }

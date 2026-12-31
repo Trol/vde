@@ -97,7 +97,7 @@ pub fn of(settings: &Settings) -> Wishes {
                 ),
                 (
                     "reduced-motion",
-                    Wish::Number(u32::from(!settings.motion.is_on)),
+                    Wish::Number(u32::from(settings.motion.is_reduced())),
                 ),
             ]),
         ),
@@ -146,7 +146,7 @@ pub fn changed(before: &Wishes, after: &Wishes) -> Vec<(&'static str, &'static s
 
 #[cfg(test)]
 mod tests {
-    use vde_config::Settings;
+    use vde_config::{Motion, Movement, Settings};
     use vde_theme::Appearance;
 
     use super::{APPEARANCE, Wish, changed, is_asked_for, of};
@@ -164,6 +164,31 @@ mod tests {
         assert_eq!(told.len(), 4);
         assert!(told.contains(&(APPEARANCE, "color-scheme", Wish::Number(2))));
         assert!(changed(&dark, &dark).is_empty());
+    }
+
+    #[test]
+    fn programs_are_told_to_move_less_for_who_wants_it_calm_or_still() {
+        let told = |motion| {
+            let wishes = of(&Settings {
+                motion,
+                ..Settings::default()
+            });
+
+            wishes[APPEARANCE]["reduced-motion"].clone()
+        };
+        let calm = Motion {
+            style: Movement::Calm,
+            ..Motion::default()
+        };
+        let still = Motion {
+            is_on: false,
+            ..Motion::default()
+        };
+
+        assert_eq!(
+            [Motion::default(), calm, still].map(told),
+            [0, 1, 1].map(Wish::Number)
+        );
     }
 
     #[test]

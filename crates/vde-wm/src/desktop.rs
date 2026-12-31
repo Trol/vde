@@ -690,6 +690,7 @@ impl Desktop {
             else {
                 continue;
             };
+
             window.floating = whole_within(window.floating, *free);
 
             let shrunk = window.floating.size;
@@ -871,6 +872,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut desktop = with_windows([1, 2, 3]);
+
         let before = desktop.order();
 
         desktop.raise(WindowId(1));

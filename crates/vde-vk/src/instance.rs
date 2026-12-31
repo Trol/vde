@@ -69,6 +69,10 @@ impl Instance {
         Device::open(&self.loaded, self.found(adapter)?, adapter)
     }
 
+    pub fn device_to_draw(&self, adapter: &Adapter) -> Result<Device> {
+        Device::open_to_draw(&self.loaded, self.found(adapter)?, adapter)
+    }
+
     pub fn device_that_films(&self, adapter: &Adapter) -> Result<Device> {
         Device::open_to_film(&self.loaded, self.found(adapter)?, adapter)
     }
@@ -128,7 +132,7 @@ impl Instance {
                 .into_owned(),
             kind: Kind::of(properties.device_type),
             version: Version::unpacked(properties.api_version),
-            missing: Extension::NEEDED
+            missing: Extension::TO_SHOW
                 .into_iter()
                 .filter(|wanted| !is_offered(wanted))
                 .collect(),

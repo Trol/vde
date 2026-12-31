@@ -23,7 +23,7 @@ impl Sheet {
     pub(super) fn glimpse(&self) -> Vec<String> {
         const LOOKED_AT: usize = 200;
         const LONGEST: usize = 80;
-        const LINES: usize = 4;
+        const LINES: usize = 10;
 
         if self.state != State::Ready {
             return Vec::new();

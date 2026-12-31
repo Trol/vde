@@ -338,7 +338,9 @@ pub struct Sight<M> {
 #[derive(Clone)]
 pub enum Drops<M> {
     Menu(Menus<M>),
+    Dotted(Rgb, Menus<M>),
     Leaf(&'static str),
+    Led(Pen, Box<Self>),
 }
 
 impl<M> Plate<M> {
@@ -418,6 +420,37 @@ pub struct Area<M> {
 }
 
 #[derive(Clone)]
+pub struct Stepper<M> {
+    pub name: String,
+    pub text: String,
+    pub leaf: &'static str,
+    pub wheeled: Turned<M, i32>,
+}
+
+#[derive(Clone)]
+pub struct Swatch<M> {
+    pub name: String,
+    pub picture: Picture,
+    pub sign: Option<Icon>,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub raises: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub struct Footed<M> {
+    pub picture: Pen,
+    pub tall: f32,
+    pub icon: Icon,
+    pub name: String,
+    pub is_lit: bool,
+    pub chip: Option<String>,
+    pub word: Option<String>,
+    pub means: M,
+    pub foot: Option<Element<M>>,
+}
+
+#[derive(Clone)]
 pub enum Setting<M> {
     Switch {
         is_on: bool,
@@ -441,7 +474,9 @@ pub enum Setting<M> {
     Colours {
         options: Vec<(Rgb, M)>,
         chosen: Option<usize>,
+        more: Vec<Swatch<M>>,
     },
+    Stepped(Stepper<M>),
     Drops {
         text: String,
         drops: Drops<M>,
@@ -510,6 +545,35 @@ pub enum Stroke {
     Begins { across: f32, down: f32 },
     Goes { across: f32, down: f32 },
     Ends,
+}
+
+#[derive(Clone)]
+pub struct Fold<M> {
+    pub key: String,
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub name: String,
+    pub aside: String,
+    pub warning: String,
+    pub about: String,
+    pub switch: String,
+    pub is_on: bool,
+    pub means: M,
+    pub turned: M,
+    pub carried: Turned<M, Shuffle>,
+    pub menu: Option<Menus<M>>,
+    pub shows: Option<Vec<Folded<M>>>,
+}
+
+#[derive(Clone)]
+pub enum Folded<M> {
+    Row {
+        name: String,
+        control: Box<Element<M>>,
+        end: Option<Box<Element<M>>>,
+    },
+    Band(String),
+    Whole(Element<M>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -662,6 +726,7 @@ pub enum Element<M> {
     Rule,
     Fence(f32),
     Slider(Number, Turned<M, f64>),
+    Track(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
     Secret(SecretTyping<M>),
@@ -713,6 +778,12 @@ pub enum Element<M> {
     Keyed(String, Box<Self>),
     Area(Box<Area<M>>),
     Brought(Brought<M>, Box<Self>),
+    Segmented(Vec<Choice<M>>, Option<usize>),
+    Footed(Vec<Footed<M>>),
+    Wrapped(usize, f32, Vec<Self>),
+    Folding(Vec<Fold<M>>),
+    LookedAt(Turned<M, bool>, Box<Self>),
+    Flowing(f32, Vec<Self>),
     Spread,
     Parting,
     Edge,
@@ -809,6 +880,7 @@ impl<M> fmt::Debug for Element<M> {
             Self::Rule => formatter.write_str("Rule"),
             Self::Fence(_) => formatter.write_str("Fence"),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
+            Self::Track(number, _) => formatter.debug_tuple("Track").field(number).finish(),
             Self::Choices(choices, _) => formatter
                 .debug_tuple("Choices")
                 .field(&choices.len())
@@ -866,9 +938,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+
             Self::OpensWhenHeld(_, inner) => {
                 formatter.debug_tuple("OpensWhenHeld").field(inner).finish()
             }
+
             Self::Lettered(lettered, inner) => formatter
                 .debug_tuple("Lettered")
                 .field(&lettered.key)
@@ -932,6 +1006,18 @@ impl<M> fmt::Debug for Element<M> {
                 .field(&area.inner)
                 .finish(),
             Self::Brought(_, inner) => formatter.debug_tuple("Brought").field(inner).finish(),
+            Self::Segmented(choices, _) => formatter
+                .debug_tuple("Segmented")
+                .field(&choices.len())
+                .finish(),
+            Self::Footed(all) => formatter.debug_tuple("Footed").field(&all.len()).finish(),
+            Self::Wrapped(.., all) => formatter.debug_tuple("Wrapped").field(all).finish(),
+            Self::Folding(all) => formatter
+                .debug_list()
+                .entries(all.iter().map(|fold| &fold.key))
+                .finish(),
+            Self::Flowing(_, all) => formatter.debug_tuple("Flowing").field(all).finish(),
+            Self::LookedAt(_, inner) => formatter.debug_tuple("LookedAt").field(inner).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
             Self::Edge => formatter.write_str("Edge"),
@@ -1279,6 +1365,7 @@ impl<M> Element<M> {
             | Self::Turning(.., inner)
             | Self::Copies(_, inner)
             | Self::Keyed(_, inner)
+            | Self::LookedAt(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -1326,7 +1413,31 @@ impl<M> Element<M> {
             | Self::Pile(Pile { all, .. })
             | Self::Rows(all)
             | Self::Snug(all)
+            | Self::Wrapped(.., all)
+            | Self::Flowing(_, all)
             | Self::Bar(all) => all.iter().for_each(|element| element.each_part(done)),
+
+            Self::Folding(all) => {
+                for part in all.iter().filter_map(|fold| fold.shows.as_ref()).flatten() {
+                    match part {
+                        Folded::Row { control, end, .. } => {
+                            control.each_part(done);
+
+                            if let Some(end) = end {
+                                end.each_part(done);
+                            }
+                        }
+
+                        Folded::Whole(element) => element.each_part(done),
+                        Folded::Band(_) => {}
+                    }
+                }
+            }
+
+            Self::Footed(all) => all
+                .iter()
+                .filter_map(|one| one.foot.as_ref())
+                .for_each(|element| element.each_part(done)),
 
             Self::Afloat(below, afloat) => {
                 below.each_part(done);
@@ -1357,12 +1468,15 @@ impl<M> Element<M> {
             | Self::Floating(_, inner)
             | Self::Strip(inner)
             | Self::Keyed(_, inner)
+            | Self::LookedAt(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             Self::Quick(quick) => quick.each_inner(&mut |element| element.each_part(done)),
             Self::Area(area) => area.inner.each_part(done),
+
             Self::Greeting(greeting) => {
                 greeting.each_inner(&mut |element| element.each_part(done));
             }
+
             _ => {}
         }
     }

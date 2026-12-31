@@ -13,6 +13,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: wide,
             ..rect
         };
+
         let second = Rect {
             x: first.right() + thin,
             width: (rect.width - wide - thin).max(1.0),
@@ -82,6 +83,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..line
         };
         let is_held = matches!(self.look.widened, Some((Widened::Half, _)));
+
         let is_lit = is_held || self.look.widened.is_none() && self.is_pointed(around);
         let lit = self.on.of(LIT).max(line.width);
 

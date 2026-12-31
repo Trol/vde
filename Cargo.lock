@@ -2925,10 +2925,14 @@ version = "0.1.0"
 dependencies = [
  "rustix",
  "thiserror 2.0.27",
+ "vde-color",
  "vde-core",
+ "vde-protocol",
  "vde-render",
  "vde-stream",
  "vde-wayland",
+ "wayland-protocols",
+ "wayland-server",
 ]
 
 [[package]]
@@ -2949,6 +2953,9 @@ dependencies = [
 [[package]]
 name = "vde-color"
 version = "0.1.0"
+dependencies = [
+ "rustix",
+]
 
 [[package]]
 name = "vde-compositor"
@@ -3043,6 +3050,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.27",
  "unicode-width",
+ "vde-color",
  "zeroize",
 ]
 
@@ -3054,6 +3062,23 @@ dependencies = [
  "pure-rust-locales",
  "vde-config",
  "vde-words",
+]
+
+[[package]]
+name = "vde-disks"
+version = "0.1.0"
+dependencies = [
+ "parking_lot 0.13.0",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-drives",
+ "vde-picture",
+ "vde-programs",
+ "vde-status",
+ "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
+ "vde-work",
 ]
 
 [[package]]
@@ -3080,6 +3105,19 @@ dependencies = [
  "thiserror 2.0.27",
  "unicode-segmentation",
  "vde-core",
+]
+
+[[package]]
+name = "vde-drives"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "rustix",
+ "serde",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-packing",
+ "zbus",
 ]
 
 [[package]]
@@ -3250,6 +3288,14 @@ dependencies = [
  "vde-toolkit",
  "vde-words",
  "vde-words-build",
+]
+
+[[package]]
+name = "vde-load"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -3544,6 +3590,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "thiserror 2.0.27",
+ "vde-color",
  "vde-config",
  "vde-connections",
  "vde-core",
@@ -3749,6 +3796,7 @@ name = "vde-vk"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "rustix",
  "thiserror 2.0.27",
  "vde-core",
 ]
@@ -3775,6 +3823,7 @@ version = "0.1.0"
 dependencies = [
  "parking_lot 0.13.0",
  "vde-core",
+ "vde-picture",
  "vde-scenery",
  "vde-toolkit",
  "vde-words",
@@ -3789,6 +3838,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
+ "vde-color",
  "vde-core",
  "vde-protocol",
  "wayland-client",

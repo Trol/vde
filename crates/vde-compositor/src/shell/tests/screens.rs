@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use vde_core::Rect;
-use vde_input::Input;
+use vde_input::{Input, Touch};
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
@@ -280,4 +280,31 @@ fn a_pointer_that_names_a_place_reaches_every_screen() {
     assert_eq!(place(&mut desk, 0.0, 0.0), (0, 0));
     assert_eq!(place(&mut desk, 0.75, 0.5), (1500, 400));
     assert_eq!(place(&mut desk, 1.0, 1.0), (1999, 799));
+}
+
+#[test]
+fn keys_belong_to_the_screen_typed_into_and_the_pointer_and_fingers_to_the_one_they_are_on() {
+    let mut desk = with_two();
+    let key = Input::Key {
+        code: 30,
+        is_pressed: true,
+    };
+    let moved = Input::moved(1.0, 0.0);
+
+    let mut program = desk.enter();
+
+    point_at_the_second(&mut desk);
+
+    assert_eq!(desk.shell.screen_answering(key).unwrap(), "DP-2");
+
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    desk.point_at(500, 400);
+
+    assert_eq!(desk.shell.screen_answering(key).unwrap(), "DP-2");
+    assert_eq!(desk.shell.screen_answering(moved).unwrap(), "DP-1");
+
+    let touched = Input::Touch(Touch::Lifts { finger: 0 });
+
+    assert_eq!(desk.shell.screen_answering(touched).unwrap(), "DP-1");
 }

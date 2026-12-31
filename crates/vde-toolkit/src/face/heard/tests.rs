@@ -428,6 +428,7 @@ impl Stage {
             version: "1".to_owned(),
             locale: "en".to_owned(),
         };
+
         let aloud = Aloud::on_the_bus_at(daemon.address.clone(), program).unwrap();
         let listening = Listening::with(Some(aloud.window(|| {})));
 
@@ -475,6 +476,7 @@ impl Stage {
                 self.monitor.signals(&self.program()),
                 self.walked()
             );
+
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -687,9 +689,11 @@ fn the_window_is_read_pressed_and_written_in_and_what_happens_is_heard() {
     let dark = stage.seen("switch", "Dark");
 
     assert!(!dark.states.contains(&CHECKED));
+
     stage.presses(&dark);
     stage.until("the switch", |stage| stage.face.app.is_dark.then_some(()));
     stage.hears("StateChanged", "checked");
+
     assert!(stage.found(&dark.path).states.contains(&CHECKED));
 
     let row = rows[1].clone();
@@ -733,9 +737,11 @@ fn neither_the_letters_nor_the_length_of_a_secret_are_ever_sent() {
     const SECRET: &str = "Zq7-kvXw9";
 
     let mut stage = Stage::new("secret", true);
+
     let field = stage.seen("password text", "Password");
 
     assert!(stage.call(&field.path, COMPONENT, "GrabFocus", &()).is_ok());
+
     stage.until("the keys in the field", |stage| {
         stage
             .found(&field.path)
@@ -754,6 +760,7 @@ fn neither_the_letters_nor_the_length_of_a_secret_are_ever_sent() {
     }
 
     stage.goes_on_for(QUIET);
+
     assert_eq!(stage.face.app.secret.reveal(), SECRET);
 
     let after = stage.walked();
@@ -781,6 +788,7 @@ fn a_window_that_asks_for_permission_is_read_but_nothing_on_the_bus_can_answer_i
         ..Account::default()
     };
     let mut stage = Stage::showing("consent", true, app);
+
     let save = stage.seen("push button", "Save");
 
     assert!(!save.interfaces.iter().any(|interface| interface == ACTION));
@@ -789,6 +797,7 @@ fn a_window_that_asks_for_permission_is_read_but_nothing_on_the_bus_can_answer_i
             .call(&save.path, ACTION, "DoAction", &(0_i32,))
             .is_err()
     );
+
     let grabbed: bool = stage
         .call(&save.path, COMPONENT, "GrabFocus", &())
         .unwrap()
@@ -797,7 +806,9 @@ fn a_window_that_asks_for_permission_is_read_but_nothing_on_the_bus_can_answer_i
         .unwrap();
 
     assert!(!grabbed);
+
     stage.goes_on_for(QUIET);
+
     assert_eq!(stage.face.app.saved, 0);
     assert!(!stage.found(&save.path).states.contains(&FOCUSED));
 }

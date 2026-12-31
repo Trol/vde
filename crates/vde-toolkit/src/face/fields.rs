@@ -104,6 +104,7 @@ impl<A: App> Face<A> {
             Some(Field::Plain(written)) => {
                 written.is_chosen_at(field, x, self.measure_for_the_page())
             }
+
             _ => false,
         }
     }
@@ -313,6 +314,7 @@ mod tests {
     fn drop_before(face: &mut Face<Sample>, place: usize, text: &str) {
         let (x, y) = before_letter(face, place);
         let margins = face.extent.margins();
+
         let (x, y) = (x + margins.left as f32, y + margins.top as f32);
 
         face.is_brought_files(false);
@@ -421,6 +423,7 @@ mod tests {
         };
         let card = palette.card(&face.room, &face.measure);
         let y = card.y + 20.0;
+
         let first = (0..card.width as usize)
             .map(|step| card.x + step as f32)
             .find(|x| {

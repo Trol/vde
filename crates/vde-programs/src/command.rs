@@ -42,6 +42,7 @@ pub fn open_a_terminal(folder: Option<&Path>, environment: &[(&str, String)]) ->
         folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
         ..Entry::of_a_command(name.clone(), name)
     };
+
     let mut child = spawned(&entry, words, environment)?;
 
     thread::spawn(move || child.wait());
@@ -72,6 +73,19 @@ pub fn open(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) ->
         child.wait()
     });
     Ok(())
+}
+
+pub fn open_the_drive(device: &Path, environment: &[(&str, String)]) -> Result<()> {
+    const OPENS_THE_DRIVE: &str = "--drive";
+
+    let Some(mut files) = programs::own("vde-files") else {
+        return Ok(());
+    };
+
+    files.command = files
+        .command
+        .replace("%f", &format!("{OPENS_THE_DRIVE} %f"));
+    open(&files, &[device.to_owned()], environment)
 }
 
 pub fn visit(entry: &Entry, address: &str, environment: &[(&str, String)]) -> Result<()> {
@@ -234,6 +248,7 @@ pub(crate) fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsSt
                 letters.next();
                 word.get_or_insert_default().push('%');
             }
+
             ' ' | '\t' | '\n' if !is_quoted => words.extend(word.take().map(OsString::from)),
 
             '%' if !is_quoted => match letters.next() {

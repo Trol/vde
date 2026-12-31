@@ -96,6 +96,7 @@ impl WebPReel {
             three([w0, w1, w2]) as usize + 1,
             three([h0, h1, h2]) as usize + 1,
         );
+
         let area = Area::within(left, top, width, height, self.size);
         let is_outside = area.width != width || area.height != height;
 
@@ -166,6 +167,7 @@ pub(crate) fn size_in_the_stream(kind: [u8; 4], body: &[u8]) -> Option<(usize, u
             let [0x2f, a, b, c, d] = *body.first_chunk::<5>()? else {
                 return None;
             };
+
             let packed = u32::from_le_bytes([a, b, c, d]) as usize;
 
             Some(((packed & 0x3fff) + 1, ((packed >> 14) & 0x3fff) + 1))
@@ -186,10 +188,12 @@ fn alone(data: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
 
         match &part.kind {
             b"ALPH" => alpha = Some(part.start..part.end),
+
             b"VP8 " | b"VP8L" => {
                 picture = Some(part);
                 break;
             }
+
             _ => {}
         }
     }

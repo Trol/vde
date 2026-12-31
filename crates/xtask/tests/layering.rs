@@ -160,6 +160,7 @@ const ALLOWED: Allowed<'static> = &[
         "vde-wallpaper",
         &[
             "vde-core",
+            "vde-picture",
             "vde-scenery",
             "vde-toolkit",
             "vde-words",
@@ -196,7 +197,14 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-stream", &["vde-core"]),
     (
         "vde-cast",
-        &["vde-core", "vde-render", "vde-stream", "vde-wayland"],
+        &[
+            "vde-color",
+            "vde-core",
+            "vde-protocol",
+            "vde-render",
+            "vde-stream",
+            "vde-wayland",
+        ],
     ),
     (
         "vde-film",
@@ -236,6 +244,20 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     ("vde-wallets", &["vde-core", "vde-vault"]),
+    (
+        "vde-disks",
+        &[
+            "vde-core",
+            "vde-drives",
+            "vde-picture",
+            "vde-programs",
+            "vde-status",
+            "vde-toolkit",
+            "vde-words",
+            "vde-words-build",
+            "vde-work",
+        ],
+    ),
     (
         "vde-keyring",
         &[
@@ -332,6 +354,7 @@ const ALLOWED: Allowed<'static> = &[
     (
         "vde-settings",
         &[
+            "vde-color",
             "vde-config",
             "vde-connections",
             "vde-core",
@@ -403,6 +426,8 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-wm", &["vde-core"]),
     ("vde-input", &["vde-core"]),
     ("vde-kin", &[]),
+    ("vde-load", &[]),
+    ("vde-drives", &["vde-core", "vde-packing"]),
     ("vde-kms", &["vde-core"]),
     ("vde-nested", &["vde-core", "vde-input", "vde-kms"]),
     ("vde-vk", &["vde-core"]),
@@ -441,7 +466,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-supervisor", &[]),
     ("vde-words", &["vde-words-build"]),
     ("vde-words-build", &[]),
-    ("vde-core", &[]),
+    ("vde-core", &["vde-color"]),
     ("vde-emoji", &["vde-config", "vde-words"]),
     ("xtask", &["vde-emoji", "vde-words", "vde-words-build"]),
 ];
@@ -478,7 +503,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 27] = [
+const PROCESSES: [&str; 28] = [
     "vde-afar",
     "vde-askpass",
     "vde-begin",
@@ -486,6 +511,7 @@ const PROCESSES: [&str; 27] = [
     "vde-clipboard",
     "vde-compositor",
     "vde-consent",
+    "vde-disks",
     "vde-dm",
     "vde-editor",
     "vde-files",

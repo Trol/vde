@@ -16,6 +16,7 @@ use crate::{
 const RESTS_AFTER: Duration = Duration::from_millis(600);
 const STEPS_AFTER: Duration = Duration::from_millis(400);
 const STEPS_EVERY: Duration = Duration::from_millis(45);
+const REPEATS_EVERY: Duration = Duration::from_millis(100);
 const REMEMBERED: Duration = Duration::from_millis(90);
 const AGAIN_WITHIN: u32 = 400;
 const HOLDS_FOR: Duration = Duration::from_millis(400);
@@ -276,6 +277,7 @@ impl<A: App> Face<A> {
 
     fn shifted_below(&self) -> Option<f32> {
         let (x, y) = self.pointed.filter(|_| self.over.is_none())?;
+
         let region = self.page.sideways_at(x, y)?;
 
         Some(
@@ -398,6 +400,11 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if self.scroll_the_tabs(by) {
+            self.is_stale = true;
+            return;
+        }
+
         let Some(region) = self.page.sideways_at(x, y) else {
             return;
         };
@@ -429,6 +436,10 @@ impl<A: App> Face<A> {
 
         self.rests();
         self.is_stale = true;
+
+        if self.scroll_the_tabs(by) {
+            return;
+        }
 
         if self.scroll_the_editor(at, (0.0, by), now) {
             return;
@@ -554,6 +565,7 @@ impl<A: App> Face<A> {
         self.pointed = surface
             .map(|(x, y)| self.within_surface(x, y))
             .map(|at| self.caught_beside_a_button(at));
+        self.lets_the_tabs_fold_again();
 
         if let Some(holding) = self.holding {
             self.drag(holding, now);
@@ -832,7 +844,7 @@ impl<A: App> Face<A> {
                 });
 
                 if has_moved {
-                    self.carry(tab, x, now);
+                    self.carry(tab, x - aside, now);
                 }
             }
 
@@ -879,7 +891,7 @@ impl<A: App> Face<A> {
             Holding::Text { .. } => self.drag_the_selection(now),
             Holding::Chosen { who, from, .. } => self.carry_the_text(who, from, (x, y)),
             Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
-            Holding::Target(_) | Holding::Part(_) => {}
+            Holding::Target(_) | Holding::Part(_) | Holding::Repeat(_) => {}
         }
 
         self.is_stale = true;
@@ -1006,8 +1018,11 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn carry(&mut self, tab: TabId, x: f32, now: Instant) {
-        let place = self.chrome.as_ref().map(|chrome| chrome.place_for(tab, x));
+    fn carry(&mut self, tab: TabId, left: f32, now: Instant) {
+        let place = self
+            .chrome
+            .as_ref()
+            .map(|chrome| chrome.place_when_held(tab, left));
         let stands = self.app.tabs().and_then(|tabs| tabs.place_of(tab));
 
         if let Some(place) = place
@@ -1252,24 +1267,30 @@ impl<A: App> Face<A> {
 
         if let Some(menu) = self.menu_in_use() {
             let picked = menu.pressed(x, y, for_menus, &raised_measure);
+            let opened_by = self.menu_of;
+            let is_beside = matches!(picked, Picked::Left);
 
             self.take(picked, now);
-            return true;
+
+            return !(is_beside && self.goes_on_to_another_button((x, y), opened_by, now));
         }
 
         let picked = match &mut self.over {
             None => return false,
 
-            Some(Over::Leaf(_)) => {
+            Some(Over::Leaf(open)) => {
+                let opened_by = Some(open.who());
                 let is_within = is_on_a_side
                     || self.page.view.holds(x, y)
                     || self.is_live_below() && self.room.window.holds(x, y);
 
-                if !is_within {
-                    self.leave_what_is_raised();
+                if is_within {
+                    return false;
                 }
 
-                return !is_within;
+                self.leave_what_is_raised();
+
+                return !self.goes_on_to_another_button((x, y), opened_by, now);
             }
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
@@ -1296,6 +1317,23 @@ impl<A: App> Face<A> {
 
         self.take(picked, now);
         true
+    }
+
+    fn goes_on_to_another_button(
+        &mut self,
+        (x, y): (f32, f32),
+        opened_by: Option<u64>,
+        now: Instant,
+    ) -> bool {
+        if !matches!(self.app.place(), Place::Panel { .. }) || !self.room.window.holds(x, y) {
+            return false;
+        }
+
+        self.settle(now);
+
+        self.page
+            .at(x, y)
+            .is_some_and(|target| Some(target.who) != opened_by)
     }
 
     pub(super) fn take(&mut self, picked: Picked<Meant<A::Message>>, now: Instant) {
@@ -1335,6 +1373,11 @@ impl<A: App> Face<A> {
                 self.moves_to(tab, window, now);
             }
 
+            Picked::Taken(Meant::ShowTheTab(tab)) => {
+                self.put_away_what_was_picked_from();
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
             Picked::Taken(Meant::ByKeysInTheField(chord)) => {
                 self.put_away_what_was_picked_from();
                 self.does_in_the_field(chord, now);
@@ -1367,12 +1410,33 @@ impl<A: App> Face<A> {
 
         let was_asked = self.over.take();
 
-        if answer == Answer::Yes {
-            if let Some(Over::Question(question)) = was_asked {
-                self.say(question.means, now);
-            }
+        let means = match was_asked {
+            Some(Over::Question(question)) => question.answered(answer),
+            _ => None,
+        };
+
+        if let Some(means) = means {
+            self.say(means, now);
         } else if self.app.place() == Place::Overlay && self.app.asks_for_a_command_by().is_some() {
             self.wish(Wish::Close);
+        }
+    }
+
+    fn close_where_it_is_pointed(&mut self, tab: TabId, now: Instant) {
+        if let Some(chrome) = &self.chrome {
+            self.folds.keeps(chrome, tab);
+        }
+
+        self.ask_for_a_tab(TabAsked::Close(tab), now);
+    }
+
+    fn scroll_the_tabs(&mut self, by: f32) -> bool {
+        self.over.is_none() && self.is_on_the_title_bar() && self.folds.scroll(by)
+    }
+
+    pub(super) fn lets_the_tabs_fold_again(&mut self) {
+        if !self.is_on_the_title_bar() && self.folds.lets_go() {
+            self.is_stale = true;
         }
     }
 
@@ -1391,6 +1455,12 @@ impl<A: App> Face<A> {
             (Part::Icon, PointerButton::Left) if self.app.about().is_some() => {
                 if !self.has_just_closed_the_menu_of_the_program(now) {
                     self.open_the_menu_of_the_program();
+                }
+            }
+
+            (Part::AllTabs, PointerButton::Left) => {
+                if !self.has_just_closed(super::titlebar::who_of_all_tabs(), now) {
+                    self.open_the_list_of_tabs();
                 }
             }
 
@@ -1421,7 +1491,7 @@ impl<A: App> Face<A> {
             }
 
             (Part::Tab(tab) | Part::CloseTab(tab), PointerButton::Middle) => {
-                self.ask_for_a_tab(TabAsked::Close(tab), now);
+                self.close_where_it_is_pointed(tab, now);
             }
 
             (Part::SettingsTab, PointerButton::Left) => {
@@ -1531,7 +1601,7 @@ impl<A: App> Face<A> {
         let who = target.who;
         let opens = matches!(
             target.deed,
-            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_) | Deed::Peek
+            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_) | Deed::Spin { .. } | Deed::Peek
         );
 
         if button == PointerButton::Left && opens && self.has_just_closed(who, now) {
@@ -1574,6 +1644,14 @@ impl<A: App> Face<A> {
                 } else {
                     self.open_the_menu(who, (x, y), false);
                 }
+            }
+
+            (PointerButton::Left, Deed::Repeat(means)) => {
+                let means = means.clone();
+
+                self.holding = Some(Holding::Repeat(who));
+                self.steps_at = Some(now + STEPS_AFTER);
+                self.say(means, now);
             }
 
             (PointerButton::Left, Deed::Slide { .. }) => {
@@ -1884,7 +1962,7 @@ impl<A: App> Face<A> {
                 Part::Settings => self.ask_for_a_tab(TabAsked::OpenTheSettings, now),
                 Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
                 Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
-                Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
+                Part::CloseTab(tab) => self.close_where_it_is_pointed(tab, now),
                 _ => {}
             },
 
@@ -1918,9 +1996,11 @@ impl<A: App> Face<A> {
 
             Some(Holding::Stretched(held)) => self.let_go_of_the_leaf(held, now),
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
+
             Some(Holding::Chosen { who, place, .. }) => {
                 self.let_go_of_what_was_chosen(who, place, now)
             }
+
             Some(Holding::Letters(who)) => self.mark_as_primary(who),
             Some(Holding::Lifted { who, .. }) => self.let_go_in_a_field(who),
             Some(Holding::Sought) => self.mark_what_is_sought_as_primary(),
@@ -1952,6 +2032,7 @@ impl<A: App> Face<A> {
         match self.deed(who) {
             Some(
                 Deed::Say(means)
+                | Deed::Repeat(means)
                 | Deed::Preview { brought: means, .. }
                 | Deed::Card {
                     pressed: Some(means),
@@ -1979,7 +2060,7 @@ impl<A: App> Face<A> {
 
             Some(Deed::LeaveTheAbout) => self.leave_the_about(now),
 
-            Some(Deed::Raise(leaf)) => {
+            Some(Deed::Raise(leaf) | Deed::Spin { leaf, .. }) => {
                 if let Some(rect) = self.page.of(who).map(|target| target.rect) {
                     self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
                 }
@@ -2008,10 +2089,26 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if let Some(Holding::Repeat(who)) = self.holding {
+            self.repeat(who, now);
+            return;
+        }
+
         let has_stepped = self.with_the_panel(Panel::step_on) == Some(true);
 
         self.steps_at = has_stepped.then_some(now + STEPS_EVERY);
         self.is_stale |= has_stepped;
+    }
+
+    fn repeat(&mut self, who: u64, now: Instant) {
+        self.settle(now);
+        self.steps_at = Some(now + REPEATS_EVERY);
+
+        if self.under().1.is_some_and(|(under, _)| under == who)
+            && let Some(Deed::Repeat(means)) = self.deed(who)
+        {
+            self.say(means, now);
+        }
     }
 
     pub const fn pointed_at(&self) -> Option<(f32, f32)> {

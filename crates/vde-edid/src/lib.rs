@@ -1,3 +1,5 @@
+mod cta;
+mod displayid;
 mod edid;
 mod error;
 

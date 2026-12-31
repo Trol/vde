@@ -169,17 +169,6 @@ impl Shell {
             .map(|known| known.pid)
     }
 
-    pub(super) fn may_come_back(&self, window: WindowId) -> bool {
-        let awaited = &self.returning.awaited;
-
-        !awaited.is_empty()
-            && self
-                .toplevels
-                .get(&window)
-                .and_then(|toplevel| self.process_of(toplevel.surface))
-                .is_some_and(|process| awaited.iter().any(|(_, stood)| stood.process == process))
-    }
-
     pub(super) fn comes_back(&mut self, window: WindowId) -> Option<Found> {
         if self.returning.awaited.is_empty() {
             return None;

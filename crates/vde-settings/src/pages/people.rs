@@ -485,6 +485,7 @@ impl People {
         } else {
             words::people_remove_keeping_files()
         };
+
         let question = Question::new(
             words::people_remove_title(&one.called),
             about.to_owned(),
@@ -697,6 +698,7 @@ fn own_rows(page: &People) -> Vec<Row> {
     let name = me.map(|me| me.name.clone()).unwrap_or_default();
     let about = me.map(told_of).unwrap_or_default();
     let has_a_picture = page.faces.contains_key(&name);
+
     let picture = Element::setting(
         &called,
         &about,
@@ -721,6 +723,7 @@ fn own_rows(page: &People) -> Vec<Row> {
     let full_name = if page.can_change() {
         let typed = page.typed_name.clone().unwrap_or_else(|| called.clone());
         let is_changed = typed.trim() != called;
+
         let keep = (is_changed && is_a_full_name(typed.trim()))
             .then_some(Message::People(Asked::KeepName));
         let field = Typing {
@@ -770,6 +773,7 @@ fn rows_of(page: &People, one: &Account) -> Vec<Row> {
     let number = one.number;
     let about = told_of(one);
     let is_unfolded = page.unfolded == Some(number) && page.can_manage();
+
     let control = if page.can_manage() {
         Setting::Folds {
             is_open: is_unfolded,
@@ -953,6 +957,7 @@ fn typed_twice(twice: &Twice, names: &[&str], takes_the_keys: bool) -> Vec<Eleme
         } else {
             Tone::Faint
         };
+
         parts.push(Element::prose(
             words::people_strength(strength.told()),
             tone,
@@ -1103,6 +1108,7 @@ fn made_small(chosen: &Path, folder: Option<&Path>) -> Result<PathBuf, Unmade> {
         .ok_or(Unmade::NoPlace)?
         .join(format!("vde-settings-face-{}.png", process::id()));
     let written = |source| Unmade::NotWritten { source };
+
     let file: File = OpenOptions::new()
         .write(true)
         .create(true)
@@ -1363,6 +1369,7 @@ mod tests {
     #[test]
     fn removing_somebody_is_asked_about_and_keeps_their_files_unless_said() {
         let mut page = page(Some(everybody(true)));
+
         let question = page.removal(1001).unwrap();
 
         assert!(question.about.contains("stay"));

@@ -50,7 +50,7 @@ struct Own {
     files: &'static str,
 }
 
-const OWN: [Own; 6] = [
+const OWN: [Own; 7] = [
     Own {
         program: "vde-editor",
         name: words::text_editor,
@@ -70,6 +70,16 @@ const OWN: [Own; 6] = [
         group: Group::System,
         opens: &[FOLDER],
         files: " %f",
+    },
+    Own {
+        program: "vde-disks",
+        name: words::disks,
+        about: words::drives_and_partitions,
+        icon: own_icons::DISKS,
+        kind: Kind::Other,
+        group: Group::System,
+        opens: &[],
+        files: "",
     },
     Own {
         program: "vde-keyring",
@@ -156,6 +166,7 @@ pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, O
 
     let entry = match program.strip_prefix(FLATPAK) {
         Some(id) => of_a_window(entries, id),
+
         None => {
             let file = program
                 .strip_prefix(APP_IMAGE)
@@ -393,7 +404,7 @@ mod tests {
             )
         );
         assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\" %f");
-        assert_eq!(own.len(), 6);
+        assert_eq!(own.len(), 7);
         assert_eq!(own_programs(|_| None).count(), 0);
     }
 

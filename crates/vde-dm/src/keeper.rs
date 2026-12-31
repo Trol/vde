@@ -201,6 +201,7 @@ esac
     fn only_a_person_with_the_right_password_and_an_open_account_gets_in() {
         let (mut keeper, folder) = keeper("in");
         let now = Instant::now();
+
         let mut tried = |name: &str, typed: &str| keeper.is_granted(name, &Secret::of(typed), now);
 
         assert_eq!(tried("ada", "right"), Ok(()));
@@ -219,6 +220,7 @@ esac
         let now = Instant::now();
         let wrong = Secret::of("left");
         let right = Secret::of("right");
+
         let waits: Vec<Duration> = (0..3)
             .map(|_| match keeper.is_granted("ada", &wrong, now) {
                 Err(Refusal::Wrong { again_in }) => again_in,

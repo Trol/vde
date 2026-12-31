@@ -7,8 +7,12 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+stand-ins = []
+
 [dependencies]
 ash.workspace = true
+rustix = { workspace = true, features = ["mm"] }
 thiserror.workspace = true
 vde-core.workspace = true
 

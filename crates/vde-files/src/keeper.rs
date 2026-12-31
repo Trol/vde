@@ -69,6 +69,7 @@ fn write(waiting: Vec<Kept>, orders: Option<&Path>, told: &impl Fn(Error)) {
                 list,
             } => {
                 let mut openers = Openers::default();
+
                 let made = match list {
                     Some(list) => openers.make_usual_in(&list, &[&kind], &program),
                     None => openers.make_usual(&kind, &program),

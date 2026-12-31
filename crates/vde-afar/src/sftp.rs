@@ -100,6 +100,7 @@ impl Can {
         const LARGEST: u64 = 128 << 10;
 
         let mut parts = Parts::of(limits);
+
         let (Ok(_), Ok(read), Ok(write)) = (parts.long(), parts.long(), parts.long()) else {
             return;
         };
@@ -381,13 +382,16 @@ fn room_of(told: &[u8]) -> Option<Room> {
     const LARGEST_BLOCK: u64 = 1 << 24;
 
     let mut parts = Parts::of(told);
+
     let mut number = || parts.long().ok();
+
     let mut size = || {
         number().map(|told| match told {
             0 => USUAL_BLOCK,
             told => told.min(LARGEST_BLOCK) as u32,
         })
     };
+
     let (block, unit) = (size()?, size()?);
     let [blocks, free, available, files, free_files] =
         [number()?, number()?, number()?, number()?, number()?];

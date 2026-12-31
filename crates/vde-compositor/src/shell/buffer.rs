@@ -5,6 +5,7 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_core::Size;
+use vde_render::Depth;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle,
     backend::ClientId,
@@ -27,8 +28,37 @@ impl Buffer {
         }
     }
 
+    pub fn depth(&self) -> Option<Depth> {
+        match self {
+            Self::Written(buffer) => Some(buffer.depth()),
+            Self::Drawn(drawn) => Depth::of_code(drawn.memory.format),
+        }
+    }
+
+    pub fn format_code(&self) -> u32 {
+        match self {
+            Self::Written(buffer) => buffer.format_code(),
+            Self::Drawn(drawn) => drawn.memory.format,
+        }
+    }
+
+    pub fn is_for_windows(&self) -> bool {
+        match self {
+            Self::Written(buffer) => buffer.is_for_windows(),
+            Self::Drawn(_) => true,
+        }
+    }
+
+    pub fn is_for_screencopy(&self) -> bool {
+        self.depth() == Some(Depth::Eight)
+    }
+
     pub fn is_in_floats(&self) -> bool {
         matches!(self, Self::Drawn(drawn) if drawn.memory.is_in_floats())
+    }
+
+    pub fn is_in_yuv(&self) -> bool {
+        matches!(self, Self::Drawn(drawn) if drawn.memory.is_in_yuv())
     }
 
     pub fn has_alpha(&self) -> bool {
@@ -52,6 +82,21 @@ impl Attached {
             Buffer::Written(_) => None,
             Buffer::Drawn(drawn) => Some(drawn),
         }
+    }
+
+    pub fn fences(&self) -> Vec<Fence> {
+        self.drawn()
+            .into_iter()
+            .flat_map(|drawn| {
+                [
+                    Some(&drawn.memory.memory),
+                    drawn.memory.memory_of_colour.as_ref(),
+                ]
+            })
+            .flatten()
+            .filter_map(|memory| memory.try_clone().ok())
+            .map(Fence)
+            .collect()
     }
 }
 

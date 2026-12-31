@@ -1,10 +1,9 @@
 use std::{
-    collections::BTreeMap,
     os::{fd::AsFd, unix::net::UnixStream},
     time::Duration,
 };
 
-use vde_config::{OwnPlace, SideBySide};
+use vde_config::SideBySide;
 use vde_core::{Point, Rect, Scale, Size};
 use vde_input::Input;
 use vde_protocol::x11::client::{
@@ -128,9 +127,11 @@ impl Dispatch<VdeX11DragV1, ()> for Heard {
     ) {
         heard.of_x11.of_the_drag.push(match event {
             vde_x11_drag_v1::Event::Kind { kind } => OfADrag::Kind(kind),
+
             vde_x11_drag_v1::Event::Suggests { action } => {
                 OfADrag::Suggests(DndAction::from_bits_truncate(action))
             }
+
             vde_x11_drag_v1::Event::Over { window } => OfADrag::Over(window),
             vde_x11_drag_v1::Event::Moves { x, y, .. } => OfADrag::Moves(x, y),
             vde_x11_drag_v1::Event::Leaves => OfADrag::Leaves,
@@ -407,6 +408,26 @@ fn a_bare_window_of_x11_as_large_as_the_screen_fills_it_as_old_games_do() {
 }
 
 #[test]
+fn a_window_of_x11_that_gives_its_bar_away_draws_as_much_as_before() {
+    let mut old = Old::with_bars();
+
+    let (window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    window.manners(Manner::Bare);
+    window.done();
+    old.talk();
+
+    let Size { width, height } = old.last_told().size;
+
+    assert_eq!((width, height), (300, 200));
+
+    old.shows(&surface, 300, 200);
+    old.talk();
+
+    assert_eq!(old.desk.sizes(), [(300, 200)]);
+}
+
+#[test]
 fn a_window_of_x11_with_a_shadow_of_its_own_lies_within_it() {
     let mut old = Old::new();
 
@@ -468,6 +489,7 @@ fn modes(program: &Program) -> Vec<&str> {
 #[test]
 fn the_x_server_is_told_of_a_scaled_screen_in_pixels_and_other_programs_in_lengths() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let mut new = old.desk.enter();
 
     for program in [&mut old.server, &mut new] {
@@ -522,6 +544,7 @@ fn a_window_of_x11_is_told_places_and_sizes_in_pixels_and_never_one_smaller_than
 #[test]
 fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let (_keyboard, _pointer) = old.server.seat();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
@@ -557,6 +580,7 @@ fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
 #[test]
 fn a_menu_of_x11_below_the_pointer_is_entered_only_once_the_button_was_heard() {
     let mut old = Old::new();
+
     let (_keyboard, _pointer) = old.server.seat();
 
     let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -600,6 +624,7 @@ fn a_menu_of_x11_below_the_pointer_is_entered_only_once_the_button_was_heard() {
 #[test]
 fn a_menu_of_x11_is_drawn_pixel_for_pixel_on_its_screen_and_smaller_on_a_thinner_one() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let menu = old.manager.get_loose(&old.part.handle, ());
 
     describe(&menu, SERIAL, Rect::new(801, 601, 81, 121), Manner::empty());
@@ -639,6 +664,7 @@ fn a_menu_of_x11_is_drawn_pixel_for_pixel_on_its_screen_and_smaller_on_a_thinner
 #[test]
 fn a_window_of_x11_keeps_its_size_on_the_desk_when_the_scale_changes() {
     let mut old = Old::new();
+
     let _output: WlOutput = old.server.global();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -666,6 +692,7 @@ fn a_window_of_x11_keeps_its_size_on_the_desk_when_the_scale_changes() {
 #[test]
 fn a_window_of_x11_is_stretched_where_the_settings_ask_for_it() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let _output: WlOutput = old.server.global();
 
     let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
@@ -692,7 +719,9 @@ fn a_window_of_x11_is_stretched_where_the_settings_ask_for_it() {
 #[test]
 fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
     let mut old = Old::on_a_screen_scaled(2.0);
+
     let mut new = old.desk.enter();
+
     let surface = new.surface();
 
     old.desk.talk(&mut new);
@@ -713,6 +742,7 @@ fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
 #[test]
 fn a_window_of_x11_that_leaves_a_ping_unanswered_is_hung_alone_until_it_answers() {
     let mut old = Old::new();
+
     let mut panel = watching(&mut old.desk);
 
     let (first, _first) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
@@ -824,6 +854,7 @@ fn a_grab_of_a_menu_of_x11_leaves_the_keys_of_the_desktop_alone() {
 #[test]
 fn only_the_x_server_can_grab_the_keys() {
     let mut old = Old::new();
+
     let new = old.desk.enter();
 
     let is_offered = |program: &Program| {
@@ -845,6 +876,7 @@ struct DraggedOverX11 {
 
 fn dragged_over_x11() -> DraggedOverX11 {
     let mut old = Old::new();
+
     let mut new = old.desk.enter();
 
     let seat = new.seat();
@@ -973,6 +1005,7 @@ struct DraggedByX11 {
 
 fn dragged_by_x11() -> DraggedByX11 {
     let mut old = Old::new();
+
     let mut new = old.desk.enter();
 
     let seats = (new.seat(), old.server.seat());
@@ -1131,47 +1164,6 @@ fn a_window_of_x11_is_arranged_like_any_other() {
             .unwrap()
             .contains(State::Maximized)
     );
-}
-
-#[test]
-fn a_program_of_x11_opens_where_it_is_chosen_to() {
-    let mut old = Old::on(Desk::new());
-
-    old.desk.shell.has_desks(2, false);
-    old.desk.shell.opens_windows_by(&BTreeMap::from([(
-        "oldpaint".to_owned(),
-        OwnPlace {
-            width: Some(640),
-            height: Some(480),
-            desktop: Some(2),
-            ..OwnPlace::default()
-        },
-    )]));
-
-    let window = old.told_of(SERIAL, Rect::new(0, 0, 300, 200), Manner::Bare);
-
-    window.app("OldPaint".to_owned());
-    window.done();
-
-    let surface = old.drawn(SERIAL);
-
-    old.shows(&surface, 300, 200);
-    old.talk();
-
-    let id = old.desk.shell.desktop.latest_first()[0].0;
-
-    assert_eq!(old.desk.shell.desktop.desk_of(id), Some(1));
-    assert_eq!(old.last_told().size, Rect::new(0, 0, 640, 480).size);
-
-    for (width, height) in [(300, 200), (640, 480)] {
-        old.shows(&surface, width, height);
-        old.talk();
-    }
-
-    let window = old.desk.shell.desktop.window(id).unwrap();
-
-    assert_eq!(old.last_told().size, Rect::new(0, 0, 640, 480).size);
-    assert_eq!(window.floating.size, Rect::new(0, 0, 640, 480).size);
 }
 
 #[test]

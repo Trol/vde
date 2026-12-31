@@ -344,6 +344,8 @@ impl Shell {
                 Kind::Menu {
                     grows_from: Some(self.where_it_grows_from(area, screen)),
                     shows_windows: false,
+                    card: None,
+                    hinge: None,
                 }
             };
 
@@ -423,7 +425,8 @@ impl Shell {
             Toplevel::new(surface, frame, wanted, Voice::X11(raw)),
         );
         self.describe(window, true);
-        self.decide_where_it_opens(window);
+        self.opens_by_its_rule(window);
+        self.decide_whether_it_is_arranged(window);
         self.tell(window);
         self.frame_the_window(window);
         self.settle(window);
@@ -435,6 +438,7 @@ impl Shell {
         let Some(known) = self.x11.window_mut(window) else {
             return;
         };
+
         let before = std::mem::replace(&mut known.now, known.next.on_the_desk(density));
         let now = known.now.clone();
 
@@ -443,10 +447,13 @@ impl Shell {
             return;
         }
 
+        let is_bare = now.manners.contains(Manner::Bare);
+
+        self.wears_a_bar(window, !is_bare);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
-        let is_bare = now.manners.contains(Manner::Bare);
         let is_named_anew = is_new || before.app_id != now.app_id || before.icon != now.icon;
         let changes_shape = is_new
             || before.manners != now.manners
@@ -457,10 +464,10 @@ impl Shell {
         toplevel.title.clone_from(&now.title);
         toplevel.app_id.clone_from(&now.app_id);
         toplevel.icon.clone_from(&now.icon);
-        toplevel.wants_a_bar = !is_bare;
         toplevel.margins = (!now.margins.is_none()).then_some(now.margins);
         toplevel.is_bounded(now.least, now.most);
         self.is_stale |= !is_bare;
+        self.rule(window);
 
         if is_new || before.parent != now.parent {
             self.belongs_to(window, now.parent);
@@ -723,7 +730,7 @@ impl Shell {
             .focused()
             .is_none_or(|focused| self.x11.window(focused.id).is_some());
 
-        if is_of_the_same_kind {
+        if is_of_the_same_kind && self.may_come_forward(window) {
             self.bring(window);
         } else if let Some(raw) = self
             .toplevels

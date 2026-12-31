@@ -99,9 +99,11 @@ impl Wallet {
                 .with_file_name(format!("{encoded}_attributes.json")),
         ) {
             Ok(json) => Told::understood(&json),
+
             Err(Error::NotRead { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Told::default())
             }
+
             Err(error) => Err(error),
         }
     }

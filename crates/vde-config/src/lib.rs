@@ -2,6 +2,7 @@ mod administrator;
 mod aeroplane;
 mod bindings;
 mod console;
+mod corners;
 mod ease;
 mod error;
 mod films;
@@ -12,11 +13,13 @@ mod lock;
 mod motion;
 mod night_light;
 mod notifiers;
+mod of_day;
 mod pages;
 mod pictures;
 mod pointers;
 mod powers;
 mod protocols;
+mod rules;
 mod screens;
 mod seen;
 mod settings;
@@ -34,28 +37,33 @@ pub use crate::{
         THE_SECOND_SCREEN, THE_TASK_MANAGER, Taken,
     },
     console::Console,
+    corners::{Corners, InACorner},
     ease::{Colours, Ease},
     error::{Error, Result},
     films::Films,
     first_start::FirstStart,
     layouts::Layout,
     lock::Lock,
-    motion::{Comes, Crosses, Motion},
+    motion::{Comes, Crosses, Motion, Movement},
     night_light::{NightLight, When},
     notifiers::Notifiers,
+    of_day::{NotATime, OfDay},
     pages::Page,
     pictures::{Afterwards, Backing, Filling, LastPart, Marking, PictureFile, Pictures, Stroked},
     powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
-    screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by, turning},
+    rules::{Allowed, Bar, Kinds, Large, Meets, OnDesktop, OpensAs, OpensAt, Reads, Rule, Ruled},
+    screens::{
+        ColourRange, NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, profile_in,
+        profiles_folder, repeated_by, turning,
+    },
     seen::SeenIcon,
     settings::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,
-        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Lies, Notifications, Opens,
-        OwnPlace, OwnSign, OwnText, Pace, Painted, Panel, Part, Pointer, Preferences, Rest,
-        ScreenWallpaper, Settings, Shows, SideBySide, Sorted, Start, Switcher, Text, Tiles, Time,
-        TitleBars, TitleButtons, Touchpad, Typing, VERSION, Wall, Wallpaper, WhenEmpty, Windows,
-        X11Scale, speak,
+        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnSign,
+        OwnText, Pace, Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings,
+        Shows, SideBySide, Sorted, Start, Switcher, Text, Tiles, Time, TitleBars, TitleButtons,
+        Touchpad, Turns, Typing, VERSION, Wall, Wallpaper, WhenEmpty, Windows, X11Scale, speak,
     },
     sound::{Depth, DeviceSound, ProgramSound, Resampling, Sound},
     trial::Trial,

@@ -76,6 +76,7 @@ impl Joining {
     pub(crate) async fn joined_over(&self, connection: &Connection) -> Result<(), NotJoined> {
         let (device, point) = match &self.seen {
             Some(seen) => (seen.device.clone(), seen.point.clone()),
+
             None => {
                 let manager = said_of(connection, MANAGER_AT, MANAGER).await?;
                 let device = antennas(connection, &manager)
@@ -110,6 +111,7 @@ impl Joining {
             ),
             (OF_THE_AIR, air),
         ]);
+
         let way = match &self.protection {
             Protection::Open => return Ok(settings),
             Protection::Password(_) => "wpa-psk",
@@ -119,6 +121,7 @@ impl Joining {
 
         match &self.protection {
             Protection::Open => {}
+
             Protection::Password(password) => {
                 security.insert("psk", Variant::from(password.reveal()));
             }

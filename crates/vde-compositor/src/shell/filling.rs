@@ -12,16 +12,36 @@ use super::{
 pub enum Stale {
     #[default]
     Nowhere,
-    On(Vec<String>),
+    On(Vec<Spoilt>),
     Everywhere,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spoilt {
+    pub screen: String,
+    pub only_in: Option<SurfaceId>,
+}
+
 impl Stale {
+    #[cfg(test)]
     pub fn is_on(&self, screen: &str) -> bool {
         match self {
             Self::Nowhere => false,
-            Self::On(screens) => screens.iter().any(|known| known == screen),
+            Self::On(screens) => screens.iter().any(|known| known.screen == screen),
             Self::Everywhere => true,
+        }
+    }
+
+    pub fn is_only_in(&self, screen: &str) -> Option<Vec<SurfaceId>> {
+        match self {
+            Self::Nowhere => Some(Vec::new()),
+            Self::Everywhere => None,
+
+            Self::On(screens) => screens
+                .iter()
+                .filter(|known| known.screen == screen)
+                .map(|known| known.only_in)
+                .collect(),
         }
     }
 
@@ -44,14 +64,9 @@ impl Shell {
             .desktop
             .lowest_first()
             .any(|window| window.placement == Placement::Fullscreen);
-        let is_clear =
-            self.indicator.is_none() && self.overview.is_none() && !self.is_a_film_frame_on(screen);
-
-        let area = self.area_of(screen).filter(|_| is_filled && is_clear)?;
-
-        if self.is_something_moving_on(area) {
-            return None;
-        }
+        let area = self
+            .area_of(screen)
+            .filter(|_| is_filled && self.is_at_rest_on(screen))?;
 
         let highest = self
             .placed()
@@ -67,6 +82,23 @@ impl Shell {
         (is_whole && hides_what_is_below).then_some(highest.surface)
     }
 
+    pub fn is_at_rest_on(&self, screen: &str) -> bool {
+        let is_clear =
+            self.indicator.is_none() && self.overview.is_none() && !self.is_a_film_frame_on(screen);
+
+        self.area_of(screen)
+            .filter(|_| is_clear)
+            .is_some_and(|area| !self.is_something_moving_on(area))
+    }
+
+    pub fn is_an_opaque_window(&self, surface: SurfaceId) -> bool {
+        self.window_of(surface).is_some()
+            && self
+                .surfaces
+                .get(&surface)
+                .is_some_and(|surface| surface.is_opaque() && surface.opacity >= 1.0)
+    }
+
     pub(super) fn stale_once_applied(&self, id: SurfaceId, change: &Change) -> Stale {
         let Some(surface) = self.surfaces.get(&id) else {
             return Stale::Nowhere;
@@ -80,7 +112,14 @@ impl Shell {
             return Stale::Nowhere;
         }
 
-        let small = self.screens_that_show_small(id);
+        let small: Vec<Spoilt> = self
+            .screens_that_show_small(id)
+            .into_iter()
+            .map(|screen| Spoilt {
+                screen,
+                only_in: None,
+            })
+            .collect();
 
         if self.is_put_away(id) {
             return if small.is_empty() {
@@ -98,7 +137,10 @@ impl Shell {
             .on
             .iter()
             .filter(|screen| self.what_fills(screen).is_none_or(|filling| filling == id))
-            .cloned()
+            .map(|screen| Spoilt {
+                screen: screen.clone(),
+                only_in: Some(id),
+            })
             .chain(small)
             .collect();
 
@@ -117,9 +159,14 @@ impl Surface {
             Some(Some(attached)) => attached.buffer.has_alpha() == self.has_alpha(),
             _ => true,
         };
+        let is_written_alike = match &change.attached {
+            Some(Some(attached)) => attached.buffer.is_in_yuv() == self.is_in_yuv(),
+            _ => true,
+        };
 
         is_as_large
             && is_as_opaque
+            && is_written_alike
             && change.scale.is_none()
             && change.turned.is_none()
             && change.source.is_none()
@@ -131,7 +178,7 @@ impl Surface {
             && change.opaque.is_none()
             && change.opacity.is_none()
             && change.colours.is_none_or(|colours| colours == self.colours)
-            && change.stored_over(self.stored) == self.stored
+            && change.said_over(self.said) == self.said
             && change.moved == Point::default()
             && change.miniatures.is_none()
     }

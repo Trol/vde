@@ -137,6 +137,7 @@ mod tests {
     #[test]
     fn a_file_keeps_its_number_until_it_is_forgotten_as_often_as_it_was_looked_up() {
         let mut nodes = Nodes::default();
+
         let number = nodes.looked_up(PathBuf::from("a"));
 
         assert_eq!(nodes.looked_up(PathBuf::from("a")), number);
@@ -154,6 +155,7 @@ mod tests {
     #[test]
     fn all_below_a_folder_moves_with_it_and_what_was_in_the_way_is_gone() {
         let mut nodes = Nodes::default();
+
         let [folder, below, beside, replaced] =
             ["a", "a/b/c", "ab", "d"].map(|path| nodes.looked_up(PathBuf::from(path)));
 

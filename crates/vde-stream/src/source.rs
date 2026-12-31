@@ -3,16 +3,19 @@ use std::{
     fs::File,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
+    time::Instant,
 };
 
-use vde_core::Size;
+use vde_core::{Rect, Size};
 
 use crate::{
+    damage::{BYTES_OF_AN_AREA, Damage},
     error::{Error, Result},
-    graph::{Graph, Peer, Target, Transport, nanoseconds},
+    graph::{Graph, Peer, Target, Transport, nanoseconds_at},
+    look::{Colours, Nits, Offer, Pixel},
     memory::Region,
     pod::{Pod, Reader},
-    said::{self, Agreed, calls, events},
+    said::{self, Agreed, Settled, calls, events},
     wire::{Connection, Heard},
 };
 
@@ -22,16 +25,14 @@ const FLAGS_AND_PARAMS: i64 = 5;
 const ALL_OF_A_PORT: i64 = 15;
 const IS_QUICK: i64 = 1;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Offer {
-    pub size: Size,
-    pub modifiers: Vec<u64>,
-    pub at_most_a_second: u32,
-}
-
 #[derive(Debug)]
 pub struct Memory {
     pub fd: OwnedFd,
+    pub planes: Vec<Plane>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plane {
     pub offset: u32,
     pub stride: u32,
     pub length: u32,
@@ -40,17 +41,31 @@ pub struct Memory {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub size: Size,
+    pub pixel: Pixel,
+    pub colours: Colours,
     pub modifier: Option<u64>,
     pub at_most_a_second: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum News {
-    Named { node: u32, serial: Option<u64> },
-    Choose { modifiers: Vec<u64>, size: Size },
-    Needs { count: usize, of: Picture },
+    Named {
+        node: u32,
+        serial: Option<u64>,
+    },
+    Choose {
+        pixel: Pixel,
+        modifiers: Vec<u64>,
+        size: Size,
+    },
+    Needs {
+        count: usize,
+        of: Picture,
+    },
     Runs(bool),
     Joined,
+    Refused,
+    Dropped,
 }
 
 #[derive(Debug)]
@@ -58,9 +73,10 @@ struct Buffer {
     region: Region,
     header: Option<u64>,
     busy: Option<u64>,
-    chunk: u64,
-    stride: u32,
-    length: u32,
+    damage: Option<(u64, u32)>,
+    chunks: u64,
+    blocks: usize,
+    planes: Vec<Plane>,
 }
 
 #[derive(Debug)]
@@ -70,13 +86,16 @@ pub struct Source {
     memory: HashMap<u32, Rc<File>>,
     graph: Graph,
     offer: Offer,
-    settled: Option<u64>,
+    settled: Option<Settled>,
     format: Option<Pod>,
     buffers: Vec<Buffer>,
     shown: Option<usize>,
     offers: u32,
     changes: u32,
     numbered: u64,
+    changed: Damage,
+    handed_over: Damage,
+    is_next_whole: bool,
 }
 
 impl Source {
@@ -98,6 +117,9 @@ impl Source {
             offers: 0,
             changes: 0,
             numbered: 0,
+            changed: Damage::default(),
+            handed_over: Damage::default(),
+            is_next_whole: true,
         };
 
         source.greet(name)?;
@@ -139,23 +161,53 @@ impl Source {
     }
 
     pub fn settles_on(&mut self, modifier: u64) -> Result<()> {
-        self.settled = Some(modifier);
+        self.settled = self.agreed().map(|picture| Settled {
+            pixel: picture.pixel,
+            colours: picture.colours,
+            modifier,
+        });
         self.offers ^= 1;
         self.tell_of_the_port()
+    }
+
+    pub fn tells_of_the_light(&mut self, nits: Nits) -> Result<()> {
+        const PROPS_CHANGED: i64 = 2;
+
+        let (white, brightest) = (nits.white.to_string(), nits.brightest.to_string());
+
+        let told = Pod::dictionary(&[
+            ("vde.white-nits", &white),
+            ("vde.brightest-nits", &brightest),
+        ]);
+        let before = [
+            Pod::Int(0),
+            Pod::Int(1),
+            Pod::Long(PROPS_CHANGED),
+            Pod::Long(0),
+        ];
+
+        let info = before.into_iter().chain(told).chain([Pod::Int(0)]);
+
+        self.say(
+            said::NODE,
+            calls::UPDATE,
+            vec![Pod::Int(INFO), Pod::Int(0), Pod::Struct(info.collect())],
+        )
     }
 
     pub fn give(&mut self, memory: &[Memory]) -> Result<()> {
         let is_shared_by_the_gpu = self
             .agreed()
-            .is_some_and(|agreed| !agreed.modifiers.is_empty());
+            .is_some_and(|picture| picture.modifier.is_some());
         let mut told = vec![
             Pod::Int(said::OUTPUT),
             Pod::Int(said::OUR_PORT),
             Pod::Int(said::NOWHERE.cast_signed()),
             Pod::Int(memory.len() as i32),
         ];
+        let mut fds: Vec<BorrowedFd<'_>> = Vec::new();
 
-        for (at, (memory, buffer)) in memory.iter().zip(&mut self.buffers).enumerate() {
+        for (memory, buffer) in memory.iter().zip(&mut self.buffers) {
             const READABLE: i32 = 1;
             const WRITABLE: i32 = 2;
             const MAPPABLE: i32 = 8;
@@ -166,19 +218,22 @@ impl Source {
                 (said::MEMORY_FILE, READABLE | WRITABLE | MAPPABLE)
             };
 
-            buffer.stride = memory.stride;
-            buffer.length = memory.length;
-            told.extend([
-                Pod::Int(1),
-                Pod::Id(kind),
-                Pod::Fd(at as i64),
-                Pod::Int(flags),
-                Pod::Int(memory.offset.cast_signed()),
-                Pod::Int(memory.length.cast_signed()),
-            ]);
-        }
+            buffer.planes.clone_from(&memory.planes);
+            told.push(Pod::Int(memory.planes.len() as i32));
 
-        let fds: Vec<BorrowedFd<'_>> = memory.iter().map(|memory| memory.fd.as_fd()).collect();
+            for plane in &memory.planes {
+                let end = plane.offset.saturating_add(plane.length);
+
+                told.extend([
+                    Pod::Id(kind),
+                    Pod::Fd(fds.len() as i64),
+                    Pod::Int(flags),
+                    Pod::Int(0),
+                    Pod::Int(end.cast_signed()),
+                ]);
+                fds.push(memory.fd.as_fd());
+            }
+        }
 
         self.connection.say(said::NODE, calls::BUFFERS, told, &fds)
     }
@@ -208,26 +263,72 @@ impl Source {
         Ok(self.runs() && self.graph.is_done()?)
     }
 
-    pub fn show(&mut self, at: usize) -> Result<()> {
+    pub fn changed(&mut self, areas: &[Rect]) {
+        match self.agreed() {
+            Some(picture) if picture.pixel.is_in_yuv() => {
+                self.changed.add_in_yuv(areas, picture.size);
+            }
+
+            Some(picture) => self.changed.add(areas, picture.size),
+            None => {}
+        }
+    }
+
+    pub fn show(&mut self, at: usize, seen: Instant) -> Result<()> {
+        let Some(picture) = self.agreed() else {
+            return Ok(());
+        };
+
+        if at >= self.buffers.len() {
+            return Ok(());
+        }
+
+        let was_never_seen = self.graph.has_one_unseen()?;
+        let mut told = std::mem::take(&mut self.changed);
+
+        if was_never_seen {
+            told.join(&self.handed_over, picture.size);
+        }
+
+        if std::mem::take(&mut self.is_next_whole) {
+            told = Damage::whole(picture.size);
+        }
+
+        self.hand_over(at, seen, told)
+    }
+
+    pub fn show_again(&mut self) -> Result<()> {
+        let (Some(at), Some(picture)) = (self.shown, self.agreed()) else {
+            return Ok(());
+        };
+
+        self.is_next_whole = false;
+        self.hand_over(at, Instant::now(), Damage::whole(picture.size))
+    }
+
+    fn hand_over(&mut self, at: usize, seen: Instant, told: Damage) -> Result<()> {
         if let Some(buffer) = self.buffers.get(at) {
             self.numbered += 1;
-            buffer.describe(self.numbered)?;
+            buffer.describe(self.numbered, seen, &told)?;
             self.shown = Some(at);
+            self.handed_over = told;
             self.graph.show(at as u32)?;
         }
 
         Ok(())
     }
 
-    pub fn show_again(&mut self) -> Result<()> {
-        match self.shown {
-            Some(at) => self.show(at),
-            None => Ok(()),
-        }
-    }
-
-    fn agreed(&self) -> Option<Agreed> {
-        self.format.as_ref().and_then(Agreed::of)
+    pub fn agreed(&self) -> Option<Picture> {
+        self.format
+            .as_ref()
+            .and_then(Agreed::of)
+            .map(|agreed| Picture {
+                size: agreed.size,
+                pixel: agreed.pixel,
+                colours: agreed.colours,
+                modifier: agreed.modifiers.first().copied(),
+                at_most_a_second: agreed.at_most_a_second,
+            })
     }
 
     fn say(&mut self, to: u32, what: u8, said: Vec<Pod>) -> Result<()> {
@@ -293,9 +394,13 @@ impl Source {
         params.extend(said::told_beside());
         params.push(said::exchanges());
 
-        if let Some(agreed) = self.agreed() {
+        if let Some(picture) = self.agreed() {
             params.extend(self.format.clone());
-            params.push(said::buffers(!agreed.modifiers.is_empty(), agreed.size));
+            params.push(said::buffers(
+                picture.modifier.is_some(),
+                picture.size,
+                picture.pixel,
+            ));
         }
 
         self.changes ^= 1;
@@ -488,6 +593,7 @@ impl Source {
                     };
 
                     if let Some(runs) = runs {
+                        self.is_next_whole |= runs;
                         self.graph.runs(runs)?;
                         news.push(News::Runs(runs));
                     }
@@ -524,6 +630,7 @@ impl Source {
                     }
 
                     if is_new {
+                        self.is_next_whole = true;
                         news.push(News::Joined);
                     }
                 }
@@ -568,17 +675,33 @@ impl Source {
     }
 
     fn is_agreed_on(&mut self, format: Option<Pod>, news: &mut Vec<News>) -> Result<()> {
+        let format = format.filter(|format| *format != Pod::None);
+        let is_told = format.is_some();
+
         self.buffers.clear();
         self.shown = None;
-        self.format = format.filter(|format| !matches!(format, Pod::None));
+        self.format = format.filter(|format| {
+            Agreed::of(format).is_some_and(|agreed| {
+                self.offer
+                    .look(agreed.pixel, agreed.colours)
+                    .is_some_and(|look| look.is_in_memory || !agreed.modifiers.is_empty())
+            })
+        });
 
-        let agreed = self.agreed();
+        let agreed = self.format.as_ref().and_then(Agreed::of);
 
         match agreed {
             Some(Agreed {
-                modifiers, size, ..
+                pixel,
+                modifiers,
+                size,
+                ..
             }) if modifiers.len() > 1 => {
-                news.push(News::Choose { modifiers, size });
+                news.push(News::Choose {
+                    pixel,
+                    modifiers,
+                    size,
+                });
                 Ok(())
             }
 
@@ -591,7 +714,16 @@ impl Source {
                 None => Ok(()),
             },
 
-            _ => self.tell_of_the_port(),
+            Some(_) => self.tell_of_the_port(),
+
+            None => {
+                news.push(if is_told {
+                    News::Refused
+                } else {
+                    News::Dropped
+                });
+                self.tell_of_the_port()
+            }
         }
     }
 
@@ -613,18 +745,15 @@ impl Source {
 
         self.buffers = buffers;
         self.shown = None;
+        self.is_next_whole = true;
 
-        if let Some(agreed) = self.agreed()
+        if let Some(picture) = self.agreed()
             && count > 0
             && flags & WE_BRING_THE_MEMORY != 0
         {
             news.push(News::Needs {
                 count: count as usize,
-                of: Picture {
-                    size: agreed.size,
-                    modifier: agreed.modifiers.first().copied(),
-                    at_most_a_second: agreed.at_most_a_second,
-                },
+                of: picture,
             });
         }
 
@@ -633,7 +762,7 @@ impl Source {
 
     fn buffer(&self, said: &mut Reader) -> Option<Buffer> {
         let region = self.region(said)?;
-        let (mut at, mut header, mut busy) = (0, None, None);
+        let (mut at, mut header, mut busy, mut damage) = (0, None, None, None);
 
         for _ in 0..said.number()? {
             let (kind, length) = (said.number()?, said.number()?);
@@ -641,13 +770,16 @@ impl Source {
             match kind {
                 said::HEADER => header = Some(at),
                 said::BUSY => busy = Some(at),
+                said::DAMAGE => damage = Some((at, length)),
                 _ => {}
             }
 
             at += u64::from(length.next_multiple_of(8));
         }
 
-        for _ in 0..said.number()? {
+        let blocks = said.number()?;
+
+        for _ in 0..blocks {
             for _ in 0..5 {
                 said.pod()?;
             }
@@ -657,26 +789,42 @@ impl Source {
             region,
             header,
             busy,
-            chunk: at,
-            stride: 0,
-            length: 0,
+            damage,
+            chunks: at,
+            blocks: blocks as usize,
+            planes: Vec::new(),
         })
     }
 }
 
 impl Buffer {
-    fn describe(&self, number: u64) -> Result<()> {
+    fn describe(&self, number: u64, seen: Instant, changed: &Damage) -> Result<()> {
         const TIME: u64 = 8;
         const NUMBER: u64 = 24;
 
         if let Some(header) = self.header {
             self.region.put_long(header, 0)?;
-            self.region.put_long(header + TIME, nanoseconds())?;
+            self.region.put_long(header + TIME, nanoseconds_at(seen))?;
             self.region.put_long(header + NUMBER, number)?;
         }
 
-        let chunk = [0, self.length, self.stride, 0].map(u32::to_ne_bytes);
+        if let Some((damage, length)) = self.damage {
+            let room = length as usize / BYTES_OF_AN_AREA;
 
-        self.region.put_all(self.chunk, &chunk.concat())
+            self.region.put_all(damage, &changed.written(room))?;
+        }
+
+        let chunks: Vec<u8> = self
+            .planes
+            .iter()
+            .take(self.blocks)
+            .flat_map(|plane| [plane.offset, plane.length, plane.stride, 0])
+            .flat_map(u32::to_ne_bytes)
+            .collect();
+
+        self.region.put_all(self.chunks, &chunks)
     }
 }
+
+#[cfg(test)]
+mod tests;

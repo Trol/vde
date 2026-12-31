@@ -109,6 +109,7 @@ impl Tallies {
             .sender("org.freedesktop.DBus")
             .member("NameOwnerChanged")
             .build()?;
+
         let ears = Ears::open(&connection, [updates, owned]).await?;
 
         ears.hear(|heard| {
@@ -124,6 +125,7 @@ impl Tallies {
 
     fn forget_all(&self) -> bool {
         let mut book = self.0.lock();
+
         let had_some = !book.all().is_empty();
 
         book.all.clear();

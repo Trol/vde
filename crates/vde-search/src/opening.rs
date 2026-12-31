@@ -14,6 +14,15 @@ pub fn settings_at(page: &str, setting: Option<&str>) -> Option<Entry> {
     Some(settings)
 }
 
+pub fn settings_of_a_window(page: &str, identifier: &str) -> Option<Entry> {
+    let settings = settings_at(page, None)?;
+
+    Some(Entry {
+        command: format!("{} --window {}", settings.command, quoted(identifier)),
+        ..settings
+    })
+}
+
 pub fn second_screen() -> Option<Entry> {
     let settings = vde_programs::own("vde-settings")?;
 

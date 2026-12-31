@@ -219,7 +219,7 @@ impl Pinned {
             .filter(|art| art.is_wide);
 
         for art in wide.skip(MOST_WIDE) {
-            *art = picture::face_of(&art.picture, false);
+            *art = picture::face_of(&art.picture.copied(), false);
         }
     }
 }
@@ -443,6 +443,7 @@ impl Board {
 
     fn changes_who_sees(&self, change: impl FnOnce(&mut Pinned)) {
         let mut pinned = self.pinned.lock();
+
         let was_unseen = pinned.is_unseen();
 
         change(&mut pinned);
@@ -671,7 +672,7 @@ impl Board {
 
         pinned.missed.extend(kept.into_iter().map(|mut notice| {
             if let Some(art) = notice.picture.as_mut().filter(|art| art.is_wide) {
-                *art = picture::face_of(&art.picture, false);
+                *art = picture::face_of(&art.picture.copied(), false);
             }
 
             notice

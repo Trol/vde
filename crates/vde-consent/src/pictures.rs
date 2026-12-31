@@ -167,6 +167,7 @@ fn drawn(renderer: &Renderer, look: Look, state: &State) -> Pixels {
 
     let measure = Offscreen::<Answering>::measure_of(renderer, &settings);
     let asked = Answering::new(state.wants.clone(), |_| {});
+
     let mut window = Offscreen::of(asked, &settings, measure);
 
     window.is_sized(CELL.width as u32, CELL.height as u32);
@@ -194,6 +195,7 @@ fn sheet(pictures: &[Pixels]) -> Pixels {
     let cell = (CELL.width as usize, CELL.height as usize);
     let rows = pictures.len().div_ceil(ACROSS);
     let wide = ACROSS * cell.0;
+
     let mut bytes = [0, 0, 0, 255].repeat(wide * rows * cell.1);
 
     for (at, picture) in pictures.iter().enumerate() {
@@ -219,7 +221,7 @@ fn sheet(pictures: &[Pixels]) -> Pixels {
 #[test]
 #[ignore = "needs a GPU"]
 fn every_question_of_a_program_is_drawn_to_look_at() {
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let look = |name, appearance, text, language| Look {
         name,
         appearance,

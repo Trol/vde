@@ -100,6 +100,7 @@ impl Dispatch<ZwlrGammaControlManagerV1, ()> for Shell {
         };
         let raw = data.init(id, ());
         let may = shell.gives::<ZwlrGammaControlManagerV1>(client);
+
         let free = output
             .data::<String>()
             .filter(|_| may)

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use vde_aloud::{Act, Acts, Node, Role, State, Urgency, Written};
 use vde_document::{Action, Selection};
-use vde_widgets::{Answer, Around, Kind, Menu, Palette, Part, Question, TabId, named};
+use vde_widgets::{Around, Kind, Menu, Palette, Part, Question, TabId, named};
 use vde_words::common;
 
 use super::{Face, Meant, Over, dialog::who_closes_the_dialog, titlebar};
@@ -278,6 +278,7 @@ impl<A: App> Face<A> {
         if let Some(tabs) = self.strip_tabs() {
             let focused = tabs.focused().id;
             let open = tabs.open();
+
             let entries = open
                 .iter()
                 .enumerate()
@@ -303,6 +304,7 @@ impl<A: App> Face<A> {
         all.extend(
             [
                 part_button(Part::OpenTab, words::new_tab()),
+                part_button(Part::AllTabs, words::all_tabs()),
                 part_button(Part::Settings, common::settings()),
                 part_button(Part::SettingsTab, common::settings()),
                 part_button(Part::LeaveSettings, words::close_the_tab()),
@@ -358,6 +360,7 @@ impl<A: App> Face<A> {
     fn heard_book(&self) -> Option<Built> {
         let book = self.app.book()?;
         let panel = self.panel.as_ref()?;
+
         let aloud = panel.aloud(&Around {
             room: self.room,
             book,
@@ -369,6 +372,7 @@ impl<A: App> Face<A> {
             Kind::Item => Role::Label,
             Kind::Entry => Role::Entry,
         };
+
         let mut node = Node::of(named("chosen in the panel"), role)
             .named(aloud.name)
             .described(aloud.about);
@@ -460,7 +464,7 @@ impl<A: App> Face<A> {
             .answers(&self.room, &self.measure)
             .into_iter()
             .map(|(answer, name, rect, is_chosen)| {
-                let mut node = Node::of(named(("answer", answer == Answer::Yes)), Role::Button)
+                let mut node = Node::of(named(("answer", name)), Role::Button)
                     .named(name)
                     .lying_at(bounds_of(rect));
 
@@ -553,6 +557,7 @@ impl<A: App> Face<A> {
     fn heard_message(&self) -> Option<Built> {
         let message = self.message.as_ref()?;
         let card = message.card_above_the_foot(&self.room_for_messages(), &self.measure);
+
         let mut node = Node::of(named(("said", &message.text)), Role::StatusBar)
             .named(message.text.clone())
             .lying_at(bounds_of(card));
@@ -578,6 +583,7 @@ impl<A: App> Face<A> {
             Does::Choice(who, place) => self.does_on_a_choice(who, place, &act, now),
             Does::Item(list, at) => self.does_on_an_item(list, at, &act, now),
             Does::Part(part) if act == Act::Press => self.does_on_a_part(part, now),
+
             Does::Tab(tab) if act == Act::Press => {
                 self.ask_for_a_tab(TabAsked::Focus(tab), now);
             }
@@ -622,11 +628,14 @@ impl<A: App> Face<A> {
             Part::Close => self.asks_to_close(now),
             Part::Minimize => self.wish(Wish::Minimize),
             Part::Maximize => self.wish(Wish::Maximize),
+
             Part::Settings | Part::SettingsTab => {
                 self.ask_for_a_tab(TabAsked::OpenTheSettings, now);
             }
+
             Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
             Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
+            Part::AllTabs => self.open_the_list_of_tabs(),
             Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
             Part::Tab(_) | Part::Icon | Part::Empty | Part::Own(_) => {}
         }

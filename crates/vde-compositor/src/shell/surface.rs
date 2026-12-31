@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, mem, ops::Range, time::Duration};
 
-use vde_color::{Alpha, Described, Stored};
+use vde_color::{Alpha, Chroma, Described, Range as Ranged, Stored, Yuv};
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
 use wayland_protocols::{
@@ -31,6 +31,7 @@ use super::{
     miniatures::{Miniature, Miniatured},
     pacing::{Haste, Paced},
     presented::discard,
+    representation::{Coded, Said},
     tally::Counted,
     timeline::Point as Reached,
 };
@@ -180,17 +181,19 @@ pub struct Change {
     pub blurring: Option<Option<Blurring>>,
     pub colours: Option<Described>,
     pub alpha: Option<Alpha>,
-    pub range: Option<vde_color::Range>,
+    pub coded: Option<Option<Coded>>,
+    pub chroma: Option<Option<Chroma>>,
     pub icon: Option<Option<WindowIcon>>,
     pub serial: Option<u64>,
     pub miniatures: Option<Vec<Miniature>>,
 }
 
 impl Change {
-    pub fn stored_over(&self, before: Stored) -> Stored {
-        Stored {
+    pub fn said_over(&self, before: Said) -> Said {
+        Said {
             alpha: self.alpha.unwrap_or(before.alpha),
-            range: self.range.unwrap_or(before.range),
+            coded: self.coded.unwrap_or(before.coded),
+            chroma: self.chroma.unwrap_or(before.chroma),
         }
     }
 
@@ -221,7 +224,8 @@ impl Change {
         self.blurring = later.blurring.or(self.blurring.take());
         self.colours = later.colours.or(self.colours);
         self.alpha = later.alpha.or(self.alpha);
-        self.range = later.range.or(self.range);
+        self.coded = later.coded.or(self.coded);
+        self.chroma = later.chroma.or(self.chroma);
         self.icon = later.icon.or(self.icon.take());
         self.serial = later.serial.or(self.serial);
         self.miniatures = later.miniatures.or(self.miniatures.take());
@@ -232,7 +236,7 @@ impl Change {
 pub struct Queued {
     pub number: u64,
     pub change: Change,
-    pub fence: Option<Fence>,
+    pub fences: Vec<Fence>,
 }
 
 #[derive(Debug)]
@@ -264,12 +268,13 @@ pub struct Surface {
     pub coloured: Option<WpColorManagementSurfaceV1>,
     pub colours: Described,
     pub represented: Option<WpColorRepresentationSurfaceV1>,
-    pub stored: Stored,
+    pub said: Said,
     pub opaque: Option<Region>,
     pub density: Density,
     pixels: Option<Size>,
     has_alpha: bool,
     is_in_floats: bool,
+    is_in_yuv: bool,
     scale: i32,
     turned: Turned,
     source: Option<[f64; 4]>,
@@ -310,11 +315,12 @@ impl Surface {
             coloured: None,
             colours: Described::SRGB,
             represented: None,
-            stored: Stored::default(),
+            said: Said::default(),
             opaque: None,
             pixels: None,
             has_alpha: false,
             is_in_floats: false,
+            is_in_yuv: false,
             scale: 1,
             turned: Turned::default(),
             source: None,
@@ -416,6 +422,50 @@ impl Surface {
         self.has_alpha
     }
 
+    pub const fn is_in_yuv(&self) -> bool {
+        self.is_in_yuv
+    }
+
+    pub fn stored(&self) -> Stored {
+        let Said {
+            alpha,
+            coded,
+            chroma,
+        } = self.said;
+
+        if !self.is_in_yuv {
+            let range = match coded {
+                Some(Coded::InRgb(range)) => range,
+                Some(Coded::InYuv(..)) | None => Ranged::Full,
+            };
+
+            return Stored {
+                alpha,
+                range,
+                yuv: None,
+            };
+        }
+
+        let lines = self.pixels.map_or(0, |pixels| pixels.height);
+        let usual = Stored::usual_for_yuv(lines);
+        let (coefficients, range) = match coded {
+            Some(Coded::InYuv(coefficients, range)) => (coefficients, range),
+
+            Some(Coded::InRgb(_)) | None => {
+                (usual.yuv.unwrap_or_default().coefficients, usual.range)
+            }
+        };
+
+        Stored {
+            alpha,
+            range,
+            yuv: Some(Yuv {
+                coefficients,
+                chroma: chroma.unwrap_or_default(),
+            }),
+        }
+    }
+
     pub const fn part(&self) -> Option<Part> {
         match self.role {
             Some(Role::Part(part)) => Some(part),
@@ -437,7 +487,7 @@ impl Surface {
         }
 
         self.colours = change.colours.unwrap_or(self.colours);
-        self.stored = change.stored_over(self.stored);
+        self.said = change.said_over(self.said);
 
         if let (Some(miniatured), Some(shown)) = (&mut self.miniatured, change.miniatures) {
             miniatured.shown = shown;
@@ -456,6 +506,9 @@ impl Surface {
             self.is_in_floats = attached
                 .as_ref()
                 .is_some_and(|attached| attached.buffer.is_in_floats());
+            self.is_in_yuv = attached
+                .as_ref()
+                .is_some_and(|attached| attached.buffer.is_in_yuv());
             self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
             self.unread = attached.map(|attached| Unread { attached, rows });
         }
@@ -481,13 +534,26 @@ impl Surface {
     }
 
     pub fn refuses_what_cannot_be_read(&self) {
-        if let Some(represented) = &self.represented
-            && self.is_in_floats
-            && self.stored.range == vde_color::Range::Limited
-        {
+        let wrong = match (self.said.coded, self.is_in_yuv) {
+            _ if self.pixels.is_none() => None,
+            (Some(Coded::InRgb(_)), true) => Some("a picture in YUV is not written as RGB"),
+            (Some(Coded::InYuv(..)), false) => Some("a picture in RGB is not written as YUV"),
+
+            (Some(Coded::InRgb(Ranged::Limited)), false) if self.is_in_floats => {
+                Some("numbers with a point have no limited range")
+            }
+
+            (_, false) if self.said.chroma.is_some() => {
+                Some("a picture in RGB has a colour in every pixel")
+            }
+
+            _ => None,
+        };
+
+        if let (Some(represented), Some(wrong)) = (&self.represented, wrong) {
             represented.post_error(
                 wp_color_representation_surface_v1::Error::PixelFormat,
-                "numbers with a point have no limited range",
+                wrong,
             );
         }
     }
@@ -536,6 +602,7 @@ pub fn cut_away(pieces: &mut Vec<Rect>, away: Rect) {
         };
 
         let (left, top) = (piece.origin.x, piece.origin.y);
+
         let around = [
             Rect::new(left, top, piece.size.width, shared.origin.y - top),
             Rect::new(

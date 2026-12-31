@@ -1732,6 +1732,7 @@ mod tests {
         wait_until(|| {
             fs::read_to_string(&list).is_ok_and(|text| text.contains("text/plain=Second.desktop"))
         });
+
         assert_eq!(
             row(&shown(&files), "Opens with"),
             Some("Opens with: Second ▾")

@@ -3,10 +3,10 @@ mod zone;
 
 use jiff::civil::{Date, Time, Weekday};
 use pure_rust_locales::{Locale, locale_match};
-use vde_config::Hours;
+use vde_config::{Hours, OfDay};
 
 pub use crate::{
-    night::{Place, is_warm_at, warmth_changes_after},
+    night::{Place, is_light_at, is_warm_at, light_changes_after, warmth_changes_after},
     zone::ZoneWatch,
 };
 
@@ -128,6 +128,43 @@ impl Dates {
         }
     }
 
+    pub fn time_of_day(&self, time: OfDay) -> String {
+        self.time(clock_at(time))
+    }
+
+    pub fn read_time_of_day(&self, typed: &str) -> Vec<OfDay> {
+        const NOON: u16 = 12;
+        const HALF_A_DAY: u16 = NOON * 60;
+
+        let typed = typed.trim();
+        let (number, rest) = typed.split_at(
+            typed
+                .find(|letter: char| !letter.is_ascii_digit())
+                .unwrap_or(typed.len()),
+        );
+
+        let read = if rest.starts_with([':', self.before_the_minutes]) {
+            self.read_time(typed)
+        } else {
+            let (hour, minutes) = match number.len() {
+                0..=2 => (number, "00"),
+                digits => number.split_at(digits - 2),
+            };
+
+            self.read_time(&format!("{hour}:{minutes}{rest}"))
+        };
+        let Some(time) = read.map(of_day_at) else {
+            return Vec::new();
+        };
+        let says_no_half = !rest.contains(char::is_alphabetic);
+
+        if self.is_in_halves && says_no_half && time.hour() <= NOON {
+            vec![time, time.later_by(HALF_A_DAY)]
+        } else {
+            vec![time]
+        }
+    }
+
     pub fn time_in_parts(&self, time: Time) -> (String, String, Option<&'static str>) {
         const NOON: i8 = 12;
 
@@ -151,6 +188,7 @@ impl Dates {
             [self.halves[0], "am", "a.m."],
             [self.halves[1], "pm", "p.m."],
         ];
+
         let (clock, half) = halves
             .iter()
             .enumerate()
@@ -169,6 +207,7 @@ impl Dates {
 
             is_written.then(|| text.parse::<i8>().ok()).flatten()
         };
+
         let (hour, minute) = (number(hour)?, number(minute)?);
         let hour = match half {
             Some(half) if (1..=NOON).contains(&hour) => hour % NOON + half as i8 * NOON,
@@ -300,6 +339,17 @@ fn of_the_week(date: Date) -> usize {
 
 fn of_the_year(date: Date) -> usize {
     (date.month() - 1) as usize
+}
+
+fn clock_at(time: OfDay) -> Time {
+    Time::constant(time.hour() as i8, time.minute() as i8, 0, 0)
+}
+
+fn of_day_at(time: Time) -> OfDay {
+    OfDay::at(
+        time.hour().unsigned_abs().into(),
+        time.minute().unsigned_abs().into(),
+    )
 }
 
 fn order_of(language: &str, date: &str) -> Order {

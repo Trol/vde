@@ -57,6 +57,7 @@ impl Cities {
         } else {
             zones.iter().map(String::as_str).collect()
         };
+
         let mut all: Vec<City> = zones
             .into_iter()
             .map(|zone| {

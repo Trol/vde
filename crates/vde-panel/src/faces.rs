@@ -241,6 +241,7 @@ mod tests {
 
         let (sender, told) = channel();
         let memory = Memory::default();
+
         let mut faces = Faces::found_by(Dress::default(), memory.clone(), move |found| {
             sender.send(found).is_ok()
         });

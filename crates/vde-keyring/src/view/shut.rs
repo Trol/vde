@@ -101,6 +101,7 @@ pub fn locked(app: &Keyring, has_a_former_password: bool) -> View {
         Unlocking::CannotCheck => Some(words::cannot_check()),
         Unlocking::Awaited | Unlocking::Checked => None,
     };
+
     let field = Element::Quick(Box::new(Quick::Unlock(Unlock {
         typing: SecretTyping {
             key: PASSWORD.to_owned(),
@@ -130,10 +131,12 @@ pub fn locked(app: &Keyring, has_a_former_password: bool) -> View {
                 .into(),
             ])
         }
+
         (None, Unlocking::Checked) => note(words::a_moment()),
         (None, _) if has_a_former_password => gap(1.0),
         (None, _) => note(unless_locks_are_off(app).unwrap_or_default()),
     };
+
     let mut all = vec![
         own_sign(app, OWN_SIGN),
         gap(4.0),

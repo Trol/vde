@@ -61,6 +61,10 @@ impl Drawn {
     ];
 
     pub fn bits_of_a_code(code: u32) -> Option<u32> {
+        if let Some(known) = InTwoPlanes::of_code(code) {
+            return Some(known.bits);
+        }
+
         let known = Self::ALL.iter().find(|known| known.code == code)?;
 
         match known.format {
@@ -79,6 +83,59 @@ impl Drawn {
             has_alpha,
         }
     }
+}
+
+pub(crate) struct InTwoPlanes {
+    pub code: u32,
+    pub planes: [vk::Format; 2],
+    pub bits: u32,
+}
+
+impl InTwoPlanes {
+    pub const COUNT: u32 = 2;
+
+    pub const EIGHT: Self = Self {
+        code: DmaBuf::NV12,
+        planes: [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM],
+        bits: 8,
+    };
+
+    pub const ALL: [Self; 2] = [
+        Self::EIGHT,
+        Self {
+            code: DmaBuf::P010,
+            planes: [vk::Format::R16_UNORM, vk::Format::R16G16_UNORM],
+            bits: 10,
+        },
+    ];
+
+    pub fn of_code(code: u32) -> Option<&'static Self> {
+        const ALL: &[InTwoPlanes] = &InTwoPlanes::ALL;
+
+        ALL.iter().find(|known| known.code == code)
+    }
+}
+
+pub(crate) fn extent_of_the_colour(extent: vk::Extent2D) -> Result<vk::Extent2D> {
+    let vk::Extent2D { width, height } = extent;
+
+    if width.is_multiple_of(2) && height.is_multiple_of(2) {
+        Ok(vk::Extent2D {
+            width: width / 2,
+            height: height / 2,
+        })
+    } else {
+        Err(Error::OddSize { width, height })
+    }
+}
+
+struct Import<'a> {
+    memory: &'a OwnedFd,
+    modifier: u64,
+    planes: &'a [PlaneLayout],
+    extent: vk::Extent2D,
+    format: vk::Format,
+    alpha: vk::ComponentSwizzle,
 }
 
 pub(crate) struct Image {
@@ -108,10 +165,11 @@ impl Image {
     pub fn of_a_picture(
         opened: &Rc<Opened>,
         extent: vk::Extent2D,
+        depth: Depth,
         has_alpha: bool,
     ) -> Result<Self> {
         let asked = described(extent)
-            .format(SHOWN)
+            .format(depth.format())
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED);
 
@@ -124,33 +182,128 @@ impl Image {
         )
     }
 
+    #[cfg(any(test, feature = "stand-ins"))]
+    pub fn of_a_plane(
+        opened: &Rc<Opened>,
+        extent: vk::Extent2D,
+        format: vk::Format,
+    ) -> Result<Self> {
+        let asked = described(extent)
+            .format(format)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED);
+
+        Self::created(
+            opened,
+            extent,
+            asked,
+            vk::MemoryAllocateInfo::default(),
+            vk::ComponentSwizzle::IDENTITY,
+        )
+    }
+
+    pub fn to_read(opened: &Rc<Opened>, extent: vk::Extent2D, depth: Depth) -> Result<Self> {
+        let asked = described(extent)
+            .format(depth.format())
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(USE_OF_SHOWN);
+
+        Self::created(
+            opened,
+            extent,
+            asked,
+            vk::MemoryAllocateInfo::default(),
+            vk::ComponentSwizzle::IDENTITY,
+        )
+    }
+
+    pub fn is_kept_by(&self, opened: &Rc<Opened>) -> bool {
+        Rc::ptr_eq(&self.opened, opened)
+    }
+
     pub fn of_a_program(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
-        Self::imported(opened, drawn, vk::ImageUsageFlags::SAMPLED)
+        let known = known_as(drawn.format)?;
+
+        Self::imported(
+            opened,
+            &Import {
+                memory: &drawn.memory,
+                modifier: drawn.modifier,
+                planes: &drawn.planes,
+                extent: extent_of(drawn.size)?,
+                format: known.format,
+                alpha: alpha_of(known.has_alpha),
+            },
+            vk::ImageUsageFlags::SAMPLED,
+        )
+    }
+
+    pub fn planes_of_a_program(
+        opened: &Rc<Opened>,
+        drawn: &DmaBuf,
+        written: &InTwoPlanes,
+    ) -> Result<[Self; 2]> {
+        let [first, second] = &drawn.planes[..] else {
+            return Err(Error::Planes {
+                found: drawn.planes.len(),
+            });
+        };
+        let [of_light, of_colour] = written.planes;
+        let extent = extent_of(drawn.size)?;
+        let extent_of_colour = extent_of_the_colour(extent)?;
+
+        let plane = |memory, laid_out, extent, format| {
+            Self::imported(
+                opened,
+                &Import {
+                    memory,
+                    modifier: drawn.modifier,
+                    planes: slice::from_ref(laid_out),
+                    extent,
+                    format,
+                    alpha: vk::ComponentSwizzle::IDENTITY,
+                },
+                vk::ImageUsageFlags::SAMPLED,
+            )
+        };
+        let memory_of_colour = drawn.memory_of_colour.as_ref().unwrap_or(&drawn.memory);
+
+        Ok([
+            plane(&drawn.memory, first, extent, of_light)?,
+            plane(memory_of_colour, second, extent_of_colour, of_colour)?,
+        ])
     }
 
     pub fn to_draw_on(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
-        let is_shown = Drawn::ALL
-            .iter()
-            .any(|known| known.code == drawn.format && known.format == SHOWN);
+        let known = known_as(drawn.format)?;
 
-        if !is_shown {
+        if Depth::of_vk(known.format).is_none() {
             return Err(Error::Format {
                 format: drawn.format,
             });
         }
 
-        Self::imported(opened, drawn, USE_OF_PAPER)
+        Self::imported(
+            opened,
+            &Import {
+                memory: &drawn.memory,
+                modifier: drawn.modifier,
+                planes: &drawn.planes,
+                extent: extent_of(drawn.size)?,
+                format: known.format,
+                alpha: vk::ComponentSwizzle::IDENTITY,
+            },
+            USE_OF_PAPER,
+        )
     }
 
-    fn imported(opened: &Rc<Opened>, drawn: &DmaBuf, usage: vk::ImageUsageFlags) -> Result<Self> {
+    fn imported(
+        opened: &Rc<Opened>,
+        drawn: &Import<'_>,
+        usage: vk::ImageUsageFlags,
+    ) -> Result<Self> {
+        let sharing = opened.sharing()?;
         let failed = Op::ImportingAnImage;
-        let extent = extent_of(drawn.size)?;
-        let known = Drawn::ALL
-            .iter()
-            .find(|known| known.code == drawn.format)
-            .ok_or(Error::Format {
-                format: drawn.format,
-            })?;
         let planes: Vec<_> = drawn
             .planes
             .iter()
@@ -170,20 +323,19 @@ impl Image {
             .seek(SeekFrom::End(0))
             .map_err(|source| Error::Unmeasured { source })?;
 
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut external = external();
         let mut laid_out = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
             .drm_format_modifier(drawn.modifier)
             .plane_layouts(&planes);
 
-        let asked = described(extent)
-            .format(known.format)
+        let asked = described(drawn.extent)
+            .format(drawn.format)
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
             .usage(usage)
             .push_next(&mut external)
             .push_next(&mut laid_out);
 
-        let mut image = Self::bare(opened, extent, &asked)?;
+        let mut image = Self::bare(opened, drawn.extent, &asked)?;
 
         let mut needs = image.needs();
 
@@ -197,7 +349,7 @@ impl Image {
         let mut suited = vk::MemoryFdPropertiesKHR::default();
 
         unsafe {
-            opened.memory_fd.get_memory_fd_properties(
+            sharing.memory_fd.get_memory_fd_properties(
                 vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
                 memory.as_raw_fd(),
                 &mut suited,
@@ -219,14 +371,7 @@ impl Image {
         let _ = memory.into_raw_fd();
 
         image.bind()?;
-        image.look(
-            known.format,
-            if usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-                vk::ComponentSwizzle::IDENTITY
-            } else {
-                alpha_of(known.has_alpha)
-            },
-        )?;
+        image.look(drawn.format, drawn.alpha)?;
         Ok(image)
     }
 
@@ -236,6 +381,7 @@ impl Image {
         modifiers: &[u64],
         depth: Depth,
     ) -> Result<Self> {
+        let _ = opened.sharing()?;
         let modifiers: Vec<u64> = modifiers
             .iter()
             .copied()
@@ -246,8 +392,7 @@ impl Image {
             return Err(Error::NoCommonLayout);
         }
 
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut external = external();
         let mut laid_out =
             vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
         let mut exported = vk::ExportMemoryAllocateInfo::default()
@@ -269,18 +414,32 @@ impl Image {
         )
     }
 
-    pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
-        let failed = Op::ExportingAnImage;
+    pub fn modifier(&self) -> Result<u64> {
         let mut told = vk::ImageDrmFormatModifierPropertiesEXT::default();
 
         unsafe {
             self.opened
+                .sharing()?
                 .drm_modifier
                 .get_image_drm_format_modifier_properties(self.raw, &mut told)
         }
-        .map_err(failed.failed())?;
+        .map_err(Op::ExportingAnImage.failed())?;
 
-        let modifier = told.drm_format_modifier;
+        Ok(told.drm_format_modifier)
+    }
+
+    pub fn laid_out(&self, plane: vk::ImageAspectFlags) -> vk::SubresourceLayout {
+        let plane = vk::ImageSubresource::default().aspect_mask(plane);
+
+        unsafe {
+            self.opened
+                .raw
+                .get_image_subresource_layout(self.raw, plane)
+        }
+    }
+
+    pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
+        let modifier = self.modifier()?;
         let count = self
             .opened
             .planes_of(depth, modifier)
@@ -288,30 +447,12 @@ impl Image {
         let planes = PLANES
             .into_iter()
             .take(count as usize)
-            .map(|aspect| {
-                let plane = vk::ImageSubresource::default().aspect_mask(aspect);
-                let laid_out = unsafe {
-                    self.opened
-                        .raw
-                        .get_image_subresource_layout(self.raw, plane)
-                };
-
-                match (laid_out.offset.try_into(), laid_out.row_pitch.try_into()) {
-                    (Ok(offset), Ok(stride)) => Ok(PlaneLayout { offset, stride }),
-                    _ => Err(Error::NoCommonLayout),
-                }
-            })
+            .map(|aspect| told_of(self.laid_out(aspect), 0))
             .collect::<Result<_>>()?;
 
-        let asked = vk::MemoryGetFdInfoKHR::default()
-            .memory(self.memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let memory = unsafe { self.opened.memory_fd.get_memory_fd(&asked) }
-            .map(|raw| unsafe { OwnedFd::from_raw_fd(raw) })
-            .map_err(failed.failed())?;
-
         Ok(DmaBuf {
-            memory,
+            memory: file_of(&self.opened, self.memory)?,
+            memory_of_colour: None,
             size,
             format: depth.code(),
             modifier,
@@ -358,7 +499,7 @@ impl Image {
         Ok(image)
     }
 
-    fn bare(
+    pub fn bare(
         opened: &Rc<Opened>,
         extent: vk::Extent2D,
         asked: &vk::ImageCreateInfo<'_>,
@@ -379,7 +520,7 @@ impl Image {
         })
     }
 
-    fn needs(&self) -> vk::MemoryRequirements {
+    pub fn needs(&self) -> vk::MemoryRequirements {
         unsafe { self.opened.raw.get_image_memory_requirements(self.raw) }
     }
 
@@ -406,7 +547,7 @@ impl Image {
             .map_err(Op::CreatingAnImage.failed())
     }
 
-    fn look(&mut self, format: vk::Format, alpha: vk::ComponentSwizzle) -> Result<()> {
+    pub fn look(&mut self, format: vk::Format, alpha: vk::ComponentSwizzle) -> Result<()> {
         let viewed = vk::ImageViewCreateInfo::default()
             .image(self.raw)
             .view_type(vk::ImageViewType::TYPE_2D)
@@ -430,6 +571,38 @@ impl Drop for Image {
     }
 }
 
+pub(crate) fn external() -> vk::ExternalMemoryImageCreateInfo<'static> {
+    vk::ExternalMemoryImageCreateInfo::default()
+        .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+}
+
+pub(crate) fn told_of(laid_out: vk::SubresourceLayout, from: u64) -> Result<PlaneLayout> {
+    let offset = laid_out.offset + from;
+
+    match (offset.try_into(), laid_out.row_pitch.try_into()) {
+        (Ok(offset), Ok(stride)) => Ok(PlaneLayout { offset, stride }),
+        _ => Err(Error::NoCommonLayout),
+    }
+}
+
+pub(crate) fn file_of(opened: &Opened, memory: vk::DeviceMemory) -> Result<OwnedFd> {
+    let asked = vk::MemoryGetFdInfoKHR::default()
+        .memory(memory)
+        .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+
+    unsafe { opened.sharing()?.memory_fd.get_memory_fd(&asked) }
+        .map(|raw| unsafe { OwnedFd::from_raw_fd(raw) })
+        .map_err(Op::ExportingAnImage.failed())
+}
+
+fn known_as(code: u32) -> Result<&'static Drawn> {
+    const ALL: &[Drawn] = &Drawn::ALL;
+
+    ALL.iter()
+        .find(|known| known.code == code)
+        .ok_or(Error::Format { format: code })
+}
+
 const fn alpha_of(has_alpha: bool) -> vk::ComponentSwizzle {
     if has_alpha {
         vk::ComponentSwizzle::IDENTITY
@@ -450,6 +623,7 @@ pub(crate) fn described(extent: vk::Extent2D) -> vk::ImageCreateInfo<'static> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum For {
     Quads,
+    Counting,
     Sending,
     ReadingBack,
 }
@@ -467,6 +641,12 @@ impl Mapped {
         let (usage, wanted) = match purpose {
             For::Quads => (
                 vk::BufferUsageFlags::STORAGE_BUFFER,
+                [CLOSE_TO_THE_GPU, WRITTEN_BY_US],
+            ),
+            For::Counting => (
+                vk::BufferUsageFlags::STORAGE_BUFFER
+                    | vk::BufferUsageFlags::TRANSFER_SRC
+                    | vk::BufferUsageFlags::TRANSFER_DST,
                 [CLOSE_TO_THE_GPU, WRITTEN_BY_US],
             ),
             For::Sending => (vk::BufferUsageFlags::TRANSFER_SRC, [WRITTEN_BY_US; 2]),
@@ -559,16 +739,35 @@ impl Drop for Mapped {
 
 #[cfg(test)]
 mod tests {
+    use ash::vk;
     use vde_core::DmaBuf;
 
-    use super::Drawn;
+    use super::{Drawn, extent_of_the_colour};
+    use crate::Error;
+
+    #[test]
+    fn the_plane_of_colour_is_half_as_large_and_no_side_of_it_is_odd() {
+        let extent = |width, height| vk::Extent2D { width, height };
+
+        assert!(extent_of_the_colour(extent(1920, 1080)).unwrap() == extent(960, 540));
+
+        for odd in [extent(853, 480), extent(1920, 1081)] {
+            assert!(matches!(
+                extent_of_the_colour(odd),
+                Err(Error::OddSize { width, height }) if extent(width, height) == odd
+            ));
+        }
+    }
 
     #[test]
     fn a_code_has_the_bits_of_its_format_and_numbers_with_a_point_have_none() {
         for (format, bits) in [
             (DmaBuf::ARGB8888, Some(8)),
             (DmaBuf::XBGR2101010, Some(10)),
+            (DmaBuf::XBGR16161616F, None),
             (DmaBuf::XRGB16161616F, None),
+            (DmaBuf::NV12, Some(8)),
+            (DmaBuf::P010, Some(10)),
             (0, None),
         ] {
             assert_eq!(Drawn::bits_of_a_code(format), bits, "{format:#x}");

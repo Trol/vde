@@ -109,6 +109,33 @@ pub fn lately(place: &Path) -> Vec<Lately> {
     let dates = Dates::of_the_person(settings.time.hours);
     let now = ZonedDateTime::now();
     let home = env::home_dir();
+    let recent = Recent::load_from(place);
+    let files: Vec<(i64, &Path)> = recent.still_there().collect();
+
+    let pictures = pictures_of(files.iter().map(|(_, path)| *path), SIDE, &settings);
+
+    files
+        .into_iter()
+        .zip(pictures)
+        .map(|((at, path), picture)| Lately {
+            path: path.to_path_buf(),
+            name: path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            folder: folder_told(path, home.as_deref()),
+            when: when(at, &now, &dates),
+            picture,
+        })
+        .collect()
+}
+
+pub fn pictures_of<'a>(
+    paths: impl Iterator<Item = &'a Path>,
+    side: u32,
+    settings: &Settings,
+) -> Vec<Option<Picture>> {
     let mimes = Mimes::load();
     let dress = Dress {
         theme: settings.icons.theme.clone(),
@@ -120,25 +147,12 @@ pub fn lately(place: &Path) -> Vec<Lately> {
 
     let icons = shelf.icons(&dress);
 
-    Recent::load_from(place)
-        .still_there()
-        .map(|(at, path)| {
-            let picture = mimes
+    paths
+        .map(|path| {
+            mimes
                 .icons_of(&mimes.of_a_file(path))
                 .iter()
-                .find_map(|name| icons.drawn(name, SIDE));
-
-            Lately {
-                path: path.to_path_buf(),
-                name: path
-                    .file_name()
-                    .unwrap_or(path.as_os_str())
-                    .to_string_lossy()
-                    .into_owned(),
-                folder: folder_told(path, home.as_deref()),
-                when: when(at, &now, &dates),
-                picture,
-            }
+                .find_map(|name| icons.drawn(name, side))
         })
         .collect()
 }

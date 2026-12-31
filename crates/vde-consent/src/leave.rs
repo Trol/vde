@@ -206,6 +206,7 @@ mod tests {
             also: "Stop it".to_owned(),
             ..Leave::default()
         };
+
         let mut asking = Asking::new(leave, move |granted: &Granted| {
             sender.send(granted.clone()).unwrap();
         });

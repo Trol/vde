@@ -8,7 +8,12 @@ use vde_core::{Edge, Secret};
 use vde_wayland::{Files, Nameplate, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
-use crate::{element::Look, face::Lifted, house::RoomKey, picking::Carried};
+use crate::{
+    element::Look,
+    face::Lifted,
+    house::{Door, RoomKey},
+    picking::Carried,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
@@ -89,6 +94,7 @@ pub struct Desk<M> {
     post: Post<M>,
     adapter: Option<String>,
     driver: Option<String>,
+    pub(crate) door: Option<Door>,
 }
 
 impl<M> Clone for Post<M> {
@@ -152,6 +158,7 @@ impl<M> Desk<M> {
             },
             adapter: None,
             driver: None,
+            door: None,
         }
     }
 
@@ -164,6 +171,15 @@ impl<M> Desk<M> {
     pub(crate) fn with_nameplate(mut self, nameplate: Nameplate) -> Self {
         self.post.nameplate = nameplate;
         self
+    }
+
+    pub(crate) fn with_door(mut self, door: Option<Door>) -> Self {
+        self.door = door;
+        self
+    }
+
+    pub fn door(&self) -> Option<&Door> {
+        self.door.as_ref()
     }
 
     pub fn adapter(&self) -> Option<&str> {
@@ -327,6 +343,10 @@ impl<M> Desk<M> {
         self.posted.recv_timeout(within).ok()
     }
 
+    pub const fn is_asking(&self) -> bool {
+        self.asked.is_some()
+    }
+
     pub fn wishes(&self) -> &[Wish] {
         &self.wishes
     }
@@ -348,6 +368,7 @@ fn as_a_sentence(text: String) -> String {
         Some(letter) if is_a_word && letter.is_lowercase() => {
             letter.to_uppercase().chain(letters).collect()
         }
+
         _ => text,
     }
 }

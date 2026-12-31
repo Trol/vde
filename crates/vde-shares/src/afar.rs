@@ -64,6 +64,7 @@ impl CallOff {
 pub fn reach(computer: &Computer, call_off: &CallOff) -> Result<Arrived, Unreached> {
     let beside = env::current_exe().map_err(|_| no_helper(computer))?;
     let beginner = beside.with_file_name("vde-begin");
+
     let mut command = if beginner.is_file() {
         let mut command = Command::new(beginner);
 
@@ -139,6 +140,7 @@ fn heard(from: impl BufRead, host: &str) -> Option<Result<Arrived, Unreached>> {
     const MOST: u64 = 64 << 10;
 
     let mut from = from.take(MOST);
+
     let mut field = || {
         let mut field = Vec::new();
 

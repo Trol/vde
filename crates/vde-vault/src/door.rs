@@ -23,7 +23,7 @@ use crate::{
 
 pub const PASSING: &str = "session";
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub struct Place {
     pub ring: String,
     pub item: Id,

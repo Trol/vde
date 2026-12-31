@@ -189,6 +189,7 @@ impl Refusals {
             ("urgency", Variant::from(LOW)),
             ("suppress-sound", Variant::from(true)),
         ]);
+
         let notice = (
             "VDE",
             0_u32,

@@ -322,11 +322,8 @@ impl Welcome {
 
     fn looks(&self) -> Element<Message> {
         let mut sheet = Sheet::of(&self.app.settings);
-        let rows = accent::rows(&mut sheet, &self.app)
-            .into_iter()
-            .take(2)
-            .map(|row| row.element)
-            .collect();
+
+        let rows = vec![accent::row(&mut sheet, &self.app, false).element];
 
         Element::column(vec![
             Element::around(BESIDE_A_ROW, 0.0, appearance::looks(&self.app.settings)),
@@ -340,6 +337,7 @@ impl Welcome {
         let mut sheet = Sheet::of(&self.app.settings);
         let is_on_dark = self.app.settings.appearance == Appearance::Dark;
         let now = self.app.settings.panel.edge;
+
         let edges = [
             (words::edge_bottom(), Edge::Bottom),
             (words::edge_top(), Edge::Top),
@@ -369,6 +367,7 @@ impl Welcome {
             words::panel_floats_about(),
             |settings| &mut settings.panel.floats,
         );
+
         let shown_by = (!is_upright).then(|| {
             sheet.choice(words::panel_show_windows_by(), "", &shown, |settings| {
                 &mut settings.panel.buttons
@@ -469,6 +468,7 @@ impl Welcome {
             tall: TALL,
             draw: Rc::new(move |within, on| {
                 let (dot, long, between) = (on.of(DOT), on.of(LONG), on.of(BETWEEN));
+
                 let whole = dot * (many - 1) as f32 + long + between * (many - 1) as f32;
                 let mut left = (within.x + (within.width - whole) / 2.0).round();
 
@@ -596,6 +596,7 @@ impl App for Welcome {
         const TALL_BODY: f32 = 296.0;
 
         let (title, about) = self.step.title();
+
         let head = Element::stacked(vec![
             large(title),
             Element::gap(4.0),
@@ -606,6 +607,7 @@ impl App for Welcome {
             is_from_the_top: true,
             ..Area::of(format!("body:{:?}", self.step), self.body())
         });
+
         let page = Element::turning(
             format!("page:{:?}", self.step),
             self.comes_from,

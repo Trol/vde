@@ -18,6 +18,7 @@ use wayland_server::{
 
 use super::{
     Piece, Shell,
+    screens::Screen,
     seat::{LEFT, Look},
     surface::{Role, SurfaceId},
 };
@@ -315,6 +316,18 @@ impl Shell {
         number
     }
 
+    pub(super) fn screen_of_the_pen(&self, pen: Pen) -> Option<&Screen> {
+        let tablet = &self.tablets.plugged_tablet(pen.tablet)?.about;
+        let (x, y) = self.pen_place(tablet, [pen.across, pen.down]);
+
+        let point = Point {
+            x: x as i32,
+            y: y as i32,
+        };
+
+        self.screens.iter().find(|screen| screen.area.holds(point))
+    }
+
     fn pen_place(&self, tablet: &Tablet, share: [f64; 2]) -> (f64, f64) {
         if tablet.is_a_screen {
             self.placed_on_the_screen(self.screen_of_the_tablet(tablet), share)
@@ -340,6 +353,7 @@ impl Shell {
             || LEFT_AND_RIGHT_SUPER
                 .iter()
                 .any(|key| self.holds_the_key(*key));
+
         let below = self
             .below(stylus.at)
             .filter(|placed| !is_the_desktops && placed.piece == Piece::Picture)
@@ -374,6 +388,7 @@ impl Shell {
             Way::Program { .. } => before.is_some_and(|pen| pen.is_down),
             _ => stylus.is_held(),
         };
+
         let keeps = was_held
             && match stylus.way {
                 Way::Program { surface, .. } => self.may_still_hear(surface),
@@ -467,6 +482,7 @@ impl Shell {
         let (Way::Program { surface, raw }, Some(pen)) = (&stylus.way, stylus.last) else {
             return;
         };
+
         let (surface, raw) = (*surface, raw.clone());
         let place = self.place_on(Some(surface), stylus.at);
         let touches = pen.is_down && !since.is_some_and(|since| since.is_down);
@@ -718,6 +734,7 @@ impl Shell {
             return;
         };
         let (number, was) = (stylus.number, stylus.way.clone());
+
         let is_kept = stylus.is_held()
             && match was {
                 Way::Program { surface, .. } => self.may_still_hear(surface),
@@ -842,6 +859,7 @@ impl Shell {
             return;
         };
         let bound = &known.raws[bound];
+
         let Some(tablet) = self
             .tablets
             .plugged_tablet(*tablet)
@@ -875,6 +893,7 @@ impl Shell {
             Pad::Button { mode, .. } => mode,
             _ => known.mode,
         };
+
         let has_switched = std::mem::replace(&mut known.mode, mode_now) != mode_now;
         let Some((_, raw, _)) = &known.focus else {
             return;
@@ -929,6 +948,7 @@ impl Shell {
             return;
         };
         let stylus = &mut self.tablets.styluses[place];
+
         let Ok(raw) = client.create_resource::<ZwpTabletToolV2, _, Self>(
             &self.handle,
             seat.version(),
@@ -977,6 +997,7 @@ impl Shell {
         };
         let version = seat.version();
         let shape = self.tablets.pads[place].shape.clone();
+
         let Some(bound) = self.made_pad(&client, seat, &shape, version) else {
             return;
         };
