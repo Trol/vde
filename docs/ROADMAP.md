@@ -219,7 +219,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
-- [S] Settings → Sound: the codec of a Bluetooth device, which decides the bits and the rate it is played at.
+- [S] The codec of a Bluetooth device tried with real headphones: changed, refused, from music to a call and back, taken back, and connected anew. No device was
+  there when it was built.
+- [S] Settings → Sound: a device that takes all ten rates has the last of them cut off in a narrow window, since a row of choices goes on one line only.
 - [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and
   adaptive modes, music that pauses when a bud is taken out, what a press does, their name, and going over from another device. It
   lies in quick settings and on the page of Bluetooth, not in a program of its own, and what a model cannot do is not shown. Their protocol
