@@ -17,6 +17,8 @@ enum Step {
         shown: Duration,
         haste: Haste,
         frame: Underway,
+        counted_from: Duration,
+        is_done: bool,
     },
     Fresh,
 }
@@ -184,7 +186,56 @@ impl Rhythm {
                 beat,
                 refresh: self.refresh,
             },
+            counted_from: now,
+            is_done: false,
         };
+    }
+
+    pub const fn was_done(&mut self, now: Duration) {
+        if let Step::Awaited {
+            counted_from,
+            is_done: is_done @ false,
+            ..
+        } = &mut self.step
+        {
+            *counted_from = now;
+            *is_done = true;
+        }
+    }
+
+    pub fn is_overdue_at(&self, comes_within: Option<Duration>) -> Option<Duration> {
+        match self.step {
+            Step::Awaited { counted_from, .. } => comes_within.map(|within| counted_from + within),
+            Step::Fresh | Step::Stale { .. } | Step::Planned { .. } => None,
+        }
+    }
+
+    pub fn was_never_shown(
+        &mut self,
+        comes_within: Option<Duration>,
+        now: Duration,
+        is_done_by_now: impl FnOnce() -> bool,
+    ) -> bool {
+        let is_overdue = self.is_overdue_at(comes_within).is_some_and(|at| at <= now);
+
+        let Step::Awaited {
+            counted_from,
+            is_done,
+            ..
+        } = &mut self.step
+        else {
+            return false;
+        };
+
+        if !is_overdue {
+            return false;
+        }
+
+        let was_done = *is_done;
+
+        *counted_from = now;
+        *is_done = was_done || is_done_by_now();
+        was_done
     }
 
     pub const fn under_way(&self) -> Option<Underway> {
@@ -417,6 +468,100 @@ mod tests {
 
         assert_eq!(rhythm.was_shown(ms(110)), None);
         assert_eq!(rhythm.starts(ms(200)), Some(ms(200)));
+    }
+
+    const WITHIN: Option<Duration> = Some(ms(5000));
+
+    fn begun_at(now: u64) -> Rhythm {
+        let mut rhythm = rhythm();
+
+        rhythm.starts(ms(now));
+        rhythm.begins(ms(now), Haste::AtTheBeat);
+        rhythm
+    }
+
+    #[test]
+    fn a_flip_is_given_up_only_some_seconds_after_its_frame_was_done() {
+        let mut rhythm = begun_at(100);
+
+        rhythm.was_done(ms(103));
+        rhythm.was_done(ms(900));
+
+        assert_eq!(rhythm.is_overdue_at(WITHIN), Some(ms(5103)));
+        assert!(!rhythm.was_never_shown(WITHIN, ms(5102), || true));
+        assert!(rhythm.was_never_shown(WITHIN, ms(5103), || true));
+    }
+
+    #[test]
+    fn a_slow_gpu_is_not_blamed_for_a_flip_that_cannot_come_yet() {
+        let mut told = begun_at(100);
+
+        for now in [5100, 10_100, 15_100] {
+            assert!(!told.was_never_shown(WITHIN, ms(now), || false));
+        }
+
+        told.was_done(ms(18_000));
+
+        assert!(!told.was_never_shown(WITHIN, ms(22_999), || true));
+        assert!(told.was_never_shown(WITHIN, ms(23_000), || true));
+
+        let mut looked_at = begun_at(100);
+
+        assert!(!looked_at.was_never_shown(WITHIN, ms(5100), || true));
+        assert!(!looked_at.was_never_shown(WITHIN, ms(10_099), || true));
+        assert!(looked_at.was_never_shown(WITHIN, ms(10_100), || true));
+    }
+
+    #[test]
+    fn a_flip_that_came_or_that_nobody_waits_for_is_never_overdue() {
+        let mut rhythm = begun_at(100);
+
+        rhythm.was_done(ms(100));
+        rhythm.was_shown(ms(4000));
+
+        assert_eq!(rhythm.is_overdue_at(WITHIN), None);
+        assert!(!rhythm.was_never_shown(WITHIN, ms(9000), || true));
+    }
+
+    #[test]
+    fn a_window_that_is_hidden_may_wait_for_its_flip_without_end() {
+        let mut rhythm = begun_at(100);
+
+        rhythm.was_done(ms(100));
+
+        assert_eq!(rhythm.is_overdue_at(None), None);
+        assert!(!rhythm.was_never_shown(None, ms(3_600_000), || true));
+        assert_eq!(rhythm.was_shown(ms(3_600_001)), Some(Haste::AtTheBeat));
+    }
+
+    #[test]
+    fn a_screen_that_does_not_go_dark_is_looked_at_again_after_as_long() {
+        let mut rhythm = begun_at(100);
+
+        rhythm.was_done(ms(100));
+
+        assert!(rhythm.was_never_shown(WITHIN, ms(5100), || true));
+        assert_eq!(rhythm.is_overdue_at(WITHIN), Some(ms(10_100)));
+        assert!(rhythm.was_never_shown(WITHIN, ms(10_100), || true));
+    }
+
+    #[test]
+    fn a_late_word_of_a_lost_flip_leaves_the_next_frame_alone() {
+        let mut rhythm = begun_at(100);
+
+        rhythm.was_done(ms(100));
+
+        assert!(rhythm.was_never_shown(WITHIN, ms(5100), || true));
+
+        rhythm.was_taken_away();
+
+        assert_eq!(rhythm.was_shown(ms(5101)), None);
+        assert_eq!(rhythm.starts(ms(5102)), Some(ms(5102)));
+
+        rhythm.begins(ms(5102), Haste::AtTheBeat);
+
+        assert_eq!(rhythm.was_shown(ms(5110)), Some(Haste::AtTheBeat));
+        assert_eq!(rhythm.was_shown(ms(5120)), None);
     }
 
     fn lit(mut rhythm: Rhythm) -> Rhythm {

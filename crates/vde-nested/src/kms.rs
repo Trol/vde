@@ -17,6 +17,8 @@ use crate::{outer::Outer, window::Held};
 
 pub(crate) const WINDOWS: &str = "windows";
 
+pub const A_FLIP_COMES_WITHIN: Option<Duration> = None;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -407,4 +409,15 @@ fn nodes_of_graphics_cards() -> Vec<PathBuf> {
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::A_FLIP_COMES_WITHIN;
+
+    #[test]
+    fn only_a_real_card_has_to_say_in_time_what_it_has_shown() {
+        assert_eq!(A_FLIP_COMES_WITHIN, None);
+        assert!(vde_kms::A_FLIP_COMES_WITHIN.is_some());
+    }
 }

@@ -240,7 +240,7 @@ use self::{
 };
 pub use self::{
     blurring::Blurred,
-    buffer::{Attached, Buffer},
+    buffer::{Attached, Buffer, Fence},
     capture::{Capture, Subject, View},
     drawn::{Drawn, Gpu},
     filling::Stale,

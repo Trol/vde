@@ -87,6 +87,21 @@ right over the first. One that hung over the edge of the screen when it was clos
 the others go on. A card that refuses to be cleared of what it showed before is drawn on all the same and asked a few times more, and
 one that no longer says what it has shown is let go of and looked for anew.
 
+**A page flip that is never told of does not leave a screen still.** Five seconds after a frame was done, without word that it was
+shown, its screen is switched off and lit anew. The time counts from when the GPU is done with all the frame is made of: what was drawn,
+the pointer on its plane, and a program's picture that is shown as it is. So a slow GPU is not blamed, and neither is a flip that lay
+unread while the compositor stood still.
+- **It is switched off first**, and not only told its mode again, which the kernel would take for one more frame. Only once that has
+  succeeded does the card read none of the buffers, and only then do programs get back what they lent. Where it is refused, the
+  buffers stay held and it is tried again after as long; those of a screen that is given up are held until the card is cleared.
+- **The kernel names a flip only by its CRTC**, as `drm` hands no number of one's own through. So what a card still says of the old frame is
+  heard after the screen went dark and before it is lit, when nobody waits for a flip and it counts for nothing.
+- **The fourth loss within a minute of the last leaves the screen dark** until it is plugged in again or the settings change, counted
+  together with refusals (`Failures`). Switching off and lighting block, and may themselves wait in the kernel for the lost
+  flip, so a dead screen must not stop the others without end. A lost flip is no missed frame of `Trouble`: nothing failed to be
+  drawn, so blur stays and the session does not end over it.
+- In a window there is no such time (`A_FLIP_COMES_WITHIN` of `vde-nested`), as a hidden one is rightly never shown.
+
 **What is plugged in is taken as it comes**: `Plugs` hears udev, and mice, keyboards, screens and cards are looked for
 anew. A screen that only changed stays the same one to programs. Its windows go to a screen that is left and come back
 with it, unless they were moved meanwhile, and the panel goes to the first screen there is. Where the last one goes,
