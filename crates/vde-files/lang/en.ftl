@@ -396,3 +396,13 @@ folder-none-found-inside = Nothing here or below is called that or says it
 share-remember = Remember the password
 share-kept-wrong = The password that was kept no longer works
 share-not-kept = The password was not kept. { $why }
+
+checksum-heading = Checksum
+checksum-about = Shows whether a file is exactly the one it should be
+checksum-work-out = Work it out
+checksum-working = Working it out
+checksum-given = Paste the checksum you were given
+checksum-compare = Compare it with the SHA-256 on the page the file comes from.
+checksum-same = They are the same. The file is what it should be.
+checksum-other = They are not the same. The file is another one, or damaged.
+checksum-none = This is no SHA-256 checksum.

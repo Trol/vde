@@ -415,3 +415,13 @@ folder-none-found-inside = Nic tutaj ani niżej się tak nie nazywa ani tego nie
 share-remember = Zapamiętaj hasło
 share-kept-wrong = Zapisane hasło już nie działa
 share-not-kept = Nie zapisano hasła. { $why }
+
+checksum-heading = Suma kontrolna
+checksum-about = Pokazuje, czy plik jest dokładnie tym, którym ma być
+checksum-work-out = Oblicz
+checksum-working = Obliczanie
+checksum-given = Wklej otrzymaną sumę kontrolną
+checksum-compare = Porównaj ją z sumą SHA-256 na stronie, z której pochodzi plik.
+checksum-same = Są takie same. Plik jest tym, którym ma być.
+checksum-other = Nie są takie same. To inny plik albo jest uszkodzony.
+checksum-none = To nie jest suma kontrolna SHA-256.

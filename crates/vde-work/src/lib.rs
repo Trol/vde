@@ -1,6 +1,7 @@
 mod about;
 mod asking;
 mod bin;
+mod checksum;
 mod choosing;
 mod copying;
 mod error;
@@ -30,6 +31,7 @@ pub use crate::{
     about::{About, Allowed, May, Names, One, Weight, Whose, can_be_run, spelled},
     asking::{Asked, answered_by},
     bin::{Bin, Binned, holds as is_a_bin},
+    checksum::{Checksum, NotAChecksum},
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, checked_name, is_a_name, parted_name},
     error::{Error, Result},

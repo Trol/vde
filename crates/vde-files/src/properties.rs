@@ -17,6 +17,7 @@ use vde_words::{common, mid_sentence, sized};
 use vde_work::{Allowed, May, One, Space, UNKNOWN, Whose, can_be_run, spelled, title_of};
 
 use crate::{
+    checksum::{self, Checked, Sum},
     doing::Deed,
     facts::Facts,
     files::{Files, Message},
@@ -45,6 +46,7 @@ pub enum Asked {
     Read(u64, Box<Facts>),
     ApplyInside,
     OpenAlways(String, String),
+    Sum(Sum),
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +55,7 @@ pub struct Properties {
     pub is_advanced: bool,
     pub kinds: Vec<String>,
     pub facts: Facts,
+    pub checked: Checked,
 }
 
 struct Told<'a> {
@@ -127,6 +130,7 @@ impl Files {
                 .or(common::not_now()),
             ),
 
+            Asked::Sum(sum) => self.check_the_sum(sum, desk),
             Asked::OpenAlways(kind, program) => self.make_usual(&kind, &program, desk),
         }
     }
@@ -140,6 +144,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     const FILM_OR_MUSIC: f32 = 360.0;
     const ANYTHING: f32 = 256.0;
     const UNFOLDED: f32 = 298.0;
+    const CHECKED: f32 = 344.0;
 
     let shown = files.doing.properties.as_ref()?;
     let told = Told {
@@ -156,6 +161,11 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     };
     let body = if shown.is_advanced {
         body.max(UNFOLDED)
+    } else {
+        body
+    };
+    let body = if shown.checked.is_known() {
+        body.max(CHECKED)
     } else {
         body
     };
@@ -810,6 +820,13 @@ impl Told<'_> {
         }
 
         parts.push(Element::Snug(self.of_the_file()));
+
+        if self.only().is_some_and(|one| !one.is_folder) {
+            parts.push(Element::gap(6.0));
+            parts.push(headed(words::checksum_heading()));
+            parts.extend(checksum::rows(&self.shown.checked));
+        }
+
         parts
     }
 
@@ -1100,6 +1117,7 @@ mod tests {
 
     use super::{Asked, Facts, Tab};
     use crate::{
+        checksum::Sum,
         doing::Deed,
         files::{Files, Message},
     };
@@ -1215,8 +1233,8 @@ mod tests {
                 all.iter().for_each(|element| words(element, into));
             }
 
-            Element::Scrolled(_, inner) => words(inner, into),
-            Element::Text(text) => into.push(text.text.clone()),
+            Element::Scrolled(_, inner) | Element::Around(_, inner) => words(inner, into),
+            Element::Text(text) | Element::Prose(text) => into.push(text.text.clone()),
 
             Element::Setting {
                 name,
@@ -1394,6 +1412,54 @@ mod tests {
         assert!(row(&details, "Size on the drive").is_some());
         assert_eq!(row(&details, "Drive"), Some("Drive: This computer"));
         assert!(row(&details, "Free on it").is_some());
+    }
+
+    #[test]
+    fn a_checksum_is_worked_out_when_asked_and_compared_with_the_one_given() {
+        const OF_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+        let scratch = Scratch::new("checksum");
+        let file = scratch.file("abc.iso", "abc", 0o644);
+
+        let mut files = told_about(&scratch.0, &[file], &["application/x-iso9660-image"]);
+        let mut desk = Desk::default();
+
+        assert!(row(&tab(&mut files, Tab::Details), "SHA-256 (").is_some());
+
+        files.update(
+            Message::Do(Deed::Properties(Asked::Sum(Sum::Work))),
+            &mut desk,
+        );
+
+        assert!(row(&shown(&files), "SHA-256: ◌").is_some());
+
+        while let Some(posted) = desk.next_posted(Duration::from_secs(10)) {
+            let is_the_last = matches!(
+                posted,
+                Message::Do(Deed::Properties(Asked::Sum(Sum::Is(..))))
+            );
+
+            files.update(posted, &mut desk);
+
+            if is_the_last {
+                break;
+            }
+        }
+
+        let known = shown(&files);
+
+        assert!(known.iter().any(|said| said == &OF_ABC[..32]));
+        assert!(known.iter().any(|said| said == &OF_ABC[32..]));
+
+        for (given, answer) in [
+            (OF_ABC.to_uppercase(), "They are the same."),
+            (OF_ABC.replace("ba", "ab"), "They are not the same."),
+            ("ba78".to_owned(), "This is no SHA-256 checksum."),
+        ] {
+            ask(&mut files, Asked::Sum(Sum::Given(given)));
+
+            assert!(shown(&files).iter().any(|said| said.starts_with(answer)));
+        }
     }
 
     #[test]

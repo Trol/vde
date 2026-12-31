@@ -23,6 +23,7 @@ use vde_work::{
 
 use crate::{
     admin::Pending,
+    checksum::Checked,
     files::{Files, Message},
     properties::{Asked, Properties},
     renaming::{Renames, Renaming},
@@ -118,6 +119,7 @@ pub struct Doing {
     pub properties: Option<Properties>,
     cut_number: u64,
     counting: Option<Arc<Going>>,
+    pub(crate) summing: Option<Arc<Going>>,
     done: Vec<Vec<Done>>,
     undone: Vec<Vec<Done>>,
     last: u64,
@@ -238,6 +240,14 @@ impl Files {
 
             Deed::FoundAnew(number, all) => {
                 if self.doing.about.number == number {
+                    let is_other = |(one, other): (&One, &One)| one.changed != other.changed;
+
+                    if self.doing.about.all.iter().zip(&all).any(is_other)
+                        && let Some(shown) = &mut self.doing.properties
+                    {
+                        shown.checked = Checked::default();
+                    }
+
                     self.doing.about.all = all;
                 }
             }
@@ -415,7 +425,9 @@ impl Files {
     }
 
     pub fn stop_counting(&mut self) {
-        if let Some(going) = self.doing.counting.take() {
+        let all = [self.doing.counting.take(), self.doing.summing.take()];
+
+        for going in all.into_iter().flatten() {
             going.stop();
         }
     }

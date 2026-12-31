@@ -3509,6 +3509,7 @@ dependencies = [
  "postcard",
  "rustix",
  "serde",
+ "sha2",
  "thiserror 2.0.27",
  "unicode-normalization",
  "vde-config",
