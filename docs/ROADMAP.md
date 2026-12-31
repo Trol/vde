@@ -105,9 +105,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
 - [S] Films drawn into dma-bufs in ten bits, half floats and with alpha (`BGRA`, of windows), seen on real cards: the software driver has no
   modifiers, so only films read back into shared memory are tested by their pixels.
-- [S] PQ that does not say how bright it gets is taken to reach 1000 nits, and what is brighter is cut off there.
-  Taking it to reach 10,000 turns its white grey on a screen without HDR, so the light of the picture itself would
-  have to be measured.
+- [S] PQ that does not say how bright it gets, measured in the picture itself, seen on real cards and screens: what the pass costs on AMD, Intel and
+  NVIDIA, how a cut, a slow fall and the first frame at 1000 nits look, and a window that goes onto a plane and off it.
 - [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
   loses none by it.
 - [S] Films in NV12 and P010 for encoders seen on real cards, both planes and their modifiers, and taken by a real encoder. OBS, GStreamer and
