@@ -162,12 +162,19 @@ fn a_pointer_that_is_locked_stays_and_its_movement_is_told() {
     assert_eq!(game.program.heard.held, [Held::Begins, Held::By(5.5, -3.0)]);
     assert_eq!(game.place(), [500.0, 400.0]);
     assert_eq!(game.program.heard.pointed.len(), motions);
+    assert!(game.desk.shell.is_the_pointer_held());
 
     lock.set_cursor_position_hint(10.0, 20.0);
     lock.destroy();
     game.desk.talk(&mut game.program);
 
     assert_eq!(game.place(), [310.0, 220.0]);
+    assert!(!game.desk.shell.is_the_pointer_held());
+
+    assert_eq!(
+        game.desk.shell.share_of_the_desk_pointed_at(),
+        (0.31, 0.275)
+    );
 
     game.moves(1.0, 1.0);
 

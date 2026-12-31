@@ -138,8 +138,25 @@ impl Outer {
         }
 
         events.dispatch_pending(&mut told).map_err(unheard)?;
+        told.holds_the_pointer(&self.globals, &self.queue);
         self.show_what_is_drawn(&mut told);
         self.send()
+    }
+
+    pub fn holds_the_pointer(&self) {
+        let mut told = self.told.borrow_mut();
+
+        told.is_held = true;
+        told.holds_the_pointer(&self.globals, &self.queue);
+        told.is_over |= self.send().is_err();
+    }
+
+    pub fn lets_go_of_the_pointer(&self, share: (f64, f64)) {
+        let mut told = self.told.borrow_mut();
+
+        told.is_held = false;
+        told.lets_go_of_the_pointer(share);
+        told.is_over |= self.send().is_err();
     }
 
     pub fn show(&self, at: usize, held: Held) -> Result<()> {
@@ -228,6 +245,8 @@ fn globals_of(offers: &GlobalList, queue: &QueueHandle<Told>) -> Result<Globals>
         frames: offers.bind(queue, 1..=1, ()).ok(),
         plain: offers.bind(queue, 1..=1, ()).ok(),
         shortcuts: offers.bind(queue, 1..=1, ()).ok(),
+        holds: offers.bind(queue, 1..=1, ()).ok(),
+        movements: offers.bind(queue, 1..=1, ()).ok(),
     })
 }
 

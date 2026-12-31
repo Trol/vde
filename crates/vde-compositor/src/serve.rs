@@ -81,6 +81,7 @@ struct Server {
     inputs: HashMap<DeviceId, Device>,
     shortcuts: Shortcuts,
     lit: Lights,
+    is_pointer_held: bool,
     wayland: Wayland,
     control: Control,
     settings: Settings,
@@ -172,6 +173,7 @@ impl Server {
             inputs: HashMap::new(),
             shortcuts: Shortcuts::default(),
             lit: Lights::default(),
+            is_pointer_held: false,
             wayland: Wayland::over(door, keys_of(&settings), permitted)?,
             control,
             settings,
@@ -268,6 +270,7 @@ impl Server {
         self.rest_or_wake();
         self.heed_the_wished_heads()?;
         self.look_at_the_screens();
+        self.hold_the_real_pointer();
         self.take_pictures();
         self.warm_the_screens();
         self.look_through_the_lens();
@@ -1137,6 +1140,26 @@ impl Server {
 
             for input in self.inputs.values_mut() {
                 input.lights_up(lights);
+            }
+        }
+    }
+
+    fn hold_the_real_pointer(&mut self) {
+        let is_held = self.wayland.shell.is_the_pointer_held();
+
+        if is_held == self.is_pointer_held {
+            return;
+        }
+
+        self.is_pointer_held = is_held;
+
+        let share = self.wayland.shell.share_of_the_desk_pointed_at();
+
+        for input in self.inputs.values_mut() {
+            if is_held {
+                input.holds_the_pointer();
+            } else {
+                input.lets_go_of_the_pointer(share);
             }
         }
     }

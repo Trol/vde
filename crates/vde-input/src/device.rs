@@ -476,6 +476,10 @@ impl Device {
         self.tablet_device.as_ref()
     }
 
+    pub const fn holds_the_pointer(&mut self) {}
+
+    pub const fn lets_go_of_the_pointer(&mut self, _: (f64, f64)) {}
+
     pub fn lights_up(&mut self, lights: Lights) {
         let Some(has) = self.raw.supported_leds() else {
             return;

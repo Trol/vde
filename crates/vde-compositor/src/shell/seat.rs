@@ -406,6 +406,7 @@ impl Shell {
 
     pub(super) fn move_by(&mut self, by: (f64, f64), bare: (f64, f64), at: Duration) {
         self.take_the_pointer_from_the_pen();
+        self.seat.pointed_to = None;
         self.moves_by(by, bare, at);
 
         if self.is_the_pointer_locked() {

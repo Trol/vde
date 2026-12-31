@@ -31,10 +31,12 @@ use wayland_protocols::{
             zwp_linux_dmabuf_feedback_v1::{self, ZwpLinuxDmabufFeedbackV1},
             zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         },
+        pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
         presentation_time::client::{
             wp_presentation::{self, WpPresentation},
             wp_presentation_feedback::{self, WpPresentationFeedback},
         },
+        relative_pointer::zv1::client::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
         single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
@@ -51,7 +53,10 @@ use wayland_protocols::{
     },
 };
 
-use crate::window::{Flip, Showing, Window, now};
+use crate::{
+    hold::{Hold, Stretch},
+    window::{Flip, Showing, Window, now},
+};
 
 pub struct Globals {
     pub compositor: WlCompositor,
@@ -64,6 +69,8 @@ pub struct Globals {
     pub frames: Option<ZxdgDecorationManagerV1>,
     pub plain: Option<WpSinglePixelBufferManagerV1>,
     pub shortcuts: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    pub holds: Option<ZwpPointerConstraintsV1>,
+    pub movements: Option<ZwpRelativePointerManagerV1>,
 }
 
 #[derive(Debug, Default)]
@@ -84,6 +91,8 @@ pub struct Told {
     pub refresh: Option<Duration>,
     pub graphics_card: Option<u64>,
     pub layouts: Vec<(u32, u64)>,
+    pub is_held: bool,
+    pub hold: Option<Hold>,
     table: Vec<(u32, u64)>,
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
@@ -131,6 +140,7 @@ impl Told {
 
     fn closes(&mut self, at: usize) {
         if self.open().count() > 1 {
+            self.hold.take_if(|hold| hold.at == at);
             self.windows[at] = None;
             self.has_other_screens = true;
         } else {
@@ -167,6 +177,74 @@ impl Told {
             across: (f64::from(before) + on_the_screen) / f64::from(whole),
             down,
         });
+    }
+
+    pub fn holds_the_pointer(&mut self, globals: &Globals, queue: &QueueHandle<Self>) {
+        let (true, Some(at), Some(pointer)) = (self.is_held, self.points_at, &self.pointer) else {
+            return;
+        };
+
+        if self.hold.as_ref().is_some_and(|hold| hold.at == at) {
+            return;
+        }
+
+        self.hold = self.windows[at]
+            .as_ref()
+            .and_then(|window| Hold::over(at, &window.surface, pointer, globals, queue));
+    }
+
+    pub fn lets_go_of_the_pointer(&mut self, share: (f64, f64)) {
+        if let Some(hold) = self.hold.take()
+            && let Some((at, place)) = self.place_at(share)
+            && at == hold.at
+        {
+            hold.leaves_the_pointer_at(place);
+        }
+    }
+
+    pub fn moves_while_held(&mut self, by: (f64, f64), bare: (f64, f64)) {
+        if !self.is_holding() {
+            return;
+        }
+
+        if let Some(stretch) = self.points_at.and_then(|at| self.stretch_of(at)) {
+            let (right, down) = stretch.drawn(by);
+
+            self.inputs.push(Input::Moved { right, down, bare });
+        }
+    }
+
+    fn is_holding(&self) -> bool {
+        self.hold.as_ref().is_some_and(|hold| hold.is_active)
+    }
+
+    fn stretch_of(&self, at: usize) -> Option<Stretch> {
+        let window = self.windows.get(at)?.as_ref()?;
+
+        Some(Stretch {
+            drawn: window.size,
+            seen: window.seen_size(),
+        })
+    }
+
+    fn place_at(&self, (across, down): (f64, f64)) -> Option<(usize, (f64, f64))> {
+        let whole: i32 = self.open().map(|(_, window)| window.size.width).sum();
+        let tallest = self.open().map(|(_, window)| window.size.height).max()?;
+        let mut x = across * f64::from(whole);
+
+        for (at, window) in self.open() {
+            let width = f64::from(window.size.width);
+
+            if x < width {
+                let place = (x, down * f64::from(tallest));
+
+                return Some((at, self.stretch_of(at)?.seen(place)));
+            }
+
+            x -= width;
+        }
+
+        None
     }
 
     fn key(&mut self, code: u16, is_pressed: bool) {
@@ -427,6 +505,8 @@ impl Dispatch<WlSeat, ()> for Told {
             told.pointer
                 .get_or_insert_with(|| seat.get_pointer(queue, ()));
         } else {
+            told.hold = None;
+            told.points_at = None;
             told.pointer = None;
         }
 
@@ -473,7 +553,7 @@ impl Dispatch<WlPointer, ()> for Told {
                 surface_x,
                 surface_y,
                 ..
-            } => told.points(surface_x, surface_y),
+            } if !told.is_holding() => told.points(surface_x, surface_y),
 
             wl_pointer::Event::Button {
                 button,

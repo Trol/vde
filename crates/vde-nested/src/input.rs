@@ -42,6 +42,14 @@ impl Device {
 
     pub const fn lights_up(&mut self, _: Lights) {}
 
+    pub fn holds_the_pointer(&mut self) {
+        self.0.holds_the_pointer();
+    }
+
+    pub fn lets_go_of_the_pointer(&mut self, share: (f64, f64)) {
+        self.0.lets_go_of_the_pointer(share);
+    }
+
     pub const fn behaves(&mut self, _: &Manners) {}
 
     pub const fn a_key_was_pressed(&mut self, _: Duration) {}
