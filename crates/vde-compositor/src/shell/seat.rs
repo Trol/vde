@@ -425,9 +425,14 @@ impl Shell {
             return;
         }
 
-        let (x, y) = self.seat.place.unwrap_or_else(|| self.middle());
+        let before = self.seat.place;
+        let (x, y) = before.unwrap_or_else(|| self.middle());
 
         self.point_at((x + by.0, y + by.1), at.as_millis() as u32);
+
+        if self.seat.place != before {
+            self.the_pointer_was_moved();
+        }
     }
 
     pub(super) fn point_at_absolute(&mut self, area: Rect, (across, down): (f64, f64), time: u32) {
@@ -444,8 +449,15 @@ impl Shell {
 
         if self.is_the_pointer_locked() {
             self.frame_the_pointers();
-        } else {
-            self.point_at(place, time);
+            return;
+        }
+
+        let stood = self.seat.place;
+
+        self.point_at(place, time);
+
+        if self.seat.place != stood {
+            self.the_pointer_was_moved();
         }
     }
 

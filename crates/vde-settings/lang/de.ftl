@@ -484,6 +484,13 @@ start-used-most-about = Wie viele deiner meistgenutzten zuerst gezeigt werden
 start-size-about = Oder zieh das Menü selbst an seinen Rändern.
 
 windows-group-title-bars = Titelleisten
+windows-group-typing = Tippen
+windows-typing = In ein Fenster tippt man nach
+windows-typing-about = Oder es reicht, den Zeiger darauf ruhen zu lassen
+windows-typing-click = Klick
+windows-typing-follows = Folgt dem Zeiger
+windows-comes-forward = Auch nach vorne holen
+windows-comes-forward-about = Wenn der Zeiger etwas länger darauf geruht hat
 windows-group-switching = Von Fenster zu Fenster
 windows-alt-tab-show = Alt und Tab zeigen
 windows-alt-tab-show-about = Wonach die Fenster gewählt werden

@@ -449,8 +449,15 @@ impl Shell {
     pub(super) fn bring(&mut self, window: WindowId) {
         self.leave_the_overview();
 
-        if self.desktop.focused().map(|focused| focused.id) != Some(window) {
-            self.desktop.raise(window);
+        let order = |shell: &Self| -> Vec<WindowId> {
+            shell.desktop.lowest_first().map(|known| known.id).collect()
+        };
+        let had_the_keys = self.desktop.focused().map(|focused| focused.id) == Some(window);
+        let before = order(self);
+
+        self.desktop.raise(window);
+
+        if !had_the_keys || order(self) != before {
             self.is_stale = true;
             self.tell_windows();
         }

@@ -188,6 +188,16 @@ pub struct Windows {
     pub shows_icons: bool,
     pub switcher: Switcher,
     pub x11_scale: X11Scale,
+    pub typing: Typing,
+    pub comes_forward: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Typing {
+    #[default]
+    Click,
+    Follows,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -644,6 +654,8 @@ impl Default for Windows {
             shows_icons: true,
             x11_scale: X11Scale::Sharp,
             switcher: Switcher::Pictures,
+            typing: Typing::Click,
+            comes_forward: false,
         }
     }
 }

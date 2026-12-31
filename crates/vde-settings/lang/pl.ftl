@@ -486,6 +486,13 @@ start-used-most-about = Ile z najczęściej używanych pokazuje się na początk
 start-size-about = Albo przeciągnij krawędzie samego menu.
 
 windows-group-title-bars = Paski tytułu
+windows-group-typing = Pisanie
+windows-typing = W oknie pisze się po
+windows-typing-about = Można też tylko zatrzymać na nim wskaźnik
+windows-typing-click = Kliknięciu
+windows-typing-follows = Podąża za wskaźnikiem
+windows-comes-forward = Przenoś też na wierzch
+windows-comes-forward-about = Gdy wskaźnik spoczywa na nim trochę dłużej
 windows-group-switching = Przełączanie między oknami
 windows-alt-tab-show = Alt i Tab pokazują
 windows-alt-tab-show-about = Po czym wybiera się okna

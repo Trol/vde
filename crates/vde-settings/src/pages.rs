@@ -73,7 +73,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Appearance => appearance::fill(&mut sheet, app),
         Page::Panel => panel::fill(&mut sheet, app),
         Page::Start => start::fill(&mut sheet),
-        Page::Windows => windows::fill(&mut sheet),
+        Page::Windows => windows::fill(&mut sheet, app),
         Page::Animations => animations::fill(&mut sheet),
         Page::Notifications => notifications::fill(&mut sheet, app),
         Page::Pictures => pictures::fill(&mut sheet, app),

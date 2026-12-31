@@ -492,6 +492,13 @@ start-used-most-about = عدد أكثر البرامج استخدامًا الت
 start-size-about = أو اسحب حواف القائمة نفسها.
 
 windows-group-title-bars = أشرطة العنوان
+windows-group-typing = الكتابة
+windows-typing = تنتقل الكتابة إلى نافذة
+windows-typing-about = أو يكفي أن يستقر المؤشر عليها
+windows-typing-click = بالنقر
+windows-typing-follows = تتبع المؤشر
+windows-comes-forward = إحضارها إلى الأمام أيضًا
+windows-comes-forward-about = بعد أن يبقى المؤشر عليها مدة أطول قليلًا
 windows-group-switching = الانتقال من نافذة إلى أخرى
 windows-alt-tab-show = يعرض Alt وTab
 windows-alt-tab-show-about = ما تُختار النوافذ به

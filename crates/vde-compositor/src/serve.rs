@@ -964,6 +964,10 @@ impl Server {
 
         shell.rests_after(self.settings.rest.darkens());
         shell.repeats(self.settings.keyboard.repeats());
+        shell.is_typed_into_by(
+            self.settings.windows.typing,
+            self.settings.windows.comes_forward,
+        );
         shell.has_desks(
             self.settings.desks.there_are(),
             self.settings.desks.are_apart,

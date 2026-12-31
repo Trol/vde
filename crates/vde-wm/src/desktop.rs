@@ -352,8 +352,18 @@ impl Desktop {
             self.put_on_top(id, false);
         }
 
-        let asks_first = self
-            .used_last
+        self.was_used(self.asks_first(id));
+        self.keep_the_families_together();
+    }
+
+    pub fn turns_to(&mut self, id: WindowId) {
+        if self.at(id).is_some() {
+            self.was_used(self.asks_first(id));
+        }
+    }
+
+    fn asks_first(&self, id: WindowId) -> WindowId {
+        self.used_last
             .iter()
             .rev()
             .copied()
@@ -362,10 +372,7 @@ impl Desktop {
                     .is_some_and(|window| window.is_modal && !window.is_minimized)
                     && self.elders(*other).skip(1).any(|elder| elder == id)
             })
-            .unwrap_or(id);
-
-        self.was_used(asks_first);
-        self.keep_the_families_together();
+            .unwrap_or(id)
     }
 
     pub fn order(&self) -> Order {
@@ -826,6 +833,13 @@ mod tests {
         desktop.close(WindowId(4));
 
         assert_eq!(focused(&desktop), Some(WindowId(3)));
+    fn a_window_that_is_turned_to_has_the_keys_and_stays_where_it_lies() {
+        let mut desktop = with_windows([1, 2, 3]);
+
+        desktop.turns_to(WindowId(1));
+
+        assert_eq!(focused(&desktop), Some(WindowId(1)));
+        assert_eq!(seen(&desktop), [1, 2, 3]);
     }
 
     #[test]

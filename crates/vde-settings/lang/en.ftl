@@ -484,6 +484,13 @@ start-used-most-about = How many of those you use most are shown first
 start-size-about = Or drag the edges of the menu itself.
 
 windows-group-title-bars = Title bars
+windows-group-typing = Typing
+windows-typing = A window is typed into after
+windows-typing-about = The other way, it is enough to let the pointer rest on it
+windows-typing-click = Click
+windows-typing-follows = Follows the pointer
+windows-comes-forward = Bring it to the front too
+windows-comes-forward-about = Once the pointer has rested on it a moment longer
 windows-group-switching = Going from window to window
 windows-alt-tab-show = Alt and Tab show
 windows-alt-tab-show-about = What the windows are chosen by

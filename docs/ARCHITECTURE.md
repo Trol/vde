@@ -278,6 +278,10 @@ times within a second, is let go to where it lay before.
 both sides of a line is resized by it together, no further than the smallest any of them may be, and keeps its outer edge while its
 next picture is on its way. A window put beside others takes what they leave; the first one on a desk begins with halves.
 
+**Where the person chose so, the keys follow the pointer** (`following.rs`): to the window it rested on for a moment, which comes to
+the front after a longer rest only where that is chosen too. Only the hand moving the pointer counts, never a window that opens,
+closes or glides below it, and keys that something else moved meanwhile stay where they are.
+
 **What the keys do is the person's choice**, but for what gets one out of trouble: Ctrl+Alt with a function key or Backspace and
 Super+Escape, which come before all others. Louder, brighter and the like are chords as well, and work whatever else is held
 unless that has a meaning of its own. Windows are switched for as long as what the chord holds is held, whichever chord that is. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it

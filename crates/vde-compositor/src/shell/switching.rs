@@ -29,6 +29,7 @@ impl Shell {
     pub fn switch_windows(&mut self, is_backwards: bool) {
         self.close_the_overlay();
         self.leave_the_overview();
+        self.stop_following_the_pointer();
 
         let has_a_focus = self.desktop.focused().is_some();
         let begins = self.switching.is_none();

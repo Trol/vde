@@ -14,6 +14,7 @@ mod drawn;
 mod family;
 mod filling;
 mod filmed;
+mod following;
 mod frames;
 mod gestures;
 mod heads;
@@ -185,6 +186,7 @@ use self::{
     drawn::{Advised, Assembled},
     family::Families,
     filmed::FilmFrame,
+    following::Following,
     frames::Frames,
     gestures::Gestures,
     heads::Heads,
@@ -360,6 +362,7 @@ pub struct Shell {
     icons: Icons,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
+    following: Following,
     writing: Writing,
     methods: Methods,
     typed: Typed,
@@ -540,6 +543,7 @@ impl Shell {
             icons: Icons::default(),
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
+            following: Following::default(),
             writing: Writing::default(),
             methods: Methods::default(),
             typed: Typed::default(),

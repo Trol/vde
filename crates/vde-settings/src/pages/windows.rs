@@ -1,12 +1,14 @@
-use vde_config::{Desks, Switcher, TitleBars};
+use vde_config::{Desks, Switcher, TitleBars, Typing};
 
 use crate::{
+    SettingsApp,
     sheet::{Reach, Row, Sheet},
     words,
 };
 
-pub fn fill(sheet: &mut Sheet) {
+pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let bars = title_bars(sheet);
+    let typing = typed_into(sheet, app.settings.windows.typing);
     let switcher = sheet.choice(
         words::windows_alt_tab_show(),
         words::windows_alt_tab_show_about(),
@@ -34,8 +36,31 @@ pub fn fill(sheet: &mut Sheet) {
     );
 
     sheet.group(words::windows_group_title_bars(), bars);
+    sheet.group(words::windows_group_typing(), typing);
     sheet.group(words::windows_group_switching(), vec![switcher]);
     sheet.group(words::group_desktops(), vec![desks, are_apart]);
+}
+
+fn typed_into(sheet: &mut Sheet, typing: Typing) -> Vec<Row> {
+    let mut rows = vec![sheet.choice(
+        words::windows_typing(),
+        words::windows_typing_about(),
+        &[
+            (words::windows_typing_click(), Typing::Click),
+            (words::windows_typing_follows(), Typing::Follows),
+        ],
+        |settings| &mut settings.windows.typing,
+    )];
+
+    if typing == Typing::Follows {
+        rows.push(sheet.switch(
+            words::windows_comes_forward(),
+            words::windows_comes_forward_about(),
+            |settings| &mut settings.windows.comes_forward,
+        ));
+    }
+
+    rows
 }
 
 pub fn title_bars(sheet: &mut Sheet) -> Vec<Row> {

@@ -591,7 +591,13 @@ impl Shell {
         if self.is_the_pointer_locked() {
             self.frame_the_pointers();
         } else if entering || self.seat.place() != Some(place) {
+            let stood = self.seat.place();
+
             self.point_at(place, time);
+
+            if self.seat.place() != stood {
+                self.the_pointer_was_moved();
+            }
         }
 
         if pen.is_down && !before.is_some_and(|before| before.is_down) {
