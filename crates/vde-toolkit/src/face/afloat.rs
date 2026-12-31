@@ -13,6 +13,7 @@ use crate::{
 pub struct Afloat {
     share: f32,
     glide: Option<(f32, Instant)>,
+    is_touched: bool,
     is_crowded: bool,
     has_floated: bool,
 }
@@ -30,6 +31,7 @@ impl Default for Afloat {
         Self {
             share: 1.0,
             glide: None,
+            is_touched: false,
             is_crowded: false,
             has_floated: false,
         }
@@ -151,13 +153,19 @@ impl<A: App> Face<A> {
         Some(strip.with_its_edge(whole, strip.lies_in(whole, self.afloat.share)))
     }
 
-    pub fn is_crowded(&mut self, is_crowded: bool, now: Instant) {
+    pub const fn is_crowded(&mut self, is_crowded: bool) {
+        self.afloat.is_touched = is_crowded;
+    }
+
+    fn make_way_or_come_back(&mut self, now: Instant) {
         let Place::Panel { yields, .. } = self.app.place() else {
             return;
         };
+        let is_crowded = self.afloat.is_touched && yields;
 
         if !self.is_afloat() {
             self.afloat = Afloat {
+                is_touched: self.afloat.is_touched,
                 is_crowded,
                 ..Afloat::default()
             };
@@ -167,8 +175,6 @@ impl<A: App> Face<A> {
 
         self.afloat.has_floated = true;
 
-        let is_crowded = is_crowded && yields;
-
         if self.afloat.is_crowded != is_crowded {
             self.afloat.is_crowded = is_crowded;
             self.afloat.glide = Some((self.afloat.share, now));
@@ -176,6 +182,8 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn drift(&mut self, now: Instant) {
+        self.make_way_or_come_back(now);
+
         let Some((from, since)) = self.afloat.glide else {
             return;
         };

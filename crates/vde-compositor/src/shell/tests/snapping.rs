@@ -188,22 +188,72 @@ fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
 }
 
 #[test]
-fn with_super_a_window_is_made_wider_alone_when_it_is_held_at_its_side() {
+fn with_super_the_nearest_corner_of_a_window_follows_wherever_it_is_held() {
+    for (held, size) in [
+        ((280, 160), (340, 340)),
+        ((20, 160), (260, 340)),
+        ((160, 20), (340, 260)),
+        ((140, 140), (260, 260)),
+    ] {
+        let mut desk = Desk::new();
+
+        let mut program = desk.enter();
+
+        let pane = program.opened(&mut desk, 300, 300);
+        let Rect { origin, .. } = desk.areas()[0];
+
+        desk.key(SUPER, true, 1);
+        desk.point_at(origin.x + held.0, origin.y + held.1);
+        desk.press(RIGHT);
+        desk.point_at(origin.x + held.0 + 40, origin.y + held.1 + 40);
+
+        let (width, height, _) = program.follows(&mut desk, &pane);
+
+        let is_so = width.abs_diff(size.0) <= 1 && height.abs_diff(size.1) <= 1;
+
+        assert!(is_so, "{width} × {height} when held at {held:?}");
+    }
+}
+
+#[test]
+fn with_super_a_maximized_window_is_made_smaller_from_where_it_lies() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
 
     let pane = program.opened(&mut desk, 300, 300);
-    let Rect { origin, .. } = desk.areas()[0];
 
+    pane.toplevel.set_maximized();
+    program.follows(&mut desk, &pane);
     desk.key(SUPER, true, 1);
-    desk.point_at(origin.x + 280, origin.y + 150);
+    desk.point_at(700, 600);
     desk.press(RIGHT);
-    desk.point_at(origin.x + 320, origin.y + 190);
+    desk.point_at(600, 500);
 
-    let (width, height, _) = program.follows(&mut desk, &pane);
+    let (width, height, states) = program.follows(&mut desk, &pane);
 
-    assert_eq!((width, height), (340, 300));
+    assert_eq!((width, height), (900, 700));
+    assert!(!states.contains(&State::Maximized));
+    assert_eq!(desk.areas(), [Rect::new(0, 0, 900, 700)]);
+}
+
+#[test]
+fn with_super_two_windows_side_by_side_share_the_room_wherever_one_is_held() {
+    for at in [100, 400] {
+        let mut desk = Desk::new();
+
+        let [(mut left, one), _right] = side_by_side(&mut desk);
+
+        desk.key(SUPER, true, 1);
+        desk.point_at(at, 300);
+        desk.press(RIGHT);
+        desk.point_at(at + 100, 300);
+
+        let (width, height, states) = left.follows(&mut desk, &one);
+
+        assert_eq!((width, height), (600, 800));
+        assert!(states.contains(&State::TiledLeft));
+    }
 }
 
 fn side_by_side(desk: &mut Desk) -> [(Program, Pane); 2] {

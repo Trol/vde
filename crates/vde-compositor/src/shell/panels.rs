@@ -20,6 +20,7 @@ pub enum Hides {
 pub struct Bearing {
     pub floats: i32,
     pub shades: i32,
+    pub clears: i32,
     pub hides: Hides,
     pub stays: bool,
     pub is_crowded: bool,
@@ -75,7 +76,8 @@ impl Shell {
         }
 
         if part.is_shown
-            && (before.floats, before.shades, before.hides) != (now.floats, now.shades, now.hides)
+            && (before.floats, before.shades, before.clears, before.hides)
+                != (now.floats, now.shades, now.clears, now.hides)
         {
             self.settle_the_parts();
             self.tell_windows();
@@ -164,16 +166,14 @@ impl Shell {
             is_crowded: self.desktop.lowest_first().any(is_touched_by),
             ..bearing
         };
-        let has_a_menu = self
-            .popups
-            .iter()
-            .any(|popup| popup.is_shown && self.root_of(popup.surface) == part.surface);
 
-        let is_held =
-            bearing.stays || has_a_menu || self.is_pointed_at(edge, taken, screen, bearing);
+        let is_held = bearing.stays
+            || self.has_a_menu(part)
+            || self.is_pointed_at(edge, taken, screen, bearing);
 
         Some(Bearing {
-            is_away: crowded.wants_to_be_away() && !is_held,
+            is_away: self.are_panels_covered_on(&part.screen)
+                || crowded.wants_to_be_away() && !is_held,
             ..crowded
         })
     }

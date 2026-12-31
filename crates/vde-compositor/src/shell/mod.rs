@@ -215,7 +215,7 @@ use self::{
     moving::{Cast, Kind, Moving, Who},
     offering::{Audience, Offering},
     overview::Overview,
-    parts::{Layer, ShellPart},
+    parts::{Depth, Layer, ShellPart},
     pointers::Pointers,
     popup::Popup,
     profiles::ProfileReader,
@@ -791,26 +791,16 @@ impl Shell {
         self.cast_parts(Layer::Ground, &mut cast);
         self.cast_parts(Layer::Below, &mut cast);
 
-        if self.covers_the_panels() {
-            self.cast_parts(Layer::Edge, &mut cast);
-            self.cast_what_the_panels_opened(&mut cast);
-        }
+        self.cast_the_edge(Depth::BelowTheWindows, &mut cast);
 
         for window in self.desktop.lowest_first() {
             self.cast_a_window(window, &mut cast);
         }
 
-        if !self.covers_the_panels() {
-            self.cast_parts(Layer::Edge, &mut cast);
-        }
-
+        self.cast_the_edge(Depth::AboveTheWindows, &mut cast);
         self.cast_the_loose(&mut cast);
         self.cast_parts(Layer::Corner, &mut cast);
-
-        if !self.covers_the_panels() {
-            self.cast_what_the_panels_opened(&mut cast);
-        }
-
+        self.cast_what_the_panels_opened(&mut cast);
         self.cast_parts(Layer::Above, &mut cast);
         self.cast_input_popups(&mut cast);
 
@@ -828,6 +818,8 @@ impl Shell {
 
     fn cast_a_window(&self, window: &Window, cast: &mut Cast) {
         const NEARLY: i32 = 64;
+
+        let window = &self.as_it_is_shown(window);
 
         let Some(toplevel) = self.toplevels.get(&window.id) else {
             return;

@@ -434,10 +434,17 @@
     <request name="float">
       <description summary="lets a panel stand off its edge">
         Its surface is larger by that much and by what its shade needs, away from the edge, while windows are kept off no more than
-        its thickness. It is told when one lies where it floats, so that it can move to the edge. Only panels heed it.
+        its thickness, unless it keeps more clear. It is told when one lies where it floats, so that it can move to the edge. Only
+        panels heed it.
       </description>
       <arg name="by" type="uint" summary="logical pixels between the panel and its edge"/>
       <arg name="shade" type="uint" summary="logical pixels beyond the panel for what it casts"/>
+    </request>
+    <request name="clear">
+      <description summary="keeps windows further off a panel than its thickness">
+        A panel that floats and does not move to the edge for a window asks for this, or it would lie over one that takes all there is.
+      </description>
+      <arg name="by" type="uint" summary="logical pixels beyond its thickness that windows are kept off"/>
     </request>
     <request name="hide">
       <description summary="says when a panel is off the screen">

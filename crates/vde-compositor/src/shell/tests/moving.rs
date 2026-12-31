@@ -6,11 +6,12 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::Anchor,
 };
 
-use super::{Desk, Guest, LEFT, Menu, Program, Stale, locking::Locker, parts};
+use super::{Desk, Guest, LEFT, Menu, Pane, Program, Stale, locking::Locker, parts};
 use crate::shell::{Fill, Laid, Subject};
 
 const HALF_WAY: Duration = Duration::from_millis(50);
 const AT_REST: Duration = Duration::from_secs(2);
+const WHOLE: Rect = Rect::new(0, 0, 1000, 800);
 const LEAF: Size = Size {
     width: 300,
     height: 200,
@@ -156,6 +157,89 @@ fn a_window_glides_to_the_size_it_is_given() {
     desk.at(AT_REST * 2);
 
     assert_eq!(desk.pictures(), [Rect::new(0, 0, 1000, 800)]);
+}
+
+fn that_stops_filling(desk: &mut Desk, program: &mut Program) -> Pane {
+    let pane = program.opened(desk, 400, 300);
+
+    pane.toplevel.set_fullscreen(None);
+    desk.talk(program);
+    program.show(&pane, WHOLE.size.width, WHOLE.size.height);
+    desk.talk(program);
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+    pane.toplevel.unset_fullscreen();
+    desk.talk(program);
+    program.accept(&pane);
+    desk.talk(program);
+    desk.at(AT_REST + HALF_WAY);
+    pane
+}
+
+#[test]
+fn a_window_that_closes_as_it_stops_filling_the_screen_goes_about_the_middle_of_it() {
+    let mut desk = Desk::moving();
+
+    let mut program = desk.enter();
+
+    let _pane = that_stops_filling(&mut desk, &mut program);
+
+    assert_eq!(desk.pictures(), [WHOLE]);
+
+    drop(program);
+
+    let mut other = desk.enter();
+
+    desk.talk(&mut other);
+    desk.at(AT_REST + HALF_WAY);
+    desk.at(AT_REST + HALF_WAY * 2);
+
+    let going = desk.pictures()[0];
+    let left = going.origin.x;
+    let right = WHOLE.right() - going.right();
+
+    assert!(going.size.width > 800);
+    assert!((left - right).abs() <= 1);
+}
+
+#[test]
+fn a_window_that_stops_filling_the_screen_glides_once_it_draws_itself_smaller() {
+    let mut desk = Desk::moving();
+
+    let mut program = desk.enter();
+
+    let pane = that_stops_filling(&mut desk, &mut program);
+
+    program.show(&pane, 400, 300);
+    desk.talk(&mut program);
+    desk.at(AT_REST + HALF_WAY);
+    desk.at(AT_REST + HALF_WAY * 2);
+
+    let half_way = desk.pictures()[0].size.width;
+
+    assert!(400 < half_way && half_way < WHOLE.size.width);
+
+    desk.at(AT_REST * 2);
+
+    assert_eq!(desk.pictures()[0].size.width, 400);
+}
+
+#[test]
+fn a_window_that_never_draws_itself_smaller_is_not_waited_for_longer_than_a_second() {
+    let mut desk = Desk::moving();
+
+    let mut program = desk.enter();
+
+    let _pane = that_stops_filling(&mut desk, &mut program);
+    let patience = Duration::from_secs(1);
+
+    assert_eq!(desk.shell.has_to_look_at(), Some(AT_REST + patience));
+
+    desk.at(AT_REST + patience);
+    desk.at(AT_REST * 2);
+
+    assert_ne!(desk.areas(), [WHOLE]);
+    assert_eq!(desk.shell.has_to_look_at(), None);
 }
 
 #[test]

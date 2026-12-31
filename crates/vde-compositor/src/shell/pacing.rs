@@ -73,6 +73,7 @@ impl Shell {
         self.follow_the_pointer_once_it_rested();
         self.enlarge_the_pointer();
         self.do_what_the_corner_does();
+        self.stop_waiting_for_those_that_filled();
         self.bring_what_is_held_over();
         self.let_go_of_what_stays_too_long();
         self.take_back_what_was_lent_when_due();
@@ -121,6 +122,7 @@ impl Shell {
             .chain(self.follows_the_pointer_at())
             .chain(self.enlarges_the_pointer_next())
             .chain(self.does_what_the_corner_does_at())
+            .chain(self.stops_waiting_for_one_that_filled_at())
             .chain(self.brings_what_is_held_over_at())
             .chain(self.what_stays_goes_at())
             .chain(self.clipboard.takes_back_at())

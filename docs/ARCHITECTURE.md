@@ -315,7 +315,8 @@ shown in the settings and the panel only where the service is there.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
-covers it. An overlay is given the keys, and notices have them only while they
+covers it, on its own screen alone and only until something is opened from the panel: then the panel and what it opened lie above the window, and
+both slide away again with it. An overlay is given the keys, and notices have them only while they
 ask with `take_keys`, for an answer typed into a card, until a window is clicked. A part that names no
 output has none of its own: the panel and notices keep to the first screen, and an overlay comes where the pointer is and
 moves when that screen goes. One that names an output stays on it and is closed with it. A wallpaper
@@ -337,7 +338,8 @@ a surface is drawn anew when a window seen on it draws, and one that no screen p
 whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
 let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
-as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
+as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it:
+the nearest corner follows, a tile takes the line it shares along, and a maximized one is made smaller from where it lies.
 A program that makes its window smaller while it fills its place is told the size of that place once more. Only one that insists, eight
 times within a second, is let go to where it lay before.
 
@@ -1262,7 +1264,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
   screen itself, with nothing drawn by the panel. `Desk::stays` keeps a panel that hides in sight while a window asks for
   attention, and what opened from it does so too. One that hides comes for what is dragged to its edge, though not for a
   button that is only held there. The room around a floating panel belongs to it, so that a press at the very
-  edge of the screen still finds its button.
+  edge of the screen still finds its button. One that floats and is not to make way for windows says how much more it keeps
+  clear (`clear`), so that a maximized window ends above it with the same room as below.
+- **A window that stops filling the screen is shown as it was until it has drawn itself smaller**, for a second at most
+  (`as_it_is_shown`). A game leaves the full screen as the first thing it does when it ends, and draws nothing more: it goes from where it was
+  seen, not by way of a place it never took.
 - **A panel that is made thicker, floats or hides stays the panel it was.** It tells the compositor so while it is shown, and only another
   edge or screen opens it anew. A window grows into the place of one that goes at once, and gives it back once the panel lies there
   (`comes_back`), so that no wallpaper shows between them. Such a window is never stretched: its picture is that of its size.
