@@ -1380,6 +1380,12 @@ keys from the keyboard.
   black. The compositor reads it from a regular file of at most 32 MiB when the settings or screens change, never for
   a frame; one that cannot be used leaves the screen to its EDID, with one warning for each new reason. With HDR the
   profile is left out, its calibration too, as it was measured without.
+- **The settings program copies a chosen profile, never points at it.** `ProfileFile` in `vde-color` is the one reader
+  and limit for it and the compositor. What was checked is what is written, on the writing thread and under the lock of
+  the settings, for its owner alone. The compositor reads again only when the settings change, so a copy never takes a
+  name that holds something else. A copy says so in its name (`panel.copy.icc`). One that a change leaves named by no
+  screen is removed, unless a trial of the screens may still give it back; a file put there by hand is never removed.
+  The chosen white is apart from all this: it holds with HDR and with colours uncorrected.
 - **A screen's curves are met by the short way or by a table.** Where all three meet sRGB or one pure gamma within
   half an eight-bit step, `Transfer` stays that. Otherwise each channel has 256 points from light to signal, even over
   light to the power of 1/2.4 and linear between them, within half a ten-bit step of the exact inverse (sampled over

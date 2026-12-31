@@ -10,6 +10,7 @@ jiff.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+vde-color.workspace = true
 vde-config.workspace = true
 vde-connections.workspace = true
 vde-core.workspace = true

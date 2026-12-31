@@ -9,7 +9,9 @@ use vde_programs::{Beginners, Openers};
 use vde_toolkit::{Post, Resting};
 
 use crate::{
-    Message, keeping,
+    Message,
+    colour_profiles::{self, Checked},
+    keeping,
     pages::{
         beginning,
         defaults::{self, Kind},
@@ -21,10 +23,16 @@ use crate::{
 #[derive(Debug)]
 pub enum Write {
     Change(Change),
+    ColourProfile(String, Checked),
     ReadAgain,
     Usual(Kind, String),
     Terminal(String),
     Beginning(Beginners, beginning::Asked),
+}
+
+enum Asked {
+    Change(Change),
+    ColourProfile(String, Checked),
 }
 
 struct Writer<L> {
@@ -40,7 +48,12 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
 
         for write in waiting {
             match write {
-                Write::Change(change) => changes.push(change),
+                Write::Change(change) => changes.push(Asked::Change(change)),
+
+                Write::ColourProfile(screen, profile) => {
+                    changes.push(Asked::ColourProfile(screen, profile));
+                }
+
                 Write::ReadAgain => reads_again = true,
                 Write::Usual(kind, id) => self
                     .tell_of_the_defaults(Openers::default().make_usual_for(kind.written(), &id)),
@@ -58,18 +71,43 @@ impl<L: Fn() -> vde_config::Result<Lock>> Writer<L> {
         }
     }
 
-    fn keep(&mut self, changes: Vec<Change>) {
-        let count = changes.len();
-        let all = Change::by(move |settings| {
-            for change in &changes {
-                change.make(settings);
+    fn change_of(&self, asked: Asked, lock: &Lock) -> Option<Change> {
+        match asked {
+            Asked::Change(change) => Some(change),
+
+            Asked::ColourProfile(screen, profile) => {
+                match colour_profiles::kept_in(&lock.profiles_folder(), &profile) {
+                    Ok(name) => Some(Change::by(move |settings| {
+                        settings.screens.entry(screen.clone()).or_default().profile =
+                            Some(name.clone());
+                    })),
+
+                    Err(error) => {
+                        self.post.send(Message::Failed(words::not_saved(error)));
+                        None
+                    }
+                }
             }
-        });
+        }
+    }
+
+    fn keep(&mut self, asked: Vec<Asked>) {
+        let count = asked.len();
 
         let kept = (self.lock)().and_then(|lock| {
             if count == 0 {
                 return self.tell_what_is_kept(count, lock.read());
             }
+
+            let changes: Vec<Change> = asked
+                .into_iter()
+                .filter_map(|asked| self.change_of(asked, &lock))
+                .collect();
+            let all = Change::by(move |settings| {
+                for change in &changes {
+                    change.make(settings);
+                }
+            });
 
             let (settings, trial) = keep_under(&lock, &all)?;
             let Some(trial) = trial else {
@@ -173,6 +211,14 @@ fn keep_under(lock: &Lock, change: &Change) -> vde_config::Result<(Settings, Opt
     };
 
     lock.write(&settings)?;
+
+    if let Ok(held) = lock.trial().held() {
+        colour_profiles::drop_the_unnamed(
+            &lock.profiles_folder(),
+            &before,
+            &[&settings.screens, &held],
+        );
+    }
     Ok((settings, trial))
 }
 

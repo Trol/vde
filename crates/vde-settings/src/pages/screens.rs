@@ -1,4 +1,6 @@
-use std::{fs, rc::Rc, thread, time::Duration};
+use std::{
+    cell::RefCell, collections::BTreeMap, fs, path::PathBuf, rc::Rc, thread, time::Duration,
+};
 
 use vde_config::{
     ColourRange, Screen, Settings, Stands, Varies, WishedMode, X11Scale, repeated_by,
@@ -15,7 +17,7 @@ use vde_toolkit::{
 use vde_words::common;
 
 use crate::{
-    Message, SettingsApp,
+    Message, SettingsApp, colour_profiles,
     sheet::{Change, Lens, Reach, Row, Sheet},
     words,
 };
@@ -44,6 +46,8 @@ pub struct Screens {
     held: Option<Held>,
     pub lights: LightsShown,
     lit_by: Option<Lights>,
+    profiles_folder: Option<PathBuf>,
+    profiles: RefCell<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +152,13 @@ fn takes_hdr(name: &str) -> bool {
 }
 
 impl Screens {
+    pub fn with_profiles_in(folder: Option<PathBuf>) -> Self {
+        Self {
+            profiles_folder: folder,
+            ..Self::default()
+        }
+    }
+
     pub fn look_at_the_lights(&mut self, post: &Post<Message>) {
         if let Some(lights) = &self.lit_by {
             lights.look_again();
@@ -177,6 +188,18 @@ impl Screens {
 
     fn light_of(&self, screen: &str) -> Option<&Light> {
         self.lights.all().iter().find(|light| light.is_of(screen))
+    }
+
+    fn profile_shown(&self, name: &str) -> String {
+        self.profiles
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_insert_with(|| colour_profiles::shown(self.profiles_folder.as_deref(), name))
+            .clone()
+    }
+
+    pub fn forget_the_profiles(&mut self) {
+        self.profiles.get_mut().clear();
     }
 
     pub fn pick(&mut self, name: String) {
@@ -653,7 +676,7 @@ fn of_the_screens(sheet: &mut Sheet, app: &SettingsApp) {
     let known = &screens.here[picked];
     let rows = of_the_picture(sheet, app, picked, known);
     let title = words::screens_tab_title(known.label(), picked + 1);
-    let games = of_games(sheet, known);
+    let games = of_games(sheet, screens, known);
 
     sheet.group(title, rows);
     sheet.group(words::screens_games_and_colour(), games);
@@ -824,7 +847,7 @@ fn what_it_shows(sheet: &mut Sheet, app: &SettingsApp, picked: usize) -> Row {
     )
 }
 
-fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
+fn of_games(sheet: &mut Sheet, screens: &Screens, known: &Known) -> Vec<Row> {
     let name = known.name();
     let varies = [
         (words::screens_vrr_for_games(), Varies::ForGames),
@@ -892,7 +915,88 @@ fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
         words::screens_correct_colours_about(),
         of_the_screen(name, |screen| &mut screen.is_corrected),
     ));
+
+    if sheet.now(of_the_screen(name, |screen| &mut screen.is_corrected)) {
+        rows.push(colour_profile(sheet, screens, known));
+    }
+
+    rows.push(colour_of_white(sheet, name));
     rows
+}
+
+fn colour_profile(sheet: &mut Sheet, screens: &Screens, known: &Known) -> Row {
+    let screen = known.name();
+    let chosen = sheet.now(of_the_screen(screen, |screen| &mut screen.profile));
+    let rests = known.takes_hdr && sheet.now(of_the_screen(screen, |screen| &mut screen.is_hdr));
+
+    let about = match (&chosen, rests) {
+        (None, false) => words::screens_profile_about().to_owned(),
+        (None, true) => words::screens_profile_about_resting().to_owned(),
+        (Some(profile), false) => screens.profile_shown(profile),
+        (Some(profile), true) => words::screens_profile_resting(screens.profile_shown(profile)),
+    };
+
+    let name = words::screens_profile();
+    let undo = chosen
+        .is_some()
+        .then(|| Change::to(of_the_screen(screen, |screen| &mut screen.profile), None).into());
+
+    Row::of(
+        name,
+        &about,
+        Element::setting(
+            name,
+            &about,
+            Setting::Press {
+                text: words::choose_ellipsis().to_owned(),
+                means: Some(Message::ChooseAColourProfile(screen.to_owned())),
+            },
+            undo,
+        ),
+    )
+}
+
+fn colour_of_white(sheet: &mut Sheet, screen: &str) -> Row {
+    const OFFERED: [u32; 11] = [
+        4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 9000, 10_000,
+    ];
+
+    let white = of_the_screen(screen, |screen| &mut screen.white);
+    let chosen = sheet.now(white.clone());
+    let mut offered = OFFERED.to_vec();
+
+    if let Some(chosen) = chosen
+        && !offered.contains(&chosen)
+    {
+        offered.push(chosen);
+        offered.sort_unstable();
+    }
+
+    let named = |kelvin: u32| {
+        let kelvin = kelvin.clamp(*Screen::WHITES.start(), *Screen::WHITES.end());
+
+        if kelvin == *Screen::WHITES.start() {
+            words::screens_white_warm(kelvin)
+        } else if kelvin == *Screen::WHITES.end() {
+            words::screens_white_cool(kelvin)
+        } else {
+            words::screens_white_kelvin(kelvin)
+        }
+    };
+    let options = std::iter::once((words::screens_white_own().to_owned(), None))
+        .chain(
+            offered
+                .into_iter()
+                .map(|kelvin| (named(kelvin), Some(kelvin))),
+        )
+        .collect();
+
+    sheet.drops(
+        words::screens_white(),
+        words::screens_white_about(),
+        options,
+        white,
+    )
 }
 
 fn resolution(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> Row {
@@ -1057,15 +1161,20 @@ fn dropping(
 
 #[cfg(test)]
 mod tests {
-    use vde_config::{ColourRange, Settings, Stands};
+    use vde_config::{ColourRange, Screen, Settings, Stands};
     use vde_core::{Point, Rect as Area};
     use vde_toolkit::{
-        Element, Setting, Stroke,
+        Drops, Element, Setting, Stroke,
         wayland::{ModeHere, ScreenHere},
     };
 
     use super::{Known, Light, Screens, beside, mode_of, of_games};
-    use crate::{Message, sheet::Sheet, words};
+    use crate::{
+        Message,
+        colour_profiles::tests::{Folder, profile},
+        sheet::{Row, Sheet},
+        words,
+    };
 
     fn screens() -> Screens {
         let known = |name: &str, x, width, height| Known {
@@ -1266,12 +1375,12 @@ mod tests {
         let mut sheet = Sheet::of(&settings);
 
         assert!(
-            of_games(&mut sheet, &known("DP-1"))
+            of_games(&mut sheet, &Screens::default(), &known("DP-1"))
                 .iter()
                 .all(|row| row.name != words::screens_range())
         );
 
-        let rows = of_games(&mut sheet, &known("HDMI-A-1"));
+        let rows = of_games(&mut sheet, &Screens::default(), &known("HDMI-A-1"));
         let row = rows
             .into_iter()
             .find(|row| row.name == words::screens_range())
@@ -1296,6 +1405,186 @@ mod tests {
             change.make(&mut settings);
 
             assert_eq!(settings.screens["HDMI-A-1"].range, expected);
+        }
+    }
+
+    fn rows_of(screens: &Screens, settings: &Settings, takes_hdr: bool) -> Vec<Row> {
+        let known = Known {
+            takes_hdr,
+            ..Known::made_up("DP-1", "Panel")
+        };
+        let mut sheet = Sheet::of(settings);
+
+        of_games(&mut sheet, screens, &known)
+    }
+
+    fn with(screen: Screen) -> Settings {
+        let mut settings = Settings::default();
+
+        settings.screens.insert("DP-1".to_owned(), screen);
+        settings
+    }
+
+    fn row<'a>(rows: &'a [Row], name: &str) -> Option<&'a Row> {
+        rows.iter().find(|row| row.name == name)
+    }
+
+    #[test]
+    fn the_profile_is_offered_only_while_colours_are_corrected_and_the_white_always() {
+        let screens = Screens::default();
+
+        for is_corrected in [true, false] {
+            let settings = with(Screen {
+                is_corrected,
+                ..Screen::default()
+            });
+            let rows = rows_of(&screens, &settings, false);
+
+            assert_eq!(row(&rows, words::screens_profile()).is_some(), is_corrected);
+            assert!(row(&rows, words::screens_white()).is_some());
+        }
+    }
+
+    #[test]
+    fn a_profile_is_told_by_its_name_and_can_be_put_back_to_the_screens_own() {
+        let folder = Folder::new("row");
+
+        std::fs::write(
+            folder.0.join("panel.icc"),
+            profile(2.4, Some("Studio panel")),
+        )
+        .unwrap();
+
+        let screens = Screens::with_profiles_in(Some(folder.0.clone()));
+        let chosen = Screen {
+            profile: Some("panel.icc".to_owned()),
+            ..Screen::default()
+        };
+        let mut settings = with(chosen.clone());
+
+        let rows = rows_of(&screens, &settings, false);
+        let found = row(&rows, words::screens_profile()).unwrap();
+
+        assert_eq!(found.about, "Studio panel");
+
+        let Element::Setting {
+            control: Setting::Press { means, .. },
+            undo,
+            ..
+        } = &found.element
+        else {
+            panic!("the profile is not chosen by a button");
+        };
+
+        assert!(matches!(means, Some(Message::ChooseAColourProfile(screen)) if screen == "DP-1"));
+
+        let Some(Message::Change(back)) = undo else {
+            panic!("there is no way back");
+        };
+
+        back.make(&mut settings);
+
+        assert_eq!(settings.screens["DP-1"].profile, None);
+
+        let rows = rows_of(&screens, &settings, false);
+        let found = row(&rows, words::screens_profile()).unwrap();
+
+        assert_eq!(found.about, words::screens_profile_about());
+        assert!(matches!(
+            &found.element,
+            Element::Setting { undo: None, .. }
+        ));
+    }
+
+    #[test]
+    fn with_hdr_the_profile_stays_and_says_that_it_rests() {
+        let screens = Screens::default();
+        let about = |screen: Screen, takes_hdr| {
+            let rows = rows_of(&screens, &with(screen), takes_hdr);
+
+            row(&rows, words::screens_profile()).unwrap().about.clone()
+        };
+        let hdr = Screen {
+            is_hdr: true,
+            ..Screen::default()
+        };
+        let named = Screen {
+            profile: Some("panel.icc".to_owned()),
+            ..hdr.clone()
+        };
+
+        assert_eq!(
+            about(hdr.clone(), true),
+            words::screens_profile_about_resting()
+        );
+        assert_eq!(
+            about(named, true),
+            words::screens_profile_resting("panel.icc")
+        );
+        assert_eq!(about(hdr, false), words::screens_profile_about());
+    }
+
+    #[test]
+    fn a_white_is_chosen_from_warm_to_cool_and_given_back() {
+        let white = |settings: &Settings| {
+            let rows = rows_of(&Screens::default(), settings, false);
+            let found = rows
+                .into_iter()
+                .find(|row| row.name == words::screens_white())
+                .unwrap();
+            let Element::Setting {
+                control: Setting::Drops { text, drops },
+                undo,
+                ..
+            } = found.element
+            else {
+                panic!("the white is not dropped from a list");
+            };
+            let Drops::Menu(menu) = drops else {
+                panic!("the white is no menu");
+            };
+
+            (text, menu().concat(), undo)
+        };
+        let mut settings = Settings::default();
+
+        let (text, entries, undo) = white(&settings);
+
+        assert_eq!(text, words::screens_white_own());
+        assert!(undo.is_none());
+        assert_eq!(entries.len(), 12);
+        assert_eq!(entries[1].text, words::screens_white_warm(4000));
+        assert_eq!(entries[11].text, words::screens_white_cool(10_000));
+
+        entries[3].means.clone().made(&mut settings);
+
+        assert_eq!(settings.screens["DP-1"].white, Some(5000));
+
+        let (text, _, undo) = white(&settings);
+
+        assert_eq!(text, words::screens_white_kelvin(5000));
+
+        undo.unwrap().made(&mut settings);
+
+        assert_eq!(settings.screens["DP-1"].white, None);
+
+        let written = with(Screen {
+            white: Some(5300),
+            ..Screen::default()
+        });
+        let (text, entries, _) = white(&written);
+
+        assert_eq!(text, words::screens_white_kelvin(5300));
+        assert_eq!(entries.len(), 13);
+    }
+
+    impl Message {
+        fn made(self, settings: &mut Settings) {
+            let Self::Change(change) = self else {
+                panic!("it changes no setting");
+            };
+
+            change.make(settings);
         }
     }
 }

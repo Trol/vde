@@ -31,6 +31,7 @@ use vde_words::Language;
 
 use crate::{
     Message, SettingsApp,
+    colour_profiles::tests::{Folder, profile as measured},
     pages::{
         appearance::Part,
         connections::Heard,
@@ -766,12 +767,22 @@ fn the_page_of_the_screens_is_drawn_with_colour_range() {
         },
         takes_hdr: true,
     };
+    let profiles = Folder::new("drawn");
 
-    for (name, appearance, language) in [
-        ("dark", Appearance::Dark, Language::English),
-        ("light", Appearance::Light, Language::English),
-        ("german", Appearance::Dark, Language::German),
-        ("arabic", Appearance::Dark, Language::Arabic),
+    fs::write(
+        profiles.0.join("tv.icc"),
+        measured(2.4, Some("Living Room TV, measured in daylight")),
+    )
+    .unwrap();
+
+    for (name, appearance, language, is_hdr) in [
+        ("dark", Appearance::Dark, Language::English, false),
+        ("light", Appearance::Light, Language::English, false),
+        ("german", Appearance::Dark, Language::German, false),
+        ("polish", Appearance::Light, Language::Polish, true),
+        ("arabic", Appearance::Dark, Language::Arabic, false),
+        ("arabic-light", Appearance::Light, Language::Arabic, true),
+        ("unset", Appearance::Light, Language::English, true),
     ] {
         let mut settings = Settings {
             appearance,
@@ -783,12 +794,15 @@ fn the_page_of_the_screens_is_drawn_with_colour_range() {
             "HDMI-A-1".to_owned(),
             Screen {
                 range: ColourRange::Full,
+                is_hdr,
+                profile: (name != "unset").then(|| "tv.icc".to_owned()),
+                white: (name != "unset").then_some(5000),
                 ..Screen::default()
             },
         );
         vde_words::settle(settings.language);
 
-        let mut screens = Screens::default();
+        let mut screens = Screens::with_profiles_in(Some(profiles.0.clone()));
 
         screens.here = vec![hdmi.clone()];
 

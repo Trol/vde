@@ -36,6 +36,10 @@ impl Trial {
         self.before.exists()
     }
 
+    pub fn held(&self) -> Result<BTreeMap<String, Screen>> {
+        Ok(Settings::read(&self.before)?.screens)
+    }
+
     pub fn begin(&self, before: &BTreeMap<String, Screen>) -> Result<()> {
         if self.is_on() {
             return Ok(());
@@ -120,7 +124,12 @@ mod tests {
         let before = with(&[("DP-1", scaled(1.5))]);
 
         before.write(&path).unwrap();
+
+        assert!(trial.held().unwrap().is_empty());
+
         trial.begin(&before.screens).unwrap();
+
+        assert_eq!(trial.held().unwrap(), before.screens);
 
         let off = Screen {
             is_on: false,

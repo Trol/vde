@@ -5,6 +5,7 @@ pub mod icc;
 mod matrix;
 mod measured;
 mod primaries;
+mod profile_file;
 mod sight;
 mod stored;
 mod transfer;
@@ -16,6 +17,7 @@ pub use crate::{
     matrix::Matrix,
     measured::Measured,
     primaries::{Chromaticity, Primaries},
+    profile_file::{FileError, MOST_PROFILE_BYTES, ProfileFile},
     sight::{Filter, Sight},
     stored::{Alpha, Range, Stored},
     transfer::{ENCODING_POINTS, Encoding, Transfer},

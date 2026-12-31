@@ -333,6 +333,7 @@ const ALLOWED: Allowed<'static> = &[
     (
         "vde-settings",
         &[
+            "vde-color",
             "vde-config",
             "vde-connections",
             "vde-core",

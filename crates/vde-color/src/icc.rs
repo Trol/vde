@@ -15,6 +15,7 @@ const MOST_TAGS: u32 = 1024;
 const XYZ_TAG_BYTES: usize = 20;
 const CHAD_TAG_BYTES: usize = 44;
 const MOST_CURVE_TAG_BYTES: usize = 12 + 65_536 * 2;
+const MOST_DESCRIPTION_TAG_BYTES: usize = 1 << 16;
 const D50: [f64; 3] = [63_190.0 / 65_536.0, 1.0, 54_061.0 / 65_536.0];
 const HALF_A_STEP: f64 = 0.5 / 255.0;
 
@@ -629,6 +630,78 @@ impl Profile {
             target: None,
         })
     }
+}
+
+pub fn description(bytes: &[u8]) -> Option<String> {
+    let contents = Contents::read(bytes.len() as u64, &mut |at, into: &mut [u8]| {
+        let start = usize::try_from(at).map_err(|_| Error::TooShort)?;
+        let end = start.checked_add(into.len()).ok_or(Error::TooShort)?;
+
+        into.copy_from_slice(bytes.get(start..end).ok_or(Error::TooShort)?);
+        Ok::<_, Error>(())
+    })
+    .ok()?;
+    let entry = find_entry(&contents.entries, *b"desc")?;
+    let start = entry.offset as usize;
+    let size = entry.size as usize;
+
+    if size > MOST_DESCRIPTION_TAG_BYTES {
+        return None;
+    }
+
+    let tag = bytes.get(start..start.checked_add(size)?)?;
+
+    match tag.get(..4)? {
+        b"desc" => {
+            let length = long(tag, 8)? as usize;
+            let text = tag.get(12..12_usize.checked_add(length)?)?;
+            let text = text.split(|byte| *byte == 0).next()?;
+
+            Some(String::from_utf8_lossy(text).into_owned())
+        }
+
+        b"mluc" => localised(tag),
+
+        _ => None,
+    }
+}
+
+fn localised(tag: &[u8]) -> Option<String> {
+    const RECORDS_AT: usize = 16;
+
+    let count = long(tag, 8)? as usize;
+    let size = long(tag, 12)? as usize;
+
+    if size < 12 {
+        return None;
+    }
+
+    let record = |at: usize| {
+        tag.get(RECORDS_AT.checked_add(at.checked_mul(size)?)?..)?
+            .get(..12)
+    };
+    let records = (0..count).map_while(record);
+    let chosen = records
+        .clone()
+        .find(|record| record.starts_with(b"en"))
+        .or_else(|| records.clone().next())?;
+
+    let length = long(chosen, 4)? as usize;
+    let offset = long(chosen, 8)? as usize;
+
+    let text = tag.get(offset..offset.checked_add(length)?)?;
+    let units = text
+        .as_chunks()
+        .0
+        .iter()
+        .map(|unit| u16::from_be_bytes(*unit))
+        .take_while(|unit| *unit != 0);
+
+    Some(
+        char::decode_utf16(units)
+            .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect(),
+    )
 }
 
 fn find_entry(entries: &[Entry], name: [u8; 4]) -> Option<Entry> {
@@ -1418,6 +1491,60 @@ pub(crate) mod tests {
             Profile::read_from(256, &mut io_fail),
             Err(ReadError::Io("disk error"))
         );
+    }
+
+    fn described_by(value: Vec<u8>) -> Option<String> {
+        let profile = build_profile(4, b"mntr", b"RGB ", b"XYZ ", &[(b"desc", value)]);
+
+        super::description(&profile)
+    }
+
+    fn mluc(records: &[(&str, &str)]) -> Vec<u8> {
+        let mut tag = b"mluc\0\0\0\0".to_vec();
+        let mut texts = Vec::new();
+        let texts_at = 16 + records.len() * 12;
+
+        tag.extend((records.len() as u32).to_be_bytes());
+        tag.extend(12_u32.to_be_bytes());
+
+        for (language, text) in records {
+            let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+
+            tag.extend(language.as_bytes());
+            tag.extend(b"XX");
+            tag.extend((units.len() as u32).to_be_bytes());
+            tag.extend(((texts_at + texts.len()) as u32).to_be_bytes());
+            texts.extend(units);
+        }
+
+        [tag, texts].concat()
+    }
+
+    #[test]
+    fn a_profile_says_what_it_is_called_in_either_version() {
+        let old = [&b"desc\0\0\0\0\0\0\0\x07panel\0\0"[..], &[0; 78]].concat();
+
+        assert_eq!(described_by(old).as_deref(), Some("panel"));
+        assert_eq!(
+            described_by(mluc(&[("de", "Tafel"), ("en", "Panel")])).as_deref(),
+            Some("Panel")
+        );
+        assert_eq!(
+            described_by(mluc(&[("de", "Tafel")])).as_deref(),
+            Some("Tafel")
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_no_name_is_none() {
+        let cut = mluc(&[("en", "Panel")])[..20].to_vec();
+        let outside = [&b"desc\0\0\0\0"[..], &u32::MAX.to_be_bytes()].concat();
+
+        for tag in [cut, outside, mluc(&[]), b"text".to_vec()] {
+            assert_eq!(described_by(tag), None);
+        }
+
+        assert_eq!(super::description(b"no profile"), None);
     }
 
     #[test]

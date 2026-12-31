@@ -1,20 +1,11 @@
 use std::{
     collections::BTreeMap,
-    fs::File,
-    io,
-    os::unix::fs::FileExt,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use rustix::fs::{FileType, Mode, OFlags, fstat, open};
-use vde_color::{
-    Measured,
-    icc::{self, ReadError},
-};
+use vde_color::{FileError, Measured, ProfileFile};
 use vde_config::{Screen as Wished, profile_in, profiles_folder};
-
-const MOST_BYTES: u64 = 32 << 20;
 
 #[derive(Debug, thiserror::Error)]
 enum Unusable {
@@ -22,14 +13,8 @@ enum Unusable {
     NoFolder,
     #[error("a profile is named by the name of its file without any path")]
     NotAName,
-    #[error("the profile cannot be read")]
-    NotRead(#[source] io::Error),
-    #[error("the profile is no regular file")]
-    NotAFile,
-    #[error("the profile has {length} bytes, more than {MOST_BYTES}")]
-    TooLarge { length: u64 },
     #[error(transparent)]
-    NotAProfile(icc::Error),
+    File(#[from] FileError),
 }
 
 pub struct Profiles {
@@ -98,33 +83,8 @@ impl Profiles {
 fn read(folder: Option<&Path>, name: &str) -> Result<Measured, Unusable> {
     let folder = folder.ok_or(Unusable::NoFolder)?;
     let path = profile_in(folder, name).ok_or(Unusable::NotAName)?;
-    let not_read = |errno: rustix::io::Errno| Unusable::NotRead(errno.into());
 
-    let file = open(
-        &path,
-        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map(File::from)
-    .map_err(not_read)?;
-    let held = fstat(&file).map_err(not_read)?;
-
-    if FileType::from_raw_mode(held.st_mode) != FileType::RegularFile {
-        return Err(Unusable::NotAFile);
-    }
-
-    let length = held.st_size.unsigned_abs();
-
-    if length > MOST_BYTES {
-        return Err(Unusable::TooLarge { length });
-    }
-
-    Measured::read_from(length, |at, into| file.read_exact_at(into, at)).map_err(
-        |error| match error {
-            ReadError::Io(source) => Unusable::NotRead(source),
-            ReadError::Profile(source) => Unusable::NotAProfile(source),
-        },
-    )
+    Ok(ProfileFile::open(&path)?.measured()?)
 }
 
 #[cfg(test)]
@@ -138,10 +98,10 @@ pub(crate) mod tests {
     };
 
     use rustix::fs::{CWD, FileType, Mode, mknodat};
-    use vde_color::{Display, icc};
+    use vde_color::{Display, FileError, MOST_PROFILE_BYTES, icc};
     use vde_config::Screen as Wished;
 
-    use super::{MOST_BYTES, Profiles, Unusable, read};
+    use super::{Profiles, Unusable, read};
 
     pub(crate) struct Folder(pub PathBuf);
 
@@ -272,18 +232,30 @@ pub(crate) mod tests {
         .unwrap();
         File::create(folder.0.join("vast"))
             .unwrap()
-            .set_len(MOST_BYTES + 1)
+            .set_len(MOST_PROFILE_BYTES + 1)
             .unwrap();
 
         assert!(matches!(found("../words"), Err(Unusable::NotAName)));
         assert!(matches!(found("/etc/passwd"), Err(Unusable::NotAName)));
-        assert!(matches!(found("absent"), Err(Unusable::NotRead(_))));
-        assert!(matches!(found("folder"), Err(Unusable::NotAFile)));
-        assert!(matches!(found("pipe"), Err(Unusable::NotAFile)));
-        assert!(matches!(found("vast"), Err(Unusable::TooLarge { .. })));
+        assert!(matches!(
+            found("absent"),
+            Err(Unusable::File(FileError::NotRead(_)))
+        ));
+        assert!(matches!(
+            found("folder"),
+            Err(Unusable::File(FileError::NotAFile))
+        ));
+        assert!(matches!(
+            found("pipe"),
+            Err(Unusable::File(FileError::NotAFile))
+        ));
+        assert!(matches!(
+            found("vast"),
+            Err(Unusable::File(FileError::TooLarge { .. }))
+        ));
         assert!(matches!(
             found("words"),
-            Err(Unusable::NotAProfile(icc::Error::TooShort))
+            Err(Unusable::File(FileError::NotAProfile(icc::Error::TooShort)))
         ));
         assert!(matches!(read(None, "words"), Err(Unusable::NoFolder)));
     }

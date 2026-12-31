@@ -1,4 +1,5 @@
 mod catalogue;
+mod colour_profiles;
 mod error;
 mod faces;
 mod first_start;
@@ -29,6 +30,7 @@ use std::{
 
 use vde_config::{
     ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Settings, Watch,
+    profiles_folder,
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
@@ -46,6 +48,7 @@ use vde_words::common;
 use vde_work::{Asked, Choosing, OneSetting, Rule, Sort};
 
 use crate::{
+    colour_profiles::{Checked, Refused},
     error::{Error, Result},
     faces::{Faces, Painted},
     pages::{
@@ -183,6 +186,8 @@ pub enum Message {
     Remembered(Vec<Remembered>),
     PowerProfiles(Option<PowerProfiles>),
     ChooseProfile(String),
+    ChooseAColourProfile(String),
+    ColourProfileRead(String, std::result::Result<Checked, Refused>),
     CanHibernate(bool),
     Icons(Option<Picture>, Option<Picture>),
     Faces(Painted),
@@ -275,6 +280,10 @@ impl SettingsApp {
         let wall_is_another = !self.settings.wallpaper.is_the_same_as(&settings.wallpaper);
         let folders = self.settings.folders();
         let screens_are_others = self.settings.screens != settings.screens;
+
+        if screens_are_others {
+            self.screens.forget_the_profiles();
+        }
 
         self.settings = settings.clone();
         self.window_rules.reapply(&mut self.settings);
@@ -1052,6 +1061,24 @@ impl App for SettingsApp {
                 );
             }
 
+            Message::ChooseAColourProfile(screen) => {
+                Self::choose(
+                    desk,
+                    words::no_file_chosen,
+                    move |path| Message::ColourProfileRead(screen, colour_profiles::checked(&path)),
+                    a_colour_profile_chosen,
+                );
+            }
+
+            Message::ColourProfileRead(screen, Ok(profile)) => {
+                if let Some(keeper) = &self.keeper {
+                    self.on_their_way += 1;
+                    keeper.keep(Write::ColourProfile(screen, profile));
+                }
+            }
+
+            Message::ColourProfileRead(_, Err(refused)) => desk.say(refused.told().to_owned()),
+
             Message::FolderForPictures(folder) => {
                 self.change(&pages::pictures::put_into(&folder), desk);
             }
@@ -1252,6 +1279,22 @@ fn a_picture_chosen(title: &str, asker: Option<String>) -> std::io::Result<Optio
     })
 }
 
+fn a_colour_profile_chosen(asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
+    chosen_by(&Choosing {
+        title: words::screens_choose_a_profile().to_owned(),
+        accept: Some(words::use_it().to_owned()),
+        folder: env::home_dir(),
+        sorts: vec![Sort {
+            name: words::screens_profile_files().to_owned(),
+            rules: ["*.icc", "*.icm", "*.ICC", "*.ICM"]
+                .map(|pattern| Rule::Named(pattern.to_owned()))
+                .into(),
+        }],
+        parent: asker,
+        ..Choosing::default()
+    })
+}
+
 fn a_certificate_chosen(asker: Option<String>) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
         title: words::choose_a_certificate().to_owned(),
@@ -1337,6 +1380,7 @@ fn done() -> Result<()> {
         place: Place::of_the_time_zone(),
         is_kept: true,
         shown_first,
+        screens: Screens::with_profiles_in(profiles_folder().ok()),
         ..SettingsApp::default()
     })?)
 }
@@ -1369,7 +1413,10 @@ mod tests {
     use vde_toolkit::{App, Desk};
 
     use super::{Message, SettingsApp, follow_the_notifiers_at};
-    use crate::sheet::Change;
+    use crate::{
+        colour_profiles::{self, Refused, tests::profile},
+        sheet::Change,
+    };
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -1447,6 +1494,69 @@ mod tests {
         assert_eq!(app.settings.desks.count, 6);
         assert_eq!(app.settings.panel.edge, Edge::Top);
         assert_eq!(Settings::read(&path).unwrap(), app.settings);
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_profile_is_copied_and_set_and_its_copy_goes_with_the_screens_own() {
+        let folder = scratch("chosen");
+        let path = folder.join("settings.toml");
+        let given = folder.join("panel.icc");
+        let copy = folder.join("profiles/panel.copy.icc");
+        let of_the_app = path.clone();
+        let mut app = SettingsApp::default();
+        let mut desk = Desk::default();
+        let settle = |app: &mut SettingsApp, desk: &mut Desk<Message>| {
+            while app.on_their_way > 0 {
+                let message = desk.next_posted(PATIENCE).expect("what was kept");
+
+                app.update(message, desk);
+            }
+        };
+
+        fs::write(&given, profile(2.4, None)).unwrap();
+        app.keep_by(move || Lock::on(&of_the_app), &desk);
+
+        let read = colour_profiles::checked(&given);
+
+        app.update(
+            Message::ColourProfileRead("DP-1".to_owned(), read),
+            &mut desk,
+        );
+        settle(&mut app, &mut desk);
+
+        let named = |app: &SettingsApp| app.settings.screens["DP-1"].profile.clone();
+
+        assert_eq!(named(&app).as_deref(), Some("panel.copy.icc"));
+        assert_eq!(fs::read(&copy).unwrap(), profile(2.4, None));
+        assert_eq!(Settings::read(&path).unwrap(), app.settings);
+
+        app.update(
+            Message::ColourProfileRead("DP-1".to_owned(), Err(Refused::Broken)),
+            &mut desk,
+        );
+
+        assert_eq!(app.on_their_way, 0);
+        assert_eq!(named(&app).as_deref(), Some("panel.copy.icc"));
+        assert!(copy.exists());
+
+        app.update(
+            Message::Change(Change::by(|settings| {
+                settings.screens.get_mut("DP-1").unwrap().profile = None;
+            })),
+            &mut desk,
+        );
+        settle(&mut app, &mut desk);
+
+        while copy.exists() {
+            let message = desk.next_posted(PATIENCE).expect("what was kept");
+
+            app.update(message, &mut desk);
+        }
+
+        assert_eq!(Settings::read(&path).unwrap().screens["DP-1"].profile, None);
+        assert!(given.exists());
 
         fs::remove_dir_all(&folder).unwrap();
     }

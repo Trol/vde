@@ -12,7 +12,7 @@ use vde_core::{Point, Turn};
 
 use crate::{error, settings::place};
 
-const PROFILES: &str = "profiles";
+pub(crate) const PROFILES: &str = "profiles";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
