@@ -292,7 +292,11 @@ impl Panel {
             key: format!("{program}\n{nth}"),
             name: name_of(stack, &known),
             shows_its_name: !windows.is_empty() && self.shows_names(),
-            icon: Icon::Window,
+            icon: if self.is_awaited(stack) {
+                Icon::Blank
+            } else {
+                Icon::Window
+            },
             picture: self.picture_of(stack, &known),
             peek: self.peek_at(&identifiers),
             windows: identifiers,

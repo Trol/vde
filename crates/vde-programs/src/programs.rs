@@ -203,18 +203,31 @@ pub fn of_a_file(name: &str) -> Option<Entry> {
         return own(name);
     };
 
-    if let Some(own) = own(id) {
-        return Some(own);
+    of_an_id(id).or_else(|| all().into_iter().find(|entry| entry.id == id))
+}
+
+pub fn of_an_id(id: &str) -> Option<Entry> {
+    own(id).or_else(|| at_its_place(id, &of_data(), &Person::here()))
+}
+
+fn at_its_place(id: &str, folders: &[PathBuf], person: &Person) -> Option<Entry> {
+    if id.is_empty() || id.contains('/') {
+        return None;
     }
 
-    let person = Person::here();
-    let at_its_place = of_data().into_iter().find_map(|folder| {
-        let text = fs::read_to_string(folder.join("applications").join(name)).ok()?;
+    let file = format!("{id}{ENDING}");
+    let text = folders
+        .iter()
+        .find_map(|folder| fs::read_to_string(folder.join("applications").join(&file)).ok())?;
 
-        Entry::read(id, &text, &person)
-    });
+    Entry::read(id, &text, person).filter(can_be_begun)
+}
 
-    at_its_place.or_else(|| all().into_iter().find(|entry| entry.id == id))
+fn can_be_begun(entry: &Entry) -> bool {
+    entry
+        .needs
+        .as_deref()
+        .is_none_or(|program| found(program).is_some())
 }
 
 pub fn own(id: &str) -> Option<Entry> {
@@ -274,12 +287,7 @@ fn within(folders: &[PathBuf], person: &Person) -> Vec<Entry> {
 
             Entry::read(id, &fs::read_to_string(path).ok()?, person)
         })
-        .filter(|entry| {
-            entry
-                .needs
-                .as_deref()
-                .is_none_or(|program| found(program).is_some())
-        })
+        .filter(can_be_begun)
         .collect()
 }
 
@@ -308,7 +316,7 @@ mod tests {
         process,
     };
 
-    use super::{behind, kept_by, of_a_window, own_programs, within};
+    use super::{at_its_place, behind, kept_by, of_a_window, own_programs, within};
     use crate::entry::{Entry, Person, said_in};
 
     struct Folder(PathBuf);
@@ -359,6 +367,15 @@ mod tests {
         names.sort();
 
         assert_eq!(names, ["Apple", "Kit", "mine"]);
+
+        let found = |id| at_its_place(id, &folders, &Person::default()).map(|entry| entry.name);
+
+        assert_eq!(found("a"), Some("Apple".to_owned()));
+        assert_eq!(
+            [found("b"), found("no.such"), found("")],
+            [None, None, None]
+        );
+        assert_eq!(found("../applications/a"), None);
     }
 
     #[test]

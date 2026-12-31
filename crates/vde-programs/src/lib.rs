@@ -28,7 +28,8 @@ pub use crate::{
     monitors::{task_manager, task_managers},
     openers::Openers,
     programs::{
-        PICTURES_SHOWN, all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own,
+        PICTURES_SHOWN, all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, of_an_id,
+        own,
     },
     sounds::{SoundTheme, sound_themes},
     terminals::{choose_the_terminal, terminals},

@@ -1065,6 +1065,16 @@ impl Panel {
             .unwrap_or_default()
     }
 
+    fn is_awaited(&self, stack: &Stack<OpenWindow>) -> bool {
+        self.faces.as_ref().is_some_and(|faces| {
+            faces.is_awaited(&stack.program)
+                || stack
+                    .windows
+                    .first()
+                    .is_some_and(|window| faces.is_awaited(&window.app_id))
+        })
+    }
+
     fn icon_of(&self, window: &OpenWindow) -> Option<Picture> {
         let named = window.icon_name.as_deref().and_then(|name| {
             self.faces.as_ref()?.drawn(&Drawing {

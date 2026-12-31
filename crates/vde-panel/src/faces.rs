@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc,
@@ -54,6 +54,7 @@ pub struct Faces {
     memory: Memory,
     known: HashMap<String, Known>,
     drawings: HashMap<Drawing, Option<Picture>>,
+    awaited: HashSet<String>,
     asks: Sender<Ask>,
 }
 
@@ -95,12 +96,17 @@ impl Faces {
             memory,
             known,
             drawings,
+            awaited: HashSet::new(),
             asks,
         }
     }
 
     pub fn of(&self, program: &str) -> Option<&Known> {
         self.known.get(program)
+    }
+
+    pub fn is_awaited(&self, program: &str) -> bool {
+        self.awaited.contains(program)
     }
 
     pub fn id_of<'a>(&'a self, program: &'a str) -> &'a str {
@@ -114,7 +120,9 @@ impl Faces {
             if !program.is_empty() && !self.known.contains_key(program) {
                 self.known.insert(program.to_owned(), Known::default());
 
-                let _ = self.asks.send(Ask::Program(program.to_owned()));
+                if self.asks.send(Ask::Program(program.to_owned())).is_ok() {
+                    self.awaited.insert(program.to_owned());
+                }
             }
         }
     }
@@ -152,6 +160,7 @@ impl Faces {
             .lock()
             .known
             .insert(program.clone(), known.clone());
+        self.awaited.remove(&program);
         self.known.insert(program, known);
     }
 }
@@ -166,11 +175,13 @@ fn look_up(asked: &Receiver<Ask>, dress: &Dress, told: impl Fn(Found) -> bool) {
         let is_asked_for_all = matches!(ask, Ask::All);
         let found = match ask {
             Ask::Program(program) => {
-                if vde_programs::of_a_window(&programs, &program).is_none() {
-                    programs = vde_programs::all();
-                }
-
-                let entry = vde_programs::of_a_window(&programs, &program).cloned();
+                let entry = vde_programs::of_a_window(&programs, &program)
+                    .cloned()
+                    .or_else(|| vde_programs::of_an_id(&program))
+                    .or_else(|| {
+                        programs = vde_programs::all();
+                        vde_programs::of_a_window(&programs, &program).cloned()
+                    });
                 let icon = entry
                     .as_ref()
                     .and_then(|entry| entry.icon.as_deref())
@@ -236,6 +247,8 @@ mod tests {
 
         faces.look_for(["no.such.program", "", "no.such.program"]);
 
+        assert!(faces.is_awaited("no.such.program"));
+
         let Found::Program(program, known) = told.recv_timeout(PATIENCE).unwrap() else {
             panic!("one program was asked for");
         };
@@ -248,6 +261,7 @@ mod tests {
         faces.learn(program, *known);
         faces.look_for(["no.such.program"]);
 
+        assert!(!faces.is_awaited("no.such.program"));
         assert!(told.recv_timeout(Duration::from_millis(50)).is_err());
         assert_eq!(faces.id_of("no.such.program"), "no.such.program");
 
