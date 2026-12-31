@@ -10,6 +10,7 @@ use std::{
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Point, Rect, Size};
 use vde_input::Input;
+use vde_protocol::client::vde_shell_v1::{Pasting, VdeShellV1, Way};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
@@ -36,7 +37,10 @@ use wayland_protocols_misc::{
 };
 
 use super::{
-    BUTTON, Desk, Guest, Heard, LEFT, LETTER, MENU, Pane, Program, SHIFT, Typed, locking::Locker,
+    BUTTON, Desk, Guest, Heard, LEFT, LETTER, MENU, Pane, Program, SHIFT, Typed,
+    launcher::{launcher_by, typed},
+    locking::Locker,
+    parts::overlay,
     screen,
 };
 
@@ -1221,6 +1225,57 @@ fn a_menu_and_an_overlay_take_the_text_with_the_keys() {
     desk.talk(&mut launcher);
 
     assert_eq!(composer.heard(&mut desk)[0], Method::Activate);
+}
+
+#[test]
+fn what_is_picked_is_written_into_the_field_and_the_picker_is_told_where_that_is() {
+    let mut desk = Desk::new();
+
+    let mut picker = launcher_by(&mut desk, Way::Emoji);
+    let mut app = App::enters(&mut desk);
+
+    picker.seat();
+    desk.shell.pick_an_emoji();
+    desk.talk(&mut picker);
+
+    assert_eq!((picker.heard.asked, picker.heard.caret_at), (1, None));
+
+    picker.shown_part(&mut desk, overlay).raw.destroy();
+    desk.talk(&mut picker);
+    app.writes(&mut desk, caret());
+
+    let on_the_screen = desk.shell.where_the_caret_is().unwrap();
+    let free = desk.shell.free_in_use().origin;
+
+    desk.shell.pick_an_emoji();
+    desk.talk(&mut picker);
+
+    let told = picker.heard.caret_at.unwrap();
+
+    assert_eq!(told.size, on_the_screen.size);
+    assert_eq!(told.origin.x + free.x, on_the_screen.origin.x);
+    assert_eq!(told.origin.y + free.y, on_the_screen.origin.y);
+
+    let part = picker.shown_part(&mut desk, overlay);
+
+    picker
+        .global::<VdeShellV1>()
+        .insert("🎉".to_owned(), Pasting::Usual);
+    desk.talk(&mut picker);
+    part.raw.destroy();
+    desk.talk(&mut picker);
+    app.heard(&mut desk);
+    app.writes(&mut desk, caret());
+
+    assert_eq!(app.heard(&mut desk), []);
+
+    app.program.answers(&mut desk);
+
+    assert_eq!(
+        app.heard(&mut desk),
+        [Field::Committed(Some("🎉".to_owned())), Field::Done(2)]
+    );
+    assert_eq!(typed(&app.program), []);
 }
 
 #[test]

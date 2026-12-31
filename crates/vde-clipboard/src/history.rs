@@ -1101,7 +1101,7 @@ fn tell_of(done: io::Result<()>) {
     }
 }
 
-fn digit_of(event: &KeyEvent) -> Option<usize> {
+pub fn digit_of(event: &KeyEvent) -> Option<usize> {
     let as_digit = |letter: char| {
         letter
             .to_digit(10)
@@ -1170,6 +1170,8 @@ mod tests {
         }
 
         fn paste(&self, _: Pasting) {}
+
+        fn insert(&self, _: &str, _: Pasting) {}
     }
 
     impl Clipboard {

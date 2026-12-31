@@ -297,6 +297,14 @@ that holds `emoji-test.txt` and `license.txt` of [unicode.org](https://www.unico
 What was used lately and which tones are worn is a file in `$XDG_STATE_HOME/vde/emoji` (`Lately`), read and written by whoever
 draws the picker on a thread of its own.
 
+**What is picked is written, or lent.** The picker is a second face of `vde-clipboard`, which is there already and is asked for both
+(`Choosing`). It hangs from the text cursor, which the compositor tells it (`vde_launcher_v1.caret`), and says what was picked by
+`vde_shell_v1.insert`. Once its window is gone the program below is asked for a sign of life; if a field is open by then
+(`text-input-v3`) the text is written into it. If none is, the compositor itself stands in for what was copied: it offers the text,
+strikes the keys that paste, and shows the real copy again 300 ms after it was asked for last. That copy was never taken from its
+program, so nothing is lost and nothing gets into the history. Only a copy that an X11 program holds is lost to it by that, as X11 knows
+one owner at a time, and `vde-clipboard` gives its own copy of it instead.
+
 **What begins with the session is what every desktop begins**: the entries in the `autostart` folders, but for those meant for other
 desktops only. The panel starts them, once: the session names a file that says so and is gone with the display, and a panel that
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of

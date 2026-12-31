@@ -3,7 +3,8 @@ use std::borrow::Cow;
 use vde_words::Language;
 
 use crate::{
-    search::{Index, Sought},
+    often::place_among_the_often_used,
+    search::{Index, Sought, as_often_used},
     tones::{Takes, Tones, filled, read_from},
 };
 
@@ -269,7 +270,7 @@ impl Book {
         let exact = self.known(typed).map(|known| known.item);
         let sought = Sought::of(typed);
         let letter = sought.single_letter();
-        let mut found: Vec<(u32, usize)> = self
+        let mut found: Vec<(u32, usize, usize)> = self
             .items
             .iter()
             .enumerate()
@@ -279,19 +280,23 @@ impl Book {
                 } else if letter.is_some() && item.base == letter {
                     BY_ITS_BASE
                 } else if let Some(rank) = self.own.rank(place, &sought) {
+                    if let Some(often) = place_among_the_often_used(item.text) {
+                        return Some((BY_WORDS + as_often_used(rank), often, place));
+                    }
+
                     BY_WORDS + rank
                 } else {
                     BY_WORDS + IN_ENGLISH + self.english.as_ref()?.rank(place, &sought)?
                 };
 
-                Some((rank, place))
+                Some((rank, usize::MAX, place))
             })
             .collect();
 
         found.sort_unstable();
         found
             .into_iter()
-            .map(|(_, place)| &self.items[place])
+            .map(|(.., place)| &self.items[place])
             .collect()
     }
 }

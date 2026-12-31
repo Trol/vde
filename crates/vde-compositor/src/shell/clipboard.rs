@@ -1,8 +1,11 @@
 use std::{
     collections::HashMap,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
+    sync::Arc,
+    time::Duration,
 };
 
+use rustix::fs::OFlags;
 use vde_protocol::server::vde_copies_v1::{self, VdeCopiesV1};
 use wayland_protocols::{
     ext::data_control::v1::server::{
@@ -38,6 +41,16 @@ use wayland_server::{
 use super::{Shell, dragging::Offered, surface::SurfaceId};
 
 const PRIMARY_SINCE: u32 = 2;
+const NOT_TO_BE_KEPT: &str = "x-kde-passwordManagerHint";
+const KEPT_ALREADY: &str = "application/x-vde-kept";
+const KINDS_LENT: [&str; 6] = [
+    "text/plain;charset=utf-8",
+    "text/plain",
+    "UTF8_STRING",
+    "TEXT",
+    NOT_TO_BE_KEPT,
+    KEPT_ALREADY,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shelf {
@@ -51,6 +64,7 @@ pub enum Source {
     Primary(ZwpPrimarySelectionSourceV1),
     Control(ExtDataControlSourceV1),
     OlderControl(ZwlrDataControlSourceV1),
+    Lent(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +82,13 @@ pub struct Given {
     is_used: bool,
 }
 
+#[derive(Debug)]
+struct Lent {
+    source: Source,
+    until: Duration,
+    takes_the_place_for_good: bool,
+}
+
 #[derive(Default)]
 pub struct Clipboard {
     devices: Vec<Device>,
@@ -75,6 +96,7 @@ pub struct Clipboard {
     given: HashMap<Source, Given>,
     copied: Option<Source>,
     selected: Option<Source>,
+    lent: Option<Lent>,
 }
 
 impl Default for Given {
@@ -94,6 +116,7 @@ impl Source {
             Self::Primary(source) => source.send(kind, to),
             Self::Control(source) => source.send(kind, to),
             Self::OlderControl(source) => source.send(kind, to),
+            Self::Lent(text) => written_down(text, &kind, to),
         }
     }
 
@@ -103,6 +126,17 @@ impl Source {
             Self::Primary(source) => source.is_alive(),
             Self::Control(source) => source.is_alive(),
             Self::OlderControl(source) => source.is_alive(),
+            Self::Lent(_) => true,
+        }
+    }
+
+    fn is_of(&self, other: &impl Resource) -> bool {
+        match self {
+            Self::Data(source) => source.id().same_client_as(&other.id()),
+            Self::Primary(source) => source.id().same_client_as(&other.id()),
+            Self::Control(source) => source.id().same_client_as(&other.id()),
+            Self::OlderControl(source) => source.id().same_client_as(&other.id()),
+            Self::Lent(_) => false,
         }
     }
 
@@ -112,6 +146,7 @@ impl Source {
             Self::Primary(source) => source.cancelled(),
             Self::Control(source) => source.cancelled(),
             Self::OlderControl(source) => source.cancelled(),
+            Self::Lent(_) => {}
         }
     }
 }
@@ -157,6 +192,18 @@ impl Clipboard {
             Shelf::Copied => &mut self.copied,
             Shelf::Selected => &mut self.selected,
         }
+    }
+
+    const fn shown_on(&self, shelf: Shelf) -> Option<&Source> {
+        match (shelf, &self.lent) {
+            (Shelf::Copied, Some(lent)) => Some(&lent.source),
+            (Shelf::Copied, None) => self.copied.as_ref(),
+            (Shelf::Selected, _) => self.selected.as_ref(),
+        }
+    }
+
+    pub(super) fn takes_back_at(&self) -> Option<Duration> {
+        self.lent.as_ref().map(|lent| lent.until)
     }
 
     pub(super) fn hears_where_from(&mut self, listener: VdeCopiesV1) {
@@ -223,16 +270,11 @@ impl Shell {
     }
 
     fn offer_to(&self, device: &Device, shelf: Shelf) {
-        let source = match shelf {
-            Shelf::Copied => &self.clipboard.copied,
-            Shelf::Selected => &self.clipboard.selected,
-        };
+        let source = self.clipboard.shown_on(shelf);
 
         match (device, shelf) {
             (Device::Data(device), Shelf::Copied) => {
-                let offered = source
-                    .as_ref()
-                    .map(|source| Offered::copied(source.clone()));
+                let offered = source.map(|source| Offered::copied(source.clone()));
                 let offer = offered.and_then(|offered| self.data_offer(device, offered));
 
                 device.selection(offer.as_ref());
@@ -305,14 +347,14 @@ impl Shell {
     fn made<O>(
         &self,
         device: &impl Resource,
-        source: &Option<Source>,
+        source: Option<&Source>,
         announced: impl FnOnce(&O, &[String]),
     ) -> Option<O>
     where
         O: Resource + 'static,
         Self: Dispatch<O, Source>,
     {
-        let source = source.as_ref()?;
+        let source = source?;
         let given = self.clipboard.given(source)?;
         let offer = device
             .client()?
@@ -336,7 +378,92 @@ impl Shell {
         }
     }
 
+    pub(super) fn lend_as_if_copied(&mut self, text: Arc<str>) {
+        const UNTIL_ASKED_FOR: Duration = Duration::from_secs(2);
+
+        let source = Source::Lent(text);
+
+        if self
+            .clipboard
+            .lent
+            .as_ref()
+            .is_some_and(|lent| lent.source == source)
+        {
+            return;
+        }
+
+        let of_x11 = self
+            .seat
+            .typed_into
+            .and_then(|surface| self.window_of(surface))
+            .and_then(|window| self.toplevels.get(&window)?.of_x11());
+        let takes_the_place_for_good = self
+            .clipboard
+            .copied
+            .as_ref()
+            .zip(of_x11)
+            .is_some_and(|(copied, x11)| copied.is_of(x11));
+
+        self.forget_what_was_lent();
+        self.clipboard.given.insert(
+            source.clone(),
+            Given {
+                kinds: KINDS_LENT.map(str::to_owned).into(),
+                ..Given::default()
+            },
+        );
+        self.clipboard.lent = Some(Lent {
+            source,
+            until: self.now + UNTIL_ASKED_FOR,
+            takes_the_place_for_good,
+        });
+        self.tell_of(Shelf::Copied);
+    }
+
+    pub(super) fn is_asked_for(&mut self, source: &Source) {
+        const UNTIL_ASKED_AGAIN: Duration = Duration::from_millis(300);
+
+        if let Some(lent) = &mut self.clipboard.lent
+            && lent.source == *source
+        {
+            lent.until = self.now + UNTIL_ASKED_AGAIN;
+        }
+    }
+
+    pub(super) fn take_back_what_was_lent_when_due(&mut self) {
+        let is_due = self
+            .clipboard
+            .takes_back_at()
+            .is_some_and(|until| until <= self.now);
+
+        if is_due {
+            let is_for_good = self
+                .clipboard
+                .lent
+                .as_ref()
+                .is_some_and(|lent| lent.takes_the_place_for_good);
+
+            self.forget_what_was_lent();
+
+            if is_for_good && let Some(copied) = self.clipboard.copied.take() {
+                copied.cancelled();
+            }
+
+            self.tell_of(Shelf::Copied);
+        }
+    }
+
+    fn forget_what_was_lent(&mut self) {
+        if let Some(lent) = self.clipboard.lent.take() {
+            self.clipboard.given.remove(&lent.source);
+        }
+    }
+
     fn put_on(&mut self, shelf: Shelf, source: Option<Source>) {
+        if shelf == Shelf::Copied {
+            self.forget_what_was_lent();
+        }
+
         if let Some(given) = source
             .as_ref()
             .and_then(|source| self.clipboard.given.get_mut(source))
@@ -471,10 +598,26 @@ impl Shell {
         true
     }
 
-    fn receive_from_control(&self, source: &Source, mime_type: String, fd: OwnedFd) {
+    fn receive_from_control(&mut self, source: &Source, mime_type: String, fd: OwnedFd) {
         if !self.is_locked() {
+            self.is_asked_for(source);
             source.send(mime_type, fd.as_fd());
         }
+    }
+}
+
+fn written_down(text: &str, kind: &str, to: BorrowedFd<'_>) {
+    const LONGEST: usize = 4096;
+
+    let said = match kind {
+        NOT_TO_BE_KEPT => "secret",
+        KEPT_ALREADY => "",
+        _ => text,
+    };
+
+    if KINDS_LENT.contains(&kind) && said.len() <= LONGEST {
+        let _ = rustix::fs::fcntl_setfl(to, OFlags::NONBLOCK)
+            .and_then(|()| rustix::io::write(to, said.as_bytes()));
     }
 }
 

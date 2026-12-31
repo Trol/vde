@@ -393,6 +393,7 @@ impl Welcome {
         let mut rows: Vec<Element<Message>> = [
             (words::first_key_menu(), Some("super".to_owned())),
             (words::first_key_clipboard(), first_of(Does::Clipboard)),
+            (words::first_key_emoji(), first_of(Does::Emoji)),
             (words::first_key_picture(), first_of(Does::Picture)),
             (words::first_key_windows(), first_of(Does::ShowAllWindows)),
         ]

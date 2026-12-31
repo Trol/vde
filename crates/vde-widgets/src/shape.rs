@@ -187,6 +187,13 @@ pub enum Icon {
     Prohibited,
     Upload,
     Exchange,
+    Smiley,
+    Hand,
+    Paw,
+    Meal,
+    Ball,
+    Bulb,
+    Flag,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

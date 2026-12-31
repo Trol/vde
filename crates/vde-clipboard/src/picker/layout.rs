@@ -1,0 +1,276 @@
+use vde_toolkit::{
+    wayland::Caret,
+    widgets::{Measure, Rect},
+};
+
+use super::{
+    Part, Picker, TONES,
+    shown::{COLUMNS, Line, Tab},
+};
+use crate::layout::{from_the_start, hung};
+
+pub const VIEW: f32 = 266.0;
+pub const FOOT: f32 = 36.0;
+const WIDE: f32 = 340.0;
+const HEAD: f32 = 79.0;
+const TALL: f32 = HEAD + VIEW + FOOT;
+const AT_THE_SIDES: f32 = 9.0;
+const CELL: f32 = 40.0;
+const EDGE: f32 = 8.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpensAt {
+    Pointer((i32, i32)),
+    Caret(Caret),
+}
+
+#[derive(Debug)]
+pub struct TonesLaid {
+    pub card: Rect,
+    pub tones: [Rect; TONES.len()],
+    pub switch: Rect,
+}
+
+#[derive(Debug)]
+pub struct Laid {
+    pub card: Rect,
+    pub field: Rect,
+    pub tabs: Vec<Rect>,
+    pub parting: Rect,
+    pub view: Rect,
+    pub lane: Rect,
+    pub headings: Vec<(usize, Rect)>,
+    pub letters: Vec<(char, Rect)>,
+    pub cells: Vec<(usize, Rect)>,
+    pub is_numbered: Option<usize>,
+    pub foot: Rect,
+    pub tones: Option<TonesLaid>,
+    pub scrolled: f32,
+    pub most: f32,
+}
+
+impl OpensAt {
+    fn card(self, whole: Rect, measure: &Measure) -> Rect {
+        const BEFORE_THE_CARET: f32 = 30.0;
+        const FROM_THE_LINE: f32 = 6.0;
+
+        let of = |length: f32| measure.of(length).round();
+
+        match self {
+            Self::Pointer(at) => hung(at, TALL, (WIDE, TALL), whole, measure),
+
+            Self::Caret(Caret { x, y, height, .. }) => {
+                let edge = of(EDGE);
+                let (wide, tall) = (of(WIDE), of(TALL));
+                let (above, below) = (
+                    whole.y + of(y as f32 - FROM_THE_LINE) - tall,
+                    whole.y + of((y + height) as f32 + FROM_THE_LINE),
+                );
+                let top = if below + tall <= whole.bottom() - edge || above < whole.y + edge {
+                    below
+                } else {
+                    above
+                };
+                let caret = whole.x + of(x as f32);
+                let left = from_the_start(caret, whole, vde_words::spoken().is_leftward())
+                    - of(BEFORE_THE_CARET);
+
+                Rect::new(
+                    left.min(whole.right() - edge - wide).max(whole.x + edge),
+                    top.min(whole.bottom() - edge - tall).max(whole.y + edge),
+                    wide,
+                    tall,
+                )
+            }
+        }
+    }
+}
+
+impl Picker {
+    pub fn laid(&self, whole: Rect, measure: &Measure) -> Laid {
+        const TAB: f32 = 28.0;
+        const PARTING: f32 = 10.0;
+        const LANE: f32 = 10.0;
+
+        let of = |length: f32| measure.of(length).round();
+
+        let card = self.opens_at.card(whole, measure);
+        let side = of(AT_THE_SIDES);
+        let field = Rect::new(
+            card.x + side,
+            card.y + of(8.0),
+            card.width - 2.0 * side,
+            of(32.0),
+        );
+        let symbols = Tab::ALL
+            .iter()
+            .position(|tab| *tab == Tab::Symbols)
+            .unwrap_or(0);
+        let strip = card.y + of(46.0);
+        let tabs: Vec<Rect> = (0..Tab::ALL.len())
+            .map(|tab| {
+                let after_the_line = if tab >= symbols { PARTING } else { 0.0 };
+
+                Rect::new(
+                    field.x + of(TAB * tab as f32 + after_the_line),
+                    strip,
+                    of(TAB),
+                    of(TAB),
+                )
+            })
+            .collect();
+        let parting = Rect::new(
+            field.x + of(TAB * symbols as f32 + PARTING / 2.0),
+            strip + of(6.0),
+            of(1.0).max(1.0),
+            of(16.0),
+        );
+        let view = Rect::new(card.x, card.y + of(HEAD), card.width, of(VIEW));
+        let most = self.most_scrolled();
+        let scrolled = self.scrolled.clamp(0.0, most);
+        let beyond = if self.glides { VIEW } else { 0.0 };
+
+        let mut laid = Laid {
+            card,
+            field,
+            tabs,
+            parting,
+            view,
+            lane: Rect {
+                x: view.right() - of(LANE),
+                width: of(LANE),
+                ..view
+            },
+            headings: Vec::new(),
+            letters: Vec::new(),
+            cells: Vec::new(),
+            is_numbered: None,
+            foot: Rect::new(card.x, card.bottom() - of(FOOT), card.width, of(FOOT)),
+            tones: None,
+            scrolled,
+            most,
+        };
+
+        for (place, line) in self.shown().lines.iter().enumerate() {
+            if line.top + line.tall < scrolled - beyond {
+                continue;
+            }
+
+            if line.top > scrolled + VIEW + beyond {
+                break;
+            }
+
+            let row = Rect::new(
+                field.x,
+                view.y + of(line.top - scrolled),
+                field.width,
+                of(line.tall),
+            );
+            let cell = |column: usize| Rect {
+                x: row.x + of(CELL * column as f32),
+                width: of(CELL),
+                ..row
+            };
+
+            match &line.line {
+                Line::Heading(_) => laid.headings.push((place, row)),
+                Line::Numbered(cells) => laid.is_numbered = Some(cells.end),
+                Line::Letters(Some(letter), _) => laid.letters.push((*letter, cell(0))),
+                Line::Letters(None, _) | Line::Cells(_) => {}
+            }
+
+            laid.cells.extend(line.line.cells().map(|at| {
+                let column = self.shown().cells[at].column.min(COLUMNS - 1);
+
+                (at, cell(column))
+            }));
+        }
+
+        laid.tones = self.toning.as_ref().and_then(|toning| {
+            let (_, cell) = laid.cells.iter().find(|(at, _)| *at == toning.cell)?;
+
+            Some(tones_beside(*cell, &laid, measure))
+        });
+        laid
+    }
+}
+
+impl Laid {
+    pub fn part_at(&self, x: f32, y: f32) -> Part {
+        if let Some(tones) = &self.tones
+            && tones.card.holds(x, y)
+        {
+            return if tones.switch.holds(x, y) {
+                Part::ForEvery
+            } else {
+                tones
+                    .tones
+                    .iter()
+                    .position(|tone| tone.holds(x, y))
+                    .map_or(Part::Tones, Part::Tone)
+            };
+        }
+
+        if !self.card.holds(x, y) {
+            return Part::Outside;
+        }
+
+        if let Some(tab) = self.tabs.iter().position(|tab| tab.holds(x, y)) {
+            return Part::Tab(tab);
+        }
+
+        if !self.view.holds(x, y) {
+            return Part::Card;
+        }
+
+        if self.most > 0.0 && self.lane.holds(x, y) {
+            return Part::Lane;
+        }
+
+        self.cells
+            .iter()
+            .find(|(_, cell)| cell.holds(x, y))
+            .map_or(Part::Card, |(at, _)| Part::Cell(*at))
+    }
+
+    pub fn scrolled_at(&self, y: f32, tall: f32) -> f32 {
+        let share = (y - self.view.y) / self.view.height.max(1.0);
+
+        share * tall - VIEW / 2.0
+    }
+}
+
+fn tones_beside(cell: Rect, laid: &Laid, measure: &Measure) -> TonesLaid {
+    const TALL_CARD: f32 = 80.0;
+    const TONE: f32 = 52.0;
+    const INSIDE: f32 = 5.0;
+
+    let of = |length: f32| measure.of(length).round();
+
+    let above = cell.y - of(TALL_CARD);
+    let card = Rect::new(
+        laid.field.x - of(1.0),
+        if above >= laid.view.y {
+            above
+        } else {
+            cell.bottom()
+        },
+        of(322.0),
+        of(TALL_CARD),
+    );
+    let tones = std::array::from_fn(|tone| {
+        Rect::new(
+            card.x + of(INSIDE + TONE * tone as f32),
+            card.y + of(4.0),
+            of(TONE),
+            of(CELL),
+        )
+    });
+    let top = card.y + of(4.0 + CELL + 1.0);
+
+    TonesLaid {
+        card,
+        tones,
+        switch: Rect::new(card.x, top, card.width, card.bottom() - top),
+    }
+}

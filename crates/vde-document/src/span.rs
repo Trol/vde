@@ -1,4 +1,4 @@
-use unicode_width::UnicodeWidthChar;
+use vde_core::columns;
 
 const STOPS: usize = 3;
 
@@ -165,7 +165,7 @@ pub fn advanced(column: usize, letter: char, stop: TabStop) -> usize {
         '\r' | '\n' => column,
         ' '..='~' => column + 1,
         letter if letter.is_control() => column + 1,
-        letter => column + letter.width().unwrap_or(0),
+        letter => column + columns(letter),
     }
 }
 

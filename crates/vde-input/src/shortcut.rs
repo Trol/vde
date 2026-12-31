@@ -33,6 +33,7 @@ pub enum Command {
     Leave,
     OpenTheLauncher,
     ShowWhatWasCopied,
+    PickAnEmoji,
     Lock,
     Search,
     CloseTheWindow,

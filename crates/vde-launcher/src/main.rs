@@ -471,7 +471,7 @@ fn done() -> Result<()> {
         ))?);
     }
 
-    let mut summons = Summons::awaited(Choosing::BySearch)?;
+    let mut summons = Summons::awaited(&[Choosing::BySearch])?;
     let (says, wishes) = channel();
     let is_asked = says.clone();
 

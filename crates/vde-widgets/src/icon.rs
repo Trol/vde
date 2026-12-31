@@ -181,6 +181,13 @@ outlines! {
     Prohibited => "prohibit",
     Upload => "upload-simple",
     Exchange => "arrows-left-right",
+    Smiley => "smiley",
+    Hand => "hand",
+    Paw => "paw-print",
+    Meal => "fork-knife",
+    Ball => "soccer-ball",
+    Bulb => "lightbulb",
+    Flag => "flag",
 }
 
 impl Icon {
@@ -380,6 +387,13 @@ mod tests {
             Icon::Prohibited,
             Icon::Upload,
             Icon::Exchange,
+            Icon::Smiley,
+            Icon::Hand,
+            Icon::Paw,
+            Icon::Meal,
+            Icon::Ball,
+            Icon::Bulb,
+            Icon::Flag,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

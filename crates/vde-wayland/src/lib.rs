@@ -65,7 +65,7 @@ pub use crate::{
     seen_windows::{SeenWindow, windows_seen},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Bearing, Hides, Screen, Station},
-    summons::{Bell, Choosing, Summons},
+    summons::{Bell, Caret, Choosing, Summons},
     switching::{Shows, Switches, Switching, ToSwitchTo},
     taking::Taken,
     token::token_to_come_to_the_front,

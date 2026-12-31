@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use vde_core::{Key, Point};
+use vde_core::{Key, Point, Rect};
 use vde_input::Input;
 use vde_protocol::server::{
     vde_launcher_v1::VdeLauncherV1,
@@ -8,7 +8,7 @@ use vde_protocol::server::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
-use super::{Shell, surface::SurfaceId};
+use super::{Shell, surface::SurfaceId, window::Toplevel};
 
 const SUPERS: [u16; 2] = [125, 126];
 
@@ -18,8 +18,9 @@ struct Launcher {
     way: Way,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Paste {
+    inserted: Option<Arc<str>>,
     pasting: Pasting,
     since: Duration,
     awaited: Option<(SurfaceId, u32)>,
@@ -68,6 +69,10 @@ impl Shell {
         self.launchers.walks = is_super_held && self.launchers.is_on_its_way;
     }
 
+    pub fn pick_an_emoji(&mut self) {
+        self.open_a_launcher(Way::Emoji);
+    }
+
     pub fn walks_what_was_copied(&self) -> bool {
         let is_there = self.launchers.is_on_its_way || self.overlay().is_some();
 
@@ -105,24 +110,47 @@ impl Shell {
             x: (pointer.at.x - free.origin.x).clamp(0, free.size.width.max(0)),
             y: (pointer.at.y - free.origin.y).clamp(0, free.size.height.max(0)),
         });
+        let caret = self.where_the_caret_is();
+        let is_of_programs = |way| matches!(way, Way::Search | Way::Menu);
         let Launchers {
             all, is_on_its_way, ..
         } = &mut self.launchers;
         let asked = all.iter().find(|launcher| launcher.way == way).or_else(|| {
             all.iter()
-                .find(|launcher| way != Way::Copied && launcher.way != Way::Copied)
+                .find(|launcher| is_of_programs(way) && is_of_programs(launcher.way))
         });
 
         if let Some(launcher) = asked.filter(|_| !*is_on_its_way) {
             launcher.raw.over(over);
             launcher.raw.pointed(pointed.x, pointed.y);
+
+            if let Some(Rect { origin, size }) = caret {
+                launcher.raw.caret(
+                    origin.x - free.origin.x,
+                    origin.y - free.origin.y,
+                    size.width,
+                    size.height,
+                );
+            }
+
             launcher.raw.asked(screen);
             *is_on_its_way = true;
         }
     }
 
     pub(super) fn pastes_once_it_is_typed_into(&mut self, pasting: Pasting) {
+        self.is_to_be_pasted(None, pasting);
+    }
+
+    pub(super) fn inserts_once_it_is_typed_into(&mut self, text: Arc<str>, pasting: Pasting) {
+        if !text.is_empty() {
+            self.is_to_be_pasted(Some(text), pasting);
+        }
+    }
+
+    fn is_to_be_pasted(&mut self, inserted: Option<Arc<str>>, pasting: Pasting) {
         self.launchers.pastes = Some(Paste {
+            inserted,
             pasting,
             since: self.now,
             awaited: None,
@@ -135,8 +163,14 @@ impl Shell {
             return;
         };
 
-        if self.launchers.pastes.is_none() {
+        let Some(paste) = &self.launchers.pastes else {
             return;
+        };
+
+        if let Some(text) = paste.inserted.clone()
+            && self.is_a_window_of_x11(window)
+        {
+            self.lend_as_if_copied(text);
         }
 
         let awaited = self.asks_for_a_sign_of_life(window);
@@ -144,6 +178,12 @@ impl Shell {
         if let Some(paste) = &mut self.launchers.pastes {
             paste.awaited = awaited.map(|serial| (window, serial));
         }
+    }
+
+    fn is_a_window_of_x11(&self, surface: SurfaceId) -> bool {
+        self.window_of(surface)
+            .and_then(|window| self.toplevels.get(&window))
+            .is_some_and(Toplevel::is_of_x11)
     }
 
     fn window_to_paste_into(&self) -> Option<SurfaceId> {
@@ -159,6 +199,7 @@ impl Shell {
 
         let window = self.window_to_paste_into();
         let Some(Paste {
+            inserted,
             pasting,
             since,
             awaited,
@@ -173,6 +214,14 @@ impl Shell {
 
         if !is_there || self.now.saturating_sub(since) > PATIENCE {
             return;
+        }
+
+        if let Some(text) = inserted {
+            if self.writes(&text) {
+                return;
+            }
+
+            self.lend_as_if_copied(text);
         }
 
         let Some(letter) = self.code_of(Key::Letter('v')) else {

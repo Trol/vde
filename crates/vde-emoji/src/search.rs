@@ -4,6 +4,11 @@ use crate::fold::{folded, is_of_a_word, words_of};
 
 const ARTICLE: &str = "ال";
 
+const THE_NAME: u32 = 0;
+const BEGINS_THE_NAME: u32 = 1;
+const IN_THE_NAME: u32 = 3;
+const IN_THE_WORDS: u32 = 5;
+
 struct Entry {
     name: String,
     words: &'static str,
@@ -87,11 +92,6 @@ impl Index {
     }
 
     pub(crate) fn rank(&self, place: usize, sought: &Sought) -> Option<u32> {
-        const THE_NAME: u32 = 0;
-        const BEGINS_THE_NAME: u32 = 1;
-        const IN_THE_NAME: u32 = 3;
-        const IN_THE_WORDS: u32 = 5;
-
         let entry = self.entries.get(place)?;
 
         if sought.words.is_empty() || entry.initials & sought.initials != sought.initials {
@@ -126,6 +126,14 @@ impl Index {
         };
 
         Some(tier + u32::from(!is_whole))
+    }
+}
+
+pub(crate) const fn as_often_used(rank: u32) -> u32 {
+    if rank == IN_THE_NAME {
+        BEGINS_THE_NAME
+    } else {
+        rank
     }
 }
 

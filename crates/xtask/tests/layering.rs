@@ -109,6 +109,7 @@ const ALLOWED: Allowed<'static> = &[
         "vde-clipboard",
         &[
             "vde-core",
+            "vde-emoji",
             "vde-picture",
             "vde-programs",
             "vde-toolkit",
@@ -349,7 +350,7 @@ const ALLOWED: Allowed<'static> = &[
         "vde-config",
         &["vde-core", "vde-theme", "vde-words", "vde-words-build"],
     ),
-    ("vde-document", &[]),
+    ("vde-document", &["vde-core"]),
     (
         "vde-syntax",
         &["vde-document", "vde-words", "vde-words-build"],

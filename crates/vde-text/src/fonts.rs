@@ -499,7 +499,15 @@ fn spans_of(written: &str, glyphs: &[LayoutGlyph]) -> Arc<[LetterSpan]> {
 
 fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
     const NO_GLYPH: u16 = 0;
+    const AS_A_PICTURE: char = '\u{fe0f}';
 
+    let pictures = text
+        .contains(AS_A_PICTURE)
+        .then(|| text.grapheme_indices(true))
+        .into_iter()
+        .flatten()
+        .filter(|(_, letter)| letter.contains(AS_A_PICTURE))
+        .map(|(start, letter)| start..start + letter.len());
     let mut missing: Vec<Range<usize>> = line
         .glyphs
         .iter()
@@ -509,10 +517,19 @@ fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
             text.get(letter.clone())
                 .is_some_and(|part| !part.is_empty())
         })
+        .chain(pictures)
         .collect();
 
     missing.sort_unstable_by_key(|letter| letter.start);
-    missing.dedup();
+    missing.dedup_by(|next, before| {
+        let is_within = next.start < before.end || next == before;
+
+        if is_within {
+            before.end = before.end.max(next.end);
+        }
+
+        is_within
+    });
     missing
 }
 
@@ -525,6 +542,28 @@ mod tests {
 
     fn plain() -> Voice {
         Voice::of(Family::Interface, 13.0)
+    }
+
+    #[test]
+    fn what_is_asked_for_as_a_picture_is_drawn_in_colour_though_the_font_has_a_letter_for_it() {
+        let mut fonts = Fonts::default();
+
+        if !fonts
+            .families()
+            .iter()
+            .any(|family| family.contains("Emoji"))
+        {
+            return;
+        }
+
+        let line = fonts.line("a ❤\u{fe0f}\u{200d}🔥 b", &plain());
+        let coloured = line
+            .glyphs_from(0.0, 20.0)
+            .filter_map(|glyph| fonts.shape(glyph.id))
+            .filter(|shape| shape.is_coloured)
+            .count();
+
+        assert_eq!(coloured, 1);
     }
 
     #[test]

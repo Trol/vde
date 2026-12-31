@@ -523,6 +523,7 @@ fn told(does: Does) -> (Group, &'static str) {
         Does::ShowTheDesktop => (Group::Desktops, words::does_show_desktop()),
         Does::Search => (Group::Programs, common::search()),
         Does::Clipboard => (Group::Programs, words::clipboard()),
+        Does::Emoji => (Group::Programs, words::emoji()),
         Does::Lock => (Group::Programs, common::lock()),
         Does::Files => (Group::Programs, common::files()),
         Does::Settings => (Group::Programs, common::settings()),

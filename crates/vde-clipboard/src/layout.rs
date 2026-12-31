@@ -1,6 +1,6 @@
 use vde_core::Picture;
 use vde_toolkit::widgets::{Measure, Rect, Size};
-use vde_words::common;
+use vde_words::{common, spoken};
 
 use crate::{
     history::{Deed, History, Part},
@@ -679,6 +679,14 @@ fn fitting(tall: f32, whole: Rect, measure: &Measure) -> f32 {
         .min(whole.height / measure.scale - 2.0 * EDGE)
 }
 
+pub fn from_the_start(x: f32, whole: Rect, is_leftward: bool) -> f32 {
+    if is_leftward {
+        whole.right() - (x - whole.x)
+    } else {
+        x
+    }
+}
+
 pub fn hung(
     (x, y): (i32, i32),
     opening: f32,
@@ -691,7 +699,8 @@ pub fn hung(
     let edge = of(EDGE);
     let (right, bottom) = (whole.right() - edge, whole.bottom() - edge);
     let (wide, tall) = (of(wide).min(whole.width - 2.0 * edge), of(tall));
-    let (x, y) = (whole.x + of(x as f32), whole.y + of(y as f32));
+    let x = from_the_start(whole.x + of(x as f32), whole, spoken().is_leftward());
+    let y = whole.y + of(y as f32);
 
     let left = if x + wide <= right { x } else { x - wide };
     let grows_up = y + of(fitting(opening, whole, measure)) > bottom;

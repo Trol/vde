@@ -89,7 +89,7 @@ fn a_name_that_begins_so_comes_before_a_word_of_a_name_and_that_before_a_search_
     assert_eq!(first(&ENGLISH, "cat", 5), ["🐈", "😹", "😼", "🐱", "😺"]);
     assert_eq!(first(&GERMAN, "sonne", 3), ["☀️", "🌞", "⛅"]);
     assert_eq!(first(&POLISH, "słońce", 3), ["☀️", "🌞", "⛅"]);
-    assert_eq!(first(&ARABIC, "شمس", 3), ["☀️", "⛅", "🌤️"]);
+    assert_eq!(first(&ARABIC, "شمس", 3), ["☀️", "😎", "🌞"]);
 
     let found = ENGLISH.find("sun");
     let place = |text| found.iter().position(|item| item.text() == text).unwrap();
@@ -161,7 +161,7 @@ fn flags_are_found_by_their_country() {
 fn symbols_are_found_by_name_and_by_themselves() {
     assert_eq!(first(&ENGLISH, "degree", 1), ["°"]);
     assert_eq!(first(&POLISH, "stopień", 1), ["°"]);
-    assert_eq!(first(&ARABIC, "درجة", 2), ["°", "℃"]);
+    assert_eq!(first(&ARABIC, "درجة", 1), ["°"]);
     assert_eq!(first(&GERMAN, "halbgeviert", 1), ["–"]);
     assert_eq!(first(&ENGLISH, "euro", 2), ["€", "💶"]);
     assert_eq!(first(&ENGLISH, "→", 9), ["→"]);
@@ -316,4 +316,13 @@ fn how_long_loading_and_searching_take() {
 fn what_is_toned_is_found_as_the_emoji_itself() {
     assert_eq!(first(&ENGLISH, "👋🏿", 9), ["👋"]);
     assert_eq!(first(&ENGLISH, "Ą", 1), ["ą"]);
+}
+
+#[test]
+fn of_what_is_found_as_well_that_which_is_used_often_comes_first() {
+    let book = Book::in_language(Language::English);
+
+    for (sought, first) in [("heart", "❤️"), ("fire", "🔥"), ("tears", "😂")] {
+        assert_eq!(book.find(sought)[0].text(), first, "{sought}");
+    }
 }

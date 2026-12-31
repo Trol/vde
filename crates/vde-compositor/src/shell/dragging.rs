@@ -713,6 +713,7 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
     ) {
         match request {
             wl_data_offer::Request::Receive { mime_type, fd } => {
+                shell.is_asked_for(&offered.source);
                 offered.source.send(mime_type, fd.as_fd());
             }
 

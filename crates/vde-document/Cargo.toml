@@ -11,7 +11,7 @@ doctest = false
 encoding_rs.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true
-unicode-width.workspace = true
+vde-core.workspace = true
 
 [lints]
 workspace = true

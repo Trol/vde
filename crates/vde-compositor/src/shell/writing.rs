@@ -181,6 +181,16 @@ impl Shell {
             .find(|field| field.on.is_some() && field.written.is_some())
     }
 
+    pub(super) fn writes(&self, text: &str) -> bool {
+        let Some(field) = self.written_into() else {
+            return false;
+        };
+
+        field.raw.commit_string(Some(text.to_owned()));
+        field.raw.done(field.commits);
+        true
+    }
+
     pub(super) fn field(&self, raw: &ZwpTextInputV3) -> Option<&Field> {
         self.writing.fields.iter().find(|field| field.raw == *raw)
     }

@@ -2675,6 +2675,7 @@ dependencies = [
  "parking_lot",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-emoji",
  "vde-picture",
  "vde-programs",
  "vde-toolkit",
@@ -2776,6 +2777,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
+ "unicode-width",
  "zeroize",
 ]
 
@@ -2812,7 +2814,7 @@ dependencies = [
  "encoding_rs",
  "thiserror 2.0.27",
  "unicode-segmentation",
- "unicode-width",
+ "vde-core",
 ]
 
 [[package]]
@@ -3152,6 +3154,7 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "thiserror 2.0.27",
+ "unicode-segmentation",
  "vde-color",
  "vde-core",
  "vde-text",
@@ -3465,7 +3468,6 @@ name = "vde-widgets"
 version = "0.1.0"
 dependencies = [
  "unicode-segmentation",
- "unicode-width",
  "vde-core",
  "vde-theme",
  "vde-words",

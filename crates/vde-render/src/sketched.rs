@@ -1,10 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
+use unicode_segmentation::UnicodeSegmentation;
 use vde_color::Matrix;
-use vde_core::{Point, Rgb, Rgba, Seen};
+use vde_core::{Point, Rgb, Rgba, Seen, columns};
 use vde_text::{Family, Fonts, Line, Voice};
 use vde_vk::{Paint, Quad, Stroke};
-use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word, columns};
+use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word};
 
 use crate::{
     canvas::light_of,
@@ -326,7 +327,7 @@ impl<'a> Drawing<'_, 'a> {
         let baseline = y.round() + self.fonts.metrics(voice).baseline;
         let mut left = x.round();
 
-        for cell in cells_of(text) {
+        for cell in text.graphemes(true) {
             let line = self.fonts.line(cell, voice);
 
             self.set(&line, (left, baseline), ink);
@@ -407,34 +408,5 @@ impl<'a> Drawing<'_, 'a> {
             behind: ink.behind,
             stretch: Stretch::NONE,
         }));
-    }
-}
-
-fn cells_of(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-
-    std::iter::from_fn(move || {
-        let first = rest.chars().next()?.len_utf8();
-        let end = rest[first..]
-            .char_indices()
-            .find(|(_, letter)| columns(*letter) > 0)
-            .map_or(rest.len(), |(at, _)| first + at);
-        let (cell, after) = rest.split_at(end);
-
-        rest = after;
-        Some(cell)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cells_of;
-
-    #[test]
-    fn what_takes_no_room_is_shaped_with_the_letter_before_it() {
-        let cells: Vec<&str> = cells_of("ae\u{301}\u{302}漢\u{200d}b").collect();
-
-        assert_eq!(cells, ["a", "e\u{301}\u{302}", "漢\u{200d}", "b"]);
-        assert_eq!(cells_of("").count(), 0);
     }
 }

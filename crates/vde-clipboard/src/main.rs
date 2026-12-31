@@ -5,6 +5,7 @@ mod history;
 mod kept;
 mod kind;
 mod layout;
+mod picker;
 mod pinned;
 mod signs;
 mod words;
@@ -12,6 +13,7 @@ mod words;
 use std::{process::ExitCode, sync::Arc, thread, time::Duration};
 
 use parking_lot::Mutex;
+use vde_emoji::Book;
 use vde_programs::Kind;
 use vde_toolkit::{
     Ready,
@@ -24,6 +26,7 @@ use crate::{
     error::Result,
     history::History,
     kept::{Heard, Shelf},
+    picker::{OpensAt, Picker, Remembered},
     signs::{Finder, Signs},
 };
 
@@ -33,6 +36,8 @@ pub trait Gives: Send {
     fn give_nothing(&self);
 
     fn paste(&self, pasting: Pasting);
+
+    fn insert(&self, text: &str, pasting: Pasting);
 }
 
 #[derive(Default)]
@@ -55,6 +60,10 @@ impl Gives for Giver {
     fn paste(&self, pasting: Pasting) {
         Giver::paste(self, pasting);
     }
+
+    fn insert(&self, text: &str, pasting: Pasting) {
+        Giver::insert(self, text, pasting);
+    }
 }
 
 impl Keeper {
@@ -67,6 +76,12 @@ impl Keeper {
     pub fn paste(&self, pasting: Pasting) {
         if let Some(giver) = &*self.giver.lock() {
             giver.paste(pasting);
+        }
+    }
+
+    pub fn insert(&self, text: &str, pasting: Pasting) {
+        if let Some(giver) = &*self.giver.lock() {
+            giver.insert(text, pasting);
         }
     }
 
@@ -159,26 +174,54 @@ fn done() -> Result<()> {
 }
 
 fn shown_when_asked(keeper: &Arc<Keeper>) -> Result<()> {
-    let mut summons = Summons::awaited(Choosing::OfWhatWasCopied)?;
+    let mut summons = Summons::awaited(&[Choosing::OfWhatWasCopied, Choosing::OfEmoji])?;
     let mut ready: Option<Ready> = None;
+    let mut picks: Option<(Arc<Book>, Remembered)> = None;
 
     loop {
-        summons.wait()?;
+        let choosing = summons.wait()?;
 
         if ready.is_none() {
             ready = Some(Ready::new()?);
         }
 
-        if let Some(ready) = &ready {
-            let settings = ready.settings();
+        let Some(ready) = &ready else {
+            continue;
+        };
+        let settings = ready.settings();
+        let most = settings.clipboard.keeps as usize;
 
+        if choosing == Choosing::OfEmoji {
+            let language = vde_words::spoken();
+            let (_, remembered) = picks
+                .take_if(|(book, _)| book.language() != language)
+                .unzip();
+            let (book, remembered) = picks.get_or_insert_with(|| {
+                (
+                    Arc::new(Book::in_language(language)),
+                    remembered.unwrap_or_else(Remembered::of_the_person),
+                )
+            });
+            let over = summons.over();
+
+            ready.run(Picker::new(
+                Arc::clone(keeper),
+                Arc::clone(book),
+                remembered.clone(),
+                (!over.is_empty()).then(|| pasting_into(over)),
+                most,
+                summons
+                    .caret()
+                    .map_or(OpensAt::Pointer(summons.pointed()), OpensAt::Caret),
+            ))?;
+        } else {
             ready.run(History::new(
                 Arc::clone(keeper),
                 settings
                     .clipboard
                     .pastes
                     .then(|| pasting_into(summons.over())),
-                settings.clipboard.keeps as usize,
+                most,
                 summons.pointed(),
             ))?;
         }

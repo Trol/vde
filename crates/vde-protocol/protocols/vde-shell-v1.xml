@@ -68,6 +68,7 @@
       <entry name="search" value="0" summary="by typing its name into an overlay"/>
       <entry name="menu" value="1" summary="from a menu of a panel"/>
       <entry name="copied" value="2" summary="no program, but what was copied before"/>
+      <entry name="emoji" value="3" summary="no program, but an emoji, a symbol or a special letter"/>
     </enum>
     <request name="get_launcher">
       <description summary="becomes the part that is asked when a program is to be chosen">
@@ -137,6 +138,14 @@
         The keys that paste are struck for the window that is typed into then. Nothing happens where that takes too long.
       </description>
       <arg name="how" type="uint" enum="pasting"/>
+    </request>
+    <request name="insert">
+      <description summary="writes a text where it is typed once the overlay above it is gone">
+        It goes into the field by the protocol for that. A program that has none open is lent the text as if it had been
+        copied, and the keys that paste are struck for it. What was copied before is there again right after.
+      </description>
+      <arg name="text" type="string"/>
+      <arg name="how" type="uint" enum="pasting" summary="how it is pasted where it cannot be written"/>
     </request>
     <request name="stop_films">
       <description summary="ends everything that films a screen or a window"/>
@@ -370,6 +379,15 @@
       <description summary="tells where the pointer is within what an overlay would cover, before it is asked"/>
       <arg name="x" type="int"/>
       <arg name="y" type="int"/>
+    </event>
+    <event name="caret">
+      <description summary="tells where the text cursor is within the same, after the pointer and before it is asked">
+        Nothing is told where it is not known.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </event>
     <event name="asked">
       <description summary="asks for an overlay or a menu, and does not ask again before there was one"/>

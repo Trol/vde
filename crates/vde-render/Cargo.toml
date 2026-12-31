@@ -10,6 +10,7 @@ doctest = false
 [dependencies]
 parking_lot.workspace = true
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 vde-color.workspace = true
 vde-core.workspace = true
 vde-text.workspace = true

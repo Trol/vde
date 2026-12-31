@@ -23,6 +23,15 @@ pub enum Choosing {
     BySearch,
     FromAMenu,
     OfWhatWasCopied,
+    OfEmoji,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Caret {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -39,9 +48,11 @@ pub struct Summons {
 
 #[derive(Debug, Default)]
 struct Asked {
-    on: Option<String>,
+    how: Option<Choosing>,
+    screen: String,
     over: String,
     pointed: (i32, i32),
+    caret: Option<Caret>,
 }
 
 impl<S> Reached<S>
@@ -74,6 +85,7 @@ impl From<Choosing> for Way {
             Choosing::BySearch => Self::Search,
             Choosing::FromAMenu => Self::Menu,
             Choosing::OfWhatWasCopied => Self::Copied,
+            Choosing::OfEmoji => Self::Emoji,
         }
     }
 }
@@ -129,10 +141,13 @@ impl Bell {
 }
 
 impl Summons {
-    pub fn awaited(choosing: Choosing) -> Result<Self> {
+    pub fn awaited(ways: &[Choosing]) -> Result<Self> {
         let Reached { queue, shell, .. } = Reached::new()?;
 
-        shell.get_launcher(choosing.into(), &queue.handle(), ());
+        for choosing in ways {
+            shell.get_launcher((*choosing).into(), &queue.handle(), *choosing);
+        }
+
         shell.destroy();
 
         Ok(Self {
@@ -145,14 +160,22 @@ impl Summons {
         &self.asked.over
     }
 
+    pub fn screen(&self) -> &str {
+        &self.asked.screen
+    }
+
     pub const fn pointed(&self) -> (i32, i32) {
         self.asked.pointed
     }
 
-    pub fn wait(&mut self) -> Result<String> {
+    pub const fn caret(&self) -> Option<Caret> {
+        self.asked.caret
+    }
+
+    pub fn wait(&mut self) -> Result<Choosing> {
         loop {
-            if let Some(screen) = self.asked.on.take() {
-                return Ok(screen);
+            if let Some(choosing) = self.asked.how.take() {
+                return Ok(choosing);
             }
 
             self.queue
@@ -178,19 +201,41 @@ impl Dispatch<WlRegistry, Offers> for Asked {
 
 delegate_noop!(Asked: VdeShellV1);
 
-impl Dispatch<VdeLauncherV1, ()> for Asked {
+impl Dispatch<VdeLauncherV1, Choosing> for Asked {
     fn event(
         asked: &mut Self,
         _: &VdeLauncherV1,
         event: vde_launcher_v1::Event,
-        (): &(),
+        choosing: &Choosing,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
-            vde_launcher_v1::Event::Over { app_id } => asked.over = app_id,
+            vde_launcher_v1::Event::Over { app_id } => {
+                asked.over = app_id;
+                asked.caret = None;
+            }
+
+            vde_launcher_v1::Event::Caret {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                asked.caret = Some(Caret {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
+
             vde_launcher_v1::Event::Pointed { x, y } => asked.pointed = (x, y),
-            vde_launcher_v1::Event::Asked { screen } => asked.on = Some(screen),
+            vde_launcher_v1::Event::Asked { screen } => {
+                asked.how = Some(*choosing);
+                asked.screen = screen;
+            }
+
             _ => {}
         }
     }

@@ -31,6 +31,7 @@ pub enum Does {
     ShowAllWindows,
     Search,
     Clipboard,
+    Emoji,
     Lock,
     Files,
     Settings,
@@ -184,7 +185,7 @@ impl Numbers {
 }
 
 impl Does {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::SwitchWindows,
         Self::SwitchWindowsBack,
         Self::Close,
@@ -208,6 +209,7 @@ impl Does {
         Self::ShowAllWindows,
         Self::Search,
         Self::Clipboard,
+        Self::Emoji,
         Self::Lock,
         Self::Files,
         Self::Settings,
@@ -255,6 +257,7 @@ impl Does {
             Self::ShowAllWindows => "super+w",
             Self::Search => "alt+space",
             Self::Clipboard => "super+v",
+            Self::Emoji => "super+.",
             Self::Lock => "super+l",
             Self::Files => "super+e",
             Self::Settings => "super+i",

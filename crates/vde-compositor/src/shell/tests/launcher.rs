@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::{os::fd::AsFd, time::Duration};
 
-use vde_core::Size;
+use vde_core::{Rect, Size};
 use vde_input::Input;
 use vde_protocol::client::{
     vde_copies_v1::{self, VdeCopiesV1},
@@ -11,6 +11,7 @@ use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::{
     BUTTON, Desk, Heard, LETTER, MENU, Program, SHIFT, TEXT, Typed,
+    clipboard::read,
     parts::{PART, bottom_panel, overlay, panel},
 };
 
@@ -29,7 +30,17 @@ impl Dispatch<VdeLauncherV1, ()> for Heard {
                 heard.asked_on = screen;
             }
 
-            vde_launcher_v1::Event::Over { app_id } => heard.asked_over = app_id,
+            vde_launcher_v1::Event::Over { app_id } => {
+                heard.asked_over = app_id;
+                heard.caret_at = None;
+            }
+
+            vde_launcher_v1::Event::Caret {
+                x,
+                y,
+                width,
+                height,
+            } => heard.caret_at = Some(Rect::new(x, y, width, height)),
             vde_launcher_v1::Event::Pointed { x, y } => heard.asked_at = (x, y),
             _ => {}
         }
@@ -55,7 +66,7 @@ fn launcher(desk: &mut Desk) -> Program {
     launcher_by(desk, Way::Search)
 }
 
-fn launcher_by(desk: &mut Desk, way: Way) -> Program {
+pub fn launcher_by(desk: &mut Desk, way: Way) -> Program {
     let mut launcher = desk.let_in(PART);
 
     launcher
@@ -93,7 +104,7 @@ fn a_launcher_is_asked_once_until_it_came_and_closed_when_it_is_asked_for_again(
     assert_eq!(launcher.heard.asked, 2);
 }
 
-fn typed(program: &Program) -> Vec<(u32, bool)> {
+pub fn typed(program: &Program) -> Vec<(u32, bool)> {
     program
         .heard
         .typed
@@ -246,6 +257,97 @@ fn what_was_chosen_is_pasted_into_the_window_below_once_the_launcher_is_gone() {
     let struck = [(CONTROL, true), (V, true), (V, false), (CONTROL, false)];
 
     assert_eq!(typed(&program)[6..], struck);
+}
+
+#[test]
+fn a_program_without_a_field_is_lent_what_is_inserted_and_has_back_what_was_copied() {
+    const CONTROL: u32 = 29;
+    const V: u32 = 47;
+    const PLAIN: &str = "text/plain;charset=utf-8";
+
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut picker = launcher_by(&mut desk, Way::Emoji);
+
+    let _keys = (program.seat(), picker.seat());
+    let (manager, device) = program.clipboard();
+
+    desk.talk(&mut program);
+
+    let _pane = program.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&program.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut program);
+
+    let part = picker.shown_part(&mut desk, overlay);
+
+    picker
+        .global::<VdeShellV1>()
+        .insert("🎉".to_owned(), Pasting::Usual);
+    desk.talk(&mut picker);
+    part.raw.destroy();
+    desk.talk(&mut picker);
+    program.heard.offered.clear();
+    desk.talk(&mut program);
+    program.heard.offered.clear();
+    program.answers(&mut desk);
+
+    assert_eq!(
+        typed(&program),
+        [(CONTROL, true), (V, true), (V, false), (CONTROL, false)]
+    );
+    assert!(program.heard.offered.iter().any(|kind| kind == PLAIN));
+
+    let offer = program.heard.copied.clone().unwrap();
+    let (from, to) = std::io::pipe().unwrap();
+
+    offer.receive(PLAIN.to_owned(), to.as_fd());
+    desk.talk(&mut program);
+    drop(to);
+
+    assert_eq!(read(from), "🎉");
+
+    program.heard.offered.clear();
+    desk.shell.time_is(Duration::from_millis(200));
+    desk.talk(&mut program);
+
+    assert!(program.heard.offered.is_empty());
+
+    desk.shell.time_is(Duration::from_millis(400));
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.offered, [TEXT]);
+    assert!(!program.heard.is_cancelled);
+}
+
+#[test]
+fn what_is_copied_while_something_is_lent_is_what_is_pasted_from_then_on() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let (manager, device) = program.clipboard();
+
+    let _pane = program.opened(&mut desk, 100, 100);
+
+    desk.shell.lend_as_if_copied("🎉".into());
+    desk.talk(&mut program);
+
+    let source = manager.create_data_source(&program.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    program.heard.offered.clear();
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.offered, [TEXT]);
+
+    desk.shell.time_is(Duration::from_secs(9));
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.offered, [TEXT]);
 }
 
 #[test]

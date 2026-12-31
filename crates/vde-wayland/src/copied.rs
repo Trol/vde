@@ -35,6 +35,7 @@ use crate::{
 };
 
 const OURS: &str = "application/x-vde-kept";
+const IS_FROM_X11: &str = "application/x-vde-from-x11";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Copied {
@@ -77,6 +78,15 @@ struct Heard {
     is_over: bool,
     number: Arc<AtomicU64>,
     made_in: Option<String>,
+}
+
+impl From<Pasting> for vde_shell_v1::Pasting {
+    fn from(pasting: Pasting) -> Self {
+        match pasting {
+            Pasting::Usual => Self::Usual,
+            Pasting::AsInATerminal => Self::AsInATerminal,
+        }
+    }
 }
 
 impl Copied {
@@ -168,7 +178,7 @@ impl Giver {
             .manager
             .create_data_source(&self.handle, Arc::clone(copied));
 
-        for (kind, _) in &copied.kinds {
+        for (kind, _) in copied.kinds.iter().filter(|(kind, _)| kind != IS_FROM_X11) {
             source.offer(kind.clone());
         }
 
@@ -184,12 +194,17 @@ impl Giver {
         let _ = self.connection.flush();
     }
 
+    pub fn insert(&self, text: &str, pasting: Pasting) {
+        if let Some(shell) = &self.shell {
+            shell.insert(text.to_owned(), pasting.into());
+
+            let _ = self.connection.flush();
+        }
+    }
+
     pub fn paste(&self, pasting: Pasting) {
         if let Some(shell) = &self.shell {
-            shell.paste(match pasting {
-                Pasting::Usual => vde_shell_v1::Pasting::Usual,
-                Pasting::AsInATerminal => vde_shell_v1::Pasting::AsInATerminal,
-            });
+            shell.paste(pasting.into());
 
             let _ = self.connection.flush();
         }
@@ -287,7 +302,7 @@ fn worth_keeping(offered: &[String]) -> Vec<String> {
     let is_of_x11 = |kind: &str| {
         matches!(
             kind,
-            "TARGETS" | "TIMESTAMP" | "MULTIPLE" | "SAVE_TARGETS" | "DELETE"
+            "TARGETS" | "TIMESTAMP" | "MULTIPLE" | "SAVE_TARGETS" | "DELETE" | IS_FROM_X11
         )
     };
 
@@ -432,6 +447,7 @@ mod tests {
     fn one_picture_is_kept_and_everything_else_that_says_something() {
         let offered = [
             "TARGETS",
+            "application/x-vde-from-x11",
             "image/bmp",
             "image/png",
             "text/html",
@@ -444,7 +460,7 @@ mod tests {
             worth_keeping(&offered),
             ["text/html", "UTF8_STRING", "image/png"]
         );
-        assert_eq!(worth_keeping(&offered[..2]), ["image/bmp"]);
+        assert_eq!(worth_keeping(&offered[..3]), ["image/bmp"]);
     }
 
     #[test]

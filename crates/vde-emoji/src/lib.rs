@@ -2,6 +2,7 @@ mod book;
 mod error;
 mod fold;
 mod lately;
+mod often;
 mod search;
 #[cfg(test)]
 mod tests;

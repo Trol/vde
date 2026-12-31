@@ -23,7 +23,7 @@ pub use crate::{
     filmed::door_of_the_film,
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
-    letters::LetterSpan,
+    letters::{LetterSpan, columns},
     outcome::outcome,
     pixels::{Drawing, Picture, Pixels},
     scale::Scale,

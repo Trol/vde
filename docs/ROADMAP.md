@@ -136,9 +136,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
-- [M] A picker of emoji over `vde-emoji`, by a shortcut where one types (Super+. is free), after the design that was chosen, A. What is
-  picked goes into the field that was typed into, in programs of others and of X11 too, and is copied where that cannot be done.
-- [S] The last page of the first start tells of the key for emoji, once there is one.
+- [S] The picker of emoji: a tone of its own for each of two people, which `vde-emoji` knows and only both together are given now, and signs that count how often one is used.
+- [S] The picker of emoji opens by the window that is typed into where the text cursor is not known, as in programs of X11. It opens at the pointer now.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
@@ -230,8 +229,8 @@ the settings say so. For one in a sandbox it is a wall.
 ## 8. Applications
 
 - [S] `vde-shot`: a sign that counts down while a picture waits, pictures kept as JPEG or WebP and the part that was taken last offered again.
-- [M] `vde-editor`: text from right to left and scripts that join their letters, and emoji of several parts as one. The many-lines element
-  writes letter after letter into cells now.
+- [M] `vde-editor`: text from right to left and scripts that join their letters. The many-lines element writes letter after letter into
+  cells now, leaves the room of all its parts behind an emoji of several people, and lets ✌ lie over what follows once it has a tone.
 - [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
 - [S] Title bars with the window buttons on the left, as a choice, for the programs' own bars and those of the desktop.
 - [S] `vde-files`: the bins of other drives in one.

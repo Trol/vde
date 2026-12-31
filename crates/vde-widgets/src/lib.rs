@@ -19,15 +19,14 @@ mod split;
 mod tabs;
 mod words;
 
+pub use vde_core::columns;
 pub use vde_theme::{Wear, contrast, mixed};
 
 pub use crate::{
     aloud::{Aloud, Kind},
     chrome::{Chrome, ChromeLook, Part, TabStyle, Thickness},
     field::{SecretField, TextField},
-    geometry::{
-        HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, columns, wrapped,
-    },
+    geometry::{HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, wrapped},
     host::Host,
     keycaps::{draw_chords, width_of_chords},
     mover::{COMES, Moment, Mover, Seen, Spring, Stand, Tile, Tiled, Tiles},

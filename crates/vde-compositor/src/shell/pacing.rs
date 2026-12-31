@@ -69,6 +69,7 @@ impl Shell {
         self.look_below_the_pointer_when_due();
         self.bring_what_is_held_over();
         self.let_go_of_what_stays_too_long();
+        self.take_back_what_was_lent_when_due();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {
@@ -107,6 +108,7 @@ impl Shell {
             .chain(self.looks_below_the_pointer_again_at())
             .chain(self.brings_what_is_held_over_at())
             .chain(self.what_stays_goes_at())
+            .chain(self.clipboard.takes_back_at())
             .min()
     }
 

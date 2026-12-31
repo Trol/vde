@@ -166,11 +166,13 @@ impl Selections {
         }
 
         let on = self.on(shelf);
-        let was_ours = std::mem::take(&mut on.is_ours);
+
+        on.is_ours = false;
 
         if owned.owner == NONE {
-            if !was_ours {
-                on.kinds.clear();
+            let was_of_a_program = !std::mem::take(&mut on.kinds).is_empty();
+
+            if was_of_a_program {
                 desktop.copies(shelf, &[]);
             }
 

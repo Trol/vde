@@ -1124,6 +1124,13 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.pastes_once_it_is_typed_into(how.into_result().unwrap_or(Pasting::Usual));
             }
 
+            vde_shell_v1::Request::Insert { text, how } => {
+                shell.inserts_once_it_is_typed_into(
+                    text.into(),
+                    how.into_result().unwrap_or(Pasting::Usual),
+                );
+            }
+
             vde_shell_v1::Request::KeepAwake { id, program } => {
                 shell.keep_awake(data.init(id, ()), program);
             }

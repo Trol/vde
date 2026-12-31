@@ -1,7 +1,7 @@
 use std::{fmt, sync::Arc};
 
 use unicode_segmentation::UnicodeSegmentation;
-use vde_core::LetterSpan;
+use vde_core::{LetterSpan, columns};
 
 pub const HUGE_BY_LARGE: f32 = 3.6;
 pub const POINTS_OF_A_CELL: f32 = 9.75;
@@ -343,10 +343,6 @@ pub fn longest(text: &str, fits: impl Fn(usize) -> bool) -> Option<usize> {
     let count = places.partition_point(|place| fits(*place));
 
     count.checked_sub(1).map(|last| places[last])
-}
-
-pub fn columns(letter: char) -> usize {
-    unicode_width::UnicodeWidthChar::width(letter).unwrap_or(0)
 }
 
 #[cfg(test)]

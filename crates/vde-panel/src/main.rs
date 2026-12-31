@@ -1740,12 +1740,12 @@ fn done() -> Result<()> {
 
 fn watch_for_the_menu(crew: Crew<Message>) {
     thread::spawn(move || {
-        let Ok(mut summons) = Summons::awaited(Choosing::FromAMenu) else {
+        let Ok(mut summons) = Summons::awaited(&[Choosing::FromAMenu]) else {
             return;
         };
 
-        while let Ok(screen) = summons.wait() {
-            crew.tell_the_one_on(&screen, Message::OpenTheMenu);
+        while summons.wait().is_ok() {
+            crew.tell_the_one_on(summons.screen(), Message::OpenTheMenu);
         }
     });
 }

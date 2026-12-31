@@ -1242,6 +1242,8 @@ impl Server {
                     }
                 }
 
+                Some(Command::PickAnEmoji) => self.wayland.shell.pick_an_emoji(),
+
                 Some(Command::Lock) => {
                     self.let_go_of_the_shortcuts();
                     self.wayland.shell.ask_to_lock();
@@ -1639,6 +1641,7 @@ const fn command_of(does: Does) -> Command {
         Does::ShowAllWindows => Command::ShowAllWindows,
         Does::Search => Command::Search,
         Does::Clipboard => Command::ShowWhatWasCopied,
+        Does::Emoji => Command::PickAnEmoji,
         Does::Lock => Command::Lock,
         Does::Files => Command::OpenTheFiles,
         Does::Settings => Command::OpenTheSettings,

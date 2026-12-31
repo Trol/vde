@@ -19,22 +19,22 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug)]
-struct Colours {
-    card: Rgb,
-    raised: Rgb,
-    field: Rgb,
-    press: Rgb,
-    chosen: Rgb,
-    lifted: Rgb,
-    edge: Rgb,
-    ink: Rgb,
-    soft: Rgb,
-    mute: Rgb,
-    mark: Rgb,
+pub struct Colours {
+    pub card: Rgb,
+    pub raised: Rgb,
+    pub field: Rgb,
+    pub press: Rgb,
+    pub chosen: Rgb,
+    pub lifted: Rgb,
+    pub edge: Rgb,
+    pub ink: Rgb,
+    pub soft: Rgb,
+    pub mute: Rgb,
+    pub mark: Rgb,
 }
 
 impl Colours {
-    fn of(wear: &Wear) -> Self {
+    pub fn of(wear: &Wear) -> Self {
         const WHITE: Rgb = Rgb::new(255, 255, 255);
 
         let is_dark = contrast(WHITE, wear.ground) > contrast(Rgb::new(0, 0, 0), wear.ground);
@@ -885,11 +885,16 @@ fn draw_nothing_copied(card: Rect, colours: Colours, on: &mut Sketch<'_>) {
     on.middle(second, words::passwords_never_kept(), mute);
 }
 
-fn key_wide(key: &str, on: &Sketch<'_>) -> f32 {
+pub fn key_wide(key: &str, on: &Sketch<'_>) -> f32 {
     (on.measure.width_in(Size::Code, key).ceil() + on.of(8.0)).max(on.of(18.0).round())
 }
 
-fn draw_a_key(key: &str, (x, within): (f32, Rect), colours: Colours, on: &mut Sketch<'_>) -> f32 {
+pub fn draw_a_key(
+    key: &str,
+    (x, within): (f32, Rect),
+    colours: Colours,
+    on: &mut Sketch<'_>,
+) -> f32 {
     let wide = key_wide(key, on);
     let tall = on.of(18.0).round();
 

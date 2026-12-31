@@ -341,6 +341,13 @@ impl Shell {
     }
 
     pub fn caret(&self) -> Option<(f64, f64)> {
+        let middle = |start: i32, size: i32| f64::from(start) + f64::from(size) / 2.0;
+        let Rect { origin, size } = self.where_the_caret_is()?;
+
+        Some((middle(origin.x, size.width), middle(origin.y, size.height)))
+    }
+
+    pub(super) fn where_the_caret_is(&self) -> Option<Rect> {
         let field = self.field_written_into()?;
         let caret = field.written.as_ref()?.caret?;
         let on = field.on?;
@@ -349,10 +356,8 @@ impl Shell {
             .into_iter()
             .find(|placed| placed.surface == on && placed.piece == Piece::Picture)?
             .area;
-        let middle = |start: i32, size: i32| f64::from(start) + f64::from(size) / 2.0;
-        let Rect { origin, size } = moved(caret, surface.origin);
 
-        Some((middle(origin.x, size.width), middle(origin.y, size.height)))
+        Some(moved(caret, surface.origin))
     }
 
     fn where_the_text_is(&self, placed: &[Placed]) -> Option<(Rect, Rect)> {
