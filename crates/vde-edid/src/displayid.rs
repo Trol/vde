@@ -1,15 +1,20 @@
-use crate::edid::{BLOCK, Refreshes, adds_up};
+use crate::{
+    cta,
+    edid::{BLOCK, Refreshes, adds_up},
+};
 
 const HEADER_LENGTH: usize = 4;
 const CHECKSUM_LENGTH: usize = 1;
 const VIDEO_TIMING_RANGE: u8 = 0x09;
 const DYNAMIC_VIDEO_TIMING_RANGE: u8 = 0x25;
 const ADAPTIVE_SYNC: u8 = 0x2b;
+const CTA_DATA_BLOCKS: u8 = 0x81;
 
 #[derive(Default)]
 pub(crate) struct Parsed {
     pub adaptive_sync: Option<Refreshes>,
     pub limits: Option<Refreshes>,
+    pub cta: cta::Parsed,
 }
 
 pub(crate) fn parsed(block: &[u8; BLOCK]) -> Parsed {
@@ -49,6 +54,8 @@ pub(crate) fn parsed(block: &[u8; BLOCK]) -> Parsed {
                     .limits
                     .or_else(|| dynamic_video_timing_range_in(*revision, payload));
             }
+
+            (2, CTA_DATA_BLOCKS) => found.cta.read(payload),
 
             _ => {}
         }

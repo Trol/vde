@@ -66,32 +66,32 @@ impl Edid {
             return Err(Error::Checksum);
         }
 
-        let mut hdr = None;
-        let mut amd = None;
-        let mut hdmi_forum = None;
+        let mut extension = cta::Parsed::default();
+        let mut in_displayid = cta::Parsed::default();
         let mut adaptive_sync = None;
         let mut limits = None;
 
         for block in extensions.iter().filter(|block| adds_up(block.as_slice())) {
             match block[0] {
-                CTA_EXTENSION => {
-                    let found = cta::parsed(block);
-
-                    hdr = hdr.or(found.hdr);
-                    amd = amd.or(found.amd);
-                    hdmi_forum = hdmi_forum.or(found.hdmi_forum);
-                }
+                CTA_EXTENSION => extension = extension.or(cta::parsed(block)),
 
                 DISPLAYID_EXTENSION => {
                     let found = displayid::parsed(block);
 
                     adaptive_sync = adaptive_sync.or(found.adaptive_sync);
                     limits = limits.or(found.limits);
+                    in_displayid = in_displayid.or(found.cta);
                 }
 
                 _ => {}
             }
         }
+
+        let cta::Parsed {
+            hdr,
+            amd,
+            hdmi_forum,
+        } = extension.or(in_displayid);
 
         let refreshes = described(base, RANGES)
             .and_then(refreshes_in)
@@ -182,6 +182,21 @@ mod tests {
 
         block[BLOCK - 1] = sum.wrapping_neg();
         block
+    }
+
+    fn section_summed(mut block: [u8; BLOCK]) -> [u8; BLOCK] {
+        let checksum_at = 5 + usize::from(block[2]);
+
+        if block[0] == 0x70 && checksum_at < BLOCK - 1 {
+            let sum = block[1..checksum_at]
+                .iter()
+                .copied()
+                .fold(0, u8::wrapping_add);
+
+            block[checksum_at] = sum.wrapping_neg();
+        }
+
+        summed(block)
     }
 
     fn base_without_range() -> [u8; BLOCK] {
@@ -345,6 +360,14 @@ mod tests {
         block.push(least);
         block.push(low);
         block.push(high);
+        block
+    }
+
+    fn displayid_cta_block(data_blocks: &[&[u8]]) -> Vec<u8> {
+        let payload = data_blocks.concat();
+        let mut block = vec![0x81, 0x00, u8::try_from(payload.len()).unwrap()];
+
+        block.extend(payload);
         block
     }
 
@@ -577,6 +600,79 @@ mod tests {
     }
 
     #[test]
+    fn what_a_display_tells_in_a_cta_block_inside_displayid_2_is_read() {
+        let inside =
+            displayid_cta_block(&[&[0xe6, 6, 0b101, 1, 96, 64, 0], &hdmi_forum_vsdb(48, 120)]);
+
+        let edid =
+            Edid::parsed(&[base_without_range(), displayid_block(0x20, &[&inside])].concat())
+                .unwrap();
+        let older =
+            Edid::parsed(&[base_without_range(), displayid_block(0x13, &[&inside])].concat())
+                .unwrap();
+
+        assert_eq!(
+            edid.hdr,
+            Some(HdrLight {
+                takes_pq: true,
+                most_nits: Some(400.0),
+                average_nits: Some(200.0),
+                least_nits: None,
+            })
+        );
+        assert_eq!(
+            edid.refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(120),
+            })
+        );
+        assert_eq!((older.hdr, older.refreshes), (None, None));
+    }
+
+    #[test]
+    fn what_the_cta_extension_says_goes_before_what_a_block_inside_displayid_says() {
+        let inside = displayid_block(
+            0x20,
+            &[&displayid_cta_block(&[
+                &[0xe6, 6, 0b101, 1, 128, 0, 0],
+                &amd_vsdb_v1(40, 90),
+            ])],
+        );
+        let outside = cta_block(&[&[0xe6, 6, 0b101, 1, 96, 0, 0], &amd_vsdb_v1(48, 144)]);
+
+        for extensions in [[inside, outside], [outside, inside]] {
+            let [first, second] = extensions;
+
+            let edid = Edid::parsed(&[base_without_range(), first, second].concat()).unwrap();
+
+            assert_eq!(edid.hdr.and_then(|hdr| hdr.most_nits), Some(400.0));
+            assert_eq!(
+                edid.refreshes,
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(144),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn a_cta_block_inside_displayid_that_lies_about_its_length_is_skipped() {
+        let past_the_end = displayid_cta_block(&[&[(3 << 5) | 30, 0x1a, 0x00, 0x00]]);
+        let cut_short = [0x81_u8, 0x00, 40, 0x41, 0x10];
+
+        for data_block in [past_the_end.as_slice(), &cut_short] {
+            let edid = Edid::parsed(
+                &[base_without_range(), displayid_block(0x20, &[data_block])].concat(),
+            )
+            .unwrap();
+
+            assert_eq!((edid.hdr, edid.refreshes), (None, None));
+        }
+    }
+
+    #[test]
     fn damaged_displayid_section_checksum_and_lying_lengths_are_skipped() {
         let mut bad_inner = displayid_block(0x20, &[&adaptive_sync_block(0, 48, 144)]);
         let mut lying_cta = cta_block(&[&hdmi_forum_vsdb(48, 144)]);
@@ -634,7 +730,22 @@ mod tests {
             ],
         );
 
-        let sound = [base_without_range(), cta_all, displayid_v1, displayid_v2];
+        let displayid_cta = displayid_block(
+            0x20,
+            &[&displayid_cta_block(&[
+                &[0xe6, 6, 0b101, 1, 96, 64, 32],
+                &amd_vsdb_v3(48, 360),
+                &hdmi_forum_scdb(48, 360),
+            ])],
+        );
+
+        let sound = [
+            base_without_range(),
+            cta_all,
+            displayid_v1,
+            displayid_v2,
+            displayid_cta,
+        ];
 
         for at in 0..sound.len() * BLOCK {
             for value in 0..=u8::MAX {
@@ -643,6 +754,7 @@ mod tests {
                 blocks[at / BLOCK][at % BLOCK] = value;
 
                 let _ = Edid::parsed(&blocks.map(summed).concat());
+                let _ = Edid::parsed(&blocks.map(section_summed).concat());
             }
         }
     }

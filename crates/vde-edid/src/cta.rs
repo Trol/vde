@@ -15,45 +15,57 @@ pub(crate) struct Parsed {
     pub hdmi_forum: Option<Refreshes>,
 }
 
+impl Parsed {
+    pub(crate) fn or(self, other: Self) -> Self {
+        Self {
+            hdr: self.hdr.or(other.hdr),
+            amd: self.amd.or(other.amd),
+            hdmi_forum: self.hdmi_forum.or(other.hdmi_forum),
+        }
+    }
+
+    pub(crate) fn read(&mut self, mut left: &[u8]) {
+        while let Some((header, rest)) = left.split_first() {
+            let Some((data, after)) = rest.split_at_checked(usize::from(header & 0b1_1111)) else {
+                break;
+            };
+
+            match header >> 5 {
+                VENDOR => {
+                    if let Some(payload) = data.strip_prefix(&AMD_OUI) {
+                        self.amd = self.amd.or_else(|| amd_in(payload));
+                    } else if let Some(payload) = data.strip_prefix(&HDMI_FORUM_OUI) {
+                        self.hdmi_forum = self.hdmi_forum.or_else(|| hdmi_forum_in(payload));
+                    }
+                }
+
+                EXTENDED => match data.split_first() {
+                    Some((&HDR_STATIC_METADATA, payload)) => {
+                        self.hdr = self.hdr.or_else(|| light_in(payload));
+                    }
+
+                    Some((&HDMI_FORUM_SINK_CAPABILITY, payload)) => {
+                        self.hdmi_forum = self
+                            .hdmi_forum
+                            .or_else(|| payload.get(2..).and_then(hdmi_forum_in));
+                    }
+
+                    _ => {}
+                },
+                _ => {}
+            }
+
+            left = after;
+        }
+    }
+}
+
 pub(crate) fn parsed(block: &[u8; BLOCK]) -> Parsed {
     let mut found = Parsed::default();
     let end = usize::from(block[2]);
 
-    let Some(mut left) = block[..BLOCK - 1].get(DATA_BLOCKS..end) else {
-        return found;
-    };
-
-    while let Some((header, rest)) = left.split_first() {
-        let Some((data, after)) = rest.split_at_checked(usize::from(header & 0b1_1111)) else {
-            break;
-        };
-
-        match header >> 5 {
-            VENDOR => {
-                if let Some(payload) = data.strip_prefix(&AMD_OUI) {
-                    found.amd = found.amd.or_else(|| amd_in(payload));
-                } else if let Some(payload) = data.strip_prefix(&HDMI_FORUM_OUI) {
-                    found.hdmi_forum = found.hdmi_forum.or_else(|| hdmi_forum_in(payload));
-                }
-            }
-
-            EXTENDED => match data.split_first() {
-                Some((&HDR_STATIC_METADATA, payload)) => {
-                    found.hdr = found.hdr.or_else(|| light_in(payload));
-                }
-
-                Some((&HDMI_FORUM_SINK_CAPABILITY, payload)) => {
-                    found.hdmi_forum = found
-                        .hdmi_forum
-                        .or_else(|| payload.get(2..).and_then(hdmi_forum_in));
-                }
-
-                _ => {}
-            },
-            _ => {}
-        }
-
-        left = after;
+    if let Some(data_blocks) = block[..BLOCK - 1].get(DATA_BLOCKS..end) {
+        found.read(data_blocks);
     }
 
     found

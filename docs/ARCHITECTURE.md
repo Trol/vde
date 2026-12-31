@@ -1514,6 +1514,8 @@ keys from the keyboard.
   hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
   could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
+  What a screen says of HDR and of variable refresh in the blocks of CTA-861 is read from its CTA extension and from
+  those that DisplayID 2 carries in a block of its own (0x81); where both say something, the extension goes first.
 - **White is the panel's own, unless a white is chosen.** The panel's white point is adapted to by Bradford, so white
   stays as bright as the panel goes. A chosen white (`white` of a screen, 4000 to 10000 K, the CIE daylight of that
   heat) takes its place, with HDR too, and all is scaled so that no channel passes 1: never brighter than the panel
