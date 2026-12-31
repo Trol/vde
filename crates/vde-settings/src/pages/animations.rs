@@ -39,6 +39,7 @@ pub fn fill(sheet: &mut Sheet) {
         (words::movement_flow(), Movement::Flow),
         (words::movement_hinge(), Movement::Hinge),
         (words::movement_depth(), Movement::Depth),
+        (words::movement_calm(), Movement::Calm),
         (words::movement_custom(), Movement::Custom),
     ];
     let style = sheet.now(|settings: &mut Settings| &mut settings.motion.style);
@@ -46,6 +47,7 @@ pub fn fill(sheet: &mut Sheet) {
         Movement::Flow => words::movement_flow_about(),
         Movement::Hinge => words::movement_hinge_about(),
         Movement::Depth => words::movement_depth_about(),
+        Movement::Calm => words::movement_calm_about(),
         Movement::Custom => words::movement_custom_about(),
     };
 

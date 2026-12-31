@@ -125,6 +125,8 @@ pub struct Mover {
     pace: Option<f32>,
     step: f32,
     snaps: bool,
+    only_fades: bool,
+    stays_put: bool,
     tiling: Tiling,
     gliding: HashMap<Glider, Gliding>,
     glowing: HashMap<u64, Glowing>,
@@ -254,6 +256,10 @@ impl Mover {
         self.pace = Some(pace);
     }
 
+    pub const fn only_fades(&mut self, only_fades: bool) {
+        self.only_fades = only_fades;
+    }
+
     pub const fn grows_from(&mut self, end: Option<GrowsFrom>) {
         self.grows_from = end;
     }
@@ -321,12 +327,13 @@ impl Mover {
             .is_some_and(|stand| stand != moment.stand && !self.grew(stand, moment.stand));
 
         self.snaps = moment.is_still || is_first || stands_anew;
+        self.stays_put = self.snaps || self.only_fades;
         self.stand = Some(moment.stand);
         self.wakes_at = None;
 
         if self
             .tiling
-            .settle(tiles, moment.stand.scale, self.step, self.snaps)
+            .settle(tiles, moment.stand.scale, self.step, self.stays_put)
         {
             self.goes_on(now);
         }
@@ -522,6 +529,7 @@ impl Mover {
                 let is_folding = leaving
                     .width
                     .as_mut()
+                    .filter(|_| !self.only_fades)
                     .is_some_and(|width| width.go(0.0, step, COMES, NEAR));
 
                 if !is_fading && !is_folding {
@@ -586,6 +594,7 @@ impl Mover {
             is_there_with_what_holds_it,
             hangs_from_its_end,
         } = *coming;
+        let from = if self.only_fades { (0.0, 0.0) } else { from };
         let is_there = is_there
             || is_there_with_what_holds_it
                 && level
@@ -634,7 +643,7 @@ impl Mover {
         let step = self.step;
         let mut is_moving = false;
 
-        if self.snaps || is_held {
+        if self.stays_put || is_held {
             group.x = Spring::resting(at.0);
             group.y = Spring::resting(at.1);
         } else {
@@ -657,7 +666,7 @@ impl Mover {
         }
 
         if let Some((spring, width)) = group.width.as_mut().zip(width) {
-            if self.snaps || is_held {
+            if self.stays_put || is_held {
                 *spring = Spring::resting(width);
             } else {
                 is_moving |= spring.go(width, step, COMES, NEAR);
@@ -1041,7 +1050,7 @@ impl Mover {
     ) -> Rect {
         let own = to.moved(-level.base.0, -level.base.1);
         let step = self.step;
-        let settles = self.snaps || is_held;
+        let settles = self.stays_put || is_held;
         let gliding = self
             .gliding
             .entry(who)
@@ -1107,7 +1116,7 @@ impl Mover {
 
         gliding.is_seen = true;
 
-        if self.snaps {
+        if self.stays_put {
             gliding.height = Spring::resting(height);
         }
 
@@ -1140,7 +1149,7 @@ impl Mover {
 
         gliding.is_seen = true;
 
-        if self.snaps || is_held {
+        if self.stays_put || is_held {
             *gliding = edges(to);
             return to;
         }
@@ -1239,7 +1248,7 @@ impl Mover {
         let step = self.step;
         let hopping = self.hopping.get_or_insert(Spring::resting(to.x));
 
-        if self.snaps || motion == Hop::AtOnce {
+        if self.stays_put || motion == Hop::AtOnce {
             *hopping = Spring::resting(to.x);
             return to;
         }
@@ -1426,6 +1435,38 @@ mod tests {
             .unwrap();
 
         assert_eq!((last[0].0.x, moves), (300.0, false));
+    }
+
+    #[test]
+    fn who_wants_it_calm_sees_things_fade_in_where_they_are_and_nothing_glide() {
+        let mut watched = Watched::new();
+        let page = |x: f32| {
+            within(
+                Coming::from(Entrance::Page(1), (40.0, 0.0)).at((x, 0.0)),
+                vec![fill(x, 0.0)],
+            )
+        };
+
+        watched.mover.only_fades(true);
+        watched.at(1, &[lens(10.0)]);
+
+        let (glided, moves) = watched.at(2, &[lens(300.0)]);
+
+        assert_eq!((glided[0].0.x, moves), (300.0, false));
+
+        let (entered, moves) = watched.at(3, &page(20.0));
+
+        assert_eq!(entered[0].0.x, 20.0);
+        assert!(moves && entered[0].1 < 1.0, "{entered:?}");
+
+        let (moved, _) = watched.at(4, &page(90.0));
+
+        assert_eq!(moved[0].0.x, 90.0);
+
+        let (left, moves) = watched.at(5, &[]);
+
+        assert_eq!(left[0].0.x, 90.0);
+        assert!(moves && left[0].1 < 1.0, "{left:?}");
     }
 
     #[test]

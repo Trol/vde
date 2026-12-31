@@ -237,6 +237,16 @@
       <arg name="app_id" type="string"/>
       <arg name="side" type="uint" summary="as it was asked for"/>
     </request>
+    <event name="met">
+      <description summary="tells of a program that has a window, once">
+        It is answered where the program is a game, and else not at all.
+      </description>
+      <arg name="app_id" type="string"/>
+    </event>
+    <request name="is_a_game">
+      <description summary="says that a program that was told of is a game"/>
+      <arg name="app_id" type="string"/>
+    </request>
     <request name="forget">
       <description summary="says that icons look different from now on, so that they are asked for anew"/>
     </request>

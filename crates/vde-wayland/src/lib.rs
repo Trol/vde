@@ -57,7 +57,7 @@ pub use crate::{
     film_frame::FilmFrame,
     gate::{Gate, Gated, Latch},
     given::Files,
-    icons::{IconsLookElse, IconsWanted},
+    icons::{IconsLookElse, IconsWanted, KnowsPrograms},
     idle::Idle,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},

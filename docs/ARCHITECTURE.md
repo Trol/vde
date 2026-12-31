@@ -1299,7 +1299,8 @@ keys from the keyboard.
   `presentation-time`.
 - **Variable refresh** is for games unless the screen or a rule says otherwise: a browser that fills the screen would make a lit screen flicker for nothing.
   A window that fills the screen is taken for a game if it says so (`wp_content_type_v1`), asks to be shown at once, holds the pointer still while it
-  fills the screen, or is named as Steam, gamescope and Minecraft name theirs. One that says it shows a film or a photo never is.
+  fills the screen, is named as Steam, gamescope and Minecraft name theirs, or has a desktop entry that says so, for which `vde-launcher` is asked
+  once for each program (`vde_icons_v1`). One that says it shows a film or a photo never is.
   It needs both the connector's word and a range in the EDID. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it

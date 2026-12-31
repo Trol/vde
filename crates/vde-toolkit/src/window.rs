@@ -673,6 +673,7 @@ impl<A: App> Window<A> {
             },
             grows_from: self.face.grows_from(),
             is_still: self.face.is_still,
+            only_fades: self.face.only_fades,
             pace: self.face.pace,
             shown: Shown {
                 serial: None,
@@ -1229,7 +1230,7 @@ impl<A: App> Window<A> {
                 let growing = Growing::from_a_tab(
                     card,
                     Instant::now(),
-                    (!self.face.is_still).then_some(self.face.pace),
+                    (!self.face.is_still && !self.face.only_fades).then_some(self.face.pace),
                 );
                 let pictured = growing
                     .card()

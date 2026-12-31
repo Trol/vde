@@ -15,10 +15,11 @@ const LEAF: Size = Size {
     width: 300,
     height: 200,
 };
-const STYLES: [Movement; 4] = [
+const STYLES: [Movement; 5] = [
     Movement::Flow,
     Movement::Hinge,
     Movement::Depth,
+    Movement::Calm,
     Movement::Custom,
 ];
 
@@ -444,6 +445,56 @@ fn in_every_style_a_window_comes_goes_and_comes_to_rest_within_half_a_second() {
 
         assert_eq!(desk.pictures(), [], "{style:?}");
     }
+}
+
+#[test]
+fn who_wants_it_calm_sees_windows_fade_where_they_are_and_never_move() {
+    const SOON: Duration = Duration::from_millis(40);
+
+    let mut desk = Desk::moving_as(Movement::Calm);
+
+    let mut panel = desk.let_in(Guest::Part);
+    let mut program = desk.enter();
+
+    panel.shown_part(&mut desk, parts::panel);
+    desk.at(Duration::ZERO);
+    let pane = program.opened(&mut desk, 400, 300);
+
+    desk.at(AT_REST);
+
+    let area = desk.areas()[0];
+    let fades_there = |desk: &Desk| {
+        desk.pictures()
+            .iter()
+            .zip(desk.opacities())
+            .any(|(shown, opacity)| *shown == area && opacity > 0.0 && opacity < 1.0)
+    };
+
+    desk.at(AT_REST + SOON);
+
+    assert!(fades_there(&desk), "{:?}", desk.pictures());
+
+    desk.at(AT_REST * 2);
+    desk.shell.minimize_the_focused();
+    desk.at(AT_REST * 2);
+    desk.at(AT_REST * 2 + SOON);
+
+    assert!(fades_there(&desk), "{:?}", desk.pictures());
+
+    desk.at(AT_REST * 3);
+    desk.shell
+        .bring(desk.shell.toplevels.keys().copied().next().unwrap());
+    desk.at(AT_REST * 3);
+    desk.at(AT_REST * 4);
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 768);
+    desk.talk(&mut program);
+    desk.at(AT_REST * 4);
+    desk.at(AT_REST * 4 + Duration::from_millis(1));
+
+    assert_ne!(desk.areas(), [area]);
+    assert_eq!(desk.pictures(), desk.areas());
 }
 
 #[test]

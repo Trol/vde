@@ -157,6 +157,7 @@ impl Raised {
                     scale: extent.factor(),
                 },
                 is_still: face.is_still,
+                only_fades: face.only_fades,
                 pace: face.pace,
                 shown: Shown {
                     serial: None,

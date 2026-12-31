@@ -2,6 +2,7 @@ use std::{env, fs, process, time::Duration};
 
 use vde_config::{Allowed, Large, OnDesktop, OpensAs, OpensAt, Rule, Ruled};
 use vde_core::Rect;
+use vde_protocol::client::vde_shell_v1::VdeShellV1;
 use vde_wm::Placement;
 use wayland_protocols::{
     wp::content_type::v1::client::{
@@ -11,7 +12,7 @@ use wayland_protocols::{
 };
 
 use super::{Desk, Pane, Program};
-use crate::shell::Haste;
+use crate::shell::{Guest, Haste};
 
 const PLAYER: &str = "org.example.Player";
 
@@ -260,6 +261,61 @@ fn a_window_kept_from_captures_is_so_with_all_that_belongs_to_it() {
         .collect();
 
     assert_eq!(hidden, [true, true, false]);
+}
+
+#[test]
+fn a_program_is_a_game_once_the_finder_of_programs_says_so_and_is_asked_about_once() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    program.opened_as(&mut desk, ("org.example.Kart", ""));
+
+    let mut finder = desk.let_in(Guest::Part);
+
+    let icons = finder.global::<VdeShellV1>().get_icons(&finder.handle, ());
+
+    desk.talk(&mut finder);
+    program.opened_as(&mut desk, ("org.example.Kart", ""));
+    program.opened_as(&mut desk, ("org.example.Notes", ""));
+    desk.talk(&mut finder);
+
+    assert_eq!(
+        finder.heard.programs_met,
+        ["org.example.Kart", "org.example.Notes"]
+    );
+
+    icons.is_a_game("org.example.Kart".to_owned());
+    icons.is_a_game("org.example.Never".to_owned());
+    desk.talk(&mut finder);
+    program.opened_as(&mut desk, ("org.example.Kart", ""));
+    program.opened_as(&mut desk, ("org.example.Never", ""));
+
+    let mut games: Vec<(String, bool)> = desk
+        .shell
+        .toplevels
+        .values()
+        .map(|toplevel| {
+            (
+                toplevel.app_id.clone(),
+                desk.shell.how_it_fills(toplevel.surface).is_a_game,
+            )
+        })
+        .collect();
+
+    games.sort();
+
+    assert_eq!(
+        games,
+        [
+            ("org.example.Kart", true),
+            ("org.example.Kart", true),
+            ("org.example.Kart", true),
+            ("org.example.Never", false),
+            ("org.example.Notes", false),
+        ]
+        .map(|(app_id, is_a_game)| (app_id.to_owned(), is_a_game))
+    );
 }
 
 #[test]

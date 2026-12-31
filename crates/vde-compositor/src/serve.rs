@@ -1061,7 +1061,7 @@ impl Server {
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
         shell.is_ruled_by(&self.settings.rules);
-        self.lens.moves_at_once(!self.settings.motion.is_on);
+        self.lens.moves_at_once(self.settings.motion.is_reduced());
 
         if let Some(graphics) = self.graphics.first() {
             shell.has_bars(Bars {

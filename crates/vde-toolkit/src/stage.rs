@@ -25,6 +25,7 @@ pub struct Picture<'a> {
     pub stand: Stand,
     pub grows_from: Option<GrowsFrom>,
     pub is_still: bool,
+    pub only_fades: bool,
     pub pace: f32,
     pub shown: Shown,
 }
@@ -106,6 +107,7 @@ impl Stage {
             stand,
             grows_from,
             is_still,
+            only_fades,
             pace,
             shown,
         } = picture;
@@ -136,6 +138,7 @@ impl Stage {
         };
 
         self.mover.goes_at(pace);
+        self.mover.only_fades(only_fades);
         self.mover.grows_from(grows_from);
         self.mover.begin(tiles, moment);
         self.moves_at = self.mover.place(shapes.iter(), moment);

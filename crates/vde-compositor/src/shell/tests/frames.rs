@@ -45,8 +45,13 @@ impl Dispatch<VdeIconsV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let vde_icons_v1::Event::Wanted { app_id, side } = event {
-            heard.icons_wanted.push((app_id, side));
+        match event {
+            vde_icons_v1::Event::Wanted { app_id, side } => {
+                heard.icons_wanted.push((app_id, side));
+            }
+
+            vde_icons_v1::Event::Met { app_id } => heard.programs_met.push(app_id),
+            _ => {}
         }
     }
 }

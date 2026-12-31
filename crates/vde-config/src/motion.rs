@@ -9,6 +9,7 @@ pub enum Movement {
     Flow,
     Hinge,
     Depth,
+    Calm,
     Custom,
 }
 
@@ -84,13 +85,21 @@ impl Motion {
         }
     }
 
+    pub fn only_fades(&self) -> bool {
+        self.style == Movement::Calm
+    }
+
+    pub fn is_reduced(&self) -> bool {
+        !self.is_on || self.only_fades()
+    }
+
     pub fn pace_inside(&self) -> f64 {
         self.pace()
             * match self.style {
                 Movement::Flow => 1.15,
                 Movement::Hinge => 1.5,
                 Movement::Depth => 1.2,
-                Movement::Custom => 1.0,
+                Movement::Calm | Movement::Custom => 1.0,
             }
     }
 
@@ -99,6 +108,7 @@ impl Motion {
             Movement::Flow => 110.0,
             Movement::Hinge => 368.0,
             Movement::Depth => 28.0,
+            Movement::Calm => 0.0,
             Movement::Custom => 24.0,
         }
     }
@@ -108,6 +118,7 @@ impl Motion {
             Movement::Flow => 56.0,
             Movement::Hinge => 96.0,
             Movement::Depth | Movement::Custom => 24.0,
+            Movement::Calm => 0.0,
         }
     }
 

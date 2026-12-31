@@ -215,6 +215,7 @@ struct Heard {
     gestured: Vec<gestures::Gestured>,
     glided: Vec<gestures::Glided>,
     icons_wanted: Vec<(String, u32)>,
+    programs_met: Vec<String>,
     icon_sizes: Vec<i32>,
     icon_done: usize,
     written: writing::Notes,

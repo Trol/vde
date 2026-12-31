@@ -129,6 +129,7 @@ pub fn plan(style: Movement, case: Case, stand: Stand, passage: Passage) -> Plan
     match style {
         Movement::Hinge => hinge(case, stand, passage),
         Movement::Depth => depth(case, stand, passage),
+        Movement::Calm => calm(stand, passage),
         Movement::Flow | Movement::Custom => flow(case, stand, passage),
     }
 }
@@ -138,6 +139,7 @@ pub fn sizes(motion: &Motion) -> Option<Sizes> {
         Movement::Flow => (By::spring(24.0).damped(0.84).led(0.45), false),
         Movement::Hinge => (By::spring(28.0).led(0.3), true),
         Movement::Depth => (By::spring(21.0).led(0.6), true),
+        Movement::Calm => return None,
 
         Movement::Custom => {
             let lasts = motion.lasts(motion.sizes_last);
@@ -160,11 +162,11 @@ pub fn spreads(motion: &Motion) -> By {
     const LASTS: u32 = 220;
 
     match motion.style {
-        _ if !motion.is_on => settles(Duration::ZERO),
+        _ if motion.is_reduced() => settles(Duration::ZERO),
         Movement::Flow => By::spring(24.0).damped(0.84).led(0.45),
         Movement::Hinge => By::spring(28.0).led(0.3),
         Movement::Depth => By::spring(21.0).led(0.6),
-        Movement::Custom => settles(motion.lasts(LASTS)),
+        Movement::Calm | Movement::Custom => settles(motion.lasts(LASTS)),
     }
 }
 
@@ -179,6 +181,7 @@ pub fn indicates(motion: &Motion) -> Moves {
         }
         Movement::Hinge => Moves::by(By::spring(34.0).led(0.45)).fading(By::spring(70.0).led(0.8)),
         Movement::Depth => Moves::by(By::spring(30.0).led(0.6)),
+        Movement::Calm => only_fading(By::spring(30.0)),
         Movement::Custom => Moves::by(settles(motion.lasts(LASTS))),
     }
 }
@@ -194,6 +197,7 @@ pub fn stops_indicating(motion: &Motion, landed: Landed) -> Moves {
         (Movement::Hinge, Landed::Elsewhere) => Moves::by(By::spring(42.0).led(0.7)),
         (Movement::Depth, Landed::There) => Moves::by(By::spring(30.0).after(0.1)),
         (Movement::Depth, Landed::Elsewhere) => Moves::by(By::spring(30.0).led(0.6)),
+        (Movement::Calm, _) => only_fading(By::spring(30.0)),
         (Movement::Custom, _) => Moves::by(settles(motion.lasts(LASTS))),
     }
 }
@@ -203,9 +207,20 @@ pub fn before_it_is_indicated(style: Movement, window: Rect, landing: Rect, scre
 
     match style {
         Movement::Flow | Movement::Custom => Look::whole(window).unseen(),
+        Movement::Calm => Look::whole(landing).unseen(),
         Movement::Hinge => Look::whole(rolled_into_its_edge(landing, screen)),
         Movement::Depth => Look::whole(scaled(landing, SMALLER, middle_of(landing))).unseen(),
     }
+}
+
+fn calm(Stand { goes, .. }: Stand, passage: Passage) -> Plan {
+    Plan::of(
+        Look::whole(goes).unseen(),
+        only_fading(match passage {
+            Passage::Comes => By::spring(26.0),
+            Passage::Goes => By::spring(32.0),
+        }),
+    )
 }
 
 fn flow(case: Case, Stand { goes, card, screen }: Stand, passage: Passage) -> Plan {
@@ -543,6 +558,10 @@ fn depth(case: Case, Stand { goes, card, screen }: Stand, passage: Passage) -> P
             .within(screen)
         }
     }
+}
+
+const fn only_fading(fades: By) -> Moves {
+    Moves::by(settles(Duration::ZERO)).fading(fades)
 }
 
 const fn settles(lasts: Duration) -> By {

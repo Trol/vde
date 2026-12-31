@@ -204,6 +204,7 @@ pub struct Face<A: App> {
     pub extent: Extent,
     pub measure: Measure,
     pub is_still: bool,
+    pub only_fades: bool,
     pub pace: f32,
     cards_come_from: f32,
     pages_come_from: f32,
@@ -365,6 +366,7 @@ impl<A: App> Face<A> {
             app,
             measure,
             is_still: false,
+            only_fades: settings.motion.only_fades(),
             pace: 1.0,
             cards_come_from: settings.motion.cards_come_from(),
             pages_come_from: settings.motion.pages_come_from(),
@@ -1656,6 +1658,7 @@ impl<A: App> Face<A> {
     }
 
     pub fn moves_as(&mut self, motion: &Motion) {
+        self.only_fades = motion.only_fades();
         self.pace = motion.pace_inside() as f32;
         self.cards_come_from = motion.cards_come_from();
         self.pages_come_from = motion.pages_come_from();

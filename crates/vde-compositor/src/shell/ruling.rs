@@ -78,7 +78,10 @@ impl Shell {
         let Some(toplevel) = self.toplevels.get(&window) else {
             return;
         };
-        let is_named_like_a_game = is_named_like_a_game(&toplevel.app_id);
+        self.icons.meet(&toplevel.app_id);
+
+        let is_named_like_a_game =
+            is_named_like_a_game(&toplevel.app_id) || self.icons.is_a_game(&toplevel.app_id);
         let ruled = if self.ruling.rules.is_empty() {
             Ruled::default()
         } else {
