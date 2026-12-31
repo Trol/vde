@@ -264,6 +264,7 @@ the settings say so. For one in a sandbox it is a wall.
   of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
 - [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
+  What it shows is read by `vde-load` already; the network of each program and the window, in the design that is chosen, are left.
 - [M] `vde-view` on a screen with more light or colours than sRGB: HDR pictures and those of ten bits and more keep their light, and colours go from the profile in the file to that of
   the screen.
 - [S] `vde-view`: an animated PNG turned, and a GIF with a block of plain text, which are refused now.

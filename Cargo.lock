@@ -3253,6 +3253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-load"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "vde-lock"
 version = "0.1.0"
 dependencies = [

@@ -896,6 +896,7 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
+vde-load              what runs and what it uses, from /proc and /sys, as programs
 vde-status            sound and how it is played, network, Bluetooth, battery and missed notifications, as they change
 vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
@@ -951,6 +952,20 @@ whether there is anything to show at all, so that a name, a number or a word one
   decimals. Where the comma does, `;` or a comma before a space parts them.
 - A sum with units answers in the first one. Temperatures that are added count as degrees of the second scale, a month is
   a twelfth of a year of 365.2425 days, and a volume over a length (`l/100km`) is refused.
+
+## What runs
+
+`vde-load` reads what each process uses, for `vde-tasks` *(open)*. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
+
+- **A program is where it was begun**: the scope or service of systemd its processes are in, which `vde-begin`, Flatpak and other desktops name after it. What is in none
+  goes with the first program above it, or stands for itself.
+- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others, and **disk** is told for the person's
+  own processes alone, as the kernel keeps the rest to itself.
+- **Graphics** come from the `drm-` lines of `fdinfo`: the busiest engine of a card counts. Which files of a process are a card is looked up a moment after it is first
+  seen and every 16th time after, as that is the slow part. NVIDIA's own driver tells nothing there.
+- **A process is a number and when it began.** It is ended, paused and given a priority through a pidfd that was opened and then compared with that, so a number
+  that was given to another process is never hit.
+- **The past** is kept by the second for five minutes and by twelve seconds for an hour.
 
 ## Drawing
 

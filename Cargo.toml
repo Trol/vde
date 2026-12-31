@@ -30,6 +30,7 @@ members = [
     "crates/vde-kms",
     "crates/vde-nested",
     "crates/vde-launcher",
+    "crates/vde-load",
     "crates/vde-lock",
     "crates/vde-notifications",
     "crates/vde-pace",
