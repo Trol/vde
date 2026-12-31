@@ -25,6 +25,7 @@ Found by reading the code, not by running it: each begins with a test that shows
   pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
 - [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
   down.
+- [S] A film made smaller for its viewer (`film.slang`) mixes its texels before they are decoded, so fine detail comes out too dark in it.
 - [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
   before the processor reads a picture back.
 
