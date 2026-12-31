@@ -27,6 +27,17 @@ impl Damage {
         }
     }
 
+    pub fn add_in_yuv(&mut self, areas: &[Rect], size: Size) {
+        let picture = Rect::new(0, 0, size.width, size.height);
+        let reached: Vec<Rect> = areas
+            .iter()
+            .filter_map(|area| area.shared_with(&picture))
+            .map(|area| reached_in_yuv(&area))
+            .collect();
+
+        self.add(&reached, size);
+    }
+
     pub fn join(&mut self, other: &Self, size: Size) {
         self.add(&other.areas, size);
     }
@@ -48,6 +59,14 @@ impl Damage {
             .flat_map(i32::to_ne_bytes)
             .collect()
     }
+}
+
+fn reached_in_yuv(area: &Rect) -> Rect {
+    let (left, top) = (area.origin.x & !1, area.origin.y & !1);
+    let right = (area.right() + 2) & !1;
+    let bottom = (area.bottom() + 1) & !1;
+
+    Rect::new(left, top, right - left, bottom - top)
 }
 
 fn around(areas: &[Rect]) -> Rect {

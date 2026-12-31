@@ -1,8 +1,8 @@
 use vde_core::Size;
 
 use super::{
-    Agreed, CORNERS, CURVE, LEFT_OPEN, MANDATORY, MATRIX, MODIFIER, PIXEL, RANGE, Settled, buffers,
-    formats, told_beside,
+    Agreed, CHROMA_SITE, CORNERS, CURVE, LEFT_OPEN, MANDATORY, MATRIX, MODIFIER, PIXEL, RANGE,
+    Settled, buffers, formats, told_beside,
 };
 use crate::{
     look::{Colours, Look, Offer, Pixel},
@@ -237,9 +237,9 @@ fn what_is_not_known_is_refused_and_not_guessed_at() {
         changed(&pq, PIXEL, Some(Pod::Id(7))),
         changed(&pq, PIXEL, None),
         changed(&pq, CORNERS, Some(Pod::Id(3))),
-        changed(&pq, CURVE, Some(Pod::Id(5))),
-        changed(&pq, MATRIX, Some(Pod::Id(3))),
-        changed(&pq, RANGE, Some(Pod::Id(2))),
+        changed(&pq, CURVE, Some(Pod::Id(6))),
+        changed(&pq, MATRIX, Some(Pod::Id(4))),
+        changed(&pq, RANGE, Some(Pod::Id(3))),
         changed(&pq, CURVE, Some(Pod::Int(14))),
         changed(&pq, CURVE, None),
         changed(&pq, CORNERS, None),
@@ -270,4 +270,105 @@ fn pixels_of_eight_bytes_make_rows_and_buffers_twice_as_long() {
     }
 
     assert_eq!(buffers(true, SIZE, Pixel::RgbaF16).field(STRIDE), None);
+}
+
+fn a_film(pixel: Pixel) -> Look {
+    let colours = match pixel {
+        Pixel::P010 => Colours::FILM_IN_PQ,
+        _ => Colours::FILM,
+    };
+
+    look(pixel, colours, &[9, 0], false)
+}
+
+#[test]
+fn a_film_tells_all_of_its_colours_and_asks_for_those_it_would_be_misread_without() {
+    let offer = offer(vec![a_film(Pixel::P010), a_film(Pixel::Nv12)]);
+    let told: Vec<_> = formats(&offer, None)
+        .iter()
+        .map(|format| {
+            [PIXEL, CORNERS, CURVE, MATRIX, RANGE, CHROMA_SITE].map(|key| told(format, key))
+        })
+        .collect();
+
+    assert_eq!(
+        told,
+        [
+            [
+                (62, 0),
+                (7, MANDATORY),
+                (14, MANDATORY),
+                (6, MANDATORY),
+                (2, MANDATORY),
+                (2, 0)
+            ],
+            [
+                (23, 0),
+                (1, 0),
+                (5, 0),
+                (3, MANDATORY),
+                (2, MANDATORY),
+                (2, 0)
+            ],
+        ]
+    );
+}
+
+#[test]
+fn no_look_in_rgb_says_where_its_colour_lies() {
+    for format in formats(&every_look(&[9]), None) {
+        assert_eq!(format.field(CHROMA_SITE), None);
+    }
+}
+
+#[test]
+fn a_film_is_as_large_as_the_even_part_of_what_it_shows_and_rgb_as_all_of_it() {
+    let odd = Offer {
+        size: Size {
+            width: 1921,
+            height: 1081,
+        },
+        ..offer(vec![
+            a_film(Pixel::Nv12),
+            look(Pixel::Bgrx, Colours::SRGB, &[], true),
+        ])
+    };
+    let sizes: Vec<_> = formats(&odd, None)
+        .iter()
+        .map(|format| Agreed::of(format).unwrap())
+        .map(|agreed| (agreed.pixel, agreed.size))
+        .collect();
+
+    assert_eq!(sizes, [(Pixel::Nv12, SIZE), (Pixel::Bgrx, odd.size)]);
+}
+
+#[test]
+fn a_film_is_read_back_from_the_format_it_was_offered_in() {
+    for pixel in [Pixel::P010, Pixel::Nv12] {
+        let look = a_film(pixel);
+        let [format] = formats(&offer(vec![look.clone()]), None)
+            .try_into()
+            .unwrap();
+        let agreed = Agreed::of(&format).unwrap();
+
+        assert_eq!((agreed.pixel, agreed.colours), (pixel, look.colours));
+        assert_eq!(agreed.modifiers, [9, 0]);
+    }
+}
+
+#[test]
+fn a_buffer_has_one_block_for_each_plane() {
+    const BLOCKS: u32 = 2;
+
+    for (pixel, blocks) in [
+        (Pixel::Bgrx, 1),
+        (Pixel::Xrgb210, 1),
+        (Pixel::RgbaF16, 1),
+        (Pixel::Nv12, 2),
+        (Pixel::P010, 2),
+    ] {
+        let buffers = buffers(true, SIZE, pixel);
+
+        assert_eq!(buffers.field(BLOCKS).unwrap().pod, Pod::Int(blocks));
+    }
 }

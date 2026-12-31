@@ -9,6 +9,8 @@ const PQ: (Pixel, Colours) = (Pixel::Xrgb210, Colours::PQ);
 const LINEAR: (Pixel, Colours) = (Pixel::RgbaF16, Colours::LINEAR);
 const P3: (Pixel, Colours) = (Pixel::Xrgb210, Colours::P3);
 const PLAIN: (Pixel, Colours) = (Pixel::Bgrx, Colours::SRGB);
+const FILM: (Pixel, Colours) = (Pixel::Nv12, Colours::FILM);
+const FILM_IN_PQ: (Pixel, Colours) = (Pixel::P010, Colours::FILM_IN_PQ);
 const SEE_THROUGH: (Pixel, Colours) = (Pixel::Bgra, Colours::SRGB);
 
 const NARROW: [(i32, i32); 3] = [(640_000, 330_000), (300_000, 600_000), (150_000, 60_000)];
@@ -241,4 +243,44 @@ fn a_window_agreed_on_in_srgb_is_reached_anew_for_a_better_look_and_keeps_its_al
 
         assert!(!negotiation.takes(Some(agreed), of(Seen::Plain, agreed)));
     }
+}
+
+#[test]
+fn a_film_in_pq_goes_on_whatever_the_light_becomes() {
+    for what in kinds() {
+        for from in ALL {
+            for to in ALL {
+                assert!(
+                    !is_offered_anew(&what, FILM_IN_PQ, from, to),
+                    "{what:?} {from:?} {to:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_plain_film_is_offered_anew_once_a_better_look_has_come_and_stays_offered() {
+    for what in kinds() {
+        assert!(is_offered_anew(&what, FILM, Seen::Plain, Seen::Hdr));
+        assert!(!is_offered_anew(&what, FILM, Seen::Hdr, Seen::Plain));
+        assert!(!is_offered_anew(&what, FILM, Seen::Plain, Seen::Plain));
+    }
+
+    let on = offer_in(Seen::Hdr, Some(FILM), 8);
+
+    assert!(on.look(FILM.0, FILM.1).is_some());
+    assert!(on.look(FILM_IN_PQ.0, FILM_IN_PQ.1).is_some());
+}
+
+#[test]
+fn a_film_for_encoders_that_comes_never_disturbs_who_takes_rgb() {
+    let mut without = offer_in(Seen::Plain, Some(PLAIN), 8);
+
+    without.looks.retain(|look| !look.pixel.is_in_yuv());
+
+    let with = offer_in(Seen::Plain, Some(PLAIN), 8);
+
+    assert_ne!(without, with);
+    assert!(!Negotiation::of(without).takes(Some(PLAIN), with));
 }

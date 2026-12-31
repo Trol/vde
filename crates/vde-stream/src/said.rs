@@ -35,6 +35,7 @@ const PIXEL: u32 = 0x20001;
 const MODIFIER: u32 = 0x20002;
 const SIZE: u32 = 0x20003;
 const LONGEST_PACE: u32 = 0x20005;
+const CHROMA_SITE: u32 = 0x2000b;
 const RANGE: u32 = 0x2000c;
 const MATRIX: u32 = 0x2000d;
 const CURVE: u32 = 0x2000e;
@@ -179,7 +180,6 @@ pub fn formats(offer: &Offer, settled: Option<Settled>) -> Vec<Pod> {
         }
     };
     let of_a_look = |look: &Look| {
-        let asks_for_colours = look.colours != Colours::SRGB;
         let fixed = settled
             .filter(|settled| (settled.pixel, settled.colours) == (look.pixel, look.colours))
             .map(|settled| Field {
@@ -196,25 +196,38 @@ pub fn formats(offer: &Offer, settled: Option<Settled>) -> Vec<Pod> {
             .into_iter()
             .chain(open.map(Some))
             .chain(in_memory)
-            .map(|modifier| format(offer, look, asks_for_colours, modifier))
+            .map(|modifier| format(offer, look, modifier))
             .collect::<Vec<_>>()
     };
 
     offer.looks.iter().flat_map(of_a_look).collect()
 }
 
-fn format(offer: &Offer, look: &Look, asks_for_colours: bool, modifier: Option<Field>) -> Pod {
+struct Named {
+    curve_and_corners: bool,
+    matrix_and_range: bool,
+}
+
+impl Named {
+    fn for_a(look: &Look) -> Self {
+        Self {
+            curve_and_corners: !matches!(look.colours, Colours::SRGB | Colours::FILM),
+            matrix_and_range: look.pixel.is_in_yuv(),
+        }
+    }
+}
+
+fn format(offer: &Offer, look: &Look, modifier: Option<Field>) -> Pod {
     const MEDIUM: u32 = 1;
     const KIND: u32 = 2;
     const PACE: u32 = 0x20004;
 
     const VIDEO: u32 = 2;
     const RAW: u32 = 1;
+    const AT_THE_LEFT: u32 = 2;
 
-    let (width, height) = (
-        offer.size.width.unsigned_abs(),
-        offer.size.height.unsigned_abs(),
-    );
+    let size = look.pixel.fits(offer.size);
+    let (width, height) = (size.width.unsigned_abs(), size.height.unsigned_abs());
     let paces = [offer.at_most_a_second, 1, offer.at_most_a_second]
         .map(|count| Pod::Fraction(count.max(1), 1));
     let before = [
@@ -222,7 +235,8 @@ fn format(offer: &Offer, look: &Look, asks_for_colours: bool, modifier: Option<F
         Field::new(KIND, Pod::Id(RAW)),
         Field::new(PIXEL, Pod::Id(look.pixel.number())),
     ];
-    let needed = if asks_for_colours { MANDATORY } else { 0 };
+    let named = Named::for_a(look);
+    let flags = |is_needed| if is_needed { MANDATORY } else { 0 };
     let Colours {
         corners,
         curve,
@@ -234,24 +248,33 @@ fn format(offer: &Offer, look: &Look, asks_for_colours: bool, modifier: Option<F
         Field::new(SIZE, Pod::Rectangle(width, height)),
         Field::new(PACE, Pod::Fraction(0, 1)),
         Field::new(LONGEST_PACE, Pod::Choice(How::Range, paces.to_vec())),
-        Field::new(RANGE, Pod::Id(range.number())),
-        Field::new(MATRIX, Pod::Id(matrix.number())),
-        Field {
-            key: CURVE,
-            flags: needed,
-            pod: Pod::Id(curve.number()),
-        },
-        Field {
-            key: CORNERS,
-            flags: needed,
-            pod: Pod::Id(corners.number()),
-        },
     ];
+    let site = look
+        .pixel
+        .is_in_yuv()
+        .then(|| Field::new(CHROMA_SITE, Pod::Id(AT_THE_LEFT)));
+    let colours = [
+        (RANGE, named.matrix_and_range, range.number()),
+        (MATRIX, named.matrix_and_range, matrix.number()),
+        (CURVE, named.curve_and_corners, curve.number()),
+        (CORNERS, named.curve_and_corners, corners.number()),
+    ]
+    .map(|(key, is_needed, id)| Field {
+        key,
+        flags: flags(is_needed),
+        pod: Pod::Id(id),
+    });
 
     Pod::Object {
         kind: FORMAT_OBJECT,
         id: ENUM_FORMAT,
-        fields: before.into_iter().chain(modifier).chain(after).collect(),
+        fields: before
+            .into_iter()
+            .chain(modifier)
+            .chain(after)
+            .chain(site)
+            .chain(colours)
+            .collect(),
     }
 }
 
@@ -262,16 +285,17 @@ pub fn buffers(is_shared_by_the_gpu: bool, size: Size, pixel: Pixel) -> Pod {
     const STRIDE: u32 = 4;
     const MEMORY: u32 = 6;
 
-    let stride = size.width.saturating_mul(pixel.bytes().into());
     let mut fields = vec![
         Field::new(
             COUNT,
             Pod::Choice(How::Range, [4, 2, 8].map(Pod::Int).to_vec()),
         ),
-        Field::new(BLOCKS, Pod::Int(1)),
+        Field::new(BLOCKS, Pod::Int(pixel.planes().into())),
     ];
 
-    if !is_shared_by_the_gpu {
+    if !is_shared_by_the_gpu && let Some(bytes) = pixel.bytes() {
+        let stride = size.width.saturating_mul(bytes.into());
+
         fields.push(Field::new(
             LENGTH,
             Pod::Int(stride.saturating_mul(size.height)),

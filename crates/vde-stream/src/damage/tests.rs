@@ -99,3 +99,26 @@ fn the_whole_picture_is_one_area_of_its_size() {
         [[0, 0, 64, 32], [0; 4]]
     );
 }
+
+#[test]
+fn what_changed_in_yuv_is_told_as_far_as_the_colour_of_its_points_reaches() {
+    const ODD: Size = Size {
+        width: 101,
+        height: 51,
+    };
+
+    for (area, reached) in [
+        (Rect::new(4, 6, 1, 1), Rect::new(4, 6, 2, 2)),
+        (Rect::new(5, 7, 1, 1), Rect::new(4, 6, 4, 2)),
+        (Rect::new(4, 6, 2, 2), Rect::new(4, 6, 4, 2)),
+        (Rect::new(3, 3, 4, 4), Rect::new(2, 2, 6, 6)),
+        (Rect::new(-7, -7, 8, 8), Rect::new(0, 0, 2, 2)),
+        (Rect::new(90, 40, 50, 50), Rect::new(90, 40, 10, 10)),
+    ] {
+        let mut damage = Damage::default();
+
+        damage.add_in_yuv(&[area], ODD.even());
+
+        assert_eq!(damage.areas, [reached], "{area:?}");
+    }
+}

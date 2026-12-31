@@ -10,7 +10,7 @@ mod sketched;
 mod studio;
 
 pub use vde_text::{Family, Fonts, Voice, Writing};
-pub use vde_vk::{Content, Depth, Filmer, Glass, Half, Onto, Pages, Paper, Sheet};
+pub use vde_vk::{Content, Depth, Filmer, Glass, Half, Onto, Pages, Paper, Parted, Parting, Sheet};
 
 pub use crate::{
     canvas::Canvas,

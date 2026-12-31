@@ -1,5 +1,10 @@
 mod coder;
+mod parted;
 mod parter;
+mod parting;
+mod pass;
+#[cfg(any(test, feature = "stand-ins"))]
+mod stand_in;
 mod written;
 
 use std::rc::Rc;
@@ -7,17 +12,15 @@ use std::rc::Rc;
 use ash::vk;
 use vde_core::{DmaBuf, Rect, Size};
 
+pub use crate::filming::{parted::Parted, parting::Parting};
 use crate::{
     device::{Device, Opened, extent_of},
     error::{Error, Op, Result},
-    filming::{
-        coder::Coder,
-        parter::{Part, Parter},
-    },
+    filming::{coder::Coder, parter::Parter, pass::Part},
     memory::Image,
 };
 
-type State = (
+pub(crate) type State = (
     vk::ImageLayout,
     vk::PipelineStageFlags2,
     vk::AccessFlags2,
@@ -25,7 +28,7 @@ type State = (
 );
 
 #[derive(Clone, Copy)]
-struct Change {
+pub(crate) struct Change {
     image: vk::Image,
     range: vk::ImageSubresourceRange,
     from: State,
@@ -34,6 +37,7 @@ struct Change {
 
 pub struct Sheet {
     image: Image,
+    lent_to: u32,
 }
 
 pub struct Filmer {
@@ -84,9 +88,7 @@ impl Filmer {
             return Err(Error::OtherSize);
         }
 
-        Ok(Sheet {
-            image: Image::of_a_program(&self.opened, picture)?,
-        })
+        Sheet::lent(&self.opened, picture)
     }
 
     pub fn film(&mut self, sheet: &Sheet, is_key: bool) -> Result<&[u8]> {
@@ -95,6 +97,24 @@ impl Filmer {
             .map_err(Op::Filming.failed())?;
         self.coder.encodes(self.parter.done, is_key)
     }
+}
+
+impl Sheet {
+    fn lent(opened: &Rc<Opened>, picture: &DmaBuf) -> Result<Self> {
+        Image::of_a_program(opened, picture).map(|image| Self {
+            image,
+            lent_to: vk::QUEUE_FAMILY_FOREIGN_EXT,
+        })
+    }
+}
+
+const fn left_to(family: u32) -> State {
+    (
+        vk::ImageLayout::GENERAL,
+        vk::PipelineStageFlags2::NONE,
+        vk::AccessFlags2::NONE,
+        family,
+    )
 }
 
 fn within(of: Size, part: Rect) -> Rect {

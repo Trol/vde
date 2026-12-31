@@ -10,6 +10,15 @@ pub struct Size {
     pub height: i32,
 }
 
+impl Size {
+    pub const fn even(self) -> Self {
+        Self {
+            width: self.width & !1,
+            height: self.height & !1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Top,
@@ -119,7 +128,7 @@ impl Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, Point, Rect};
+    use super::{Edge, Point, Rect, Size};
 
     #[test]
     fn a_rectangle_holds_its_first_corner_and_not_its_last() {
@@ -127,6 +136,15 @@ mod tests {
 
         assert!(area.holds(Point { x: 10, y: 20 }));
         assert!(!area.holds(Point { x: 40, y: 60 }));
+    }
+
+    #[test]
+    fn a_size_is_made_even_by_what_is_over() {
+        let size = |width, height| Size { width, height };
+
+        assert_eq!(size(1921, 1081).even(), size(1920, 1080));
+        assert_eq!(size(1920, 1080).even(), size(1920, 1080));
+        assert_eq!(size(1, 2).even(), size(0, 2));
     }
 
     #[test]

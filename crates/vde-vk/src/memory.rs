@@ -94,12 +94,14 @@ pub(crate) struct InTwoPlanes {
 impl InTwoPlanes {
     pub const COUNT: u32 = 2;
 
+    pub const EIGHT: Self = Self {
+        code: DmaBuf::NV12,
+        planes: [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM],
+        bits: 8,
+    };
+
     pub const ALL: [Self; 2] = [
-        Self {
-            code: DmaBuf::NV12,
-            planes: [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM],
-            bits: 8,
-        },
+        Self::EIGHT,
         Self {
             code: DmaBuf::P010,
             planes: [vk::Format::R16_UNORM, vk::Format::R16G16_UNORM],
@@ -321,8 +323,7 @@ impl Image {
             .seek(SeekFrom::End(0))
             .map_err(|source| Error::Unmeasured { source })?;
 
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut external = external();
         let mut laid_out = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
             .drm_format_modifier(drawn.modifier)
             .plane_layouts(&planes);
@@ -391,8 +392,7 @@ impl Image {
             return Err(Error::NoCommonLayout);
         }
 
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut external = external();
         let mut laid_out =
             vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
         let mut exported = vk::ExportMemoryAllocateInfo::default()
@@ -414,19 +414,32 @@ impl Image {
         )
     }
 
-    pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
-        let sharing = self.opened.sharing()?;
-        let failed = Op::ExportingAnImage;
+    pub fn modifier(&self) -> Result<u64> {
         let mut told = vk::ImageDrmFormatModifierPropertiesEXT::default();
 
         unsafe {
-            sharing
+            self.opened
+                .sharing()?
                 .drm_modifier
                 .get_image_drm_format_modifier_properties(self.raw, &mut told)
         }
-        .map_err(failed.failed())?;
+        .map_err(Op::ExportingAnImage.failed())?;
 
-        let modifier = told.drm_format_modifier;
+        Ok(told.drm_format_modifier)
+    }
+
+    pub fn laid_out(&self, plane: vk::ImageAspectFlags) -> vk::SubresourceLayout {
+        let plane = vk::ImageSubresource::default().aspect_mask(plane);
+
+        unsafe {
+            self.opened
+                .raw
+                .get_image_subresource_layout(self.raw, plane)
+        }
+    }
+
+    pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
+        let modifier = self.modifier()?;
         let count = self
             .opened
             .planes_of(depth, modifier)
@@ -434,30 +447,11 @@ impl Image {
         let planes = PLANES
             .into_iter()
             .take(count as usize)
-            .map(|aspect| {
-                let plane = vk::ImageSubresource::default().aspect_mask(aspect);
-                let laid_out = unsafe {
-                    self.opened
-                        .raw
-                        .get_image_subresource_layout(self.raw, plane)
-                };
-
-                match (laid_out.offset.try_into(), laid_out.row_pitch.try_into()) {
-                    (Ok(offset), Ok(stride)) => Ok(PlaneLayout { offset, stride }),
-                    _ => Err(Error::NoCommonLayout),
-                }
-            })
+            .map(|aspect| told_of(self.laid_out(aspect), 0))
             .collect::<Result<_>>()?;
 
-        let asked = vk::MemoryGetFdInfoKHR::default()
-            .memory(self.memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let memory = unsafe { sharing.memory_fd.get_memory_fd(&asked) }
-            .map(|raw| unsafe { OwnedFd::from_raw_fd(raw) })
-            .map_err(failed.failed())?;
-
         Ok(DmaBuf {
-            memory,
+            memory: file_of(&self.opened, self.memory)?,
             memory_of_colour: None,
             size,
             format: depth.code(),
@@ -505,7 +499,7 @@ impl Image {
         Ok(image)
     }
 
-    fn bare(
+    pub fn bare(
         opened: &Rc<Opened>,
         extent: vk::Extent2D,
         asked: &vk::ImageCreateInfo<'_>,
@@ -526,7 +520,7 @@ impl Image {
         })
     }
 
-    fn needs(&self) -> vk::MemoryRequirements {
+    pub fn needs(&self) -> vk::MemoryRequirements {
         unsafe { self.opened.raw.get_image_memory_requirements(self.raw) }
     }
 
@@ -553,7 +547,7 @@ impl Image {
             .map_err(Op::CreatingAnImage.failed())
     }
 
-    fn look(&mut self, format: vk::Format, alpha: vk::ComponentSwizzle) -> Result<()> {
+    pub fn look(&mut self, format: vk::Format, alpha: vk::ComponentSwizzle) -> Result<()> {
         let viewed = vk::ImageViewCreateInfo::default()
             .image(self.raw)
             .view_type(vk::ImageViewType::TYPE_2D)
@@ -575,6 +569,30 @@ impl Drop for Image {
             self.opened.raw.free_memory(self.memory, None);
         }
     }
+}
+
+pub(crate) fn external() -> vk::ExternalMemoryImageCreateInfo<'static> {
+    vk::ExternalMemoryImageCreateInfo::default()
+        .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+}
+
+pub(crate) fn told_of(laid_out: vk::SubresourceLayout, from: u64) -> Result<PlaneLayout> {
+    let offset = laid_out.offset + from;
+
+    match (offset.try_into(), laid_out.row_pitch.try_into()) {
+        (Ok(offset), Ok(stride)) => Ok(PlaneLayout { offset, stride }),
+        _ => Err(Error::NoCommonLayout),
+    }
+}
+
+pub(crate) fn file_of(opened: &Opened, memory: vk::DeviceMemory) -> Result<OwnedFd> {
+    let asked = vk::MemoryGetFdInfoKHR::default()
+        .memory(memory)
+        .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+
+    unsafe { opened.sharing()?.memory_fd.get_memory_fd(&asked) }
+        .map(|raw| unsafe { OwnedFd::from_raw_fd(raw) })
+        .map_err(Op::ExportingAnImage.failed())
 }
 
 fn known_as(code: u32) -> Result<&'static Drawn> {

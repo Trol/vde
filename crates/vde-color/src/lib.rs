@@ -24,5 +24,5 @@ pub use crate::{
     sight::{Filter, Sight},
     stored::{Alpha, Range, Stored},
     transfer::{ENCODING_POINTS, Encoding, Transfer},
-    yuv::{Chroma, Coefficients, IntoRgb, Yuv},
+    yuv::{Chroma, Coefficients, FromRgb, IntoRgb, Yuv},
 };

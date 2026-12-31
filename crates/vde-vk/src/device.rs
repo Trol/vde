@@ -1,13 +1,18 @@
-use std::{ffi::CStr, rc::Rc};
+use std::{
+    ffi::CStr,
+    os::fd::{FromRawFd, OwnedFd},
+    rc::Rc,
+};
 
-use ash::{ext, khr, vk};
+use ash::{ext, khr, prelude::VkResult, vk};
 use vde_core::{DmaBuf, Layout, Size};
 
 use crate::{
     adapter::{Adapter, Extension},
     error::{Error, Op, Result},
+    filming::Parted,
     instance::Loaded,
-    memory::{Drawn, Image, InTwoPlanes, LIGHT},
+    memory::{Drawn, Image, InTwoPlanes, LIGHT, extent_of_the_colour},
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -109,7 +114,8 @@ pub(crate) struct Opened {
     pub family: u32,
     pub films: Option<Films>,
     pub sharing: Option<Sharing>,
-    pub semaphore_fd: Option<khr::external_semaphore_fd::Device>,
+    pub writes_planes: bool,
+    semaphore_fd: Option<khr::external_semaphore_fd::Device>,
     pub physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
     loaded: Rc<Loaded>,
@@ -162,7 +168,43 @@ impl Opened {
         self.shares(&depth.to_show(), modifier, size)
     }
 
+    pub fn made_to_tell(&self) -> VkResult<Option<vk::Semaphore>> {
+        if self.semaphore_fd.is_none() {
+            return Ok(None);
+        }
+
+        let mut exported = vk::ExportSemaphoreCreateInfo::default()
+            .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+
+        let asked = vk::SemaphoreCreateInfo::default().push_next(&mut exported);
+
+        unsafe { self.raw.create_semaphore(&asked, None) }.map(Some)
+    }
+
+    pub fn told_by(&self, semaphore: vk::Semaphore) -> VkResult<Option<OwnedFd>> {
+        let Some(semaphore_fd) = &self.semaphore_fd else {
+            return Ok(None);
+        };
+        let asked = vk::SemaphoreGetFdInfoKHR::default()
+            .semaphore(semaphore)
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+
+        let fd = unsafe { semaphore_fd.get_semaphore_fd(&asked) }?;
+
+        Ok((fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
     fn shares(&self, shared: &Shared, modifier: u64, size: vk::Extent2D) -> bool {
+        self.sharing_of(shared, modifier, size)
+            .contains(shared.external)
+    }
+
+    fn sharing_of(
+        &self,
+        shared: &Shared,
+        modifier: u64,
+        size: vk::Extent2D,
+    ) -> vk::ExternalMemoryFeatureFlags {
         let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let mut laid_out = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
@@ -187,13 +229,11 @@ impl Opened {
         };
         let most = told.image_format_properties.max_extent;
 
-        answered.is_ok()
-            && most.width >= size.width
-            && most.height >= size.height
-            && exported
-                .external_memory_properties
-                .external_memory_features
-                .contains(shared.external)
+        if answered.is_ok() && most.width >= size.width && most.height >= size.height {
+            exported.external_memory_properties.external_memory_features
+        } else {
+            vk::ExternalMemoryFeatureFlags::empty()
+        }
     }
 
     fn told_modifiers(&self, shared: &Shared) -> Vec<vk::DrmFormatModifierPropertiesEXT> {
@@ -372,8 +412,12 @@ impl Device {
         let mut features = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
+        let writes_planes = films.is_some()
+            || unsafe { loaded.raw.get_physical_device_features(physical) }
+                .shader_storage_image_extended_formats
+                == vk::TRUE;
         let more = vk::PhysicalDeviceFeatures::default()
-            .shader_storage_image_extended_formats(films.is_some());
+            .shader_storage_image_extended_formats(writes_planes);
 
         let asked = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queues)
@@ -399,6 +443,7 @@ impl Device {
                     memory_fd: khr::external_memory_fd::Device::new(&loaded.raw, &raw),
                     drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
                 }),
+                writes_planes,
                 semaphore_fd: has_semaphore_fd
                     .then(|| khr::external_semaphore_fd::Device::new(&loaded.raw, &raw)),
                 physical,
@@ -424,6 +469,65 @@ impl Device {
 
     pub fn lent(&self, size: Size, depth: Depth, modifiers: &[u64]) -> Result<DmaBuf> {
         Image::to_show(&self.opened, extent_of(size)?, modifiers, depth)?.exported(size, depth)
+    }
+
+    pub fn modifiers_in_yuv(&self, size: Size, format: u32) -> Result<Vec<u64>> {
+        let written = InTwoPlanes::of_code(format).ok_or(Error::Format { format })?;
+        let _ = self.opened.sharing()?;
+        let extent = extent_of(size)?;
+        let extents = [extent, extent_of_the_colour(extent)?];
+
+        if !self.opened.writes_planes {
+            return Ok(Vec::new());
+        }
+
+        let [of_light, of_colour] = [0, 1].map(|at| {
+            let shared = Shared {
+                format: written.planes[at],
+                usage: vk::ImageUsageFlags::STORAGE,
+                features: vk::FormatFeatureFlags::STORAGE_IMAGE,
+                external: vk::ExternalMemoryFeatureFlags::EXPORTABLE,
+            };
+            let mut told = self.opened.told_modifiers(&shared);
+
+            told.retain(|told| {
+                shares_a_memory(self.opened.sharing_of(
+                    &shared,
+                    told.drm_format_modifier,
+                    extents[at],
+                ))
+            });
+            told
+        });
+
+        Ok(taken_by_both(&of_light, &of_colour))
+    }
+
+    pub fn modifiers_to_part(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
+        let seen = self.taken_in(&Shared {
+            format: depth.format(),
+            usage: vk::ImageUsageFlags::SAMPLED,
+            features: vk::FormatFeatureFlags::SAMPLED_IMAGE,
+            external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
+        });
+        let mut modifiers = self.modifiers(size, depth)?;
+
+        modifiers.retain(|modifier| {
+            seen.iter()
+                .any(|told| told.drm_format_modifier == *modifier)
+        });
+        Ok(modifiers)
+    }
+
+    pub fn lent_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Parted> {
+        let offered = self.modifiers_in_yuv(size, format)?;
+        let modifiers: Vec<u64> = modifiers
+            .iter()
+            .copied()
+            .filter(|modifier| offered.contains(modifier))
+            .collect();
+
+        Parted::to_lend(&self.opened, size, format, &modifiers)
     }
 
     pub fn layouts(&self) -> Vec<Layout> {
@@ -536,6 +640,11 @@ fn taken_by_both(
         .collect()
 }
 
+fn shares_a_memory(told: vk::ExternalMemoryFeatureFlags) -> bool {
+    told.contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+        && !told.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
+}
+
 fn can_export_sync_fd(loaded: &Loaded, physical: vk::PhysicalDevice) -> bool {
     let asked = vk::PhysicalDeviceExternalSemaphoreInfo::default()
         .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
@@ -573,7 +682,7 @@ pub(crate) fn extent_of(size: Size) -> Result<vk::Extent2D> {
 mod tests {
     use ash::vk;
 
-    use super::taken_by_both;
+    use super::{shares_a_memory, taken_by_both};
 
     #[test]
     fn yuv_is_taken_in_the_layouts_that_both_its_planes_have_without_more_beside_them() {
@@ -586,5 +695,23 @@ mod tests {
         let of_colour = [told(3, 1), told(2, 1), told(1, 2), told(0, 1), told(4, 1)];
 
         assert_eq!(taken_by_both(&of_light, &of_colour), [0, 3]);
+    }
+
+    #[test]
+    fn planes_lie_in_one_memory_only_where_each_need_not_have_its_own() {
+        const OUT: vk::ExternalMemoryFeatureFlags = vk::ExternalMemoryFeatureFlags::EXPORTABLE;
+        const IN: vk::ExternalMemoryFeatureFlags = vk::ExternalMemoryFeatureFlags::IMPORTABLE;
+        const ALONE: vk::ExternalMemoryFeatureFlags =
+            vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY;
+
+        assert!(shares_a_memory(OUT | IN));
+
+        for told in [
+            IN,
+            OUT | IN | ALONE,
+            vk::ExternalMemoryFeatureFlags::empty(),
+        ] {
+            assert!(!shares_a_memory(told), "{told:?}", told = told.as_raw());
+        }
     }
 }

@@ -1,14 +1,31 @@
-use vde_stream::{Colours, Corners, Curve, Look, Nits, Pixel};
+use vde_core::DmaBuf;
+use vde_stream::{Colours, Corners, Curve, Look, Nits, Offer, Pixel};
 use vde_wayland::{Depth, Gamut, Light, ToCast, Writing};
 
 const MOST_NITS: u32 = 10_000;
 
 pub fn depth_of(pixel: Pixel) -> Depth {
     match pixel {
-        Pixel::Bgrx => Depth::Eight,
+        Pixel::Bgrx | Pixel::Nv12 => Depth::Eight,
         Pixel::Bgra => Depth::EightSeeThrough,
-        Pixel::Xrgb210 => Depth::Ten,
+        Pixel::Xrgb210 | Pixel::P010 => Depth::Ten,
         Pixel::RgbaF16 => Depth::Half,
+    }
+}
+
+pub const fn lent_in(depth: Depth) -> vde_render::Depth {
+    match depth {
+        Depth::Eight | Depth::EightSeeThrough => vde_render::Depth::Eight,
+        Depth::Ten => vde_render::Depth::Ten,
+        Depth::Half => vde_render::Depth::Half,
+    }
+}
+
+pub const fn film_of(pixel: Pixel) -> Option<u32> {
+    match pixel {
+        Pixel::Nv12 => Some(DmaBuf::NV12),
+        Pixel::P010 => Some(DmaBuf::P010),
+        Pixel::Bgrx | Pixel::Bgra | Pixel::Xrgb210 | Pixel::RgbaF16 => None,
     }
 }
 
@@ -25,6 +42,8 @@ pub fn wanted(
         (is_hdr, (Pixel::Xrgb210, Colours::PQ)),
         (is_hdr || is_wide, (Pixel::RgbaF16, Colours::LINEAR)),
         (is_wide, (Pixel::Xrgb210, Colours::P3)),
+        (is_hdr, (Pixel::P010, Colours::FILM_IN_PQ)),
+        (!is_hdr, (Pixel::Nv12, Colours::FILM)),
         (is_a_window, (Pixel::Bgra, Colours::SRGB)),
         (true, (Pixel::Bgrx, Colours::SRGB)),
     ]
@@ -35,12 +54,12 @@ pub fn wanted(
 
 pub fn offered(
     wanted: &[(Pixel, Colours)],
-    written_by: impl Fn(Depth) -> (Vec<u64>, bool),
+    written_by: impl Fn(Pixel) -> (Vec<u64>, bool),
 ) -> Vec<Look> {
     wanted
         .iter()
         .filter_map(|&(pixel, colours)| {
-            let (modifiers, is_in_memory) = written_by(depth_of(pixel));
+            let (modifiers, is_in_memory) = written_by(pixel);
 
             (is_in_memory || !modifiers.is_empty()).then_some(Look {
                 pixel,
@@ -52,6 +71,24 @@ pub fn offered(
         .collect()
 }
 
+pub fn without_films(offer: &Offer) -> Offer {
+    let mut offer = offer.clone();
+
+    offer.looks.retain(|look| !look.pixel.is_in_yuv());
+    offer
+}
+
+pub fn without_the_gpu(offer: &Offer) -> Offer {
+    let mut offer = offer.clone();
+
+    for look in &mut offer.looks {
+        look.modifiers.clear();
+    }
+
+    offer.looks.retain(|look| look.is_in_memory);
+    offer
+}
+
 pub fn writing(colours: Colours, light: &Light) -> Writing {
     let gamut = match colours.corners {
         Corners::Bt709 => Gamut::Bt709,
@@ -60,7 +97,7 @@ pub fn writing(colours: Colours, light: &Light) -> Writing {
     };
 
     match colours.curve {
-        Curve::Srgb => Writing::Srgb(gamut),
+        Curve::Srgb | Curve::Bt709 => Writing::Srgb(gamut),
         Curve::Linear => Writing::Linear(gamut),
 
         Curve::Pq => {

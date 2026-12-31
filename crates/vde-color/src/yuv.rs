@@ -34,6 +34,18 @@ pub struct IntoRgb {
     pub matrix: Matrix,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FromRgb {
+    pub lifted: [f64; 3],
+    pub matrix: Matrix,
+}
+
+#[derive(Clone, Copy)]
+struct Codes {
+    lifted: [f64; 3],
+    spans: [f64; 3],
+}
+
 impl Coefficients {
     pub const fn usual_for(lines: i32) -> Self {
         if lines < LINES_OF_HD {
@@ -63,6 +75,19 @@ impl Coefficients {
             [1.0, of_blue, 0.0],
         ])
     }
+
+    pub const fn from_rgb(self) -> Matrix {
+        let (red, blue) = self.red_and_blue();
+
+        let green = 1.0 - red - blue;
+        let (of_red, of_blue) = (2.0 * (1.0 - red), 2.0 * (1.0 - blue));
+
+        Matrix([
+            [red, green, blue],
+            [-red / of_blue, -green / of_blue, 0.5],
+            [0.5, -green / of_red, -blue / of_red],
+        ])
+    }
 }
 
 impl Chroma {
@@ -84,6 +109,26 @@ impl Chroma {
 
 impl Yuv {
     pub fn into_rgb(self, range: Range, bits: u32) -> IntoRgb {
+        let Codes { lifted, spans } = Codes::of(range, bits);
+
+        IntoRgb {
+            lifted,
+            matrix: self.coefficients.into_rgb() * Matrix::diagonal(spans.map(f64::recip)),
+        }
+    }
+
+    pub fn from_rgb(self, range: Range, bits: u32) -> FromRgb {
+        let Codes { lifted, spans } = Codes::of(range, bits);
+
+        FromRgb {
+            lifted,
+            matrix: Matrix::diagonal(spans) * self.coefficients.from_rgb(),
+        }
+    }
+}
+
+impl Codes {
+    fn of(range: Range, bits: u32) -> Self {
         let steps = f64::from(1_u32 << bits.saturating_sub(8));
         let most = f64::from((1_u32 << bits) - 1);
         let unseen_bits = if bits > 8 {
@@ -100,10 +145,9 @@ impl Yuv {
         };
         let grey = 128.0 * steps;
 
-        IntoRgb {
+        Self {
             lifted: [black, grey, grey].map(|code| code / whole),
-            matrix: self.coefficients.into_rgb()
-                * Matrix::diagonal([white_from_black, colour, colour].map(|codes| whole / codes)),
+            spans: [white_from_black, colour, colour].map(|codes| codes / whole),
         }
     }
 }
@@ -115,6 +159,15 @@ impl IntoRgb {
         self.matrix
             .applied_to([luma - black, blue - no_blue, red - no_red])
             .map(|channel| channel.clamp(0.0, 1.0))
+    }
+}
+
+impl FromRgb {
+    pub fn applied_to(&self, rgb: [f64; 3]) -> [f64; 3] {
+        let [black, no_blue, no_red] = self.lifted;
+        let [luma, blue, red] = self.matrix.applied_to(rgb);
+
+        [luma + black, blue + no_blue, red + no_red]
     }
 }
 
@@ -225,6 +278,44 @@ mod tests {
                         (found - wanted).abs() <= a_step,
                         "{coefficients:?} {codes:?}: {found} is not {wanted}"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_written_in_yuv_is_read_as_the_rgb_it_was_written_from() {
+        const LEVELS: [f64; 4] = [0.0, 0.25, 0.7, 1.0];
+
+        for coefficients in [
+            Coefficients::Bt601,
+            Coefficients::Bt709,
+            Coefficients::Bt2020,
+        ] {
+            for (range, bits) in [
+                (Range::Limited, 8),
+                (Range::Full, 8),
+                (Range::Limited, 10),
+                (Range::Full, 10),
+            ] {
+                let (into_rgb, from_rgb) = (
+                    written(coefficients).into_rgb(range, bits),
+                    written(coefficients).from_rgb(range, bits),
+                );
+
+                for rgb in LEVELS.into_iter().flat_map(|red| {
+                    LEVELS
+                        .into_iter()
+                        .flat_map(move |green| LEVELS.map(|blue| [red, green, blue]))
+                }) {
+                    let found = into_rgb.applied_to(from_rgb.applied_to(rgb));
+
+                    for (found, wanted) in found.into_iter().zip(rgb) {
+                        assert!(
+                            (found - wanted).abs() < 1e-12,
+                            "{coefficients:?} {range:?} {bits} {rgb:?}: {found} is not {wanted}"
+                        );
+                    }
                 }
             }
         }

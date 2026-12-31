@@ -1,5 +1,5 @@
 use vde_core::{DeviceNumber, DmaBuf, Size};
-use vde_vk::{Depth, Device, Instance};
+use vde_vk::{Depth, Device, Instance, Parted, Parting};
 
 use crate::{
     error::{Error, Result},
@@ -47,4 +47,32 @@ impl Lender {
     pub fn lend_in(&self, size: Size, depth: Depth, modifiers: &[u64]) -> Result<DmaBuf> {
         Ok(self.device.lent(size, depth, modifiers)?)
     }
+
+    pub fn lend_to_part(&self, size: Size, depth: Depth, taken: &[u64]) -> Result<DmaBuf> {
+        let mut modifiers = self.device.modifiers_to_part(size, depth)?;
+
+        modifiers.retain(|modifier| taken.contains(modifier));
+        Ok(self.device.lent(size, depth, &modifiers)?)
+    }
+
+    pub fn parts_what_is_written(&self, size: Size, depth: Depth, taken: &[u64]) -> bool {
+        self.device
+            .modifiers_to_part(size, depth)
+            .is_ok_and(|modifiers| modifiers.iter().any(|modifier| taken.contains(modifier)))
+    }
+
+    pub fn modifiers_in_yuv(&self, size: Size, format: u32) -> Result<Vec<u64>> {
+        Ok(self.device.modifiers_in_yuv(size, format)?)
+    }
+
+    pub fn lend_in_yuv(&self, size: Size, format: u32, modifiers: &[u64]) -> Result<Parted> {
+        Ok(self.device.lent_in_yuv(size, format, modifiers)?)
+    }
+
+    pub fn parting(&self, of: Size, format: u32) -> Result<Parting> {
+        Ok(Parting::new(&self.device, of, format)?)
+    }
 }
+
+#[cfg(test)]
+mod tests;

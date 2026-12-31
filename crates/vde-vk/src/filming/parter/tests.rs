@@ -1,6 +1,4 @@
 mod drawn {
-    use std::slice;
-
     use ash::vk;
     use vde_core::{Rect, Size};
 
@@ -8,8 +6,8 @@ mod drawn {
     use crate::{
         Depth, Device, Instance, Pipelines, Texture,
         device::extent_of,
-        filming::part_of,
-        memory::{For, Mapped, described},
+        filming::{part_of, stand_in::read_back},
+        memory::described,
     };
 
     const SCREEN: Size = Size {
@@ -73,48 +71,6 @@ mod drawn {
             .collect()
     }
 
-    fn read_back(parter: &Parter) -> [Vec<u8>; 2] {
-        let opened = &parter.opened;
-        let raw = &opened.raw;
-
-        [0, 1].map(|at| {
-            let plane = &parter.planes[at];
-            let length = plane.extent.width * plane.extent.height * PLANES[at].2;
-            let read = Mapped::of(opened, length as usize, For::ReadingBack).unwrap();
-            let whole = vk::BufferImageCopy::default()
-                .image_extent(plane.extent.into())
-                .image_subresource(vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                });
-            let asked = [vk::CommandBufferSubmitInfo::default().command_buffer(parter.commands)];
-            let asked = [vk::SubmitInfo2::default().command_buffer_infos(&asked)];
-
-            unsafe {
-                raw.device_wait_idle().unwrap();
-                raw.reset_command_pool(parter.pool, vk::CommandPoolResetFlags::empty())
-                    .unwrap();
-                raw.begin_command_buffer(parter.commands, &vk::CommandBufferBeginInfo::default())
-                    .unwrap();
-                raw.cmd_copy_image_to_buffer(
-                    parter.commands,
-                    plane.raw,
-                    vk::ImageLayout::GENERAL,
-                    read.raw,
-                    slice::from_ref(&whole),
-                );
-                raw.end_command_buffer(parter.commands).unwrap();
-                raw.queue_submit2(opened.queue, &asked, vk::Fence::null())
-                    .unwrap();
-                raw.device_wait_idle().unwrap();
-            }
-
-            read.bytes().to_vec()
-        })
-    }
-
     fn filmed(part: Rect) -> [Vec<u8>; 2] {
         let device = device();
         let opened = &device.opened;
@@ -149,7 +105,7 @@ mod drawn {
 
         parter.parts(picture.image(), coded).unwrap();
 
-        let planes = read_back(&parter);
+        let planes = [0, 1].map(|at| read_back(opened, &parter.planes[at], PLANES[at].2).unwrap());
 
         unsafe {
             opened.raw.destroy_image(coded, None);

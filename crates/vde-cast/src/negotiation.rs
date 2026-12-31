@@ -62,6 +62,7 @@ fn is_worth_a_new_agreement(agreed: (Pixel, Colours), old: &Offer, new: &Offer) 
         new.looks
             .iter()
             .take_while(|look| (look.pixel, look.colours) != agreed)
+            .filter(|look| pixel.is_in_yuv() || !look.pixel.is_in_yuv())
             .any(|look| old.look(look.pixel, look.colours).is_none())
     };
 

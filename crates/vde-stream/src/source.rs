@@ -28,6 +28,11 @@ const IS_QUICK: i64 = 1;
 #[derive(Debug)]
 pub struct Memory {
     pub fd: OwnedFd,
+    pub planes: Vec<Plane>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plane {
     pub offset: u32,
     pub stride: u32,
     pub length: u32,
@@ -69,9 +74,9 @@ struct Buffer {
     header: Option<u64>,
     busy: Option<u64>,
     damage: Option<(u64, u32)>,
-    chunk: u64,
-    stride: u32,
-    length: u32,
+    chunks: u64,
+    blocks: usize,
+    planes: Vec<Plane>,
 }
 
 #[derive(Debug)]
@@ -200,8 +205,9 @@ impl Source {
             Pod::Int(said::NOWHERE.cast_signed()),
             Pod::Int(memory.len() as i32),
         ];
+        let mut fds: Vec<BorrowedFd<'_>> = Vec::new();
 
-        for (at, (memory, buffer)) in memory.iter().zip(&mut self.buffers).enumerate() {
+        for (memory, buffer) in memory.iter().zip(&mut self.buffers) {
             const READABLE: i32 = 1;
             const WRITABLE: i32 = 2;
             const MAPPABLE: i32 = 8;
@@ -212,19 +218,22 @@ impl Source {
                 (said::MEMORY_FILE, READABLE | WRITABLE | MAPPABLE)
             };
 
-            buffer.stride = memory.stride;
-            buffer.length = memory.length;
-            told.extend([
-                Pod::Int(1),
-                Pod::Id(kind),
-                Pod::Fd(at as i64),
-                Pod::Int(flags),
-                Pod::Int(memory.offset.cast_signed()),
-                Pod::Int(memory.length.cast_signed()),
-            ]);
-        }
+            buffer.planes.clone_from(&memory.planes);
+            told.push(Pod::Int(memory.planes.len() as i32));
 
-        let fds: Vec<BorrowedFd<'_>> = memory.iter().map(|memory| memory.fd.as_fd()).collect();
+            for plane in &memory.planes {
+                let end = plane.offset.saturating_add(plane.length);
+
+                told.extend([
+                    Pod::Id(kind),
+                    Pod::Fd(fds.len() as i64),
+                    Pod::Int(flags),
+                    Pod::Int(0),
+                    Pod::Int(end.cast_signed()),
+                ]);
+                fds.push(memory.fd.as_fd());
+            }
+        }
 
         self.connection.say(said::NODE, calls::BUFFERS, told, &fds)
     }
@@ -255,8 +264,13 @@ impl Source {
     }
 
     pub fn changed(&mut self, areas: &[Rect]) {
-        if let Some(picture) = self.agreed() {
-            self.changed.add(areas, picture.size);
+        match self.agreed() {
+            Some(picture) if picture.pixel.is_in_yuv() => {
+                self.changed.add_in_yuv(areas, picture.size);
+            }
+
+            Some(picture) => self.changed.add(areas, picture.size),
+            None => {}
         }
     }
 
@@ -667,8 +681,11 @@ impl Source {
         self.buffers.clear();
         self.shown = None;
         self.format = format.filter(|format| {
-            Agreed::of(format)
-                .is_some_and(|agreed| self.offer.look(agreed.pixel, agreed.colours).is_some())
+            Agreed::of(format).is_some_and(|agreed| {
+                self.offer
+                    .look(agreed.pixel, agreed.colours)
+                    .is_some_and(|look| look.is_in_memory || !agreed.modifiers.is_empty())
+            })
         });
 
         let agreed = self.format.as_ref().and_then(Agreed::of);
@@ -760,7 +777,9 @@ impl Source {
             at += u64::from(length.next_multiple_of(8));
         }
 
-        for _ in 0..said.number()? {
+        let blocks = said.number()?;
+
+        for _ in 0..blocks {
             for _ in 0..5 {
                 said.pod()?;
             }
@@ -771,9 +790,9 @@ impl Source {
             header,
             busy,
             damage,
-            chunk: at,
-            stride: 0,
-            length: 0,
+            chunks: at,
+            blocks: blocks as usize,
+            planes: Vec::new(),
         })
     }
 }
@@ -795,9 +814,15 @@ impl Buffer {
             self.region.put_all(damage, &changed.written(room))?;
         }
 
-        let chunk = [0, self.length, self.stride, 0].map(u32::to_ne_bytes);
+        let chunks: Vec<u8> = self
+            .planes
+            .iter()
+            .take(self.blocks)
+            .flat_map(|plane| [plane.offset, plane.length, plane.stride, 0])
+            .flat_map(u32::to_ne_bytes)
+            .collect();
 
-        self.region.put_all(self.chunk, &chunk.concat())
+        self.region.put_all(self.chunks, &chunks)
     }
 }
 

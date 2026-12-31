@@ -1,10 +1,10 @@
 use std::fs::File;
 
 use vde_core::{DmaBuf, Size};
-use vde_stream::Pixel;
+use vde_stream::{Pixel, Plane};
 use vde_wayland::Depth;
 
-use super::{in_memory, labelled, lent_in, looks};
+use super::{Error, in_memory, labelled, lent_in, looks};
 
 #[test]
 fn shared_memory_is_as_long_as_the_bytes_of_its_pixels_ask_for() {
@@ -19,16 +19,33 @@ fn shared_memory_is_as_long_as_the_bytes_of_its_pixels_ask_for() {
         (Pixel::Xrgb210, 7684),
         (Pixel::RgbaF16, 15_368),
     ] {
-        let memory = in_memory(size, pixel).unwrap();
+        let (memory, step) = in_memory(size, pixel).unwrap();
 
+        assert_eq!(step.unsigned_abs(), stride);
         assert_eq!(
-            (memory.offset, memory.stride, memory.length),
-            (0, stride, stride * 1081)
+            memory.planes,
+            [Plane {
+                offset: 0,
+                stride,
+                length: stride * 1081,
+            }]
         );
         assert_eq!(
             File::from(memory.fd).metadata().unwrap().len(),
             u64::from(stride * 1081)
         );
+    }
+}
+
+#[test]
+fn a_film_for_an_encoder_is_never_in_shared_memory() {
+    let size = Size {
+        width: 1920,
+        height: 1080,
+    };
+
+    for pixel in [Pixel::Nv12, Pixel::P010] {
+        assert!(matches!(in_memory(size, pixel), Err(Error::NotThere)));
     }
 }
 

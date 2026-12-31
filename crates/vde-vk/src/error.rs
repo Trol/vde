@@ -53,6 +53,8 @@ pub enum Error {
     OddSize { width: u32, height: u32 },
     #[error("a picture in YUV has two planes and not {found}")]
     Planes { found: usize },
+    #[error("the Vulkan device does not write the planes of a film")]
+    PartsNothing,
     #[error("a picture is not drawn from the planes it has")]
     OtherPlanes,
     #[error("a picture needs {needed} bytes, and its memory has {found}")]
@@ -73,6 +75,8 @@ pub enum Error {
     ForeignPicture,
     #[error("a picture is not drawn onto one of another size")]
     OtherSize,
+    #[error("a picture is not parted into planes of another format")]
+    OtherFormat,
     #[error("a picture is not drawn onto one of another depth")]
     OtherDepth,
     #[error("the Vulkan device draws none of the layouts the screen takes")]

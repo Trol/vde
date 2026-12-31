@@ -1,9 +1,4 @@
-use std::{
-    ops::Range,
-    os::fd::{FromRawFd, OwnedFd},
-    rc::Rc,
-    slice,
-};
+use std::{ops::Range, os::fd::OwnedFd, rc::Rc, slice};
 
 use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Rect, Seen, Size, Turn};
@@ -1360,32 +1355,21 @@ impl Painter {
 
     fn submit_and_export(&mut self) -> VkResult<Option<OwnedFd>> {
         let pipelines = Rc::clone(&self.pipelines);
-        let Some(semaphore_fd) = &pipelines.opened.semaphore_fd else {
+        let opened = &pipelines.opened;
+        let Some(done) = opened.made_to_tell()? else {
             self.submit(&[])?;
             return Ok(None);
         };
-        let raw = &pipelines.opened.raw;
+        let last = std::mem::replace(&mut self.done, done);
 
-        let mut exported = vk::ExportSemaphoreCreateInfo::default()
-            .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-
-        let asked = vk::SemaphoreCreateInfo::default().push_next(&mut exported);
-        let done = unsafe { raw.create_semaphore(&asked, None) }?;
-
-        unsafe { raw.destroy_semaphore(std::mem::replace(&mut self.done, done), None) };
+        unsafe { opened.raw.destroy_semaphore(last, None) };
 
         let signalled = [vk::SemaphoreSubmitInfo::default()
             .semaphore(done)
             .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
 
         self.submit(&signalled)?;
-
-        let asked = vk::SemaphoreGetFdInfoKHR::default()
-            .semaphore(done)
-            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-        let fd = unsafe { semaphore_fd.get_semaphore_fd(&asked) }?;
-
-        Ok((fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) }))
+        opened.told_by(done)
     }
 
     fn submit(&mut self, signalled: &[vk::SemaphoreSubmitInfo<'_>]) -> VkResult<()> {

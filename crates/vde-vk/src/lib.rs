@@ -17,7 +17,7 @@ pub use crate::{
     changed::Content,
     device::{Depth, Device},
     error::{Error, Op, Result},
-    filming::{Filmer, Sheet},
+    filming::{Filmer, Parted, Parting, Sheet},
     instance::Instance,
     pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},

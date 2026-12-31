@@ -789,6 +789,8 @@ Each carries the time the screen showed it, not when it was handed over.
 **A film is coded by the graphics card.** `vde-film` takes pictures of a screen or a window as `vde-cast` does, straight into memory of
 the GPU, parts them into light and colour with a shader (`film.slang`) and has the card write H.264 over Vulkan Video (`filming` in
 `vde-vk`), so that a film costs the processor next to nothing and no picture is copied by it. A still screen is written down once a second.
+The same pass (`filming/pass.rs`) makes the films `vde-cast` hands to other programs' encoders, NV12 through one entry of the shader and
+P010 through another. A test holds the very numbers `vde-film` is given, so a change made for the one shows in the other.
 What the computer plays and what the microphone hears are laid over each other by the clock the pictures go by, and coded in Opus.
 `vde-reel` writes the MP4 in parts of a second, so that a film cut off by a crash still plays; at the end one table of the whole
 is added and the head of the file overwritten, after which it is a plain MP4. The film ends when the sign on the panel is clicked, when the
@@ -801,7 +803,7 @@ with: a larger window is made smaller, a smaller one lies in the middle on black
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a
 helper of the portal, so that turning captures off does not end a share the person agreed to, straight into memory of
-the GPU that the other program reads, so none is copied. It asks for the next picture once
+the GPU that the other program reads, so none is copied; only a film in YUV is made from a picture taken before. It asks for the next picture once
 there is a change to see, no sooner than the other wants one, and a still screen costs nothing. PipeWire hands them over:
 `vde-stream` speaks its protocol, and drives the graph so that who looks is woken by the picture and not by a clock. Its records
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
@@ -810,17 +812,32 @@ ends it.
 **What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in
 looks, best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its
 corners reach past sRGB, by more than a measurement is out; Display P3 with the sRGB curve in ten bits where its corners reach
-past sRGB; and `BGRx` in sRGB, always and last. Of a window `BGRA` in sRGB comes right before it. A look is there only where the
+past sRGB; a film in YUV for encoders; and `BGRx` in sRGB, always and last. Of a window `BGRA` in sRGB comes right before it. A look is there only where the
 session offers its pixels, for the GPU or in shared memory, and within each the settled modifier comes before the open ones and
-shared memory last. Every format tells corners, curve, matrix and range. All but the two in sRGB flag curve and corners
+shared memory last. Every format tells corners, curve, matrix and range. All but NV12 and the two in sRGB flag curve and corners
 `MANDATORY`, so that a program that says nothing of colours gets `BGRA` or `BGRx` and never numbers it would misread. What was
 agreed on is read back from the format and refused where it is none of what was offered, and the compositor is told to write those
 colours before the first picture, again in a session made anew. PipeWire has no field for how bright white and the brightest light
 are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept up to date as the light changes.
 
+**A film for an encoder needs no other conversion**: P010 in PQ and BT.2020 while the screen shows HDR, NV12 told as BT.709
+otherwise, both of limited range with the colour at the left. NV12 carries the sRGB signal as it is, as `vde-film` does. Matrix
+and range are `MANDATORY` in both, curve and corners in P010 too, so who names no matrix never gets one. OBS, GStreamer and
+WebRTC name none in what they ask for (as of the end of 2026), so they go on in RGB until they do. PipeWire goes by the list of who looks first, as a
+source that drives the graph has the lower say; the order here decides only within one format of theirs that takes several kinds
+of pixels. Films stand before `BGRA` and `BGRx` for that case: after them, who takes either would never get one.
+
+It is offered only over dma-buf, where the GPU writes both planes in a modifier and reads what the compositor writes. The
+compositor is asked for eight or ten bits in RGB as ever, into one sheet that is never handed over, and the GPU parts it into the
+buffer (`Parting` in `vde-vk`, `crates/vde-cast/src/sheets.rs`). The buffer is handed over once the GPU is done, and no picture is
+taken meanwhile. A GPU that fails at it goes on in RGB. A buffer has two blocks of data, one for each plane, as OBS, GStreamer and WebRTC read a
+file, an offset and a stride for each. Both planes lie in one memory, whose file is sent once for each as the daemon closes them
+one by one. No side of a film is odd: the last column or row that is over is left off, never scaled.
+
 **A film goes on in the same node** when the light or the size changes (`crates/vde-cast/src/negotiation.rs`). A change of size is
 offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when a better look has
-come, and never to one in PQ or linear half floats, which hold any light: only the nits and what the compositor writes follow. The
+come, and never to one in PQ, P010 too, or linear half floats, which hold any light: only the nits and what the compositor writes follow.
+A film in YUV is no better look to who has agreed on RGB. The
 look agreed on stays in every new list at its place in the order, so that who can take nothing else goes on. PipeWire reaches an
 agreement anew for each new list. Until it stands, only a change of size is offered, and the light is looked at again afterwards;
 a format PipeWire chose from a list that was replaced meanwhile is refused and chosen again.
@@ -833,7 +850,8 @@ bits have no alpha to say it with, so what is clear lies over black there. Of a 
 past that the one area around them, and an empty one ends the list. They are what changed since the picture handed over before,
 from what the compositor says of each capture. Those of a picture that was taken and never handed over, or that who looks had not
 finished with when the next one came, are added to the next. The first picture after an agreement, a pause or someone joining is
-whole, and so is one shown again (`crates/vde-stream/src/damage.rs`).
+whole, and so is one shown again (`crates/vde-stream/src/damage.rs`). In a film in YUV the areas are rounded out to even, and reach
+one point of colour further right where the last column that changed is odd, as colour at the left is mixed from it too.
 
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
@@ -1081,6 +1099,8 @@ conversion is not used, as no test could hold it to `vde-color`. Offered are the
 one plane each, so those with a compression plane beside them are not. NVIDIA's VA-API driver hands over each plane in a file
 of its own, so `DmaBuf` may hold a second one (`memory_of_colour`), both count for the program, and a commit waits for both. lavapipe
 has no modifiers, so tests fill such pictures from memory, behind the feature `stand-ins` that only tests turn on.
+Films the GPU writes and lends (`filming/parted.rs`) are two such pictures over one memory as well. The colour begins with a whole
+row, as Intel's media driver counts its place in rows. Modifiers that ask for a memory of their own for each picture are left out.
 
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
@@ -1407,7 +1427,7 @@ keys from the keyboard.
   (not of constant luminance), full or limited. That gives the signal the picture's own curve and corners go on from. Where a
   program says nothing it is limited, BT.709 or BT.601 under 720 lines, with the colour at the left (type 0). All six
   places the protocol names for the colour work, and an edge or a cut mixes in nothing from beyond it. `Yuv` in `vde-color` holds the numbers,
-  and drawn tests hold the shader to it. What is said of RGB over a film, or of a film over RGB, the place of the colour
+  both ways, and drawn tests hold the shader to it, and the one that writes films (`film.slang`) as well. What is said of RGB over a film, or of a film over RGB, the place of the colour
   included, is the protocol's `pixel_format` error at the commit. A film is always drawn, never put on a plane as it is.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is

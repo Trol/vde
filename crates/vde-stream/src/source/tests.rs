@@ -20,12 +20,12 @@ use rustix::{
 };
 use vde_core::{Rect, Size};
 
-use super::{Memory, News, Source};
+use super::{Memory, News, Plane, Source};
 use crate::{
     graph::{Graph, Peer, Target, Transport},
-    look::{Colours, Look, Nits, Offer, Pixel},
+    look::{Colours, Look, Matrix, Nits, Offer, Pixel},
     memory::Region,
-    pod::{Field, Pod, Reader},
+    pod::{Field, How, Pod, Reader},
     said::{self, Agreed, calls, events},
     wire::{Connection, Heard},
 };
@@ -33,6 +33,9 @@ use crate::{
 const REGISTRY: u32 = 3;
 const AFTER_THE_REGISTRY: u32 = 4;
 const MEMORY_NAMED: u32 = 4;
+
+const TILED: u64 = 0x0100_0000_0000_0002;
+const LINEAR: u64 = 0;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const SIZE: Size = Size {
@@ -68,11 +71,20 @@ struct Daemon {
 struct Wanted {
     pixel: Pixel,
     colours: Option<Colours>,
+    takes_it_from_the_gpu: bool,
+}
+
+struct Block {
+    memory: u32,
+    offset: u32,
+    length: u32,
+    chunk: Region,
 }
 
 struct Buffer {
     chunk: Region,
     data: Region,
+    blocks: Vec<Block>,
     header: Option<Region>,
     damage: Option<(Region, u64)>,
 }
@@ -86,8 +98,9 @@ struct Stamp {
 struct Consumer {
     connection: Connection,
     memory: HashMap<u32, Rc<File>>,
+    kinds: HashMap<u32, u32>,
     graph: Graph,
-    wanted: Vec<Wanted>,
+    wanted: Vec<Pod>,
     asks_beside: Vec<(u32, i32)>,
     format: Option<Pod>,
     formats_told: usize,
@@ -164,8 +177,12 @@ fn wanted_format(wanted: Wanted) -> Pod {
     const MEDIUM: u32 = 1;
     const KIND: u32 = 2;
     const PIXEL: u32 = 0x20001;
+    const MODIFIER: u32 = 0x20002;
+    const RANGE: u32 = 0x2000c;
+    const MATRIX: u32 = 0x2000d;
     const CURVE: u32 = 0x2000e;
     const CORNERS: u32 = 0x2000f;
+    const MANDATORY_AND_LEFT_OPEN: u32 = 24;
 
     let mut fields = vec![
         Field::new(MEDIUM, Pod::Id(2)),
@@ -176,6 +193,18 @@ fn wanted_format(wanted: Wanted) -> Pod {
     if let Some(colours) = wanted.colours {
         fields.push(Field::new(CURVE, Pod::Id(colours.curve.number())));
         fields.push(Field::new(CORNERS, Pod::Id(colours.corners.number())));
+        fields.push(Field::new(MATRIX, Pod::Id(colours.matrix.number())));
+        fields.push(Field::new(RANGE, Pod::Id(colours.range.number())));
+    }
+
+    if wanted.takes_it_from_the_gpu {
+        let modifiers = [TILED, TILED, LINEAR].map(|modifier| Pod::Long(modifier.cast_signed()));
+
+        fields.push(Field {
+            key: MODIFIER,
+            flags: MANDATORY_AND_LEFT_OPEN,
+            pod: Pod::Choice(How::Any, modifiers.to_vec()),
+        });
     }
 
     Pod::Object {
@@ -187,17 +216,20 @@ fn wanted_format(wanted: Wanted) -> Pod {
 
 impl Consumer {
     fn greeted(connection: Connection, wanted: Vec<Wanted>) -> Self {
+        let wanted = wanted.into_iter().map(wanted_format).collect();
+
         Self::greeted_asking(connection, wanted, Vec::new())
     }
 
     fn greeted_asking(
         connection: Connection,
-        wanted: Vec<Wanted>,
+        wanted: Vec<Pod>,
         asks_beside: Vec<(u32, i32)>,
     ) -> Self {
         let mut consumer = Self {
             connection,
             memory: HashMap::new(),
+            kinds: HashMap::new(),
             graph: Graph::default(),
             wanted,
             asks_beside,
@@ -268,7 +300,7 @@ impl Consumer {
     fn tell_of_the_port(&mut self) {
         const INPUT: i32 = 0;
 
-        let mut params: Vec<Pod> = self.wanted.iter().copied().map(wanted_format).collect();
+        let mut params = self.wanted.clone();
 
         params.push(said::exchanges());
         params.extend(self.asks_beside.iter().map(|&(kind, length)| Pod::Object {
@@ -282,7 +314,11 @@ impl Consumer {
 
         if let Some(agreed) = self.agreed() {
             params.extend(self.format.clone());
-            params.push(said::buffers(false, agreed.size, agreed.pixel));
+            params.push(said::buffers(
+                !agreed.modifiers.is_empty(),
+                agreed.size,
+                agreed.pixel,
+            ));
         }
 
         let has_a_format = self.format.is_some();
@@ -412,10 +448,11 @@ impl Consumer {
             }
 
             events::MEMORY => {
-                let (id, _) = (said.number().unwrap(), said.number());
+                let (id, kind) = (said.number().unwrap(), said.number().unwrap());
                 let fd = fds[said.fd().unwrap()].take().unwrap();
 
                 self.memory.insert(id, Rc::new(File::from(fd)));
+                self.kinds.insert(id, kind);
             }
 
             events::NAMED => {
@@ -582,17 +619,33 @@ impl Consumer {
                     at += u64::from(length.next_multiple_of(8));
                 }
 
-                assert_eq!(said.number(), Some(1), "one piece of memory a picture");
+                let blocks: Vec<Block> = (0..u64::from(said.number().unwrap()))
+                    .map(|block| {
+                        let (kind, memory) = (said.number().unwrap(), said.number().unwrap());
+                        let _ = said.number();
+                        let (offset, length) = (said.number().unwrap(), said.number().unwrap());
 
-                let (kind, memory) = (said.number().unwrap(), said.number().unwrap());
-                let _ = said.number();
-                let (offset, length) = (said.number().unwrap(), said.number().unwrap());
+                        assert_eq!(kind, MEMORY_NAMED);
 
-                assert_eq!(kind, MEMORY_NAMED);
+                        Block {
+                            memory,
+                            offset,
+                            length,
+                            chunk: beside.part(at + block * 16),
+                        }
+                    })
+                    .collect();
+                let Block {
+                    memory,
+                    offset,
+                    length,
+                    ..
+                } = blocks[0];
 
                 Buffer {
                     chunk: beside.part(at),
                     data: Region::new(Rc::clone(&self.memory[&memory]), offset, length),
+                    blocks,
                     header,
                     damage,
                 }
@@ -680,6 +733,37 @@ fn every_look() -> Offer {
     }
 }
 
+fn planes_of(of: &super::Picture) -> Vec<Plane> {
+    let (width, height) = (of.size.width.unsigned_abs(), of.size.height.unsigned_abs());
+
+    if let Some(bytes) = of.pixel.bytes() {
+        let stride = width * u32::from(bytes);
+
+        return vec![Plane {
+            offset: 0,
+            stride,
+            length: stride * height,
+        }];
+    }
+
+    let bytes = if of.pixel == Pixel::P010 { 2 } else { 1 };
+    let stride = (width * bytes).next_multiple_of(256);
+    let from = (stride * height).next_multiple_of(4096);
+
+    vec![
+        Plane {
+            offset: 0,
+            stride,
+            length: stride * height,
+        },
+        Plane {
+            offset: from,
+            stride,
+            length: stride * height / 2,
+        },
+    ]
+}
+
 fn pattern(buffer: usize, length: u32) -> Vec<u8> {
     (0..length as usize)
         .map(|at| (buffer * 31 + at * 7 + at / 253 + 3) as u8)
@@ -699,10 +783,16 @@ impl Joined {
     }
 
     fn asking(wanted: &[Wanted], beside: &[(u32, i32)]) -> Self {
+        let wanted = wanted.iter().copied().map(wanted_format).collect();
+
+        Self::between(every_look(), wanted, beside)
+    }
+
+    fn between(offer: Offer, wanted: Vec<Pod>, beside: &[(u32, i32)]) -> Self {
         let daemon = Daemon::started();
 
-        let source = Source::over(daemon.reached(), "vde-screen", every_look()).unwrap();
-        let consumer = Consumer::greeted_asking(daemon.reached(), wanted.to_vec(), beside.to_vec());
+        let source = Source::over(daemon.reached(), "vde-screen", offer).unwrap();
+        let consumer = Consumer::greeted_asking(daemon.reached(), wanted, beside.to_vec());
 
         Self {
             source,
@@ -783,9 +873,13 @@ impl Joined {
                     News::Refused => self.refused += 1,
                     News::Joined => self.joins += 1,
 
+                    News::Choose { modifiers, .. } => {
+                        self.source.settles_on(modifiers[0]).unwrap();
+                    }
+
                     News::Needs { count, of } => {
-                        let stride = of.size.width.unsigned_abs() * u32::from(of.pixel.bytes());
-                        let length = stride * of.size.height.unsigned_abs();
+                        let planes = planes_of(&of);
+                        let length = planes.last().map_or(0, |plane| plane.offset + plane.length);
 
                         self.made = (0..count).map(|_| blank(length.into())).collect();
 
@@ -794,9 +888,7 @@ impl Joined {
                             .iter()
                             .map(|file| Memory {
                                 fd: file.try_clone().unwrap().into(),
-                                offset: 0,
-                                stride,
-                                length,
+                                planes: planes.clone(),
                             })
                             .collect();
 
@@ -887,14 +979,17 @@ impl Joined {
 const PQ: Wanted = Wanted {
     pixel: Pixel::Xrgb210,
     colours: Some(Colours::PQ),
+    takes_it_from_the_gpu: false,
 };
 const SILENT_TEN_BIT: Wanted = Wanted {
     pixel: Pixel::Xrgb210,
     colours: None,
+    takes_it_from_the_gpu: false,
 };
 const SILENT_BGRX: Wanted = Wanted {
     pixel: Pixel::Bgrx,
     colours: None,
+    takes_it_from_the_gpu: false,
 };
 
 #[test]
@@ -981,6 +1076,7 @@ fn a_picture_of_eight_bytes_a_pixel_arrives_with_the_bytes_that_were_written() {
     let mut joined = Joined::linked(&[Wanted {
         pixel: Pixel::RgbaF16,
         colours: Some(Colours::LINEAR),
+        takes_it_from_the_gpu: false,
     }]);
 
     assert_eq!(joined.agreement(), (Pixel::RgbaF16, Colours::LINEAR));
@@ -1181,6 +1277,7 @@ fn an_offer_that_crosses_a_format_on_its_way_is_agreed_on_after_it() {
 const SILENT_BGRA: Wanted = Wanted {
     pixel: Pixel::Bgra,
     colours: None,
+    takes_it_from_the_gpu: false,
 };
 
 const WHOLE: Rect = Rect::new(0, 0, SIZE.width, SIZE.height);
@@ -1477,4 +1574,316 @@ fn a_program_that_takes_bgra_alone_is_given_nothing_of_a_screen() {
 
     assert!(joined.source.agreed().is_none());
     assert!(joined.given.is_none());
+}
+
+const NV12_FILM: Wanted = Wanted {
+    pixel: Pixel::Nv12,
+    colours: Some(Colours::FILM),
+    takes_it_from_the_gpu: true,
+};
+const P010_FILM: Wanted = Wanted {
+    pixel: Pixel::P010,
+    colours: Some(Colours::FILM_IN_PQ),
+    takes_it_from_the_gpu: true,
+};
+
+fn a_screen_with_films(is_hdr: bool, size: Size) -> Offer {
+    let film = if is_hdr {
+        (Pixel::P010, Colours::FILM_IN_PQ)
+    } else {
+        (Pixel::Nv12, Colours::FILM)
+    };
+    let mut offer = if is_hdr {
+        every_look()
+    } else {
+        offer_of(&[PLAIN_LOOK])
+    };
+
+    let before_the_last = offer.looks.len() - 1;
+
+    offer.size = size;
+
+    for look in &mut offer.looks {
+        look.modifiers = vec![TILED, LINEAR];
+    }
+
+    offer.looks.insert(
+        before_the_last,
+        Look {
+            pixel: film.0,
+            colours: film.1,
+            modifiers: vec![TILED, LINEAR],
+            is_in_memory: false,
+        },
+    );
+    offer
+}
+
+fn a_film_for(is_hdr: bool, wanted: &[Wanted]) -> Joined {
+    let wanted = wanted.iter().copied().map(wanted_format).collect();
+
+    Joined::between(
+        a_screen_with_films(is_hdr, SIZE),
+        wanted,
+        &[WANTS_A_HEADER, WANTS_DAMAGE],
+    )
+    .link()
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_takes_a_film_alone_gets_it_with_both_planes_described() {
+    const CHROMA_SITE: u32 = 0x2000b;
+    const LEFT: u32 = 2;
+
+    for (is_hdr, wanted, planes) in [
+        (false, NV12_FILM, [[0, 8192, 256], [8192, 4096, 256]]),
+        (true, P010_FILM, [[0, 8192, 256], [8192, 4096, 256]]),
+    ] {
+        let mut joined = a_film_for(is_hdr, &[wanted]);
+        let look = (wanted.pixel, wanted.colours.unwrap());
+
+        joined.reaches(look);
+        joined.until("a modifier of its own", |joined| {
+            joined
+                .consumer
+                .agreed()
+                .is_some_and(|agreed| agreed.modifiers == [TILED])
+                && !joined.consumer.buffers.is_empty()
+        });
+
+        let format = joined.consumer.format.clone().unwrap();
+        let at = joined.shows_one();
+        let consumer = &joined.consumer;
+
+        let buffer = &consumer.buffers[at];
+        let told: Vec<_> = buffer
+            .blocks
+            .iter()
+            .map(|block| [0, 4, 8].map(|word| block.chunk.word(word).unwrap()))
+            .collect();
+
+        assert_eq!(format.field(CHROMA_SITE).unwrap().pod, Pod::Id(LEFT));
+        assert_eq!(told, planes);
+        assert_ne!(buffer.blocks[0].memory, buffer.blocks[1].memory);
+
+        for (block, [offset, length, _]) in buffer.blocks.iter().zip(planes) {
+            assert_eq!(consumer.kinds[&block.memory], said::DMA_BUF);
+            assert_eq!((block.offset, block.length), (0, offset + length));
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn both_planes_a_program_is_given_are_in_the_memory_that_was_written() {
+    let mut joined = a_film_for(false, &[NV12_FILM]);
+
+    joined.reaches((Pixel::Nv12, Colours::FILM));
+
+    let at = joined.shows_one();
+    let written = [0x1122_3344_u32, 0x5566_7788];
+    let buffer = &joined.consumer.buffers[at];
+    let seen = |block: &Block| {
+        let offset = block.chunk.word(0).unwrap();
+        let file = Rc::clone(&joined.consumer.memory[&block.memory]);
+
+        Region::new(file, offset, 4).word(0).unwrap()
+    };
+
+    for (word, from) in written.into_iter().zip([0, 8192]) {
+        joined.made[at]
+            .write_all_at(&word.to_ne_bytes(), from)
+            .unwrap();
+    }
+
+    assert_eq!([0, 1].map(|block| seen(&buffer.blocks[block])), written);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_would_misread_a_film_is_never_given_it() {
+    let silent = |wanted: Wanted| Wanted {
+        colours: None,
+        ..wanted
+    };
+    let in_another_matrix = Wanted {
+        colours: Some(Colours {
+            matrix: Matrix::Bt2020,
+            ..Colours::FILM
+        }),
+        ..NV12_FILM
+    };
+    let in_memory = Wanted {
+        takes_it_from_the_gpu: false,
+        ..NV12_FILM
+    };
+
+    for (is_hdr, wanted) in [
+        (false, silent(NV12_FILM)),
+        (true, silent(P010_FILM)),
+        (false, in_another_matrix),
+        (false, in_memory),
+    ] {
+        let mut joined = a_film_for(is_hdr, &[wanted, SILENT_BGRX]);
+
+        assert_eq!(joined.agreement(), PLAIN_LOOK);
+
+        let mut joined = a_film_for(is_hdr, &[wanted]);
+
+        joined.until("the link to fail", |joined| {
+            joined.consumer.link_failure.is_some()
+        });
+
+        assert!(joined.given.is_none());
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_takes_rgb_gets_what_it_got_before_there_were_films() {
+    let from_the_gpu = |wanted: Wanted| Wanted {
+        takes_it_from_the_gpu: true,
+        ..wanted
+    };
+
+    for (is_hdr, wanted, look) in [
+        (false, vec![SILENT_BGRX], PLAIN_LOOK),
+        (false, vec![from_the_gpu(SILENT_BGRX)], PLAIN_LOOK),
+        (true, vec![SILENT_BGRX], PLAIN_LOOK),
+        (true, vec![PQ, SILENT_BGRX], PQ_LOOK),
+        (true, vec![from_the_gpu(PQ), SILENT_BGRX], PQ_LOOK),
+    ] {
+        let mut joined = a_film_for(is_hdr, &wanted);
+
+        joined.reaches(look);
+
+        let at = joined.shows_one();
+        let buffer = &joined.consumer.buffers[at];
+        let stride = SIZE.width.unsigned_abs() * 4;
+
+        assert_eq!(buffer.blocks.len(), 1);
+        assert_eq!(
+            [0, 4, 8].map(|word| buffer.chunk.word(word).unwrap()),
+            [0, stride * SIZE.height.unsigned_abs(), stride]
+        );
+        assert_eq!(buffer.blocks[0].offset, 0);
+        assert_eq!(buffer.blocks[0].length, stride * SIZE.height.unsigned_abs());
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn who_takes_both_gets_what_its_own_list_names_first() {
+    let film = (Pixel::Nv12, Colours::FILM);
+
+    for (wanted, look) in [
+        ([NV12_FILM, SILENT_BGRX], film),
+        ([SILENT_BGRX, NV12_FILM], PLAIN_LOOK),
+    ] {
+        let mut joined = a_film_for(false, &wanted);
+
+        joined.reaches(look);
+    }
+}
+
+fn either_in_one_format(pixels: [Pixel; 2], names_its_colours: bool) -> Pod {
+    const PIXEL: u32 = 0x20001;
+    const RANGE: u32 = 0x2000c;
+    const MATRIX: u32 = 0x2000d;
+
+    let any = |numbers: &[u32]| {
+        let first = numbers.first().into_iter();
+
+        Pod::Choice(
+            How::Any,
+            first.chain(numbers).copied().map(Pod::Id).collect(),
+        )
+    };
+    let wanted = Wanted {
+        colours: None,
+        ..NV12_FILM
+    };
+    let Pod::Object {
+        kind,
+        id,
+        mut fields,
+    } = wanted_format(wanted)
+    else {
+        panic!("a format is an object");
+    };
+
+    fields.retain(|field| field.key != PIXEL);
+    fields.push(Field::new(PIXEL, any(&pixels.map(Pixel::number))));
+
+    if names_its_colours {
+        fields.push(Field::new(RANGE, any(&[2, 1])));
+        fields.push(Field::new(MATRIX, any(&[3, 1])));
+    }
+
+    Pod::Object { kind, id, fields }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn who_takes_either_in_one_format_gets_a_film_only_if_it_names_how_films_are_written() {
+    for (names_its_colours, look) in [(true, (Pixel::Nv12, Colours::FILM)), (false, PLAIN_LOOK)] {
+        for pixels in [[Pixel::Nv12, Pixel::Bgrx], [Pixel::Bgrx, Pixel::Nv12]] {
+            let mut joined = Joined::between(
+                a_screen_with_films(false, SIZE),
+                vec![either_in_one_format(pixels, names_its_colours)],
+                &[],
+            )
+            .link();
+
+            joined.reaches(look);
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_film_of_an_odd_picture_is_even_and_what_changed_in_it_too() {
+    let odd = Size {
+        width: 65,
+        height: 33,
+    };
+    let mut joined = Joined::between(
+        a_screen_with_films(false, odd),
+        vec![wanted_format(NV12_FILM)],
+        &[WANTS_A_HEADER, WANTS_DAMAGE],
+    )
+    .link();
+
+    joined.reaches((Pixel::Nv12, Colours::FILM));
+
+    assert_eq!(joined.given.as_ref().map(|of| of.size), Some(SIZE));
+    assert_eq!(joined.damage_of_what_is_shown(), [WHOLE]);
+
+    joined
+        .source
+        .changed(&[Rect::new(5, 7, 1, 1), Rect::new(60, 30, 5, 3)]);
+
+    assert_eq!(
+        joined.damage_of_what_is_shown(),
+        [Rect::new(4, 6, 4, 2), Rect::new(60, 30, 4, 2)]
+    );
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_film_for_an_encoder_goes_on_in_pq_when_hdr_comes() {
+    let mut joined = a_film_for(false, &[P010_FILM, NV12_FILM]);
+
+    joined.reaches((Pixel::Nv12, Colours::FILM));
+
+    let before = joined.shows();
+
+    joined
+        .source
+        .offer(a_screen_with_films(true, SIZE))
+        .unwrap();
+    joined.reaches((Pixel::P010, Colours::FILM_IN_PQ));
+
+    assert_later(before, joined.shows());
 }
