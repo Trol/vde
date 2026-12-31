@@ -29,14 +29,10 @@ Found by reading the code, not by running it: each begins with a test that shows
   is told its screen and scale in that pass, which it then has to be told on its own.
 - [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
   pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
-- [S] HDR that says its brightest light is 0, which means that it is not known, is cut off hard or its program thrown out.
 - [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
   down.
 - [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
   before the processor reads a picture back.
-- [S] The light of Windows games in scRGB is held to be 1000 nits, never measured as that of PQ is.
-- [S] The average light a screen can hold is not read from its EDID, and its brightest is told back in its place.
-- [S] HDR and variable refresh that a screen tells of in a CTA block inside DisplayID 2 are not seen.
 
 ## 2. What programs may do
 
