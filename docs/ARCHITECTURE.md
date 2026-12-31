@@ -400,7 +400,9 @@ empty and next to none is a control, so that programs are still refused.
 
 **What is told about a file is read on another thread**, such as what a camera wrote into a picture (`vde-picture`) or how
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
-are set to, follow no place that lies outside the file, and leave out what they cannot make out.
+are set to, follow no place that lies outside the file, and leave out what they cannot make out. Which package put a program
+where it is, and its version, is read from the databases of pacman and dpkg and the folders of Flatpak (`origin.rs` of
+`vde-files`), so that no package manager is started.
 
 **An archive is taken to be hostile** (`vde-packing`). Its names are cut into parts and any that would leave the folder refuse
 the whole archive. Everything is written below a descriptor of a new folder, with `openat2` that follows no link and goes no

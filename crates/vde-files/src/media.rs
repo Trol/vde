@@ -73,6 +73,8 @@ pub fn media_in(from: &mut (impl Read + Seek), size: u64) -> Media {
         of_a_matroska(from, size, &mut media);
     } else if &start[4..8] == b"ftyp" {
         of_an_mp4(from, size, &mut media);
+    } else if start.starts_with(b"RIFF") && &start[8..] == b"WAVE" {
+        of_a_wave(from, size, &mut media);
     } else if start.starts_with(b"ID3") || is_a_frame([start[0], start[1]]) {
         of_an_mp3(from, size, &mut media);
     }
@@ -451,7 +453,7 @@ fn of_an_mp3(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
             begins += 10;
         }
 
-        read_a_tag(from, head, media);
+        read_a_tag(from, 0, head, media);
     }
 
     let bytes = up_to(from, begins, LOOKED_AT);
@@ -500,11 +502,11 @@ fn unsynced(bytes: &[u8]) -> u64 {
         .fold(0, |number, byte| (number << 7) | u64::from(byte & 0x7f))
 }
 
-fn read_a_tag(from: &mut (impl Read + Seek), head: [u8; 10], media: &mut Media) {
+fn read_a_tag(from: &mut (impl Read + Seek), begins: u64, head: [u8; 10], media: &mut Media) {
     let version = head[3];
     let is_unsynced = head[5] & 0x80 != 0;
-    let ends = 10 + unsynced(&head[6..10]);
-    let mut at = 10_u64;
+    let ends = begins + 10 + unsynced(&head[6..10]);
+    let mut at = begins + 10;
 
     if !(2..=4).contains(&version) {
         return;
@@ -575,21 +577,22 @@ fn without_the_stuffing(bytes: &[u8]) -> Vec<u8> {
     plain
 }
 
+fn wide(bytes: &[u8], is_little: bool) -> String {
+    let units = bytes.as_chunks::<2>().0.iter().map(|&pair| {
+        if is_little {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        }
+    });
+
+    char::decode_utf16(units)
+        .map(|letter| letter.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
 fn text_of(body: &[u8]) -> Option<String> {
     let (way, bytes) = body.split_first()?;
-    let wide = |bytes: &[u8], is_little: bool| {
-        let units = bytes.as_chunks::<2>().0.iter().map(|&pair| {
-            if is_little {
-                u16::from_le_bytes(pair)
-            } else {
-                u16::from_be_bytes(pair)
-            }
-        });
-
-        char::decode_utf16(units)
-            .map(|letter| letter.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect::<String>()
-    };
 
     let text = match way {
         0 => bytes.iter().map(|byte| char::from(*byte)).collect(),
@@ -657,6 +660,7 @@ fn of_an_mp4(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
         match &atom.name {
             b"mvhd" => media.length = length_of(from, &atom),
             b"trak" => read_a_track(from, &atom, media),
+            b"udta" => read_who_plays(from, &atom, media),
             _ => {}
         }
     }
@@ -724,6 +728,133 @@ fn read_a_track(from: &mut (impl Read + Seek), track: &Atom, media: &mut Media) 
         }
 
         _ => {}
+    }
+}
+
+fn read_who_plays(from: &mut (impl Read + Seek), told_by_people: &Atom, media: &mut Media) {
+    let parts = atoms(from, told_by_people.body, told_by_people.end);
+    let Some(meta) = parts.iter().find(|atom| &atom.name == b"meta") else {
+        return;
+    };
+    let is_of_quicktime = exactly::<8>(from, meta.body).is_some_and(|start| &start[4..] == b"hdlr");
+    let begins = if is_of_quicktime {
+        meta.body
+    } else {
+        meta.body + 4
+    };
+    let parts = atoms(from, begins, meta.end);
+    let Some(list) = parts.iter().find(|atom| &atom.name == b"ilst") else {
+        return;
+    };
+    let mut of_the_album = None;
+
+    for entry in atoms(from, list.body, list.end) {
+        if ![b"\xa9ART", b"\xa9alb", b"aART"].contains(&&entry.name) {
+            continue;
+        }
+
+        let said = atoms(from, entry.body, entry.end)
+            .iter()
+            .find(|atom| &atom.name == b"data")
+            .and_then(|atom| part(from, atom.body, atom.end - atom.body))
+            .and_then(|bytes| {
+                let (head, value) = bytes.split_first_chunk::<8>()?;
+
+                match big_end(&head[..4]) {
+                    1 => Some(String::from_utf8_lossy(value).into_owned()),
+                    2 => Some(wide(value, false)),
+                    _ => None,
+                }
+            });
+        let Some(said) = said else {
+            continue;
+        };
+
+        match &entry.name {
+            b"\xa9ART" => media.says("ARTIST", &said),
+            b"\xa9alb" => media.says("ALBUM", &said),
+            _ => of_the_album = Some(said),
+        }
+    }
+
+    if let Some(artist) = of_the_album {
+        media.says("ARTIST", &artist);
+    }
+}
+
+fn of_a_wave(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
+    let mut at = 12_u64;
+    let mut bytes_in_a_second = 0;
+    let mut sound = None;
+
+    for _ in 0..MOST_PARTS {
+        let Some([a, b, c, d, e, f, g, h]) = exactly::<8>(from, at) else {
+            break;
+        };
+
+        let length = u64::from(u32::from_le_bytes([e, f, g, h]));
+        let body = at + 8;
+
+        match &[a, b, c, d] {
+            b"fmt " => {
+                if let Some(rate) = exactly::<4>(from, body + 8) {
+                    bytes_in_a_second = u64::from(u32::from_le_bytes(rate));
+                }
+            }
+
+            b"data" => sound = Some(length.min(size.saturating_sub(body))),
+
+            b"LIST" if exactly::<4>(from, body) == Some(*b"INFO") => {
+                read_the_info(from, body + 4, body + length, media);
+            }
+
+            b"id3 " | b"ID3 " => {
+                if let Some(head) = exactly::<10>(from, body)
+                    && head.starts_with(b"ID3")
+                {
+                    read_a_tag(from, body, head, media);
+                }
+            }
+
+            _ => {}
+        }
+
+        at = body + length + length % 2;
+    }
+
+    media.length = sound.and_then(|sound| lasting(sound, bytes_in_a_second));
+}
+
+fn read_the_info(from: &mut (impl Read + Seek), mut at: u64, ends: u64, media: &mut Media) {
+    for _ in 0..MOST_PARTS {
+        if at + 8 > ends {
+            return;
+        }
+
+        let Some([a, b, c, d, e, f, g, h]) = exactly::<8>(from, at) else {
+            return;
+        };
+
+        let length = u64::from(u32::from_le_bytes([e, f, g, h]));
+        let name = match &[a, b, c, d] {
+            b"IART" => Some("ARTIST"),
+            b"IPRD" => Some("ALBUM"),
+            _ => None,
+        };
+
+        if let Some(name) = name
+            && let Some(bytes) = part(from, at + 8, length)
+        {
+            let bytes = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
+            let text = std::str::from_utf8(bytes).map_or_else(
+                |_| bytes.iter().map(|byte| char::from(*byte)).collect(),
+                str::to_owned,
+            );
+
+            media.says(name, &text);
+        }
+
+        at += 8 + length + length % 2;
     }
 }
 
@@ -1142,8 +1273,116 @@ mod tests {
         .concat()
     }
 
-    fn all() -> [Vec<u8>; 6] {
+    fn entry(name: &[u8], way: u32, value: &[u8]) -> Vec<u8> {
+        let data = [&way.to_be_bytes()[..], &[0; 4], value].concat();
+
+        atom(name, &atom(b"data", &data))
+    }
+
+    fn song_in_an_mp4(entries: &[Vec<u8>], is_of_quicktime: bool) -> Vec<u8> {
+        let mut header = vec![0; 100];
+
+        header[12..16].copy_from_slice(&600_u32.to_be_bytes());
+        header[16..20].copy_from_slice(&(600_u32 * 228).to_be_bytes());
+
+        let version: &[u8] = if is_of_quicktime { &[] } else { &[0; 4] };
+        let meta = [
+            version,
+            &atom(b"hdlr", &[0; 24]),
+            &atom(b"ilst", &entries.concat()),
+        ]
+        .concat();
+        let movie = [atom(b"mvhd", &header), atom(b"udta", &atom(b"meta", &meta))].concat();
+
+        [atom(b"ftyp", b"M4A \0\0\0\0"), atom(b"moov", &movie)].concat()
+    }
+
+    fn chunk(name: &[u8], body: &[u8]) -> Vec<u8> {
+        let padding = vec![0; body.len() % 2];
+
+        [name, &(body.len() as u32).to_le_bytes(), body, &padding].concat()
+    }
+
+    fn wave(parts: &[Vec<u8>]) -> Vec<u8> {
+        let rate = 8000_u32.to_le_bytes();
+        let format = [&[1, 0, 1, 0][..], &rate, &rate].concat();
+        let body = [
+            b"WAVE".to_vec(),
+            chunk(b"fmt ", &format),
+            chunk(b"data", &[128; 24_000]),
+            parts.concat(),
+        ]
+        .concat();
+
+        chunk(b"RIFF", &body)
+    }
+
+    fn told_by_info() -> Vec<u8> {
+        let info = [
+            b"INFO".to_vec(),
+            chunk(b"INAM", b"A song\0"),
+            chunk(b"IART", b"Night Harbour\0"),
+            chunk(b"IPRD", b"Low Tide\0"),
+        ]
+        .concat();
+
+        wave(&[chunk(b"LIST", &info)])
+    }
+
+    fn told_by_a_tag() -> Vec<u8> {
+        let parts = [
+            tag_part(b"TPE1", b"\0Night Harbour"),
+            tag_part(b"TALB", b"\0Low Tide"),
+        ]
+        .concat();
+        let said = [21, 14, 7, 0].map(|shift| (parts.len() >> shift & 0x7f) as u8);
+        let tag = [b"ID3\x03\0\0".to_vec(), said.to_vec(), parts].concat();
+
+        wave(&[chunk(b"id3 ", &tag)])
+    }
+
+    #[test]
+    fn a_song_in_an_mp4_tells_who_plays_it_in_either_way_of_writing_that() {
+        let wide: Vec<u8> = "Low Tide"
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        let entries = [
+            entry(b"aART", 1, b"Various"),
+            entry(b"\xa9ART", 1, b"Night Harbour"),
+            entry(b"\xa9alb", 2, &wide),
+            entry(b"covr", 13, &[0xff; 32]),
+        ];
+
+        for is_of_quicktime in [false, true] {
+            let media = told(&song_in_an_mp4(&entries, is_of_quicktime));
+
+            assert_eq!(media.artist.as_deref(), Some("Night Harbour"));
+            assert_eq!(media.album.as_deref(), Some("Low Tide"));
+            assert_eq!(media.length, Some(Duration::from_secs(228)));
+        }
+
+        let of_the_album_alone = told(&song_in_an_mp4(&entries[..1], false));
+
+        assert_eq!(of_the_album_alone.artist.as_deref(), Some("Various"));
+    }
+
+    #[test]
+    fn a_song_in_a_wav_tells_who_plays_it_and_how_long() {
+        for bytes in [told_by_info(), told_by_a_tag()] {
+            let media = told(&bytes);
+
+            assert_eq!(media.artist.as_deref(), Some("Night Harbour"));
+            assert_eq!(media.album.as_deref(), Some("Low Tide"));
+            assert_eq!(media.length, Some(Duration::from_secs(3)));
+        }
+    }
+
+    fn all() -> [Vec<u8>; 9] {
         [
+            song_in_an_mp4(&[entry(b"\xa9ART", 1, b"Night Harbour")], false),
+            told_by_info(),
+            told_by_a_tag(),
             film(),
             matroska(),
             flac(),

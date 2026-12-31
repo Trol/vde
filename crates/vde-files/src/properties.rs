@@ -21,6 +21,7 @@ use crate::{
     doing::Deed,
     facts::Facts,
     files::{Files, Message},
+    origin::From,
     pictures::Wanted,
     plugged,
     previews::Source,
@@ -921,6 +922,24 @@ impl Told<'_> {
                 },
                 rows,
             );
+        }
+
+        if let Some(program) = &facts.program {
+            let from = match &program.from {
+                From::Package(name) => words::properties_from_package(name),
+                From::Flatpak(Some(remote)) => words::properties_from_flatpak(remote),
+                From::Flatpak(None) => words::properties_flatpak().to_owned(),
+                From::AppImage => words::properties_appimage().to_owned(),
+            };
+
+            rows.extend(
+                program
+                    .version
+                    .as_ref()
+                    .map(|version| said(words::properties_version(), version)),
+            );
+            rows.push(said(words::properties_comes_from(), from));
+            return (words::properties_program(), rows);
         }
 
         ("", rows)

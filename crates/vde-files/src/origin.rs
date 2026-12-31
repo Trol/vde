@@ -1,0 +1,451 @@
+use std::{
+    fs::{self, File},
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+};
+
+use vde_programs::{found, is_an_app_id, of_data, said_in};
+
+const MOST_OF_AN_ENTRY: u64 = 64 << 10;
+const MOST_OF_A_LIST: u64 = 64 << 20;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum From {
+    Package(String),
+    Flatpak(Option<String>),
+    AppImage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub version: Option<String>,
+    pub from: From,
+}
+
+#[derive(Clone, Debug)]
+pub struct Installed {
+    pub pacman: PathBuf,
+    pub dpkg: PathBuf,
+    pub flatpaks: Vec<PathBuf>,
+}
+
+impl Installed {
+    pub fn here() -> Self {
+        let own = of_data().first().map(|data| data.join("flatpak"));
+
+        Self {
+            pacman: PathBuf::from("/var/lib/pacman/local"),
+            dpkg: PathBuf::from("/var/lib/dpkg"),
+            flatpaks: own
+                .into_iter()
+                .chain([PathBuf::from("/var/lib/flatpak")])
+                .collect(),
+        }
+    }
+
+    pub fn program(&self, path: &Path, is_run: bool) -> Option<Program> {
+        if path.extension().is_some_and(|ending| ending == "desktop") {
+            return self.of_an_entry(path);
+        }
+
+        let start = start_of(path)?;
+
+        if is_an_app_image(&start) {
+            return Some(Program {
+                version: None,
+                from: From::AppImage,
+            });
+        }
+
+        let is_a_program = is_run && (start.starts_with(b"\x7fELF") || start.starts_with(b"#!"));
+
+        is_a_program.then(|| self.packaged(path))?
+    }
+
+    fn of_an_entry(&self, path: &Path) -> Option<Program> {
+        let text = read_at_most(path, MOST_OF_AN_ENTRY)?;
+        let said = said_in(&text);
+
+        if let Some(id) = said.get("X-Flatpak") {
+            return self.flatpak(id);
+        }
+
+        if let Some(version) = said.get("X-AppImage-Version") {
+            return Some(Program {
+                version: Some((*version).to_owned()),
+                from: From::AppImage,
+            });
+        }
+
+        let started = || {
+            let command = said.get("TryExec").or_else(|| said.get("Exec"))?;
+            let name = match command.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next(),
+                None => command.split_whitespace().next(),
+            }?;
+
+            found(name)
+        };
+
+        self.packaged(path)
+            .or_else(|| self.program(&started()?, true))
+    }
+
+    fn packaged(&self, path: &Path) -> Option<Program> {
+        let mut places = vec![path.to_path_buf()];
+
+        if let Ok(real) = fs::canonicalize(path)
+            && real != path
+        {
+            places.push(real);
+        }
+
+        self.of_pacman(&places).or_else(|| self.of_dpkg(&places))
+    }
+
+    fn of_pacman(&self, places: &[PathBuf]) -> Option<Program> {
+        let listed: Vec<&str> = places
+            .iter()
+            .filter_map(|place| place.to_str()?.strip_prefix('/'))
+            .collect();
+
+        let held = fs::read_dir(&self.pacman)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|package| has_a_line(&package.join("files"), &listed))?;
+        let about = read_at_most(&held.join("desc"), MOST_OF_AN_ENTRY)?;
+        let told = |heading| {
+            about
+                .lines()
+                .skip_while(|line| *line != heading)
+                .nth(1)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+        };
+
+        Some(Program {
+            version: told("%VERSION%"),
+            from: From::Package(told("%NAME%")?),
+        })
+    }
+
+    fn of_dpkg(&self, places: &[PathBuf]) -> Option<Program> {
+        let listed: Vec<&str> = places
+            .iter()
+            .filter_map(|place| place.to_str())
+            .flat_map(|place| {
+                [
+                    Some(place),
+                    place
+                        .strip_prefix("/usr")
+                        .filter(|_| place.starts_with("/usr/")),
+                ]
+            })
+            .flatten()
+            .collect();
+
+        let held = fs::read_dir(self.dpkg.join("info"))
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|list| list.extension().is_some_and(|ending| ending == "list"))
+            .find(|list| has_a_line(list, &listed))?;
+        let name = held.file_stem()?.to_str()?.split(':').next()?.to_owned();
+
+        Some(Program {
+            version: version_in_the_status(&self.dpkg.join("status"), &name),
+            from: From::Package(name),
+        })
+    }
+
+    fn flatpak(&self, id: &str) -> Option<Program> {
+        if !is_an_app_id(id) {
+            return None;
+        }
+
+        let installed = self
+            .flatpaks
+            .iter()
+            .find(|root| root.join("app").join(id).is_dir());
+        let version = installed.and_then(|root| {
+            let files = root.join("app").join(id).join("current/active/files/share");
+
+            ["metainfo", "appdata"]
+                .iter()
+                .flat_map(|folder| {
+                    ["metainfo.xml", "appdata.xml"]
+                        .map(|ending| files.join(folder).join(format!("{id}.{ending}")))
+                })
+                .find_map(|about| newest_release(&read_at_most(&about, MOST_OF_A_LIST)?))
+        });
+        let remote = installed.and_then(|root| {
+            fs::read_dir(root.join("repo/refs/remotes"))
+                .ok()?
+                .filter_map(Result::ok)
+                .find(|remote| remote.path().join("app").join(id).is_dir())
+                .and_then(|remote| remote.file_name().into_string().ok())
+        });
+
+        Some(Program {
+            version,
+            from: From::Flatpak(remote),
+        })
+    }
+}
+
+fn start_of(path: &Path) -> Option<Vec<u8>> {
+    let (file, _) = vde_picture::opened(path).ok()?;
+    let mut start = Vec::new();
+
+    file.take(16).read_to_end(&mut start).ok()?;
+    Some(start)
+}
+
+fn is_an_app_image(start: &[u8]) -> bool {
+    start.starts_with(b"\x7fELF") && matches!(start.get(8..11), Some([b'A', b'I', 1 | 2]))
+}
+
+fn read_at_most(path: &Path, most: u64) -> Option<String> {
+    let (file, _) = vde_picture::opened(path).ok()?;
+    let mut text = String::new();
+
+    file.take(most).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+fn has_a_line(list: &Path, wanted: &[&str]) -> bool {
+    let Ok(file) = File::open(list) else {
+        return false;
+    };
+
+    BufReader::new(file.take(MOST_OF_A_LIST))
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| wanted.contains(&line.as_str()))
+}
+
+fn version_in_the_status(status: &Path, name: &str) -> Option<String> {
+    let file = File::open(status).ok()?;
+    let mut is_of_the_package = false;
+
+    for line in BufReader::new(file.take(MOST_OF_A_LIST))
+        .lines()
+        .map_while(Result::ok)
+    {
+        if let Some(package) = line.strip_prefix("Package: ") {
+            is_of_the_package = package == name;
+        } else if is_of_the_package && let Some(version) = line.strip_prefix("Version: ") {
+            return Some(version.to_owned());
+        }
+    }
+
+    None
+}
+
+fn newest_release(about: &str) -> Option<String> {
+    let release = about.split("<release ").nth(1)?.split('>').next()?;
+    let version = release.split("version=").nth(1)?;
+    let quote = version
+        .chars()
+        .next()
+        .filter(|mark| ['"', '\''].contains(mark))?;
+
+    version[1..]
+        .split(quote)
+        .next()
+        .filter(|version| !version.is_empty())
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        env, fs,
+        os::unix::fs::symlink,
+        path::{Path, PathBuf},
+        process,
+    };
+
+    use super::{From, Installed, Program, newest_release};
+
+    struct Machine(PathBuf);
+
+    impl Machine {
+        fn new(name: &str) -> Self {
+            let root = env::temp_dir().join(format!("vde-files-origin-{name}-{}", process::id()));
+
+            fs::create_dir_all(&root).unwrap();
+            Self(fs::canonicalize(root).unwrap())
+        }
+
+        fn put(&self, path: &str, holds: impl AsRef<[u8]>) -> PathBuf {
+            let path = self.0.join(path);
+
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, holds).unwrap();
+            path
+        }
+
+        fn installed(&self) -> Installed {
+            Installed {
+                pacman: self.0.join("pacman"),
+                dpkg: self.0.join("dpkg"),
+                flatpaks: vec![self.0.join("flatpak")],
+            }
+        }
+
+        fn program(&self, path: &Path) -> Option<Program> {
+            self.installed().program(path, true)
+        }
+
+        fn packaged_by_pacman(&self, name: &str, version: &str, files: &[&Path]) {
+            let listed: String = files
+                .iter()
+                .map(|file| format!("{}\n", file.to_str().unwrap().trim_start_matches('/')))
+                .collect();
+
+            self.put(
+                &format!("pacman/{name}-{version}/files"),
+                format!("%FILES%\n{listed}"),
+            );
+            self.put(
+                &format!("pacman/{name}-{version}/desc"),
+                format!("%NAME%\n{name}\n\n%VERSION%\n{version}\n\n%URL%\nhttps://example.org\n"),
+            );
+        }
+    }
+
+    impl Drop for Machine {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn package(name: &str, version: &str) -> Option<Program> {
+        Some(Program {
+            version: Some(version.to_owned()),
+            from: From::Package(name.to_owned()),
+        })
+    }
+
+    #[test]
+    fn a_program_is_known_by_the_package_that_put_it_there() {
+        let machine = Machine::new("packages");
+        let program = machine.put("usr/bin/draw", b"\x7fELF and more");
+        let script = machine.put("usr/bin/tidy", "#!/bin/sh\n");
+        let own = machine.put("home/mine", "#!/bin/sh\n");
+        let words = machine.put("usr/share/draw/words", "words");
+        let link = machine.0.join("link");
+
+        symlink(&program, &link).unwrap();
+        machine.packaged_by_pacman("draw", "2.1-1", &[&program, &words]);
+        machine.put(
+            "dpkg/info/tidy:amd64.list",
+            format!("/.\n{}\n", script.display()),
+        );
+        machine.put(
+            "dpkg/status",
+            "Package: tidier\nVersion: 9\n\nPackage: tidy\nStatus: install ok\nVersion: 1:5.6-2\n",
+        );
+
+        assert_eq!(machine.program(&program), package("draw", "2.1-1"));
+        assert_eq!(machine.program(&link), package("draw", "2.1-1"));
+        assert_eq!(machine.program(&script), package("tidy", "1:5.6-2"));
+        assert_eq!(machine.program(&own), None);
+        assert_eq!(machine.program(&words), None);
+        assert_eq!(machine.installed().program(&script, false), None);
+    }
+
+    #[test]
+    fn an_entry_of_the_menu_tells_of_the_program_it_starts() {
+        let machine = Machine::new("entries");
+        let program = machine.put("usr/bin/draw", b"\x7fELF and more");
+        let entry = |name: &str, lines: &str| {
+            machine.put(
+                name,
+                format!("[Desktop Entry]\nType=Application\n{lines}\n"),
+            )
+        };
+
+        machine.packaged_by_pacman("draw", "2.1-1", &[&program]);
+
+        let by_its_program = entry("mine.desktop", &format!("Exec={} %f", program.display()));
+        let by_a_quoted_one = entry("quoted.desktop", &format!("Exec=\"{}\"", program.display()));
+        let of_an_image = entry("image.desktop", "Exec=x\nX-AppImage-Version=7.4");
+        let of_nothing = entry("gone.desktop", "Exec=/nowhere/at/all");
+
+        assert_eq!(machine.program(&by_its_program), package("draw", "2.1-1"));
+        assert_eq!(machine.program(&by_a_quoted_one), package("draw", "2.1-1"));
+        assert_eq!(
+            machine.program(&of_an_image),
+            Some(Program {
+                version: Some("7.4".to_owned()),
+                from: From::AppImage
+            })
+        );
+        assert_eq!(machine.program(&of_nothing), None);
+    }
+
+    #[test]
+    fn a_flatpak_tells_its_newest_release_and_where_it_was_fetched_from() {
+        let machine = Machine::new("flatpak");
+        let id = "org.example.Draw";
+
+        machine.put(
+            &format!("flatpak/app/{id}/current/active/files/share/metainfo/{id}.metainfo.xml"),
+            "<releases>\n<release date=\"2026-01-02\" version=\"3.0\">\n</release>\n\
+             <release version=\"2.0\"/></releases>",
+        );
+        machine.put(
+            &format!("flatpak/repo/refs/remotes/flathub/app/{id}/x86_64/stable"),
+            "",
+        );
+
+        let entry = machine.put(
+            "draw.desktop",
+            format!("[Desktop Entry]\nExec=flatpak run {id}\nX-Flatpak={id}\n"),
+        );
+        let wrong = machine.put("wrong.desktop", "[Desktop Entry]\nX-Flatpak=../../etc\n");
+
+        assert_eq!(
+            machine.program(&entry),
+            Some(Program {
+                version: Some("3.0".to_owned()),
+                from: From::Flatpak(Some("flathub".to_owned()))
+            })
+        );
+        assert_eq!(machine.program(&wrong), None);
+    }
+
+    #[test]
+    fn an_app_image_is_known_by_its_first_bytes() {
+        let machine = Machine::new("image");
+        let image = machine.put("Draw.AppImage", b"\x7fELF\x02\x01\x01\0AI\x02\0");
+
+        assert_eq!(
+            machine.installed().program(&image, false),
+            Some(Program {
+                version: None,
+                from: From::AppImage
+            })
+        );
+    }
+
+    #[test]
+    fn a_release_is_read_from_either_kind_of_quotes_and_none_from_nothing() {
+        assert_eq!(
+            newest_release("<release version='1.5' />").as_deref(),
+            Some("1.5")
+        );
+
+        for about in [
+            "",
+            "<release >",
+            "<release version=",
+            "<release version=\"\"/>",
+        ] {
+            assert_eq!(newest_release(about), None, "{about}");
+        }
+    }
+}

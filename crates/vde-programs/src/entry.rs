@@ -313,7 +313,7 @@ fn said_to_the_person(said: &HashMap<&str, &str>, key: &str, person: &Person) ->
         .or_else(|| plain(key))
 }
 
-pub(crate) fn said_in(text: &str) -> HashMap<&str, &str> {
+pub fn said_in(text: &str) -> HashMap<&str, &str> {
     said_under(text, "[Desktop Entry]")
 }
 

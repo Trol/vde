@@ -244,5 +244,5 @@ the settings say so. For one in a sandbox it is a wall.
   is typed is reckoned by `vde-sums`, which knows units and no currencies.
 - [S] `vde-sums`: an answer is grouped as its language groups numbers, with a space in Polish, and not always by the mark that
   does not mark the decimals.
-- [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.
+- [S] `vde-files`: Properties told of the version of programs that RPM or Snap installed, and of what an AppImage says inside itself.
 - [M] `vde-toolkit`: a dialog that is moved by its bar, or is a window of its own that stays while the window behind it is used.
