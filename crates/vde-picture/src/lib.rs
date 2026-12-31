@@ -1,17 +1,29 @@
+mod bands;
+mod colour;
 mod error;
 mod exposed;
+mod look;
+#[cfg(test)]
+mod made;
+mod moving;
+mod parts;
 mod preview;
 mod read;
 mod round;
 mod shot;
 mod turn;
+mod turning;
 mod written;
 
 pub use crate::{
     error::{Error, Result},
+    look::{Looked, look},
+    moving::{Frame, Moving},
     preview::preview,
     read::{decoded, opened, read},
     round::round,
     shot::{Shot, Taken, shot, shot_in},
+    turn::Side,
+    turning::turn_the_file,
     written::{write_a_png, write_an_opaque_png},
 };

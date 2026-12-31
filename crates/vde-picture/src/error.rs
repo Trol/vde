@@ -18,7 +18,7 @@ pub enum Error {
     TooBig { path: PathBuf, most: u64 },
     #[error("a picture of {} by {} is too large", size.width, size.height)]
     TooLarge { size: Size },
-    #[error("this is no PNG, JPEG, WebP or SVG picture")]
+    #[error("this is no PNG, JPEG, GIF, WebP or SVG picture")]
     Unknown,
     #[error("a PNG picture is broken")]
     Png {
@@ -30,15 +30,46 @@ pub enum Error {
         #[source]
         source: Box<zune_jpeg::errors::DecodeErrors>,
     },
+    #[error("a GIF picture is broken")]
+    Gif {
+        #[source]
+        source: Box<gif::DecodingError>,
+    },
     #[error("a WebP picture is broken")]
     WebP {
         #[source]
         source: Box<image_webp::DecodingError>,
     },
+    #[error("frame {number} of a moving WebP picture is broken")]
+    WebPFrame { number: u32 },
+    #[error("there is no picture in this moving picture")]
+    NoFrame,
     #[error("an SVG picture is broken")]
     Svg {
         #[source]
         source: Box<resvg::usvg::Error>,
+    },
+    #[error("{} is a picture that cannot be turned", path.display())]
+    CannotBeTurned { path: PathBuf },
+    #[error("could not write a PNG picture")]
+    PngNotWritten {
+        #[source]
+        source: Box<png::EncodingError>,
+    },
+    #[error("could not write {}", path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} was changed by another program", path.display())]
+    Changed { path: PathBuf },
+    #[error("{} is only half written, the whole picture is in {}", path.display(), kept.display())]
+    HalfWritten {
+        path: PathBuf,
+        kept: PathBuf,
+        #[source]
+        source: io::Error,
     },
 }
 

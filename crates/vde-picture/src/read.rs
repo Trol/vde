@@ -11,22 +11,86 @@ use resvg::{
     usvg::{ImageHrefResolver, Options, Resolvers, Tree},
 };
 use rustix::fs::{CWD, FileType, Mode, OFlags, fstat, openat};
+use vde_color::{Chromaticity, Primaries};
 use vde_core::{Pixels, Size};
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
 
-use crate::error::{Error, Result};
+use crate::{
+    bands::in_bands,
+    colour::Correction,
+    error::{Error, Result},
+    moving,
+    parts::PNG_SIGNATURE,
+    shot::shot_in,
+};
 
-const MOST_BYTES: u64 = 256 << 20;
-const MOST_PIXELS: usize = 128 << 20;
+pub(crate) const MOST_BYTES: u64 = 256 << 20;
+pub(crate) const MOST_PIXELS: usize = 128 << 20;
 const MOST_ACROSS: usize = 32_768;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Letters {
+pub(crate) enum Kind {
+    Png,
+    Jpeg,
+    Gif,
+    WebP,
+    Svg,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Letters {
     Grey,
     GreyAlpha,
     Rgb,
     Rgba,
+}
+
+pub(crate) struct StillWebP {
+    pub(crate) size: Size,
+    pub(crate) raw: Vec<u8>,
+    pub(crate) letters: Letters,
+    profile: Option<Vec<u8>>,
+}
+
+impl Kind {
+    pub(crate) fn of(bytes: &[u8]) -> Option<Self> {
+        const JPEG: &[u8] = b"\xff\xd8\xff";
+
+        let is_webp = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
+        let is_gif = bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a");
+        let start = &bytes[..bytes.len().min(1024)];
+        let is_svg = [b"<svg".as_slice(), b"<?xml", b"<!DOCTYPE svg"]
+            .iter()
+            .any(|mark| start.windows(mark.len()).any(|part| part == *mark));
+
+        if bytes.starts_with(PNG_SIGNATURE) {
+            Some(Self::Png)
+        } else if bytes.starts_with(JPEG) {
+            Some(Self::Jpeg)
+        } else if is_gif {
+            Some(Self::Gif)
+        } else if is_webp {
+            Some(Self::WebP)
+        } else {
+            is_svg.then_some(Self::Svg)
+        }
+    }
+}
+
+impl Letters {
+    pub(crate) fn of(colour: ColorType) -> Self {
+        match colour {
+            ColorType::Grayscale => Self::Grey,
+            ColorType::GrayscaleAlpha => Self::GreyAlpha,
+            ColorType::Rgba => Self::Rgba,
+            ColorType::Rgb | ColorType::Indexed => Self::Rgb,
+        }
+    }
+
+    const fn are_grey(self) -> bool {
+        matches!(self, Self::Grey | Self::GreyAlpha)
+    }
 }
 
 pub fn read(path: &Path, side: u32) -> Result<Pixels> {
@@ -90,25 +154,19 @@ pub fn opened(path: &Path) -> Result<(File, u64)> {
 }
 
 pub fn decoded(bytes: &[u8], side: u32) -> Result<Pixels> {
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
-    const JPEG: &[u8] = b"\xff\xd8\xff";
+    let turn = shot_in(&mut Cursor::new(bytes)).turn;
 
-    let is_webp = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
-    let start = &bytes[..bytes.len().min(1024)];
-    let is_svg = [b"<svg".as_slice(), b"<?xml", b"<!DOCTYPE svg"]
-        .iter()
-        .any(|mark| start.windows(mark.len()).any(|part| part == *mark));
+    Ok(turn.applied(stored(bytes, side)?))
+}
 
-    if bytes.starts_with(PNG) {
-        of_a_png(bytes)
-    } else if bytes.starts_with(JPEG) {
-        of_a_jpeg(bytes)
-    } else if is_webp {
-        of_a_webp(bytes)
-    } else if is_svg {
-        of_an_svg(bytes, side)
-    } else {
-        Err(Error::Unknown)
+pub(crate) fn stored(bytes: &[u8], side: u32) -> Result<Pixels> {
+    match Kind::of(bytes).ok_or(Error::Unknown)? {
+        Kind::Png => of_a_png(bytes),
+        Kind::Jpeg => of_a_jpeg(bytes),
+        Kind::Gif => moving::first_frame(bytes),
+        Kind::WebP if moving::is_an_animated_webp(bytes) => moving::first_frame(bytes),
+        Kind::WebP => of_a_webp(bytes),
+        Kind::Svg => of_an_svg(bytes, side),
     }
 }
 
@@ -123,6 +181,7 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
     let mut reader = decoder.read_info().map_err(failed)?;
 
     let size = sized(reader.info().width as usize, reader.info().height as usize)?;
+    let correction = correction_of_a_png(reader.info());
     let mut raw = vec![
         0;
         reader
@@ -131,34 +190,98 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
     ];
 
     let info = reader.next_frame(&mut raw).map_err(failed)?;
-    let letters = match info.color_type {
-        ColorType::Grayscale => Letters::Grey,
-        ColorType::GrayscaleAlpha => Letters::GreyAlpha,
-        ColorType::Rgba => Letters::Rgba,
-        ColorType::Rgb | ColorType::Indexed => Letters::Rgb,
-    };
 
-    Ok(pixels_of(size, &raw, letters))
+    Ok(pixels_of(
+        size,
+        &raw,
+        Letters::of(info.color_type),
+        correction.as_ref(),
+    ))
+}
+
+pub(crate) fn correction_of_a_png(info: &png::Info) -> Option<Correction> {
+    if let Some(points) = info.coding_independent_code_points
+        && points.is_video_full_range_image
+    {
+        return Correction::of_code_points(points.color_primaries, points.transfer_function);
+    }
+
+    if let Some(profile) = &info.icc_profile {
+        return Correction::of_a_profile(profile);
+    }
+
+    if info.srgb.is_some() {
+        return None;
+    }
+
+    let number = |scaled: png::ScaledFloat| f64::from(scaled.into_value());
+    let point = |(x, y): (png::ScaledFloat, png::ScaledFloat)| Chromaticity {
+        x: number(x),
+        y: number(y),
+    };
+    let gamma = info.gama_chunk.map(number);
+    let primaries = info.chrm_chunk.map(|chromaticities| Primaries {
+        red: point(chromaticities.red),
+        green: point(chromaticities.green),
+        blue: point(chromaticities.blue),
+        white: point(chromaticities.white),
+    });
+
+    Correction::of_gamma_and_primaries(gamma, primaries)
 }
 
 pub(crate) fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
     let failed = |source| Error::Jpeg {
         source: Box::new(source),
     };
-    let mut decoder = jpeg_decoder(bytes);
+    let mut decoder = jpeg_decoder(bytes, ColorSpace::RGB);
 
     decoder.decode_headers().map_err(failed)?;
 
     let (width, height) = decoder.dimensions().unwrap_or_default();
 
     let size = sized(width, height)?;
-    let raw = decoder.decode().map_err(failed)?;
+    let correction = decoder
+        .icc_profile()
+        .and_then(|profile| Correction::of_a_profile(&profile));
 
-    Ok(pixels_of(size, &raw, Letters::Rgb))
+    match decoder.input_colorspace() {
+        Some(ColorSpace::YCbCr) => {
+            let options = decoder.options().jpeg_set_out_colorspace(ColorSpace::BGRA);
+            let mut pixels = Pixels::clear(size);
+
+            decoder.set_options(options);
+            decoder.decode_into(&mut pixels.bytes).map_err(failed)?;
+
+            made_opaque(
+                &mut pixels,
+                correction
+                    .as_ref()
+                    .filter(|correction| correction.suits(false)),
+            );
+
+            Ok(pixels)
+        }
+
+        input => {
+            let is_grey = input == Some(ColorSpace::Luma);
+
+            if is_grey {
+                let options = decoder.options().jpeg_set_out_colorspace(ColorSpace::Luma);
+
+                decoder.set_options(options);
+            }
+
+            let raw = decoder.decode().map_err(failed)?;
+            let letters = if is_grey { Letters::Grey } else { Letters::Rgb };
+
+            Ok(pixels_of(size, &raw, letters, correction.as_ref()))
+        }
+    }
 }
 
 pub(crate) fn jpeg_size(bytes: &[u8]) -> Option<Size> {
-    let mut decoder = jpeg_decoder(bytes);
+    let mut decoder = jpeg_decoder(bytes, ColorSpace::RGB);
 
     decoder.decode_headers().ok()?;
 
@@ -167,9 +290,9 @@ pub(crate) fn jpeg_size(bytes: &[u8]) -> Option<Size> {
     sized(width, height).ok()
 }
 
-fn jpeg_decoder(bytes: &[u8]) -> JpegDecoder<ZCursor<&[u8]>> {
+fn jpeg_decoder(bytes: &[u8], colours: ColorSpace) -> JpegDecoder<ZCursor<&[u8]>> {
     let options = DecoderOptions::default()
-        .jpeg_set_out_colorspace(ColorSpace::RGB)
+        .jpeg_set_out_colorspace(colours)
         .set_max_width(MOST_ACROSS)
         .set_max_height(MOST_ACROSS);
 
@@ -177,6 +300,22 @@ fn jpeg_decoder(bytes: &[u8]) -> JpegDecoder<ZCursor<&[u8]>> {
 }
 
 fn of_a_webp(bytes: &[u8]) -> Result<Pixels> {
+    let still = still_webp(bytes)?;
+    let correction = still
+        .profile
+        .and_then(|profile| Correction::of_a_profile(&profile));
+
+    Ok(pixels_of(
+        still.size,
+        &still.raw,
+        still.letters,
+        correction.as_ref(),
+    ))
+}
+
+pub(crate) fn still_webp(bytes: &[u8]) -> Result<StillWebP> {
+    const MOST_PROFILE: usize = 16 << 20;
+
     let failed = |source| Error::WebP {
         source: Box::new(source),
     };
@@ -197,8 +336,17 @@ fn of_a_webp(bytes: &[u8]) -> Result<Pixels> {
         Letters::Rgb
     };
 
+    decoder.set_memory_limit(MOST_PROFILE);
     decoder.read_image(&mut raw).map_err(failed)?;
-    Ok(pixels_of(size, &raw, letters))
+
+    let profile = decoder.icc_profile().ok().flatten();
+
+    Ok(StillWebP {
+        size,
+        raw,
+        letters,
+        profile,
+    })
 }
 
 fn of_an_svg(bytes: &[u8], side: u32) -> Result<Pixels> {
@@ -237,7 +385,7 @@ fn of_an_svg(bytes: &[u8], side: u32) -> Result<Pixels> {
     Ok(Pixels { size, bytes })
 }
 
-fn sized(width: usize, height: usize) -> Result<Size> {
+pub(crate) fn sized(width: usize, height: usize) -> Result<Size> {
     let within = |length: usize| i32::try_from(length).unwrap_or(i32::MAX);
     let size = Size {
         width: within(width),
@@ -254,31 +402,70 @@ fn sized(width: usize, height: usize) -> Result<Size> {
     }
 }
 
-fn pixels_of(size: Size, raw: &[u8], letters: Letters) -> Pixels {
+pub(crate) fn pixels_of(
+    size: Size,
+    raw: &[u8],
+    letters: Letters,
+    correction: Option<&Correction>,
+) -> Pixels {
     let mut pixels = Pixels::clear(size);
 
-    let each = pixels.bytes.as_chunks_mut::<4>().0.iter_mut();
+    let each = pixels.bytes.as_chunks_mut::<4>().0;
+    let correction = correction.filter(|correction| correction.suits(letters.are_grey()));
+    let shown = |colour: [u8; 3]| match correction {
+        Some(correction) => correction.corrected(colour),
+        None => colour,
+    };
 
     match letters {
-        Letters::Grey => each
-            .zip(raw)
-            .for_each(|(pixel, grey)| *pixel = [*grey, *grey, *grey, u8::MAX]),
-        Letters::GreyAlpha => each
-            .zip(raw.as_chunks().0)
-            .for_each(|(pixel, [grey, alpha])| *pixel = laid([*grey; 3], *alpha)),
-        Letters::Rgb => each
-            .zip(raw.as_chunks().0)
-            .for_each(|(pixel, [red, green, blue])| *pixel = [*blue, *green, *red, u8::MAX]),
+        Letters::Grey => laid_out(each, raw, |[grey]| {
+            let [red, green, blue] = shown([grey; 3]);
 
-        Letters::Rgba => {
-            each.zip(raw.as_chunks().0)
-                .for_each(|(pixel, [red, green, blue, alpha])| {
-                    *pixel = laid([*red, *green, *blue], *alpha);
-                })
-        }
+            [blue, green, red, u8::MAX]
+        }),
+
+        Letters::GreyAlpha => laid_out(each, raw, |[grey, alpha]| laid(shown([grey; 3]), alpha)),
+
+        Letters::Rgb => laid_out(each, raw, |colour| {
+            let [red, green, blue] = shown(colour);
+
+            [blue, green, red, u8::MAX]
+        }),
+
+        Letters::Rgba => laid_out(each, raw, |[red, green, blue, alpha]| {
+            laid(shown([red, green, blue]), alpha)
+        }),
     }
 
     pixels
+}
+
+fn laid_out<const N: usize>(
+    into: &mut [[u8; 4]],
+    raw: &[u8],
+    pixel_of: impl Fn([u8; N]) -> [u8; 4] + Sync,
+) {
+    let raw = raw.as_chunks::<N>().0;
+
+    in_bands(into, 1, |first, band| {
+        for (pixel, raw) in band.iter_mut().zip(raw.get(first..).unwrap_or_default()) {
+            *pixel = pixel_of(*raw);
+        }
+    });
+}
+
+fn made_opaque(pixels: &mut Pixels, correction: Option<&Correction>) {
+    in_bands(pixels.bytes.as_chunks_mut::<4>().0, 1, |_, band| {
+        for pixel in band {
+            let [blue, green, red, _] = *pixel;
+            let [red, green, blue] = match correction {
+                Some(correction) => correction.corrected([red, green, blue]),
+                None => [red, green, blue],
+            };
+
+            *pixel = [blue, green, red, u8::MAX];
+        }
+    });
 }
 
 fn laid([red, green, blue]: [u8; 3], alpha: u8) -> [u8; 4] {
@@ -291,16 +478,28 @@ fn laid([red, green, blue]: [u8; 3], alpha: u8) -> [u8; 4] {
 mod tests {
     use std::{
         env, fs,
+        hint::black_box,
+        path::Path,
         process::{self, Command},
         sync::mpsc,
         thread,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     use vde_core::Size;
+    use zune_core::bytestream::ZCursor;
+    use zune_jpeg::JpegDecoder;
 
-    use super::{MOST_BYTES, decoded, read};
-    use crate::Error;
+    use super::{Letters, MOST_BYTES, decoded, pixels_of, read};
+    use crate::{
+        Error,
+        colour::{
+            Correction,
+            tests::{DISPLAY_P3_UNDER_D50, matrix_profile, srgb_curve},
+        },
+        look,
+        turn::Turn,
+    };
 
     const TWO: Size = Size {
         width: 2,
@@ -430,5 +629,60 @@ mod tests {
         fs::remove_file(&path).unwrap();
 
         assert!(matches!(result, Err(Error::TooBig { most, .. }) if most == MOST_BYTES));
+    }
+
+    #[test]
+    #[ignore = "measures time and tells nothing in a debug build"]
+    fn how_long_twenty_four_million_pixels_take() {
+        let size = Size {
+            width: 6000,
+            height: 4000,
+        };
+        let raw: Vec<u8> = (0..6000_u32 * 4000 * 3)
+            .map(|place| (place.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
+        let profile = matrix_profile(DISPLAY_P3_UNDER_D50, srgb_curve());
+
+        let correction = timed("reading a profile", || Correction::of_a_profile(&profile));
+        let plain = timed("letters alone", || {
+            pixels_of(size, &raw, Letters::Rgb, None)
+        });
+
+        timed("letters and colours", || {
+            pixels_of(size, &raw, Letters::Rgb, correction.as_ref())
+        });
+        timed("turning a quarter", || Turn::of(6).applied(plain.clone()));
+        timed("turning half", || Turn::of(3).applied(plain.clone()));
+        timed("cloning", || plain.clone());
+
+        if let Some(path) = env::var_os("VDE_PICTURE_JPEG") {
+            let bytes = timed("reading the file", || fs::read(&path).unwrap());
+
+            timed("the JPEG alone", || {
+                let mut decoder = JpegDecoder::new(ZCursor::new(&bytes));
+
+                decoder.decode().unwrap()
+            });
+            timed("the JPEG as looked at", || {
+                look(Path::new(&path), 0).unwrap()
+            });
+        }
+    }
+
+    fn timed<T>(what: &str, work: impl Fn() -> T) -> T {
+        let mut quickest = Duration::MAX;
+        let mut made = None;
+
+        for _ in 0..5 {
+            drop(made.take());
+
+            let began = Instant::now();
+
+            made = Some(black_box(work()));
+            quickest = quickest.min(began.elapsed());
+        }
+
+        println!("{what}: {quickest:?}");
+        made.unwrap()
     }
 }

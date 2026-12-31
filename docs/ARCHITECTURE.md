@@ -357,6 +357,15 @@ empty and next to none is a control, so that programs are still refused.
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
 are set to, follow no place that lies outside the file, and leave out what they cannot make out.
 
+**A picture is read the way it is meant** (`vde-picture`). It stands as the camera was held, and what a matrix profile,
+`cICP`, `gAMA` or `cHRM` says of its colours is brought into sRGB, clipped where sRGB ends; a profile of another kind is left
+aside, and one that says sRGB costs nothing. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
+holds the file, the picture as it stands and what the last frame has to put back. A broken one is played as far as it goes.
+The frames of a moving WebP are put together here and decoded as still pictures, as the decoder's own animation trusts sizes
+that a file may lie about. Turning a file (`turn_the_file`) writes the orientation into the EXIF of a JPEG or WebP, so nothing
+is lost; a PNG has its pixels turned and keeps depth, colour type and what else it holds. The new file is written beside the
+old, synced and renamed over it.
+
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.
 
@@ -677,7 +686,8 @@ vde-words             the language that is spoken, its numbers and plurals, and 
   └── vde-words-build     Fluent catalogues turned into functions while a crate is built
 vde-dates             days and times in the words of the person's language, and when a night is warm
 vde-programs          desktop entries, icon themes, starting programs
-  └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
+  └── vde-picture         PNG, JPEG, GIF, WebP and SVG read, played and scaled
+      └── vde-color           the curves and primaries their colours are brought into sRGB by
 vde-stream            pictures handed to other programs over PipeWire
 vde-core              geometry, scale, colour, shared memory, secrets, how a program ends
 xtask                 the checks
@@ -1112,7 +1122,7 @@ Pure Rust, and few. What was chosen:
   no standard body publishes.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
-- **`png`**, **`zune-jpeg`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.
+- **`png`**, **`zune-jpeg`**, **`gif`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.
 - **`pulseaudio`** speaks the sound server's protocol, which PipeWire speaks too, without libpulse.
 - **`lewton`** decodes the Ogg Vorbis of sound themes, without libvorbis. It is small and has no `unsafe`.
 - **`toml_edit`** changes the settings file and keeps what else is in it.

@@ -172,7 +172,23 @@ impl<'a> Tiff<'a> {
         self.bytes.get(at..at.checked_add(N)?)?.try_into().ok()
     }
 
-    fn short(&self, at: usize) -> Option<u16> {
+    pub(crate) fn short_bytes(&self, value: u16) -> [u8; 2] {
+        if self.is_little {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        }
+    }
+
+    pub(crate) fn long_bytes(&self, value: u32) -> [u8; 4] {
+        if self.is_little {
+            value.to_le_bytes()
+        } else {
+            value.to_be_bytes()
+        }
+    }
+
+    pub(crate) fn short(&self, at: usize) -> Option<u16> {
         let bytes = self.at(at)?;
 
         Some(if self.is_little {

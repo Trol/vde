@@ -8,7 +8,7 @@ use vde_core::{Pixels, Size};
 
 use crate::{
     error::{Error, Result},
-    read::{decoded, jpeg_size, of_a_jpeg, opened, whole},
+    read::{jpeg_size, of_a_jpeg, opened, stored, whole},
     shot::{EXIF, Shot, Tiff, exactly, frame_size, is_a_frame, shot_in, walk_a_jpeg, whole_part},
     turn::Turn,
 };
@@ -51,7 +51,7 @@ pub fn preview(path: &Path, side: u32, is_far_away: bool) -> Result<Pixels> {
     let bytes = whole(file, path, size, most)?;
     let turn = shot_in(&mut Cursor::new(&bytes)).turn;
 
-    Ok(turn.applied(shrunk(decoded(&bytes, side)?, side)))
+    Ok(turn.applied(shrunk(stored(&bytes, side)?, side)))
 }
 
 fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Pixels> {
@@ -291,7 +291,10 @@ mod tests {
     use vde_core::Pixels;
 
     use super::{embedded, preview};
-    use crate::Error;
+    use crate::{
+        Error,
+        made::{painted, segment},
+    };
 
     const BRIGHT: u8 = 228;
     const GREY: u8 = 128;
@@ -316,83 +319,6 @@ mod tests {
         fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
             self.inner.seek(to)
         }
-    }
-
-    fn segment(kind: u8, body: &[u8]) -> Vec<u8> {
-        let length = (body.len() as u16 + 2).to_be_bytes();
-
-        [&[0xff, kind], &length[..], body].concat()
-    }
-
-    fn data_of(levels: &[u8]) -> Vec<u8> {
-        let mut bits = Vec::new();
-        let mut put = |value: i32, length: u32| {
-            bits.extend((0..length).rev().map(|place| value >> place & 1 == 1));
-        };
-        let mut last = 0;
-
-        for level in levels {
-            let value = (i32::from(*level) - i32::from(GREY)) * 8;
-            let step = value - last;
-            let length = 32 - step.unsigned_abs().leading_zeros();
-
-            last = value;
-            put(length.cast_signed(), 4);
-            put(if step < 0 { step - 1 } else { step }, length);
-            put(0, 1);
-        }
-
-        while bits.len() % 8 != 0 {
-            bits.push(true);
-        }
-
-        bits.chunks(8)
-            .flat_map(|byte| {
-                let byte = byte.iter().fold(0, |byte, bit| byte << 1 | u8::from(*bit));
-
-                if byte == 0xff {
-                    vec![0xff, 0]
-                } else {
-                    vec![byte]
-                }
-            })
-            .collect()
-    }
-
-    fn painted(
-        width: u16,
-        height: u16,
-        before: &[Vec<u8>],
-        level: impl Fn(u16, u16) -> u8,
-    ) -> Vec<u8> {
-        let [high, low] = height.to_be_bytes();
-        let [wide_high, wide_low] = width.to_be_bytes();
-
-        let across = width.div_ceil(8);
-        let levels: Vec<u8> = (0..height.div_ceil(8))
-            .flat_map(|row| (0..across).map(move |column| (column, row)))
-            .map(|(column, row)| level(column * 8, row * 8))
-            .collect();
-
-        let table = |class: u8, length: usize, symbols: &[u8]| {
-            let mut counts = [0; 16];
-
-            counts[length - 1] = symbols.len() as u8;
-            segment(0xc4, &[&[class][..], &counts, symbols].concat())
-        };
-
-        [
-            vec![0xff, 0xd8],
-            before.concat(),
-            segment(0xdb, &[&[0][..], &[1; 64]].concat()),
-            segment(0xc0, &[8, high, low, wide_high, wide_low, 1, 1, 0x11, 0]),
-            table(0x00, 4, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-            table(0x10, 1, &[0]),
-            segment(0xda, &[1, 1, 0, 0, 63, 0]),
-            data_of(&levels),
-            vec![0xff, 0xd9],
-        ]
-        .concat()
     }
 
     fn jpeg(width: u16, height: u16, before: &[Vec<u8>]) -> Vec<u8> {
