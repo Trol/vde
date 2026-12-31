@@ -25,6 +25,7 @@ use super::{
 type Wanted = (String, u32);
 
 const LARGEST: i32 = 512;
+const LARGEST_READ: i32 = 2048;
 const MOST_PICTURES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -477,14 +478,15 @@ impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
                     return;
                 }
 
-                let is_square =
-                    shm.size.width == shm.size.height && (1..=LARGEST).contains(&shm.size.width);
-
-                if scale < 1 || !is_square {
+                if scale < 1 || shm.size.width != shm.size.height {
                     raw.post_error(
                         xdg_toplevel_icon_v1::Error::InvalidBuffer,
                         "an icon must be square and have a positive scale",
                     );
+                    return;
+                }
+
+                if shm.size.width > LARGEST_READ {
                     return;
                 }
 
@@ -496,7 +498,7 @@ impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
                     return;
                 };
 
-                let side = shm.size.width as u32;
+                let side = picture.size.width as u32;
                 let staged = Staged {
                     raw: buffer,
                     entry: IconPicture {
@@ -514,11 +516,6 @@ impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
                     *existing = staged;
                 } else if building.staged.len() < MOST_PICTURES {
                     building.staged.push(staged);
-                } else {
-                    raw.post_error(
-                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
-                        "too many pictures for one icon",
-                    );
                 }
             }
 
@@ -623,6 +620,10 @@ fn read_buffer(buffer: &shm::Buffer) -> io::Result<Picture> {
         for pixel in pixels.bytes.as_chunks_mut::<{ Pixels::BYTES_OF_ONE }>().0 {
             pixel[3] = u8::MAX;
         }
+    }
+
+    while pixels.size.width > LARGEST {
+        pixels = pixels.halved();
     }
 
     Ok(pixels.into())
