@@ -85,10 +85,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 5. Right colours, on time
 
-- [M] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its
-  colours. `vde-picture` hands a picture over with its colours beside it where they reach past sRGB. While one is
-  shown, and only then, on a screen that shows more than sRGB, the window is drawn in half floats, as ten bits leave
-  two for its shadow; the rest of the window looks as before.
+- [S] A photograph in Display P3 seen in `vde-view` on a real wide screen, its window going to half floats and back
+  as the picture and the screen change: the software driver has no such buffers to share.
 - [S] Films in YUV (NV12 and P010) taken from real decoders: `mpv` on NVIDIA, whose planes come in two files, and on Mesa
   and Intel, with the validation layers of Vulkan on.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
