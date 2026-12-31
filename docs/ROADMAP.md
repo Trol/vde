@@ -106,9 +106,8 @@ the settings say so. For one in a sandbox it is a wall.
   screen, by the rules of `shown_as_it_is`: opaque, upright, at rest, with nothing over it but the pointer. The
   driver is asked first (`TEST_ONLY`), what it refused is remembered, and going onto the plane and off it is one
   commit with the picture beneath, so that no hole is seen.
-- [M] A measure of latency and missed beats: a tally in `vde-pace` fed by `Rhythm` and `Monitor`, from the oldest
-  input a frame answers to when it was shown, written to a file that `VDE_MEASURES` names and costing nothing
-  without it. A frame nobody waited for is not a missed beat. Then measured on real hardware.
+- [S] Latency and missed beats measured on real hardware with `VDE_MEASURES`, among them frames in which only the
+  pointer's plane moves, and what they say written down.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
