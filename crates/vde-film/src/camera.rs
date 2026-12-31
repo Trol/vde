@@ -32,7 +32,7 @@ pub struct Camera {
     studio: Studio,
     door: Door,
     part: Option<Rect>,
-    screen: Option<String>,
+    what: ToCast,
     frame: Option<FilmFrame>,
     filmer: Filmer,
     sheets: Vec<(Lent, Sheet)>,
@@ -59,10 +59,7 @@ impl Camera {
             studio,
             door,
             part,
-            screen: match what {
-                ToCast::Screen(name) => Some(name.clone()),
-                ToCast::Window(_) => None,
-            },
+            what: what.clone(),
             frame: None,
             filmer,
             sheets: Vec::new(),
@@ -204,7 +201,7 @@ impl Camera {
         self.pictures += 1;
 
         if self.pictures == 1 {
-            self.frame_the_part();
+            self.frame_what_is_filmed();
 
             let _ = io::stdout()
                 .write_all(BEGAN)
@@ -214,18 +211,20 @@ impl Camera {
         Ok(())
     }
 
-    fn frame_the_part(&mut self) {
+    fn frame_what_is_filmed(&mut self) {
         let part = self
             .part
             .filter(|part| self.cast.size().is_some_and(|size| *part != whole(size)));
 
-        self.frame = self.screen.as_deref().zip(part).and_then(|(screen, part)| {
-            FilmFrame::around(screen, part)
-                .inspect_err(|error| {
-                    eprintln!("vde-film: what is filmed is not framed: {error}");
-                })
-                .ok()
-        });
+        let framed = match (&self.what, part) {
+            (ToCast::Screen(screen), Some(part)) => FilmFrame::around(screen, part),
+            (ToCast::Window(window), _) => FilmFrame::around_a_window(window),
+            (ToCast::Screen(_), None) => return,
+        };
+
+        self.frame = framed
+            .inspect_err(|error| eprintln!("vde-film: what is filmed is not framed: {error}"))
+            .ok();
     }
 
     fn time_of(&self, now: Instant) -> Duration {

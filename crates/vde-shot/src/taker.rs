@@ -52,6 +52,7 @@ pub enum How {
 pub struct Take {
     pub screen: usize,
     pub area: Rect,
+    pub window: Option<String>,
     pub marked: Option<Flat>,
     pub how: How,
 }
@@ -97,10 +98,16 @@ enum Held {
     Marks,
 }
 
+struct Here {
+    area: Rect,
+    program: String,
+    identifier: String,
+}
+
 pub struct Taker {
     screen: usize,
     picture: Picture,
-    windows: Vec<(Rect, String)>,
+    windows: Vec<Here>,
     signs: Signs,
     last: Option<Rect>,
     is_adjusted: bool,
@@ -151,7 +158,11 @@ impl Taker {
     ) -> Self {
         let windows = windows
             .iter()
-            .map(|window| (window.share.of(picture.size), window.program.clone()))
+            .map(|window| Here {
+                area: window.share.of(picture.size),
+                program: window.program.clone(),
+                identifier: window.identifier.clone(),
+            })
             .collect();
 
         Self {
@@ -218,14 +229,14 @@ impl Taker {
         At::new(across * width as f32, down * height as f32)
     }
 
-    fn window_under_the_pointer(&self) -> Option<&(Rect, String)> {
+    fn window_under_the_pointer(&self) -> Option<&Here> {
         let at = self.over?;
         let at = vde_core::Point {
             x: at.x as i32,
             y: at.y as i32,
         };
 
-        self.windows.iter().find(|(area, _)| area.holds(at))
+        self.windows.iter().find(|window| window.area.holds(at))
     }
 
     fn under_the_pointer(&self) -> Option<Rect> {
@@ -233,8 +244,16 @@ impl Taker {
 
         Some(
             self.window_under_the_pointer()
-                .map_or(self.whole(), |(area, _)| *area),
+                .map_or(self.whole(), |window| window.area),
         )
+    }
+
+    fn window_that_is_framed(&self) -> Option<&Here> {
+        let frame = self.frame.filter(|frame| *frame != self.whole())?;
+
+        self.windows
+            .iter()
+            .find(|window| window.area == frame && !window.identifier.is_empty())
     }
 
     fn reach(&self) -> f32 {
@@ -290,6 +309,9 @@ impl Taker {
             Some(Answer::Take(Take {
                 screen: self.screen,
                 area,
+                window: self
+                    .window_that_is_framed()
+                    .map(|window| window.identifier.clone()),
                 marked,
                 how,
             })),
@@ -607,6 +629,11 @@ impl Taker {
     fn bar_of_a_film(&self) -> Element<Message> {
         let [camera, film] = self.camera_or_film(false);
         let wishes = self.wishes;
+        let records = if self.window_that_is_framed().is_some() {
+            words::record_this_window()
+        } else {
+            words::begin_the_film()
+        };
         let [sound, microphone, pointer] = [
             (
                 Icon::Loud,
@@ -664,7 +691,7 @@ impl Taker {
             Element::BarButton(BarButton {
                 icon: Some(Icon::Film),
                 swatch: None,
-                text: words::begin_the_film().to_owned(),
+                text: records.to_owned(),
                 is_chosen: false,
                 is_main: true,
                 is_small: false,
@@ -672,7 +699,7 @@ impl Taker {
                 means: Some(Message::Take(How::AsUsual)),
                 menu: None,
             })
-            .told(format!("{}\tEnter", words::begin_the_film())),
+            .told(format!("{records}\tEnter")),
         ])
     }
 
@@ -812,7 +839,7 @@ impl Taker {
         let pointed_at = self.under_the_pointer().filter(|_| frame.is_none());
         let sign = self
             .window_under_the_pointer()
-            .and_then(|(_, program)| self.signs.of(program))
+            .and_then(|window| self.signs.of(&window.program))
             .cloned();
         let has_handles = self.is_adjusted;
         let marked = self
@@ -1408,6 +1435,7 @@ mod tests {
         let lit = Lit {
             share: window,
             program: String::new(),
+            identifier: "vde-3-7".to_owned(),
             is_active: true,
         };
         let picture = striped(SIZE).into();
@@ -1499,6 +1527,23 @@ mod tests {
         dragged(&mut taker, (10.0, 10.0), (10.0, 10.0));
 
         assert_eq!(taker.frame, Some(Rect::new(0, 0, 400, 200)));
+    }
+
+    #[test]
+    fn a_window_that_was_clicked_is_told_until_the_frame_is_another() {
+        let (mut taker, said) = taker(&Pictures::default());
+
+        dragged(&mut taker, (150.0, 100.0), (151.0, 100.0));
+        told(&mut taker, [Message::Take(How::AsUsual)]);
+
+        assert_eq!(taken(&said).window.as_deref(), Some("vde-3-7"));
+
+        told(
+            &mut taker,
+            [Message::Size(1, 0), Message::Take(How::AsUsual)],
+        );
+
+        assert_eq!(taken(&said).window, None);
     }
 
     #[test]

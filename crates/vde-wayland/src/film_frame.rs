@@ -23,6 +23,30 @@ struct Nothing;
 
 impl FilmFrame {
     pub fn around(screen: &str, part: Rect) -> Result<Self> {
+        let Rect { origin, size } = part;
+
+        Self::asked_for(|frames, handle| {
+            frames.get_frame(
+                screen.to_owned(),
+                origin.x,
+                origin.y,
+                size.width,
+                size.height,
+                handle,
+                (),
+            )
+        })
+    }
+
+    pub fn around_a_window(identifier: &str) -> Result<Self> {
+        Self::asked_for(|frames, handle| {
+            frames.get_frame_of_a_window(identifier.to_owned(), handle, ())
+        })
+    }
+
+    fn asked_for(
+        asks: impl FnOnce(&VdeFilmFramesV1, &QueueHandle<Nothing>) -> VdeFilmFrameV1,
+    ) -> Result<Self> {
         let connection =
             Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
         let (globals, queue) = Globals::offered::<Nothing>(&connection)
@@ -33,17 +57,7 @@ impl FilmFrame {
                 .map_err(|_| Error::NotOffered {
                     interface: VdeFilmFramesV1::interface().name,
                 })?;
-        let Rect { origin, size } = part;
-
-        let held = frames.get_frame(
-            screen.to_owned(),
-            origin.x,
-            origin.y,
-            size.width,
-            size.height,
-            &queue.handle(),
-            (),
-        );
+        let held = asks(&frames, &queue.handle());
 
         frames.destroy();
 

@@ -1,21 +1,28 @@
-use vde_core::Rect;
+use vde_core::{Point, Rect};
 use vde_protocol::server::{
     vde_film_frame_v1::{self, VdeFilmFrameV1},
     vde_film_frames_v1::{self, VdeFilmFramesV1},
 };
+use vde_wm::WindowId;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::ClientId,
 };
 
-use super::{Shell, carried::Fade, offering::Audience};
+use super::{Shell, carried::Fade, offering::Audience, toplevels::identifier_of};
 
 const LASTS: u32 = 200;
 
 #[derive(Debug)]
+enum Around {
+    Part { screen: String, part: Rect },
+    Window(WindowId),
+    Nothing,
+}
+
+#[derive(Debug)]
 pub struct FilmFrame {
     raw: Option<VdeFilmFrameV1>,
-    screen: String,
-    part: Rect,
+    around: Around,
     fade: Fade,
 }
 
@@ -27,13 +34,59 @@ impl Shell {
 
         self.film_frames
             .iter()
-            .filter(|frame| frame.screen == screen)
-            .map(|frame| (frame.part, frame.fade.at(self.now)))
+            .filter_map(|frame| {
+                let part = self.framed_on(screen, &frame.around)?;
+
+                Some((part, frame.fade.at(self.now)))
+            })
             .collect()
     }
 
+    fn framed_on(&self, screen: &str, around: &Around) -> Option<Rect> {
+        match around {
+            Around::Part { screen: on, part } => (on == screen).then_some(*part),
+            Around::Window(window) => self.window_in_the_open_on(screen, *window),
+            Around::Nothing => None,
+        }
+    }
+
+    fn window_in_the_open_on(&self, screen: &str, id: WindowId) -> Option<Rect> {
+        if self.overview.is_some() {
+            return None;
+        }
+
+        let screen = self
+            .screens
+            .iter()
+            .find(|known| known.shown.name == screen)?;
+        let mut from_there = self
+            .desktop
+            .lowest_first()
+            .skip_while(|window| window.id != id);
+
+        let area = self.area_of_window(from_there.next()?);
+        let family = self.desktop.head_of(id);
+
+        let is_covered = from_there.any(|above| {
+            self.desktop.head_of(above.id) != family && self.area_of_window(above).meets(&area)
+        });
+        let is_in_the_open = !is_covered && area.meets(&screen.area) && area != screen.area;
+
+        is_in_the_open.then(|| {
+            screen.shown.scale.area(Rect {
+                origin: Point {
+                    x: area.origin.x.saturating_sub(screen.area.origin.x),
+                    y: area.origin.y.saturating_sub(screen.area.origin.y),
+                },
+                ..area
+            })
+        })
+    }
+
     pub(super) fn is_a_film_frame_on(&self, screen: &str) -> bool {
-        self.film_frames.iter().any(|frame| frame.screen == screen)
+        self.film_frames
+            .iter()
+            .any(|frame| self.framed_on(screen, &frame.around).is_some())
     }
 
     pub(super) fn is_a_film_frame_fading(&self) -> bool {
@@ -42,11 +95,10 @@ impl Shell {
             .any(|frame| !frame.fade.is_over(self.now))
     }
 
-    fn frame_what_is_filmed(&mut self, raw: VdeFilmFrameV1, screen: String, part: Rect) {
+    fn frame_what_is_filmed(&mut self, raw: VdeFilmFrameV1, around: Around) {
         self.film_frames.push(FilmFrame {
             raw: Some(raw),
-            screen,
-            part,
+            around,
             fade: Fade {
                 from: 0.0,
                 to: 1.0,
@@ -94,19 +146,35 @@ impl Dispatch<VdeFilmFramesV1, ()> for Shell {
         _: &DisplayHandle,
         data: &mut DataInit<'_, Self>,
     ) {
-        if let vde_film_frames_v1::Request::GetFrame {
-            id,
-            screen,
-            x,
-            y,
-            width,
-            height,
-        } = request
-        {
-            let made = data.init(id, ());
+        let (id, around) = match request {
+            vde_film_frames_v1::Request::GetFrame {
+                id,
+                screen,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let part = Rect::new(x, y, width, height);
 
-            shell.frame_what_is_filmed(made, screen, Rect::new(x, y, width, height));
-        }
+                (id, Around::Part { screen, part })
+            }
+
+            vde_film_frames_v1::Request::GetFrameOfAWindow { id, window } => {
+                let known = shell
+                    .toplevels
+                    .keys()
+                    .copied()
+                    .find(|known| identifier_of(*known) == window);
+
+                (id, known.map_or(Around::Nothing, Around::Window))
+            }
+
+            _ => return,
+        };
+        let made = data.init(id, ());
+
+        shell.frame_what_is_filmed(made, around);
     }
 }
 

@@ -22,6 +22,7 @@ pub struct SeenWindow {
     pub area: Rect,
     pub is_active: bool,
     pub program: String,
+    pub identifier: String,
 }
 
 #[derive(Debug, Default)]
@@ -36,12 +37,13 @@ impl fmt::Display for SeenWindow {
 
         write!(
             formatter,
-            "{} {} {} {} {} {}\t{}",
+            "{} {} {} {} {} {} {}\t{}",
             origin.x,
             origin.y,
             size.width,
             size.height,
             self.is_active,
+            self.identifier.replace([' ', '\n'], ""),
             self.screen.replace(char::is_control, " "),
             self.program.replace(char::is_control, " ")
         )
@@ -52,7 +54,7 @@ impl FromStr for SeenWindow {
     type Err = ();
 
     fn from_str(text: &str) -> std::result::Result<Self, ()> {
-        let mut parts = text.splitn(6, ' ');
+        let mut parts = text.splitn(7, ' ');
 
         let mut length = || parts.next()?.parse::<i32>().ok();
 
@@ -62,6 +64,7 @@ impl FromStr for SeenWindow {
         };
 
         let is_active = parts.next() == Some("true");
+        let identifier = parts.next().ok_or(())?;
         let (screen, program) = parts
             .next()
             .and_then(|said| said.split_once('\t'))
@@ -72,6 +75,7 @@ impl FromStr for SeenWindow {
             is_active,
             screen: screen.to_owned(),
             program: program.to_owned(),
+            identifier: identifier.to_owned(),
         })
     }
 }
@@ -151,11 +155,13 @@ impl Dispatch<VdeWindowsSeenV1, ()> for Told {
                 height,
                 is_active,
                 program,
+                identifier,
             } => told.windows.push(SeenWindow {
                 screen,
                 area: Rect::new(x, y, width, height),
                 is_active: is_active != 0,
                 program,
+                identifier,
             }),
 
             vde_windows_seen_v1::Event::Done => told.is_all = true,
@@ -177,6 +183,7 @@ mod tests {
             area: Rect::new(-10, 20, 300, 200),
             is_active: true,
             program: "org.example.Paint".to_owned(),
+            identifier: "vde-3-7".to_owned(),
         };
 
         assert_eq!(window.to_string().parse(), Ok(window));
@@ -190,11 +197,12 @@ mod tests {
             area: Rect::new(1, 2, 3, 4),
             is_active: false,
             program: program.to_owned(),
+            identifier: String::new(),
         };
         let mut told = Vec::new();
 
         SeenWindow::told(&[window("one"), window("two\n\nlines\0")], &mut told).unwrap();
-        told.extend_from_slice(b"1 2 3 4 true DP-1\tlater\n");
+        told.extend_from_slice(b"1 2 3 4 true vde-3-7 DP-1\tlater\n");
 
         assert_eq!(
             SeenWindow::heard(told.as_slice()),

@@ -92,6 +92,7 @@ picture-saved = حُفظت الصورة
 picture = صورة
 begin-the-film = ابدأ التسجيل
 record-this-part = سجّل هذا الجزء
+record-this-window = سجّل هذه النافذة
 film-the-sound = مع صوت الحاسوب
 film-the-microphone = مع الميكروفون
 film-the-pointer = مع المؤشر

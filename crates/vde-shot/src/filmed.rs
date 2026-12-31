@@ -19,11 +19,17 @@ use crate::{
 
 const SEEN: &str = "--seen";
 
+#[derive(Debug)]
+pub enum Filmed {
+    Part(String, Rect),
+    Window(String),
+}
+
 pub fn ends() -> bool {
     door_of_the_film().is_some_and(|door| UnixStream::connect(door).is_ok())
 }
 
-pub fn begins(screen: &str, part: Rect, films: &Films, seen: Option<&Path>) -> Result<()> {
+pub fn begins(what: &Filmed, films: &Films, seen: Option<&Path>) -> Result<()> {
     let folder = vde_programs::own_folder("XDG_VIDEOS_DIR", "Videos")
         .ok_or(Error::NoHome)?
         .join("Screencasts");
@@ -38,16 +44,18 @@ pub fn begins(screen: &str, part: Rect, films: &Films, seen: Option<&Path>) -> R
     let this = env::current_exe().map_err(not_kept)?;
     let mut camera = Command::new(this.with_file_name("vde-film"));
 
-    camera.arg("screen").arg(screen).arg(&path).arg("--part");
-    camera.args(
-        [
-            part.origin.x,
-            part.origin.y,
-            part.size.width,
-            part.size.height,
-        ]
-        .map(|number| number.to_string()),
-    );
+    match what {
+        Filmed::Window(window) => {
+            camera.arg("window").arg(window).arg(&path);
+        }
+
+        Filmed::Part(screen, Rect { origin, size }) => {
+            camera.arg("screen").arg(screen).arg(&path).arg("--part");
+            camera.args(
+                [origin.x, origin.y, size.width, size.height].map(|number| number.to_string()),
+            );
+        }
+    }
 
     for (is_wanted, said) in [
         (films.shows_the_pointer, "--pointer"),

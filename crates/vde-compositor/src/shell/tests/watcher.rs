@@ -195,6 +195,7 @@ impl Dispatch<VdeWindowsSeenV1, ()> for Heard {
                 height,
                 is_active,
                 program,
+                ..
             } => heard
                 .seen
                 .push((screen, [x, y, width, height], is_active == 1, program)),

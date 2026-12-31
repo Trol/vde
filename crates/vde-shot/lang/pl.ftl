@@ -92,6 +92,7 @@ picture-saved = Zapisano zrzut
 picture = Zdjęcie
 begin-the-film = Nagraj
 record-this-part = Nagraj ten fragment
+record-this-window = Nagraj to okno
 film-the-sound = Z dźwiękiem komputera
 film-the-microphone = Z mikrofonem
 film-the-pointer = Ze wskaźnikiem

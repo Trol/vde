@@ -92,6 +92,7 @@ picture-saved = Picture saved
 picture = Picture
 begin-the-film = Record
 record-this-part = Record this part
+record-this-window = Record this window
 film-the-sound = With the sound of the computer
 film-the-microphone = With the microphone
 film-the-pointer = With the pointer

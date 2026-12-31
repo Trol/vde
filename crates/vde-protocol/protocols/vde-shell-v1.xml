@@ -265,9 +265,16 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
+    <request name="get_frame_of_a_window">
+      <description summary="frames a window that is filmed, wherever it goes, for as long as the frame is there">
+        It is not seen while the window is put away, lies below another or fills the screen.
+      </description>
+      <arg name="id" type="new_id" interface="vde_film_frame_v1"/>
+      <arg name="window" type="string" summary="what ext_foreign_toplevel_list_v1 calls it"/>
+    </request>
   </interface>
   <interface name="vde_film_frame_v1" version="1">
-    <description summary="a frame around the part of a screen that is filmed"/>
+    <description summary="a frame around what is filmed"/>
     <request name="destroy" type="destructor">
       <description summary="takes the frame away"/>
     </request>
@@ -515,6 +522,7 @@
       <arg name="height" type="int"/>
       <arg name="is_active" type="uint" summary="1 for the one that is typed into"/>
       <arg name="program" type="string" summary="its app id, empty if it told none"/>
+      <arg name="identifier" type="string" summary="what ext_foreign_toplevel_list_v1 calls it"/>
     </event>
     <event name="done">
       <description summary="says that all were told"/>

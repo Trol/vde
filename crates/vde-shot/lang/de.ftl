@@ -92,6 +92,7 @@ picture-saved = Bild gespeichert
 picture = Bild
 begin-the-film = Aufnehmen
 record-this-part = Diesen Bereich aufnehmen
+record-this-window = Dieses Fenster aufnehmen
 film-the-sound = Mit dem Ton des Computers
 film-the-microphone = Mit dem Mikrofon
 film-the-pointer = Mit dem Zeiger

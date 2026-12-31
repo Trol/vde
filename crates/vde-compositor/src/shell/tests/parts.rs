@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vde_core::Rect;
+use vde_core::{Edge as Side, Rect};
 use vde_input::Input;
 use vde_protocol::client::{
     vde_film_frame_v1::VdeFilmFrameV1,
@@ -15,6 +15,7 @@ use wayland_client::{
 use wayland_protocols::xdg::shell::client::xdg_positioner::ConstraintAdjustment;
 
 use super::{BUTTON, Desk, Guest, Heard, LEFT, LETTER, MENU, Program, Typed, screen};
+use crate::shell::toplevels::identifier_of;
 
 pub const PART: Guest = Guest::Part;
 
@@ -400,6 +401,52 @@ fn what_is_filmed_is_framed_until_the_film_is_over() {
     assert_eq!(desk.shell.frames_on(&screen), [(part, 1.0)]);
 
     desk.shell.time_is(ms(2000));
+
+    assert!(desk.shell.frames_on(&screen).is_empty());
+}
+
+#[test]
+fn a_window_that_is_filmed_is_framed_wherever_it_goes_while_nothing_covers_it() {
+    let mut desk = Desk::new();
+
+    let mut film = desk.let_in(Guest::Helper);
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 300, 200);
+    let screen = desk.shell.screens[0].shown.name.clone();
+    let area = desk.areas()[0];
+    let window = desk.shell.desktop.lowest_first().next().unwrap().id;
+    let frames: VdeFilmFramesV1 = film.global();
+
+    let _frame = frames.get_frame_of_a_window(identifier_of(window), &film.handle, ());
+    let _of_none = frames.get_frame_of_a_window("vde-0-0".to_owned(), &film.handle, ());
+
+    desk.talk(&mut film);
+
+    assert_eq!(desk.shell.frames_on(&screen), [(area, 0.0)]);
+    assert!(desk.shell.frames_on("another").is_empty());
+
+    let above = program.opened(&mut desk, 300, 200);
+
+    assert!(desk.shell.frames_on(&screen).is_empty());
+
+    above.toplevel.set_minimized();
+    desk.talk(&mut program);
+
+    assert_eq!(desk.shell.frames_on(&screen), [(area, 0.0)]);
+
+    desk.shell.step_the_focused(Side::Left);
+    desk.talk(&mut program);
+    program.show(&pane, 500, 800);
+    desk.talk(&mut program);
+
+    let moved = desk.areas()[0];
+
+    assert_ne!(moved, area);
+    assert_eq!(desk.shell.frames_on(&screen), [(moved, 0.0)]);
+
+    pane.toplevel.set_minimized();
+    desk.talk(&mut program);
 
     assert!(desk.shell.frames_on(&screen).is_empty());
 }

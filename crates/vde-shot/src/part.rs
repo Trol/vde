@@ -13,6 +13,7 @@ pub struct Share {
 pub struct Lit {
     pub share: Share,
     pub program: String,
+    pub identifier: String,
     pub is_active: bool,
 }
 
@@ -58,6 +59,7 @@ pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<Lit> {
                     bottom: share(area.bottom(), size.height),
                 },
                 program: window.program.clone(),
+                identifier: window.identifier.clone(),
                 is_active: window.is_active,
             }
         })

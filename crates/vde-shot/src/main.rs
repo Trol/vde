@@ -46,6 +46,7 @@ use vde_work::Asked as AskedAlong;
 use crate::{
     cover::Cover,
     error::{Error, Result},
+    filmed::Filmed,
     kept::Offer,
     part::{Lit, Share, windows_on},
     signs::Signs,
@@ -255,7 +256,12 @@ fn done() -> Result<()> {
 
         let seen = kept.join().ok().and_then(Result::ok);
 
-        return filmed::begins(&taken.name, take.area, &films, seen.as_deref());
+        let what = match take.window {
+            Some(window) => Filmed::Window(window),
+            None => Filmed::Part(taken.name.clone(), take.area),
+        };
+
+        return filmed::begins(&what, &films, seen.as_deref());
     }
 
     let pixels = match take.marked {
@@ -374,6 +380,7 @@ fn at_once(shown: &[Shown], wish: Wish) -> Take {
     Take {
         screen,
         area: share.of(shown[screen].taken.pixels.size),
+        window: None,
         marked: None,
         how: How::AsUsual,
     }
@@ -531,6 +538,7 @@ mod tests {
             area: Rect::new(1, 2, 3, 4),
             is_active: true,
             program: "org.example.Paint".to_owned(),
+            identifier: "vde-3-7".to_owned(),
         };
         let asked = |said: &[&str]| Asked::by(said.iter().map(|said| (*said).to_owned()));
 

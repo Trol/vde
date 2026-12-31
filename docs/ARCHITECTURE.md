@@ -699,6 +699,8 @@ is added and the head of the file overwritten, after which it is a plain MP4. Th
 shortcut is struck again, which knocks at the socket `vde-film` opens, or when the screen is gone.
 A part of the screen that is filmed has a frame around it (`vde_film_frames_v1`, offered to VDE's own programs), which the compositor draws onto the screen only and into no
 picture that is taken, so it is not in the film even where the part reaches the edge. A whole screen has none, so that what fills it is still shown as it is.
+A window that is clicked is filmed for itself, wherever it goes and whatever lies above it, until its frame is changed by hand. The film keeps the size it began
+with: a larger window is made smaller, a smaller one lies in the middle on black. Its frame goes along with it, and is not seen while another window covers it.
 
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a
