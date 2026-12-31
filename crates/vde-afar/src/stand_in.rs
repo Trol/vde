@@ -61,10 +61,15 @@ impl Drop for Folder {
 
 impl Server {
     pub fn started() -> (Self, Sftp) {
-        let program = ["/usr/lib/ssh/sftp-server", "/usr/lib/openssh/sftp-server"]
-            .into_iter()
-            .find(|program| Path::new(program).is_file())
-            .expect("the sftp-server of OpenSSH");
+        let program = [
+            "/usr/lib/ssh/sftp-server",
+            "/usr/lib/openssh/sftp-server",
+            "/usr/libexec/openssh/sftp-server",
+        ]
+        .into_iter()
+        .find(|program| Path::new(program).is_file())
+        .expect("the sftp-server of OpenSSH");
+
         let mut child = Command::new(program)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
