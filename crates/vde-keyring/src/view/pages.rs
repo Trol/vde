@@ -727,7 +727,11 @@ pub fn lately(app: &Keyring) -> View {
             } else {
                 words::nothing_was_asked().to_owned()
             },
-            String::new(),
+            if app.shows_only_the_refused {
+                String::new()
+            } else {
+                words::nothing_was_asked_about().to_owned()
+            },
         )),
     }
 

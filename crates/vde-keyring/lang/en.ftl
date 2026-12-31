@@ -51,6 +51,7 @@ what-the-rules-mean = Ask: for what others made. Never: for everything.
 who-came-for-its-things = Who came for its things
 nobody-came = Nobody came for them yet
 nothing-was-asked = Nothing was asked for yet
+nothing-was-asked-about = A program that reads a secret is listed here
 read-one = { $program } read one
 asked-for-one = { $program } asked for one
 

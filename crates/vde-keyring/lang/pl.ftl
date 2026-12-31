@@ -55,6 +55,7 @@ what-the-rules-mean = Pytaj: o to, co zapisały inne. Nigdy: o wszystko.
 who-came-for-its-things = Kto sięgał po jego wpisy
 nobody-came = Nikt jeszcze po nie nie sięgał
 nothing-was-asked = O nic jeszcze nie proszono
+nothing-was-asked-about = Tu widać, który program odczytał sekret
 read-one = Odczyt: { $program }
 asked-for-one = Prośba: { $program }
 

@@ -63,6 +63,7 @@ what-the-rules-mean = السؤال: لما أنشأه غيره. أبدًا: لك
 who-came-for-its-things = من طلب أشياءه
 nobody-came = لم يطلبها أحد بعد
 nothing-was-asked = لم يُطلب شيء بعد
+nothing-was-asked-about = يُدرج هنا كل برنامج يقرأ سرًّا
 read-one = قرأ { $program } واحدًا
 asked-for-one = طلب { $program } واحدًا
 

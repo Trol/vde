@@ -51,6 +51,7 @@ what-the-rules-mean = Fragen: bei dem, was andere anlegten. Nie: bei allem.
 who-came-for-its-things = Wer seine Einträge wollte
 nobody-came = Noch hat niemand danach gefragt
 nothing-was-asked = Noch wurde nichts angefragt
+nothing-was-asked-about = Hier steht, welches Programm ein Geheimnis gelesen hat
 read-one = { $program } las einen
 asked-for-one = { $program } wollte einen
 

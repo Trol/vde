@@ -427,6 +427,7 @@ impl<A: App> Window<A> {
         let compose_left =
             |event: &Event| matches!(event, Event::Composing { text } if text.is_empty());
         let held_only = |event: &Event| matches!(event, Event::Held(_));
+        let keys_left = |event: &Event| matches!(event, Event::Focused(false));
 
         for event in above {
             if is_below && has_left(&event)
@@ -438,6 +439,7 @@ impl<A: App> Window<A> {
             }
 
             let is_pointer = matches!(event, Event::Pointer(_));
+            let is_taken_with_the_keys = matches!(event, Event::CloseAsked) && !has_keys_below;
 
             raised.hear(
                 event,
@@ -446,6 +448,10 @@ impl<A: App> Window<A> {
                 |factor| self.renderer.letters().measure(factor),
                 now,
             );
+
+            if is_taken_with_the_keys {
+                self.face.left_the_keys(now);
+            }
 
             if is_pointer && raised.wire.is_pointed_at() {
                 self.face.settle(now);
@@ -468,7 +474,7 @@ impl<A: App> Window<A> {
             if is_on_the_menu && has_left(&event)
                 || is_offered_above && drag_left(&event)
                 || is_composing_above && compose_left(&event)
-                || has_keys_above && !has_keys_below && held_only(&event)
+                || has_keys_above && !has_keys_below && (held_only(&event) || keys_left(&event))
             {
                 continue;
             }
