@@ -45,7 +45,7 @@ use crate::{
     cover::Cover,
     error::{Error, Result},
     kept::Offer,
-    part::{Share, cut, windows_on},
+    part::{Share, windows_on},
     taker::{Answer, How, Others, Take, Taker},
     tools::remember,
 };
@@ -221,7 +221,7 @@ fn done() -> Result<()> {
 
     if let How::Film(films) = take.how {
         let Shown { taken, .. } = &shown[take.screen];
-        let first = cut(&taken.pixels, take.area);
+        let first = taken.pixels.cut(take.area);
         let kept = thread::spawn(move || kept::for_a_program(&first));
 
         let _ = Settings::change(|settings| settings.films = films);
@@ -235,7 +235,7 @@ fn done() -> Result<()> {
 
     let pixels = match take.marked {
         Some(marked) => marked.pixels(),
-        None => cut(&shown[take.screen].taken.pixels, take.area),
+        None => shown[take.screen].taken.pixels.cut(take.area),
     };
 
     keep(&pixels, take.how, &pictures, asked.is_told)

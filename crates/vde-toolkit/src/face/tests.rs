@@ -22,9 +22,9 @@ use crate::{
     desk::{Desk, Wish},
     dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
-        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads,
-        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stretches, Stroke,
-        Tone, Typing, Zoom,
+        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Hand, Head, Item,
+        Leads, Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stretches,
+        Stroke, Tone, Typing, Zoom,
     },
     extent::Extent,
     mirror::Mirror,
@@ -2878,8 +2878,10 @@ impl App for Drawing {
             size,
             tall: 200.0,
             pieces: Rc::from([]),
+            closer: None,
+            under: None,
             over: None,
-            stroked: Rc::new(|stroke| stroke),
+            hand: Hand::Draws(Rc::new(|stroke| stroke)),
         });
 
         Element::column(
@@ -3774,8 +3776,10 @@ impl App for Workbench {
                 },
                 tall: 200.0,
                 pieces: Rc::from([]),
+                closer: None,
+                under: None,
                 over: None,
-                stroked: Rc::new(|_| "Stroked"),
+                hand: Hand::Draws(Rc::new(|_| "Stroked")),
             }),
         ])
     }

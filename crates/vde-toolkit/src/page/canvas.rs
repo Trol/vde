@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use vde_core::Size;
+use vde_core::{Rgb, Size};
 use vde_widgets::{Rect, Shape};
 
 use super::{Deed, Pen};
-use crate::element::{Canvas, Piece};
+use crate::element::{Canvas, Hand, Piece};
 
 pub type Canvases = HashMap<String, Seeing>;
 
@@ -58,11 +58,32 @@ impl Easel {
 
     pub fn zoomed(&self, (x, y): (f32, f32), notches: f32) -> Seeing {
         const A_NOTCH: f32 = 1.25;
+
+        self.zoomed_to((x, y), self.seeing.zoom * A_NOTCH.powf(notches))
+    }
+
+    pub fn at_scale(&self, at: (f32, f32), scale: f32) -> Seeing {
+        self.zoomed_to(at, scale / fitted(self.view, self.seeing.size))
+    }
+
+    pub fn between_fitted_and_whole(&self, at: (f32, f32)) -> Seeing {
+        if self.seeing.zoom > 1.0 {
+            Seeing::fitted(self.seeing.size)
+        } else {
+            self.at_scale(at, 1.0)
+        }
+    }
+
+    pub fn is_larger_than_its_view(&self) -> bool {
+        self.picture.width > self.view.width || self.picture.height > self.view.height
+    }
+
+    fn zoomed_to(&self, (x, y): (f32, f32), zoom: f32) -> Seeing {
         const LARGEST_SCALE: f32 = 8.0;
 
         let fitted = fitted(self.view, self.seeing.size);
         let most = (LARGEST_SCALE / fitted).max(1.0);
-        let zoom = (self.seeing.zoom * A_NOTCH.powf(notches)).clamp(1.0, most);
+        let zoom = zoom.clamp(1.0, most);
 
         let kept = |at: f32, from: f32, length: f32, view: (f32, f32), size: i32| {
             let share = ((at - from) / length.max(1.0)).clamp(0.0, 1.0);
@@ -159,11 +180,16 @@ fn along(from: f32, view: f32, length: f32, middle: f32) -> f32 {
     (from + view / 2.0 - within(middle, view, length) * length).round()
 }
 
-fn halved_to(piece: &Piece, scale: f32) -> Option<&vde_core::Picture> {
-    let wanted = (1.0 / scale.max(f32::EPSILON)).log2().floor().max(0.0) as usize;
-    let last = piece.halvings.len().checked_sub(1)?;
+fn halved_to(piece: &Piece, placed: Rect) -> Option<&vde_core::Picture> {
+    let is_enough = |halving: &&vde_core::Picture| {
+        halving.size.width as f32 >= placed.width && halving.size.height as f32 >= placed.height
+    };
 
-    piece.halvings.get(wanted.min(last))
+    piece
+        .halvings
+        .iter()
+        .rfind(is_enough)
+        .or_else(|| piece.halvings.first())
 }
 
 impl<M: Clone> Pen<'_, '_, M> {
@@ -182,11 +208,23 @@ impl<M: Clone> Pen<'_, '_, M> {
         let island = self.on.island_within(rect);
         let (thin, line) = (self.on.thin(), self.on.wear.line);
 
-        self.on.border(picture.inset(-thin), line, 0.0, thin);
+        if matches!(canvas.hand, Hand::Draws(_)) {
+            self.on.border(picture.inset(-thin), line, 0.0, thin);
+        }
 
         let within = self.on.clip_within(picture);
 
-        for piece in canvas.pieces.iter() {
+        if let Some(under) = &canvas.under {
+            under(picture, self.on);
+        }
+
+        let pieces = canvas
+            .closer
+            .as_ref()
+            .filter(|closer| easel.scale() > closer.than)
+            .map_or(&canvas.pieces, |closer| &closer.pieces);
+
+        for piece in pieces.iter() {
             let placed = easel.placed(piece.at);
             let part = placed.shared_with(&shown);
 
@@ -194,7 +232,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 continue;
             }
 
-            if let Some(halving) = halved_to(piece, easel.scale()) {
+            if let Some(halving) = halved_to(piece, placed) {
                 self.on.shapes.push(Shape::Picture {
                     rect: placed,
                     picture: halving.clone(),
@@ -209,27 +247,136 @@ impl<M: Clone> Pen<'_, '_, M> {
             over(picture, self.on);
         }
 
-        self.on.island_to(island);
         self.on.clip_to(outer);
+
+        if matches!(canvas.hand, Hand::Looks(_)) && easel.is_larger_than_its_view() {
+            self.draw_where_it_is_looked_at(canvas, &easel);
+        }
+
+        self.on.island_to(island);
         self.easels.push((who, easel));
 
-        if shown.width > 0.0 && shown.height > 0.0 {
-            let deed = Deed::Stroke {
-                area: picture,
-                said: canvas.stroked.clone(),
-            };
+        match &canvas.hand {
+            Hand::Draws(stroked) if shown.width > 0.0 && shown.height > 0.0 => {
+                let deed = Deed::Stroke {
+                    area: picture,
+                    said: stroked.clone(),
+                };
 
-            self.target(who, shown, deed, None);
+                self.target(who, shown, deed, None);
+            }
+
+            Hand::Looks(turned) => {
+                self.target(who, rect, Deed::Look, None);
+
+                if let Some(target) = self.targets.last_mut() {
+                    target.wheeled = Some(turned.clone());
+                    target.is_passed_by_keys = true;
+                }
+            }
+
+            Hand::Draws(_) => {}
         }
+    }
+
+    fn draw_where_it_is_looked_at(&mut self, canvas: &Canvas<M>, easel: &Easel) {
+        const WIDEST: f32 = 120.0;
+        const TALLEST: f32 = 90.0;
+        const FROM_THE_EDGES: f32 = 12.0;
+        const LEAST_ROOM: f32 = 3.0;
+        const ROUND: f32 = 6.0;
+        const SHADE: f32 = 14.0;
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+        const LEFT_OUT: f32 = 0.45;
+
+        let view = easel.view;
+        let size = canvas.size;
+        let scale = (self.on.of(WIDEST) / size.width.max(1) as f32)
+            .min(self.on.of(TALLEST) / size.height.max(1) as f32);
+        let (width, height) = (
+            (size.width as f32 * scale).round().max(1.0),
+            (size.height as f32 * scale).round().max(1.0),
+        );
+
+        if view.width < LEAST_ROOM * width || view.height < LEAST_ROOM * height {
+            return;
+        }
+
+        let from = self.on.of(FROM_THE_EDGES);
+        let map = Rect::new(
+            (view.right() - from - width).round(),
+            (view.bottom() - from - height).round(),
+            width,
+            height,
+        );
+        let small = Easel {
+            picture: map,
+            ..easel.clone()
+        };
+        let (thin, wear) = (self.on.thin(), *self.on.wear);
+
+        self.on.shade(map, self.on.of(SHADE), 0.5);
+        self.on.fill(map.inset(-thin), wear.line, self.on.of(ROUND));
+        self.on.fill(map, wear.ground, 0.0);
+
+        for piece in canvas.pieces.iter() {
+            let placed = small.placed(piece.at);
+
+            if let Some(halving) = halved_to(piece, placed) {
+                self.on.shapes.push(Shape::Picture {
+                    rect: placed,
+                    picture: halving.clone(),
+                    opacity: 1.0,
+                });
+            }
+        }
+
+        let along = |at: f32, from: f32, length: f32, to: f32, map: f32| {
+            (to + ((at - from) / length.max(1.0)).clamp(0.0, 1.0) * map).round()
+        };
+        let picture = easel.picture;
+        let across = |at: f32| along(at, picture.x, picture.width, map.x, map.width);
+        let down = |at: f32| along(at, picture.y, picture.height, map.y, map.height);
+        let (left, top) = (across(view.x), down(view.y));
+        let part = Rect::new(
+            left,
+            top,
+            across(view.right()) - left,
+            down(view.bottom()) - top,
+        );
+
+        for left_out in [
+            Rect::new(map.x, map.y, map.width, part.y - map.y),
+            Rect::new(
+                map.x,
+                part.bottom(),
+                map.width,
+                map.bottom() - part.bottom(),
+            ),
+            Rect::new(map.x, part.y, part.x - map.x, part.height),
+            Rect::new(
+                part.right(),
+                part.y,
+                map.right() - part.right(),
+                part.height,
+            ),
+        ] {
+            if left_out.width > 0.0 && left_out.height > 0.0 {
+                self.on.faded(left_out, BLACK, LEFT_OUT, 0.0);
+            }
+        }
+
+        self.on
+            .border(part, wear.accent, 0.0, self.on.of(1.5).max(1.0));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use vde_core::Size;
+    use vde_core::{Picture, Pixels, Size};
     use vde_widgets::Rect;
 
-    use super::{Easel, Seeing};
+    use super::{Easel, Piece, Seeing, halved_to};
 
     const VIEW: Rect = Rect::new(100.0, 50.0, 400.0, 300.0);
 
@@ -269,8 +416,49 @@ mod tests {
         assert!((under(&closer).0 - under(&fitted).0).abs() < 4.0);
         assert!((under(&closer).1 - under(&fitted).1).abs() < 4.0);
         assert!(closer.picture.width > 2.0 * VIEW.width);
+        assert!(closer.is_larger_than_its_view());
+        assert!(!fitted.is_larger_than_its_view());
         assert_eq!(back.picture, fitted.picture);
         assert_eq!(closest.scale(), 8.0);
+    }
+
+    #[test]
+    fn two_clicks_go_between_the_whole_picture_and_one_pixel_on_one_pixel() {
+        let at = (200.0, 125.0);
+        let laid = |seeing| Easel::laid("a", VIEW, seeing);
+
+        let fitted = laid(Seeing::fitted(size(1600, 1200)));
+        let whole = laid(fitted.between_fitted_and_whole(at));
+        let back = laid(whole.between_fitted_and_whole(at));
+        let small = laid(Seeing::fitted(size(40, 20)));
+
+        assert_eq!((whole.scale(), whole.picture.width), (1.0, 1600.0));
+        assert_eq!(back.picture, fitted.picture);
+        assert_eq!(
+            laid(small.between_fitted_and_whole(at)).picture,
+            small.picture
+        );
+    }
+
+    #[test]
+    fn a_picture_is_drawn_from_the_smallest_halving_that_is_large_enough() {
+        let piece = Piece {
+            at: vde_core::Rect::new(0, 0, 80, 40),
+            halvings: [(80, 40), (40, 20), (20, 10)]
+                .map(|(width, height)| Picture::from(Pixels::clear(size(width, height))))
+                .into(),
+        };
+        let drawn = |width: f32, height: f32| {
+            halved_to(&piece, Rect::new(0.0, 0.0, width, height))
+                .unwrap()
+                .size
+                .width
+        };
+
+        assert_eq!(drawn(160.0, 80.0), 80);
+        assert_eq!(drawn(41.0, 20.5), 80);
+        assert_eq!(drawn(40.0, 20.0), 40);
+        assert_eq!(drawn(8.0, 4.0), 20);
     }
 
     #[test]

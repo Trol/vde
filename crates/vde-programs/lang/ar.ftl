@@ -21,3 +21,5 @@ no-terminal-found = لم يُعثر على طرفية
 not-started = تعذر تشغيل { $name }: { $source }
 no-folder-for-settings = لا XDG_CONFIG_HOME ولا HOME يحدد مكان حفظ الإعدادات
 not-written = تعذرت الكتابة إلى { $path }: { $source }
+picture-viewer = الصور
+pictures-looked-at = يعرض الصور ويديرها ويقصّها

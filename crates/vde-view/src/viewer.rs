@@ -1,0 +1,1001 @@
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    thread,
+    time::Duration,
+};
+
+use vde_core::{Chord, Key, Keypad, Modifiers, Picture, Rgb, Size};
+use vde_dates::Dates;
+use vde_programs::{Dress, Mimes, own_icons};
+use vde_toolkit::{
+    About, App, Area, Canvas, Closer, Command, Desk, Drawn, Element, Ground, Hand, Heeded, Input,
+    Leaf, Look, Looking, Piece, TitleButton, Tone, Wide,
+    config::Settings,
+    is_leftward_now,
+    theme::Appearance,
+    wayland,
+    widgets::{Entry, Icon, Measure, Rect, Sketch},
+};
+use vde_words::common;
+use vde_work::{Bin, Done, Going, Outcome, Watch, Work, name_of};
+
+use crate::{
+    error::Error,
+    facts::Facts,
+    folder::{self, Listed},
+    loading::{Held, Loader, Shown, Told},
+    programs, squares,
+    thumbs::{self, Thumbs},
+    words,
+};
+
+const FACTS: &str = "facts";
+const STRIP: f32 = 72.0;
+const CELL: f32 = thumbs::SIDE + 8.0;
+const PITCH: f32 = CELL + 10.0;
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Told(Told),
+    Thumb(PathBuf, Option<Picture>),
+    Beside(Vec<Listed>),
+    SomethingChanged,
+    Step(i32),
+    Show(PathBuf),
+    First,
+    Last,
+    Look(Look),
+    FillTheScreen,
+    ShowOneAfterAnother,
+    Tick(u64),
+    Leave,
+    Copy,
+    ThrowAway,
+    Undo,
+    Thrown(PathBuf, Arc<Outcome>),
+    BroughtBack(PathBuf, Arc<Outcome>),
+    HangUp,
+    Mark,
+    ShowInItsFolder,
+    Facts,
+    ToldFacts(Facts),
+    Failed(Arc<Error>),
+    Icons(Option<Picture>, Option<Picture>),
+}
+
+#[derive(Debug)]
+struct Slides {
+    number: u64,
+    is_paused: bool,
+}
+
+pub struct Viewer {
+    all: Vec<PathBuf>,
+    changed: HashMap<PathBuf, i64>,
+    at: usize,
+    number: u64,
+    of_the_first: Option<(u32, u32)>,
+    size: Size,
+    wide: f32,
+    loader: Loader,
+    thumbs: Thumbs,
+    closer: Option<(PathBuf, Rc<[Piece]>)>,
+    last: RefCell<Option<Element<Message>>>,
+    thrown: Vec<(PathBuf, Vec<Done>)>,
+    facts: Option<Facts>,
+    slides: Option<Slides>,
+    slid: u64,
+    fills_the_screen: bool,
+    settings: Settings,
+    mimes: Arc<Mimes>,
+    watch: Option<Watch>,
+    icon: Option<Picture>,
+    big_icon: Option<Picture>,
+    has_asked_for_the_icon: bool,
+}
+
+impl Viewer {
+    pub fn of(picture: PathBuf, settings: Settings, mimes: Mimes) -> Self {
+        const LARGEST: Size = Size {
+            width: 2400,
+            height: 1500,
+        };
+
+        let of_the_first = vde_picture::shot(&picture).ok().and_then(|shot| shot.size);
+        let size = window_for(of_the_first, LARGEST);
+
+        Self {
+            all: vec![picture],
+            changed: HashMap::new(),
+            at: 0,
+            number: 0,
+            of_the_first,
+            size,
+            wide: size.width as f32,
+            loader: Loader::default(),
+            thumbs: Thumbs::default(),
+            closer: None,
+            last: RefCell::default(),
+            thrown: Vec::new(),
+            facts: None,
+            slides: None,
+            slid: 0,
+            fills_the_screen: false,
+            settings,
+            mimes: Arc::new(mimes),
+            watch: None,
+            icon: None,
+            big_icon: None,
+            has_asked_for_the_icon: false,
+        }
+    }
+
+    fn shown(&self) -> Option<&PathBuf> {
+        self.all.get(self.at)
+    }
+
+    fn canvas(&self) -> String {
+        format!("picture {}", self.number)
+    }
+
+    fn cells(&self) -> usize {
+        let fit = (self.wide / PITCH).floor().max(1.0) as usize;
+
+        (fit - 1) / 2
+    }
+
+    fn go_to(&mut self, at: usize) {
+        if at != self.at {
+            self.at = at;
+            self.number += 1;
+        }
+
+        self.gather();
+    }
+
+    fn step(&mut self, by: i32) {
+        let at = self.at.saturating_add_signed(by as isize);
+
+        self.go_to(at.min(self.all.len().saturating_sub(1)));
+    }
+
+    fn gather(&self) {
+        const READY_ON_EACH_SIDE: i32 = 2;
+
+        let near = |away: i32| self.all.get(self.at.checked_add_signed(away as isize)?);
+        let outward =
+            |farthest: i32| std::iter::once(0).chain((1..=farthest).flat_map(|away| [away, -away]));
+
+        self.loader.want(
+            outward(READY_ON_EACH_SIDE)
+                .filter_map(near)
+                .cloned()
+                .collect(),
+        );
+        self.thumbs
+            .want(outward(2 * self.cells() as i32).filter_map(near).cloned());
+    }
+
+    fn look_for_what_lies_beside(&self, desk: &Desk<Message>) {
+        let Some(shown) = self.shown().cloned() else {
+            return;
+        };
+        let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
+        let by = self.settings.files.clone();
+
+        thread::spawn(move || {
+            post.send(match folder::pictures_beside(&shown, &by, &mimes) {
+                Ok(all) => Message::Beside(all),
+                Err(error) => Message::Failed(Arc::new(error)),
+            })
+        });
+    }
+
+    fn lie_beside(&mut self, listed: Vec<Listed>) {
+        let Some(at) = self
+            .shown()
+            .and_then(|shown| listed.iter().position(|listed| listed.path == *shown))
+        else {
+            return;
+        };
+
+        for Listed { path, changed } in &listed {
+            if self
+                .changed
+                .get(path)
+                .is_some_and(|before| before != changed)
+            {
+                self.loader.forget(path);
+                self.thumbs.forget(path);
+            }
+        }
+
+        self.changed = listed
+            .iter()
+            .map(|listed| (listed.path.clone(), listed.changed))
+            .collect();
+        self.all = listed.into_iter().map(|listed| listed.path).collect();
+        self.at = at;
+        self.gather();
+    }
+
+    fn throw_away(&self, desk: &Desk<Message>) {
+        let Some(path) = self.shown().cloned() else {
+            return;
+        };
+        let post = desk.post();
+
+        thread::spawn(move || {
+            let outcome = done(Work::Bin(vec![path.clone()]));
+
+            post.send(Message::Thrown(path, Arc::new(outcome)))
+        });
+    }
+
+    fn is_thrown(&mut self, path: PathBuf, outcome: &Outcome, desk: &mut Desk<Message>) {
+        if let Some(trouble) = outcome.failed.first() {
+            desk.say(trouble.told.clone());
+            return;
+        }
+
+        self.thrown.push((path.clone(), outcome.done.clone()));
+        desk.say(words::moved_to_the_bin());
+
+        if self.all.len() == 1 {
+            self.leave(desk);
+            return;
+        }
+
+        if let Some(at) = self.all.iter().position(|there| *there == path) {
+            self.all.remove(at);
+
+            if at < self.at || self.at == self.all.len() {
+                self.at -= 1;
+            }
+
+            self.number += 1;
+            self.gather();
+        }
+    }
+
+    fn undo(&mut self, desk: &Desk<Message>) {
+        let Some((path, all)) = self.thrown.pop() else {
+            return;
+        };
+        let post = desk.post();
+
+        thread::spawn(move || {
+            let outcome = done(Work::Undo(all));
+
+            post.send(Message::BroughtBack(path, Arc::new(outcome)))
+        });
+    }
+
+    fn is_brought_back(&mut self, path: PathBuf, outcome: &Outcome, desk: &mut Desk<Message>) {
+        if let Some(trouble) = outcome.failed.first() {
+            desk.say(trouble.told.clone());
+            return;
+        }
+
+        desk.say(words::brought_back());
+        self.all.insert(self.at, path);
+        self.number += 1;
+        self.gather();
+        self.look_for_what_lies_beside(desk);
+    }
+
+    fn ask_for_the_facts(&self, desk: &Desk<Message>) {
+        let Some(path) = self.shown().cloned() else {
+            return;
+        };
+        let size = match self.loader.held(&path) {
+            Some(Held::Shown(shown)) => Some((shown.size.width, shown.size.height)),
+            _ => None,
+        };
+        let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
+        let hours = self.settings.time.hours;
+
+        thread::spawn(move || {
+            let dates = Dates::of_the_person(hours);
+
+            post.send(Message::ToldFacts(Facts::of(path, size, &mimes, &dates)))
+        });
+    }
+
+    fn hang_up(&self, desk: &Desk<Message>) {
+        let Some(path) = self.shown().cloned() else {
+            return;
+        };
+        let post = desk.post();
+
+        thread::spawn(move || {
+            if let Err(source) = Settings::change(|settings| {
+                settings.wallpaper.picture = Some(path);
+                settings.wallpaper.screens.clear();
+            }) {
+                post.send(Message::Failed(Arc::new(Error::NotHungUp { source })));
+            }
+        });
+    }
+
+    fn starts(&self, program: &'static str, how: &'static str, desk: &mut Desk<Message>) {
+        if let Some(path) = self.shown()
+            && let Err(error) = programs::start(program, how, path)
+        {
+            desk.say(error.to_string());
+        }
+    }
+
+    fn fill_the_screen(&mut self, fills: bool, desk: &mut Desk<Message>) {
+        self.fills_the_screen = fills;
+        desk.fill_the_screen(fills);
+    }
+
+    fn leave(&mut self, desk: &mut Desk<Message>) {
+        if self.slides.take().is_some() || self.fills_the_screen {
+            self.fill_the_screen(false, desk);
+        } else {
+            desk.close();
+        }
+    }
+
+    fn show_one_after_another(&mut self, desk: &mut Desk<Message>) {
+        if let Some(slides) = &mut self.slides {
+            slides.is_paused = !slides.is_paused;
+        } else {
+            self.slides = Some(Slides {
+                number: 0,
+                is_paused: false,
+            });
+            self.fill_the_screen(true, desk);
+        }
+
+        self.await_the_next(desk);
+    }
+
+    fn await_the_next(&mut self, desk: &Desk<Message>) {
+        const EACH: Duration = Duration::from_secs(5);
+
+        let Some(slides) = self.slides.as_mut().filter(|slides| !slides.is_paused) else {
+            return;
+        };
+
+        self.slid += 1;
+        slides.number = self.slid;
+
+        let (number, post) = (self.slid, desk.post());
+
+        thread::spawn(move || {
+            thread::sleep(EACH);
+            post.send(Message::Tick(number))
+        });
+    }
+
+    fn tick(&mut self, number: u64, desk: &Desk<Message>) {
+        let is_due = self
+            .slides
+            .as_ref()
+            .is_some_and(|slides| slides.number == number && !slides.is_paused);
+
+        if is_due {
+            let next = (self.at + 1) % self.all.len().max(1);
+
+            self.go_to(next);
+            self.await_the_next(desk);
+        }
+    }
+
+    fn piece_of(&self, path: &Path, shown: &Shown) -> Canvas<Message> {
+        let closer = self
+            .closer
+            .as_ref()
+            .filter(|(closer, _)| closer == path)
+            .map(|(_, pieces)| Closer {
+                than: shown.scale(),
+                pieces: Rc::clone(pieces),
+            });
+
+        Canvas {
+            key: self.canvas(),
+            size: shown.size,
+            tall: 0.0,
+            pieces: Rc::from([shown.piece()]),
+            closer,
+            under: shown.is_see_through.then(squares::behind_a_picture),
+            over: None,
+            hand: Hand::Looks(Rc::new(Message::Step)),
+        }
+    }
+
+    fn picture(&self) -> Vec<Element<Message>> {
+        let Some(path) = self.shown() else {
+            return vec![Element::Spread];
+        };
+
+        match self.loader.held(path) {
+            Some(Held::Shown(shown)) => {
+                let canvas = Element::Canvas(self.piece_of(path, &shown));
+
+                self.last.replace(Some(canvas.clone()));
+                vec![canvas]
+            }
+
+            Some(Held::Broken) => vec![
+                Element::Spread,
+                Element::Hollow(
+                    Icon::Image,
+                    words::cannot_be_opened().to_owned(),
+                    words::damaged_or_unknown().to_owned(),
+                ),
+                Element::Spread,
+            ],
+
+            None => vec![self.last.borrow().clone().unwrap_or(Element::Spread)],
+        }
+    }
+
+    fn strip(&self) -> Element<Message> {
+        let around = self.cells() as isize;
+
+        let cells = (-around..=around)
+            .map(|away| {
+                self.at
+                    .checked_add_signed(away)
+                    .and_then(|at| self.all.get(at))
+                    .map_or_else(nothing, |path| self.cell(path, away == 0))
+            })
+            .collect();
+
+        Element::middle(Element::beside(cells))
+    }
+
+    fn cell(&self, path: &Path, is_shown: bool) -> Element<Message> {
+        const RING: f32 = 2.0;
+        const ROUND: f32 = 6.0;
+        const SIGN: f32 = 18.0;
+
+        let picture = self.thumbs.of(path);
+        let drawn = Element::Drawn(Drawn {
+            wide: Some(CELL),
+            tall: CELL,
+            draw: Rc::new(move |cell, on| {
+                let side = on.of(thumbs::SIDE);
+                let rect = cell.centered(side, side);
+
+                match &picture {
+                    Some(picture) => on.picture(rect, picture),
+
+                    None => {
+                        let (raised, faint) = (on.wear.raised, on.wear.off);
+
+                        on.fill(rect, raised, on.of(ROUND));
+                        on.icon_within(rect, SIGN, Icon::Image, faint, raised);
+                    }
+                }
+
+                if is_shown {
+                    let round = ROUND + (CELL - thumbs::SIDE) / 2.0;
+
+                    on.border(cell, on.wear.accent, on.of(round), on.of(RING));
+                }
+            }),
+        });
+        let name = path.display().to_string();
+
+        Element::gliding(
+            name.clone(),
+            Element::Area(Box::new(Area {
+                wide: Wide::Fixed(CELL),
+                means: (!is_shown).then(|| Message::Show(path.to_path_buf())),
+                told: Some(name_of(path)),
+                ..Area::of(name, drawn)
+            })),
+        )
+    }
+
+    fn entries(&self) -> Vec<Vec<Entry<Message>>> {
+        let entry = |icon, text: &str, chord: Chord, means| Entry {
+            means,
+            icon,
+            text: text.to_owned(),
+            about: String::new(),
+            chords: vec![chord.to_string()],
+            marked: None,
+        };
+        let control = |letter| Chord::new(Modifiers::CONTROL, Key::Letter(letter));
+        let plain = |key| Chord::new(Modifiers::NONE, key);
+
+        vec![
+            vec![
+                entry(Icon::Copy, common::copy(), control('c'), Message::Copy),
+                entry(
+                    Icon::Pencil,
+                    words::add_marks(),
+                    control('e'),
+                    Message::Mark,
+                ),
+            ],
+            vec![
+                entry(
+                    Icon::Image,
+                    words::use_as_wallpaper(),
+                    control('b'),
+                    Message::HangUp,
+                ),
+                entry(
+                    Icon::Play,
+                    words::slide_show(),
+                    plain(Key::Function(5)),
+                    Message::ShowOneAfterAnother,
+                ),
+                entry(
+                    Icon::Fill,
+                    words::full_screen(),
+                    plain(Key::Function(11)),
+                    Message::FillTheScreen,
+                ),
+                entry(
+                    Icon::Folder,
+                    words::show_in_folder(),
+                    Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, Key::Letter('o')),
+                    Message::ShowInItsFolder,
+                ),
+            ],
+            vec![entry(
+                Icon::Trash,
+                words::move_to_the_bin(),
+                plain(Key::Delete),
+                Message::ThrowAway,
+            )],
+        ]
+    }
+
+    fn does_by_key(&self, key: Key, desk: &mut Desk<Message>) -> Option<Message> {
+        const PART_OF_THE_VIEW: f32 = 0.2;
+
+        let aside = |by: (f32, f32), step: Option<i32>, desk: &mut Desk<Message>| {
+            let otherwise = step.map_or(Message::Step(0), Message::Step);
+
+            desk.look_aside(self.canvas(), by, otherwise);
+            Message::Step(0)
+        };
+        let forward = if is_leftward_now() { -1 } else { 1 };
+
+        Some(match key {
+            Key::Right => aside((PART_OF_THE_VIEW, 0.0), Some(forward), desk),
+            Key::Left => aside((-PART_OF_THE_VIEW, 0.0), Some(-forward), desk),
+            Key::Down => aside((0.0, PART_OF_THE_VIEW), None, desk),
+            Key::Up => aside((0.0, -PART_OF_THE_VIEW), None, desk),
+
+            Key::Letter(' ') if self.slides.is_some() => Message::ShowOneAfterAnother,
+            Key::PageDown | Key::Letter(' ') => Message::Step(1),
+            Key::PageUp | Key::Backspace => Message::Step(-1),
+            Key::Home => Message::First,
+            Key::End => Message::Last,
+
+            Key::Letter('+' | '=') | Key::Keypad(Keypad::Add) => Message::Look(Look::Closer(1.0)),
+            Key::Letter('-') | Key::Keypad(Keypad::Subtract) => Message::Look(Look::Closer(-1.0)),
+            Key::Letter('0') | Key::Keypad(Keypad::Digit(0)) => Message::Look(Look::Fitted),
+            Key::Letter('1') | Key::Keypad(Keypad::Digit(1)) => Message::Look(Look::PixelByPixel),
+            Key::Letter('i') => Message::Facts,
+            Key::Letter('f') => Message::FillTheScreen,
+            Key::Escape => Message::Leave,
+            _ => return None,
+        })
+    }
+}
+
+impl App for Viewer {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        self.shown().map_or_else(String::new, |path| name_of(path))
+    }
+
+    fn title_beside(&self) -> Option<String> {
+        (self.all.len() > 1)
+            .then(|| words::place_of(self.all.len() as u64, (self.at + 1).to_string()))
+    }
+
+    fn icon(&self) -> Option<Picture> {
+        self.icon.clone()
+    }
+
+    fn about(&self) -> Option<About> {
+        Some(About {
+            name: words::pictures(),
+            sentence: words::about_sentence(),
+            picture: self.big_icon.clone(),
+        })
+    }
+
+    fn size(&self) -> Size {
+        self.size
+    }
+
+    fn size_within(&self, most: Size) -> Size {
+        window_for(self.of_the_first, most)
+    }
+
+    fn least_size(&self) -> Size {
+        Size {
+            width: 420,
+            height: 300,
+        }
+    }
+
+    fn is_fitted(&mut self, width: f32, _height: f32) -> bool {
+        let before = self.cells();
+
+        self.wide = width;
+
+        let has_changed = self.cells() != before;
+
+        if has_changed {
+            self.gather();
+        }
+
+        has_changed
+    }
+
+    fn title_buttons(&self) -> Vec<TitleButton<Message>> {
+        const WIDE_ENOUGH_FOR_ALL: f32 = 640.0;
+
+        let looks = |icon, name, looks| TitleButton {
+            looks: Some(looks),
+            ..TitleButton::of(icon, name)
+        };
+        let does = |icon, name, chord, means| TitleButton {
+            means: Some(means),
+            chord: Some(chord),
+            ..TitleButton::of(icon, name)
+        };
+        let mut buttons = vec![
+            looks(
+                Icon::Minus,
+                words::smaller(),
+                Looking::Closer(self.canvas(), -1.0),
+            ),
+            looks(
+                Icon::Blank,
+                words::whole_picture(),
+                Looking::HowClose(self.canvas()),
+            ),
+            looks(
+                Icon::Plus,
+                words::larger(),
+                Looking::Closer(self.canvas(), 1.0),
+            ),
+        ];
+
+        if self.wide >= WIDE_ENOUGH_FOR_ALL {
+            buttons.extend([
+                does(
+                    Icon::Pencil,
+                    words::add_marks(),
+                    Chord::new(Modifiers::CONTROL, Key::Letter('e')),
+                    Message::Mark,
+                ),
+                does(
+                    Icon::Copy,
+                    common::copy(),
+                    Chord::new(Modifiers::CONTROL, Key::Letter('c')),
+                    Message::Copy,
+                ),
+            ]);
+        }
+
+        let entries = self.entries();
+
+        buttons.extend([
+            TitleButton {
+                raises: Some(FACTS),
+                chord: Some(Chord::new(Modifiers::NONE, Key::Letter('i'))),
+                ..TitleButton::of(Icon::Info, words::facts())
+            },
+            does(
+                Icon::Trash,
+                words::move_to_the_bin(),
+                Chord::new(Modifiers::NONE, Key::Delete),
+                Message::ThrowAway,
+            ),
+            TitleButton {
+                menu: Some(Rc::new(move || entries.clone())),
+                ..TitleButton::of(Icon::More, words::more())
+            },
+        ]);
+        buttons
+    }
+
+    fn menu(&self) -> Vec<Vec<Entry<Message>>> {
+        self.entries()
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+
+        if self.fills_the_screen {
+            on.fill(whole, BLACK, 0.0);
+        }
+    }
+
+    fn view(&self) -> Element<Message> {
+        let mut parts = self.picture();
+
+        if !self.fills_the_screen && self.all.len() > 1 {
+            parts.push(Element::Area(Box::new(Area {
+                ground: Ground::Bar,
+                least: STRIP,
+                ..Area::of("strip", self.strip())
+            })));
+        }
+
+        Element::stacked(parts)
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        let facts = self
+            .facts
+            .as_ref()
+            .filter(|facts| self.shown() == Some(&facts.path));
+
+        (name == FACTS).then(|| {
+            facts.map_or_else(
+                || Leaf {
+                    view: Element::toned(words::facts_awaited(), Tone::Faint),
+                    wide: 320.0,
+                    tallest: 420.0,
+                },
+                Facts::leaf,
+            )
+        })
+    }
+
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
+        if name == FACTS && is_open {
+            self.ask_for_the_facts(desk);
+        }
+    }
+
+    fn pointer(&self) -> &'static str {
+        "default"
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        let (told, thumb, changed) = (desk.post(), desk.post(), desk.post());
+
+        self.loader
+            .begin(move |loaded| told.send(Message::Told(loaded)));
+        self.thumbs
+            .begin(move |path, picture| thumb.send(Message::Thumb(path, picture)));
+        self.watch = Watch::new(move |_| changed.send(Message::SomethingChanged));
+
+        if let (Some(watch), Some(folder)) =
+            (&self.watch, self.shown().and_then(|path| path.parent()))
+        {
+            watch.look_at_soon(&[folder.to_path_buf()]);
+        }
+
+        self.gather();
+        self.look_for_what_lies_beside(desk);
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        const SIDE: u32 = 32;
+        const BIG_SIDE: u32 = 96;
+
+        self.settings = settings.clone();
+
+        if self.has_asked_for_the_icon {
+            return;
+        }
+
+        self.has_asked_for_the_icon = true;
+
+        let post = desk.post();
+        let dress = Dress {
+            theme: settings.icons.theme.clone(),
+            folders: None,
+            is_on_dark: settings.appearance == Appearance::Dark,
+            accent: Some(settings.accent_on_dark()),
+        };
+
+        thread::spawn(move || {
+            post.send(Message::Icons(
+                vde_programs::icon_of(own_icons::VIEW, &dress, SIDE),
+                vde_programs::icon_of(own_icons::VIEW, &dress, BIG_SIDE),
+            ))
+        });
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _whole: Rect,
+        _measure: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        let Input::Key(event) = input else {
+            return Heeded::Not;
+        };
+        let held = event.modifiers.without_locks();
+
+        if held != Modifiers::NONE && held != Modifiers::SHIFT {
+            return Heeded::Not;
+        }
+
+        match self.does_by_key(event.key, desk) {
+            Some(means) => {
+                self.update(means, desk);
+                Heeded::Anew
+            }
+
+            None => Heeded::Not,
+        }
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Told(Told::Held) => {}
+
+            Message::Told(Told::Closer(path)) => {
+                if self.shown() == Some(&path)
+                    && let Some(pieces) = self.loader.closer(&path)
+                {
+                    self.closer = Some((path, pieces.into()));
+                }
+            }
+
+            Message::Thumb(path, picture) => self.thumbs.learn(path, picture),
+            Message::Beside(all) => self.lie_beside(all),
+            Message::SomethingChanged => self.look_for_what_lies_beside(desk),
+            Message::Step(0) => {}
+            Message::Step(by) => self.step(by),
+            Message::First => self.go_to(0),
+            Message::Last => self.go_to(self.all.len().saturating_sub(1)),
+
+            Message::Show(path) => {
+                if let Some(at) = self.all.iter().position(|there| *there == path) {
+                    self.go_to(at);
+                }
+            }
+
+            Message::Look(look) => desk.look(self.canvas(), look),
+            Message::FillTheScreen => self.fill_the_screen(!self.fills_the_screen, desk),
+            Message::ShowOneAfterAnother => self.show_one_after_another(desk),
+            Message::Tick(number) => self.tick(number, desk),
+            Message::Leave => self.leave(desk),
+
+            Message::Copy => {
+                if let Some(path) = self.shown() {
+                    desk.copy_files(wayland::Files {
+                        paths: vec![path.clone()],
+                        are_cut: false,
+                    });
+                    desk.say(words::copied());
+                }
+            }
+
+            Message::ThrowAway => self.throw_away(desk),
+            Message::Undo => self.undo(desk),
+            Message::Thrown(path, outcome) => self.is_thrown(path, &outcome, desk),
+            Message::BroughtBack(path, outcome) => self.is_brought_back(path, &outcome, desk),
+            Message::HangUp => self.hang_up(desk),
+            Message::Mark => self.starts(programs::MARKS, "edit", desk),
+            Message::ShowInItsFolder => self.starts(programs::FILES, "--show", desk),
+            Message::Facts => desk.raise(FACTS),
+            Message::ToldFacts(facts) => self.facts = Some(facts),
+            Message::Failed(error) => desk.say(error.to_string()),
+
+            Message::Icons(icon, big_icon) => {
+                self.icon = icon;
+                self.big_icon = big_icon;
+            }
+        }
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        let on = |modifiers, key, icon, name: &str, means| {
+            Command::new(icon, name, means).on(Chord::new(modifiers, key))
+        };
+        let control = Modifiers::CONTROL;
+
+        let mut commands: Vec<Command<Message>> = vec![
+            on(
+                control,
+                Key::Letter('z'),
+                Icon::Undo,
+                common::undo(),
+                Message::Undo,
+            ),
+            on(
+                control,
+                Key::Letter('w'),
+                Icon::Close,
+                common::close(),
+                Message::Leave,
+            ),
+        ];
+
+        for entry in self.entries().into_iter().flatten() {
+            let command = Command::new(entry.icon, entry.text, entry.means);
+
+            commands.push(
+                match entry.chords.first().and_then(|chord| chord.parse().ok()) {
+                    Some(chord) => command.on(chord),
+                    None => command,
+                },
+            );
+        }
+
+        commands
+    }
+}
+
+fn nothing() -> Element<Message> {
+    Element::Drawn(Drawn {
+        wide: Some(CELL),
+        tall: CELL,
+        draw: Rc::new(|_, _| {}),
+    })
+}
+
+fn done(work: Work) -> Outcome {
+    work.done_by(&Bin::of_the_person(), &Going::new(|_| {}))
+}
+
+fn window_for(picture: Option<(u32, u32)>, most: Size) -> Size {
+    const USUAL: (u32, u32) = (1500, 1000);
+    const LEAST: Size = Size {
+        width: 640,
+        height: 420,
+    };
+    const AROUND: i32 = STRIP as i32 + 38;
+    const SHARE: f32 = 0.85;
+
+    let (width, height) = picture.unwrap_or(USUAL);
+    let (widest, tallest) = (most.width as f32 * SHARE, most.height as f32 * SHARE);
+    let scale = (widest / width.max(1) as f32)
+        .min((tallest - AROUND as f32) / height.max(1) as f32)
+        .min(1.0);
+    let within = |length: f32, least: i32, most: i32| (length as i32).max(least).min(most);
+
+    Size {
+        width: within(width as f32 * scale, LEAST.width, most.width),
+        height: within(
+            (height as f32 * scale) + AROUND as f32,
+            LEAST.height,
+            most.height,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::Size;
+
+    use super::window_for;
+
+    #[test]
+    fn a_window_has_the_shape_of_its_picture_and_fits_the_screen() {
+        let screen = Size {
+            width: 1920,
+            height: 1040,
+        };
+        let shape = |size: Size| size.width as f32 / (size.height - 110) as f32;
+
+        let wide = window_for(Some((6000, 4000)), screen);
+        let upright = window_for(Some((3000, 4000)), screen);
+        let tiny = window_for(Some((32, 32)), screen);
+
+        assert!((shape(wide) - 1.5).abs() < 0.01);
+        assert!(wide.width < screen.width && wide.height < screen.height);
+        assert!((shape(upright) - 0.75).abs() < 0.2);
+        assert_eq!((tiny.width, tiny.height), (640, 420));
+        assert_eq!(window_for(None, tiny).width, tiny.width);
+    }
+}

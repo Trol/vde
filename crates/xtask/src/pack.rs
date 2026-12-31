@@ -8,7 +8,7 @@ use xtask::{Error, Result};
 
 use crate::run::lay_the_pointers;
 
-pub const PROGRAMS: [&str; 23] = [
+pub const PROGRAMS: [&str; 24] = [
     "vde-begin",
     "vde-cast",
     "vde-clipboard",
@@ -30,10 +30,11 @@ pub const PROGRAMS: [&str; 23] = [
     "vde-session",
     "vde-settings",
     "vde-shot",
+    "vde-view",
     "vde-wallpaper",
     "vde-x11",
 ];
-const PLACES: [(&str, &str); 16] = [
+const PLACES: [(&str, &str); 17] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
@@ -49,6 +50,7 @@ const PLACES: [(&str, &str); 16] = [
     ("packaging/vde-keyring.desktop", "usr/share/applications"),
     ("packaging/vde-settings.desktop", "usr/share/applications"),
     ("packaging/vde-shot.desktop", "usr/share/applications"),
+    ("packaging/vde-view.desktop", "usr/share/applications"),
     ("packaging/vde-mimeapps.list", "usr/share/applications"),
     (
         "packaging/vde.portal",
@@ -70,12 +72,13 @@ const RENAMED: [(&str, &str, &str); 4] = [
     ("packaging/vde.tmpfiles", "usr/lib/tmpfiles.d", "vde.conf"),
 ];
 
-const HAVE_ICONS: [&str; 5] = [
+const HAVE_ICONS: [&str; 6] = [
     "vde-editor",
     "vde-files",
     "vde-keyring",
     "vde-settings",
     "vde-shot",
+    "vde-view",
 ];
 const SIZES_OF_ICONS: [(&str, &str); 4] = [
     ("", "scalable"),

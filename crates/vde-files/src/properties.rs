@@ -853,15 +853,7 @@ impl Told<'_> {
         let mut rows = Vec::new();
 
         if let Some(shot) = &facts.shot {
-            let exposure = [
-                shot.exposure.map(exposed_for),
-                shot.f_number.map(opened_to),
-                shot.iso.map(|iso| format!("ISO {iso}")),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
+            let exposure = shot.exposed(in_tenths);
             let taken = shot.taken.and_then(|taken| {
                 let day = civil::Date::new(
                     i16::try_from(taken.year).ok()?,
@@ -887,10 +879,7 @@ impl Told<'_> {
                 (words::properties_dimensions(), shot.size.map(dimensions)),
                 (words::properties_camera(), shot.camera()),
                 (words::properties_lens(), shot.lens.clone()),
-                (
-                    words::properties_exposure(),
-                    Some(exposure).filter(|text| !text.is_empty()),
-                ),
+                (words::properties_exposure(), exposure),
                 (words::properties_taken(), taken),
             ];
 
@@ -1065,20 +1054,6 @@ fn numbers_of(mode: u32) -> String {
 
 fn dimensions((across, down): (u32, u32)) -> String {
     format!("{across} × {down}")
-}
-
-fn exposed_for((top, bottom): (u32, u32)) -> String {
-    let seconds = f64::from(top) / f64::from(bottom);
-
-    if seconds < 1.0 {
-        format!("1/{:.0} s", seconds.recip())
-    } else {
-        format!("{} s", in_tenths(seconds))
-    }
-}
-
-fn opened_to((top, bottom): (u32, u32)) -> String {
-    format!("f/{}", in_tenths(f64::from(top) / f64::from(bottom)))
 }
 
 fn in_tenths(number: f64) -> String {

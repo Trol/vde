@@ -6,6 +6,7 @@ pub const FILES: &str = "vde-files";
 pub const KEYRING: &str = "vde-keyring";
 pub const SETTINGS: &str = "vde-settings";
 pub const SHOT: &str = "vde-shot";
+pub const VIEW: &str = "vde-view";
 
 struct OwnIcon {
     name: &'static str,
@@ -40,12 +41,13 @@ macro_rules! own {
     };
 }
 
-static ALL: [OwnIcon; 5] = [
+static ALL: [OwnIcon; 6] = [
     own!(EDITOR, "vde-editor"),
     own!(FILES, "vde-files"),
     own!(KEYRING, "vde-keyring"),
     own!(SETTINGS, "vde-settings"),
     own!(SHOT, "vde-shot"),
+    own!(VIEW, "vde-view"),
 ];
 
 impl OwnIcon {

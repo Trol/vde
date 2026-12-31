@@ -9,7 +9,6 @@ use vde_toolkit::Piece;
 
 use crate::{
     marks::{At, Mark, Shape, blend},
-    part::cut,
     things::{Thing, What},
 };
 
@@ -736,7 +735,7 @@ pub fn tiled(pixels: &Pixels) -> Vec<Arc<Pixels>> {
     let grid = Grid { size: pixels.size };
 
     grid.all()
-        .map(|tile| Arc::new(cut(pixels, grid.area(tile))))
+        .map(|tile| Arc::new(pixels.cut(grid.area(tile))))
         .collect()
 }
 
@@ -835,36 +834,10 @@ fn cell_area((column, row): (i32, i32), cell: i32, size: Size) -> Rect {
 }
 
 fn halvings(pixels: Pixels) -> Halvings {
-    let half = halved(&pixels);
-    let quarter = halved(&half);
+    let half = pixels.halved();
+    let quarter = half.halved();
 
     Arc::from([pixels, half, quarter].map(Picture::from))
-}
-
-fn halved(pixels: &Pixels) -> Pixels {
-    let Size { width, height } = pixels.size;
-
-    let mut half = Pixels::clear(Size {
-        width: (width + 1) / 2,
-        height: (height + 1) / 2,
-    });
-    let all = pixels.bytes.as_chunks::<4>().0;
-    let across = half.size.width.max(1) as usize;
-
-    for (place, pixel) in half.bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = ((place % across) as i32 * 2, (place / across) as i32 * 2);
-        let at = |x: i32, y: i32| all[(y.min(height - 1) * width + x.min(width - 1)) as usize];
-
-        let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-
-        *pixel = std::array::from_fn(|part| {
-            let sum: u16 = four.iter().map(|pixel| u16::from(pixel[part])).sum();
-
-            ((sum + 2) / 4) as u8
-        });
-    }
-
-    half
 }
 
 #[cfg(test)]

@@ -21,3 +21,5 @@ no-terminal-found = Es wurde kein Terminal gefunden
 not-started = { $name } konnte nicht gestartet werden: { $source }
 no-folder-for-settings = Weder XDG_CONFIG_HOME noch HOME gibt an, wo Einstellungen gespeichert werden
 not-written = { $path } konnte nicht geschrieben werden: { $source }
+picture-viewer = Bilder
+pictures-looked-at = Zeigt Bilder, dreht und beschneidet sie

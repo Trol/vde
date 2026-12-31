@@ -8,7 +8,7 @@ use vde_core::Secret;
 use vde_wayland::{Files, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
-use crate::{face::Lifted, house::RoomKey, picking::Carried};
+use crate::{element::Look, face::Lifted, house::RoomKey, picking::Carried};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
@@ -59,6 +59,12 @@ pub struct Offered<M> {
 }
 
 #[derive(Debug)]
+pub(crate) enum Looks<M> {
+    As(Look),
+    Aside { by: (f32, f32), otherwise: M },
+}
+
+#[derive(Debug)]
 pub struct Desk<M> {
     pub(crate) wishes: Vec<Wish>,
     pub(crate) said: Option<String>,
@@ -73,6 +79,7 @@ pub struct Desk<M> {
     pub(crate) raises: Option<&'static str>,
     pub(crate) wanted: Option<Keys>,
     pub(crate) brings_into_view: Option<String>,
+    pub(crate) looks: Vec<(String, Looks<M>)>,
     pub(crate) keys: Keys,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
@@ -125,6 +132,7 @@ impl<M> Desk<M> {
             raises: None,
             wanted: None,
             brings_into_view: None,
+            looks: Vec::new(),
             keys: Keys::Nowhere,
             posted,
             post: Post { sender, waker },
@@ -221,6 +229,15 @@ impl<M> Desk<M> {
 
     pub fn bring_into_view(&mut self, area: impl Into<String>) {
         self.brings_into_view = Some(area.into());
+    }
+
+    pub fn look(&mut self, canvas: impl Into<String>, look: Look) {
+        self.looks.push((canvas.into(), Looks::As(look)));
+    }
+
+    pub fn look_aside(&mut self, canvas: impl Into<String>, by: (f32, f32), otherwise: M) {
+        self.looks
+            .push((canvas.into(), Looks::Aside { by, otherwise }));
     }
 
     pub const fn wanted_keys(&self) -> Option<&Keys> {

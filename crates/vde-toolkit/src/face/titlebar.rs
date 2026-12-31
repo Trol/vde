@@ -6,7 +6,7 @@ use vde_words::common;
 use super::{Face, Meant, Over};
 use crate::{
     about::Shown,
-    app::{App, TitleButton},
+    app::{App, Looking, TitleButton},
     element::Tone,
     page::{Deed, Page},
     words,
@@ -42,6 +42,13 @@ impl<A: App> Face<A> {
                 continue;
             };
             let deed = match (button.raises, &button.means, &button.menu) {
+                _ if let Some(looks) = &button.looks => Deed::Zoom {
+                    key: looks.canvas().to_owned(),
+                    notches: match looks {
+                        Looking::Closer(_, notches) => Some(*notches),
+                        Looking::HowClose(_) => None,
+                    },
+                },
                 (Some(leaf), ..) => Deed::Raise(leaf),
                 (None, Some(means), _) => Deed::Say(means.clone()),
                 (None, None, Some(_)) => Deed::OpenTheMenu,
@@ -136,8 +143,10 @@ impl<A: App> Face<A> {
                 Some(Over::Menu(_)) => self.menu_of == Some(who),
                 _ => false,
             };
-            let is_pressable =
-                button.means.is_some() || button.menu.is_some() || button.raises.is_some();
+            let is_pressable = button.means.is_some()
+                || button.menu.is_some()
+                || button.raises.is_some()
+                || button.looks.is_some();
 
             let is_pointed = is_pressable
                 && !is_behind
@@ -169,6 +178,15 @@ impl<A: App> Face<A> {
                 on.of(ROUND),
                 behind != wear.bar,
             );
+
+            if let Some(Looking::HowClose(canvas)) = &button.looks {
+                if let Some(share) = self.page.how_close(canvas) {
+                    on.middle(rect, &share, Ink::of(wear.faint, behind).small());
+                }
+
+                continue;
+            }
+
             match button.said {
                 Some(said) => {
                     let sign = Rect {
@@ -288,6 +306,12 @@ impl<A: App> Face<A> {
 }
 
 pub(super) fn slots_of<M>(button: &TitleButton<M>, measure: &Measure) -> usize {
+    const AS_WIDE_AS_A_SHARE: usize = 2;
+
+    if matches!(button.looks, Some(Looking::HowClose(_))) {
+        return AS_WIDE_AS_A_SHARE;
+    }
+
     let Some(said) = button.said else {
         return 1;
     };

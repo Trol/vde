@@ -556,8 +556,29 @@ pub struct Canvas<M> {
     pub size: vde_core::Size,
     pub tall: f32,
     pub pieces: Rc<[Piece]>,
+    pub closer: Option<Closer>,
+    pub under: Option<Pen>,
     pub over: Option<Pen>,
-    pub stroked: Turned<M, Stroke>,
+    pub hand: Hand<M>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Closer {
+    pub than: f32,
+    pub pieces: Rc<[Piece]>,
+}
+
+#[derive(Clone)]
+pub enum Hand<M> {
+    Draws(Turned<M, Stroke>),
+    Looks(Turned<M, i32>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Closer(f32),
+    Fitted,
+    PixelByPixel,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,0 +1,35 @@
+use std::{io, path::PathBuf};
+
+use vde_toolkit::config;
+
+use crate::words;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no picture was named")]
+    NoneNamed,
+    #[error("{}", words::no_pictures_in(folder.display()))]
+    NoneThere { folder: PathBuf },
+    #[error("the working folder is not known")]
+    NoFolder {
+        #[source]
+        source: io::Error,
+    },
+    #[error("{}", words::could_not_start(program))]
+    NotStarted {
+        program: &'static str,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{}", words::could_not_hang_up())]
+    NotHungUp {
+        #[source]
+        source: config::Error,
+    },
+    #[error(transparent)]
+    Toolkit(#[from] vde_toolkit::Error),
+    #[error(transparent)]
+    Work(#[from] vde_work::Error),
+}

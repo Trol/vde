@@ -223,6 +223,7 @@ pub enum Deed<M> {
         key: String,
         notches: Option<f32>,
     },
+    Look,
     Copy(String),
     LeaveTheAbout,
     Nothing,
@@ -512,6 +513,10 @@ impl<M: Clone> Page<M> {
             .iter()
             .rfind(|(area, _)| area.holds(x, y))
             .map(|(_, zoomed)| zoomed)
+    }
+
+    pub fn how_close(&self, canvas: &str) -> Option<String> {
+        tools::said_of(&self.easels, canvas)
     }
 
     pub fn easel_of(&self, who: u64) -> Option<&Easel> {

@@ -29,7 +29,7 @@ struct Own {
     files: &'static str,
 }
 
-const OWN: [Own; 5] = [
+const OWN: [Own; 6] = [
     Own {
         program: "vde-editor",
         name: words::text_editor,
@@ -78,6 +78,23 @@ const OWN: [Own; 5] = [
         kind: Kind::Other,
         group: Group::Pictures,
         opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+        files: "",
+    },
+    Own {
+        program: "vde-view",
+        name: words::picture_viewer,
+        about: words::pictures_looked_at,
+        icon: own_icons::VIEW,
+        kind: Kind::Other,
+        group: Group::Pictures,
+        opens: &[
+            "image/png",
+            "image/apng",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "image/svg+xml",
+        ],
         files: "",
     },
 ];
@@ -339,7 +356,7 @@ mod tests {
             )
         );
         assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\"");
-        assert_eq!(own.len(), 5);
+        assert_eq!(own.len(), 6);
         assert_eq!(own_programs(|_| None).count(), 0);
     }
 

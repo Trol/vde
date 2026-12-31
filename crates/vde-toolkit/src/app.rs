@@ -106,6 +106,21 @@ pub struct TitleButton<M> {
     pub menu: Option<Menus<M>>,
     pub raises: Option<&'static str>,
     pub said: Option<&'static str>,
+    pub looks: Option<Looking>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Looking {
+    Closer(String, f32),
+    HowClose(String),
+}
+
+impl Looking {
+    pub(crate) fn canvas(&self) -> &str {
+        match self {
+            Self::Closer(canvas, _) | Self::HowClose(canvas) => canvas,
+        }
+    }
 }
 
 pub struct Ready {
@@ -226,6 +241,15 @@ pub trait App {
         }
     }
 
+    fn size_within(&self, most: Size) -> Size {
+        let Size { width, height } = self.size();
+
+        Size {
+            width: width.min(most.width),
+            height: height.min(most.height),
+        }
+    }
+
     fn least_size(&self) -> Size {
         Size {
             width: 320,
@@ -276,6 +300,10 @@ pub trait App {
     }
 
     fn about(&self) -> Option<About> {
+        None
+    }
+
+    fn title_beside(&self) -> Option<String> {
         None
     }
 
@@ -358,6 +386,7 @@ impl<M> TitleButton<M> {
             menu: None,
             raises: None,
             said: None,
+            looks: None,
         }
     }
 

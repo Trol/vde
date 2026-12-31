@@ -7,8 +7,8 @@ use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, options_in};
 use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
     app::{App, Input, Place, TabAsked},
-    desk::Wish,
-    element::{Shuffle, Stroke, Turned, Zoom},
+    desk::{Looks, Wish},
+    element::{Look, Shuffle, Stroke, Turned, Zoom},
     page::{BarOf, Deed, Field, Seeing, Typed, Widening},
 };
 
@@ -133,7 +133,7 @@ impl<A: App> Face<A> {
         };
 
         if !is_zooming && seeing == easel.seeing {
-            return false;
+            return easel.is_larger_than_its_view();
         }
 
         self.canvases.insert(easel.key.clone(), seeing);
@@ -1495,6 +1495,19 @@ impl<A: App> Face<A> {
                 self.slide(who, x, now);
             }
 
+            (PointerButton::Left, Deed::Look) => {
+                if let Some(easel) = self.page.easel_of(who) {
+                    if is_again {
+                        let seeing = easel.between_fitted_and_whole((x, y));
+
+                        self.canvases.insert(easel.key.clone(), seeing);
+                        self.is_stale = true;
+                    } else {
+                        self.holding = Some(Holding::Canvas { who, from: (x, y) });
+                    }
+                }
+            }
+
             (PointerButton::Left, Deed::Stroke { .. }) => {
                 self.holding = Some(Holding::Stroke(who));
                 self.stroke(who, |across, down| Stroke::Begins { across, down }, now);
@@ -1668,6 +1681,39 @@ impl<A: App> Face<A> {
 
         self.canvases.insert(easel.key.clone(), seeing);
         self.is_stale = true;
+    }
+
+    pub(super) fn do_the_looks(&mut self, now: Instant) {
+        for (key, looks) in std::mem::take(&mut self.desk.looks) {
+            let Some((_, easel)) = self.page.easels.iter().find(|(_, easel)| easel.key == key)
+            else {
+                continue;
+            };
+            let middle = (
+                easel.view.x + easel.view.width / 2.0,
+                easel.view.y + easel.view.height / 2.0,
+            );
+
+            let seeing = match looks {
+                Looks::As(Look::Closer(notches)) => easel.zoomed(middle, notches),
+                Looks::As(Look::Fitted) => Seeing::fitted(easel.seeing.size),
+                Looks::As(Look::PixelByPixel) => easel.at_scale(middle, 1.0),
+
+                Looks::Aside {
+                    by: (across, down), ..
+                } if easel.is_larger_than_its_view() => {
+                    easel.panned((across * easel.view.width, down * easel.view.height))
+                }
+
+                Looks::Aside { otherwise, .. } => {
+                    self.say(otherwise, now);
+                    return;
+                }
+            };
+
+            self.canvases.insert(key, seeing);
+            self.is_stale = true;
+        }
     }
 
     pub fn release(&mut self, button: PointerButton, now: Instant) {

@@ -1,7 +1,7 @@
 use super::{
     Chrome, ChromeLook, Part, beside, draw_button, own_buttons, parts_from_the_right, window_parts,
 };
-use crate::{Ink, Measure, Rect, Sketch};
+use crate::{Ink, Measure, Rect, Size, Sketch};
 
 const BUTTON: f32 = 28.0;
 const TALL: f32 = 26.0;
@@ -81,6 +81,21 @@ impl Chrome {
         }
 
         self.draw_the_divider(on);
+    }
+
+    pub fn draw_beside_the_title(&self, title: &str, beside: &str, on: &mut Sketch<'_>) {
+        const APART: f32 = 8.0;
+
+        let taken = on.measure.width_as(Size::Plain, true, title).ceil() + on.of(APART);
+        let left = Rect {
+            x: self.strip.x + taken,
+            width: self.strip.width - taken,
+            ..self.strip
+        };
+
+        if on.measure.width_of(beside) <= left.width {
+            on.left(left, beside, Ink::of(on.wear.faint, on.wear.bar));
+        }
     }
 }
 

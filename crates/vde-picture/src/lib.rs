@@ -1,4 +1,5 @@
 mod error;
+mod exposed;
 mod preview;
 mod read;
 mod round;

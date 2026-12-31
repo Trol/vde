@@ -57,25 +57,6 @@ pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<(Share, bool)> {
         .collect()
 }
 
-pub fn cut(pixels: &Pixels, part: Rect) -> Pixels {
-    let mut cut = Pixels::clear(part.size);
-    let row = part.size.width.max(0) as usize * Pixels::BYTES_OF_ONE;
-    let whole = pixels.size.width.max(0) as usize * Pixels::BYTES_OF_ONE;
-
-    if row == 0 {
-        return cut;
-    }
-
-    for (at, to) in cut.bytes.chunks_exact_mut(row).enumerate() {
-        let from =
-            (part.origin.y as usize + at) * whole + part.origin.x as usize * Pixels::BYTES_OF_ONE;
-
-        to.copy_from_slice(&pixels.bytes[from..from + row]);
-    }
-
-    cut
-}
-
 pub fn colour_at(pixels: &Pixels, (x, y): (i32, i32)) -> Option<[u8; 3]> {
     let Size { width, height } = pixels.size;
 
@@ -95,7 +76,7 @@ pub fn colour_at(pixels: &Pixels, (x, y): (i32, i32)) -> Option<[u8; 3]> {
 mod tests {
     use vde_core::{Pixels, Rect, Size};
 
-    use super::{Share, colour_at, cut};
+    use super::{Share, colour_at};
 
     fn numbered(width: i32, height: i32) -> Pixels {
         Pixels {
@@ -104,15 +85,6 @@ mod tests {
                 .flat_map(|at| [at as u8, 1, 2, 255])
                 .collect(),
         }
-    }
-
-    #[test]
-    fn a_part_is_cut_out_of_a_picture() {
-        let part = cut(&numbered(5, 4), Rect::new(1, 2, 3, 2));
-        let first: Vec<u8> = part.bytes.iter().step_by(4).copied().collect();
-
-        assert_eq!(first, [11, 12, 13, 16, 17, 18]);
-        assert_eq!(cut(&numbered(5, 4), Rect::new(1, 1, 0, 3)).bytes.len(), 0);
     }
 
     #[test]

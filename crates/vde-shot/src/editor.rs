@@ -9,7 +9,8 @@ use std::{
 use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
 use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
-    About, Afloat, App, Canvas, Command, Desk, Element, Frame, Leaf, Pen, Stroke, Tone, Written,
+    About, Afloat, App, Canvas, Command, Desk, Element, Frame, Hand, Leaf, Pen, Stroke, Tone,
+    Written,
     config::{Afterwards, Pictures, Settings},
     theme::Appearance,
     widgets::{self, Icon, Question},
@@ -452,8 +453,10 @@ impl Editor {
                 size: crop.size,
                 tall: 0.0,
                 pieces: board.pieces().into(),
+                closer: None,
+                under: None,
                 over: self.over(),
-                stroked: Rc::new(Message::Stroke),
+                hand: Hand::Draws(Rc::new(Message::Stroke)),
             };
             let (beside, above) = AROUND;
 

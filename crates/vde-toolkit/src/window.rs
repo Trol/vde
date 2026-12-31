@@ -877,9 +877,21 @@ impl<A: App> Window<A> {
         if let Some((widest, tallest)) = at_most
             && self.stage.serial.is_none()
         {
+            let whole = self.face.app.size();
+            let is_as_wished =
+                self.floating == (whole.width.unsigned_abs(), whole.height.unsigned_abs());
             let (width, height) = self.floating;
 
-            self.floating = (width.min(widest), height.min(tallest));
+            self.floating = if is_as_wished {
+                let fitted = self.face.app.size_within(vde_core::Size {
+                    width: widest.cast_signed(),
+                    height: tallest.cast_signed(),
+                });
+
+                (fitted.width.unsigned_abs(), fitted.height.unsigned_abs())
+            } else {
+                (width.min(widest), height.min(tallest))
+            };
         }
 
         self.most = width.zip(height);

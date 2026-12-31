@@ -839,6 +839,7 @@ impl<A: App> Face<A> {
         self.take_the_dialog();
         self.hand_the_keys_over();
         self.is_stale = true;
+        self.do_the_looks(now);
     }
 
     fn turn_to(&mut self, page: String) {
@@ -1454,7 +1455,15 @@ impl<A: App> Face<A> {
         if let Some(chrome) = &self.chrome {
             match self.strip_tabs() {
                 Some(tabs) => chrome.draw(&tabs, part, look, &mut on),
-                None => chrome.draw_titled(&self.app.title(), part, look, &mut on),
+                None => {
+                    let title = self.app.title();
+
+                    chrome.draw_titled(&title, part, look, &mut on);
+
+                    if let Some(beside) = self.app.title_beside() {
+                        chrome.draw_beside_the_title(&title, &beside, &mut on);
+                    }
+                }
             }
 
             self.draw_what_lies_behind_the_icon(&mut on);

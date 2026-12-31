@@ -1,7 +1,7 @@
 use vde_widgets::{Icon, Ink, Measure, Rect, mixed, named};
 use vde_words::numbers;
 
-use super::{Deed, Pen, tall, wide};
+use super::{Deed, Pen, canvas::Easel, tall, wide};
 use crate::{
     element::{BarButton, Element, Leads},
     words,
@@ -190,13 +190,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let radius = self.on.of(ROUND);
         let step = self.on.of(STEP_OF_A_ZOOM).round();
-        let share = self
-            .easels
-            .iter()
-            .find(|(_, easel)| easel.key == key)
-            .map(|(_, easel)| {
-                words::percent(numbers().decimal(f64::from((easel.scale() * 100.0).round()), 0))
-            });
+        let share = said_of(&self.easels, key);
 
         self.on.card(rect, wear.bar, radius);
         self.target(named((who, "ground")), rect, Deed::Nothing, None);
@@ -253,6 +247,13 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
         }
     }
+}
+
+pub(super) fn said_of(easels: &[(u64, Easel)], key: &str) -> Option<String> {
+    let (_, easel) = easels.iter().find(|(_, easel)| easel.key == key)?;
+    let share = f64::from((easel.scale() * 100.0).round());
+
+    Some(words::percent(numbers().decimal(share, 0)))
 }
 
 const fn sign_beside_words<M>(button: &BarButton<M>) -> f32 {

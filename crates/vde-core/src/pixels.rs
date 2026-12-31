@@ -1,6 +1,6 @@
 use std::{fmt, ops::Deref, sync::Arc};
 
-use crate::Size;
+use crate::{Rect, Size};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pixels {
@@ -39,6 +39,78 @@ impl Pixels {
             .0
             .iter()
             .all(|[.., alpha]: &[u8; 4]| *alpha == u8::MAX)
+    }
+
+    #[must_use]
+    pub fn cut(&self, part: Rect) -> Self {
+        let mut cut = Self::clear(part.size);
+        let row = part.size.width.max(0) as usize * Self::BYTES_OF_ONE;
+        let whole = self.size.width.max(0) as usize * Self::BYTES_OF_ONE;
+
+        if row == 0 {
+            return cut;
+        }
+
+        for (at, to) in cut.bytes.chunks_exact_mut(row).enumerate() {
+            let from =
+                (part.origin.y as usize + at) * whole + part.origin.x as usize * Self::BYTES_OF_ONE;
+
+            to.copy_from_slice(&self.bytes[from..from + row]);
+        }
+
+        cut
+    }
+
+    #[must_use]
+    pub fn halved(&self) -> Self {
+        let mut half = Self::clear(Size {
+            width: (self.size.width + 1) / 2,
+            height: (self.size.height + 1) / 2,
+        });
+        let whole = self.size.width.max(0) as usize * Self::BYTES_OF_ONE;
+        let row = half.size.width.max(0) as usize * Self::BYTES_OF_ONE;
+
+        if whole == 0 || row == 0 {
+            return half;
+        }
+
+        for (two, to) in self
+            .bytes
+            .chunks(2 * whole)
+            .zip(half.bytes.chunks_exact_mut(row))
+        {
+            let (upper, lower) = two.split_at(whole);
+            let lower = if lower.is_empty() { upper } else { lower };
+
+            for ((upper, lower), to) in upper
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(lower.as_chunks::<8>().0)
+                .zip(to.as_chunks_mut::<4>().0)
+            {
+                *to = std::array::from_fn(|part| {
+                    let sum = u16::from(upper[part])
+                        + u16::from(upper[part + 4])
+                        + u16::from(lower[part])
+                        + u16::from(lower[part + 4]);
+
+                    ((sum + 2) / 4) as u8
+                });
+            }
+
+            if !whole.is_multiple_of(2 * Self::BYTES_OF_ONE) {
+                let last = whole - Self::BYTES_OF_ONE;
+
+                for part in 0..Self::BYTES_OF_ONE {
+                    let sum = u16::from(upper[last + part]) + u16::from(lower[last + part]);
+
+                    to[row - Self::BYTES_OF_ONE + part] = sum.div_ceil(2) as u8;
+                }
+            }
+        }
+
+        half
     }
 }
 

@@ -56,6 +56,7 @@ members = [
     "crates/vde-theme",
     "crates/vde-toolkit",
     "crates/vde-vault",
+    "crates/vde-view",
     "crates/vde-vk",
     "crates/vde-wallpaper",
     "crates/vde-wallets",
@@ -223,6 +224,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.vde-shot]
+opt-level = 2
+
+[profile.dev.package.vde-view]
 opt-level = 2
 
 [profile.release]
