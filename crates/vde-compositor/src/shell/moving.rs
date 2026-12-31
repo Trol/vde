@@ -933,8 +933,6 @@ impl Moving {
     }
 
     fn shades(&self, now: Duration, cast: &Cast) -> Vec<(Rect, f32)> {
-        const AS_DARK_AS: f32 = 0.3;
-
         if self.wished().style != Movement::Depth {
             return Vec::new();
         }
@@ -959,11 +957,9 @@ impl Moving {
         let mut shades: Vec<(Rect, f32)> = Vec::new();
 
         for (screen, opacity) in there.chain(gone) {
-            let dark = opacity * AS_DARK_AS;
-
             match shades.iter_mut().find(|(known, _)| *known == screen) {
-                Some((_, known)) => *known = known.max(dark),
-                None => shades.push((screen, dark)),
+                Some((_, known)) => *known = known.max(opacity),
+                None => shades.push((screen, opacity)),
             }
         }
 

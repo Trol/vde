@@ -125,7 +125,7 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [M] Settings → Window rules: the page on which rules are made, in the design that is chosen, and "Rules for this program…" in the menu of a title bar. They are
   heeded already where they are written into the settings by hand.
-- [S] Movement, Depth: windows that are not used a little darker, and what is behind an open leaf of the panel blurred. It is only darkened now.
+- [S] Movement, Depth: windows that are not used a little darker, for who turns that on.
 - [S] Movement, Flow and Hinge: the rows of menus and leaves after one another, the icon in the taskbar that answers a window put away, and the lock's clock
   that rises.
 - [S] The picker of emoji: a tone of its own for each of two people, which `vde-emoji` knows and only both together are given now, and signs that count how often one is used.

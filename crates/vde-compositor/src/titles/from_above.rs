@@ -1,5 +1,5 @@
 use vde_core::{Picture, Rect, Rgb, Scale, Size};
-use vde_render::{Letters, Round, Scene, Sketched};
+use vde_render::{Blurred, Letters, Round, Scene, Sketched};
 use vde_widgets::{Icon, Ink, Shape, Sketch};
 
 use super::{Titles, at_rest, rect_of};
@@ -28,6 +28,16 @@ impl Titles {
             Fill::Title(frame) => self.title_below(frame, shell, letters, (area, scale)),
             fill => self.shapes_from_above(fill, letters, (area, scale)),
         };
+
+        if plate.fill == Fill::Shade {
+            const SPREAD: f64 = 8.0;
+
+            scene.blurred(Blurred {
+                area,
+                spread: (SPREAD * scale.factor()) as f32,
+                opacity: plate.opacity,
+            });
+        }
 
         scene.round(Some(Round {
             window: rect_of(area),
@@ -139,8 +149,9 @@ impl Titles {
 
             Fill::Shade => {
                 const BLACK: Rgb = Rgb::new(0, 0, 0);
+                const AS_DARK_AS: f32 = 0.3;
 
-                on.fill(whole, BLACK, 0.0);
+                on.faded(whole, BLACK, AS_DARK_AS, 0.0);
             }
 
             Fill::AroundAFilm => draw_the_frame(&mut on, whole),
