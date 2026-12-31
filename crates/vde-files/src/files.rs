@@ -178,6 +178,13 @@ impl Files {
         }
     }
 
+    pub fn opening_the_drive(device: PathBuf) -> Self {
+        let mut files = Self::new(env::home_dir().unwrap_or_else(|| PathBuf::from("/")));
+
+        files.plugged.wanted = Some(device);
+        files
+    }
+
     pub fn new(path: PathBuf) -> Self {
         let tabs = Tabs::with(tab_of(&path));
 
@@ -1169,7 +1176,7 @@ impl App for Files {
         let begun = desk.post();
 
         self.keeper = Some(kept_by(kept_at.clone(), desk));
-        self.plugged = Plugged::watched(desk);
+        self.plugged = Plugged::watched(self.plugged.wanted.take(), desk);
         self.shares = Shares::watched(desk);
 
         thread::spawn(move || programs.send(Message::Programs(Arc::new(Openers::load()))));

@@ -21,3 +21,4 @@ was-not-allowed = لا يُسمح للبرنامج { $name } بهذا
 not-allowed-until-said = { $list }. إذا سمحت به، فشغّل البرنامج من جديد.
 a-program-was-not-allowed = لا يُسمح لبرنامج بهذا
 not-allowed-as-not-known = { $list }. لا يُعرف أي برنامج كان.
+was-plugged-in = تم التوصيل · { $size }

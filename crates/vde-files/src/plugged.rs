@@ -9,7 +9,6 @@ use std::{
 use vde_core::Secret;
 use vde_status::{Drive, Drives, Make, OfADrive};
 use vde_toolkit::{Desk, widgets::Icon};
-use vde_words::sized;
 use vde_work::Space;
 
 use crate::{
@@ -37,18 +36,20 @@ pub struct Plugged {
     pub locked: Option<Drive>,
     pub secret: Secret,
     pub full: HashMap<PathBuf, f32>,
+    pub wanted: Option<PathBuf>,
     measured: Option<Instant>,
     asks: Option<Drives>,
 }
 
 impl Plugged {
-    pub fn watched(desk: &Desk<Message>) -> Self {
+    pub fn watched(wanted: Option<PathBuf>, desk: &Desk<Message>) -> Self {
         let post = desk.post();
 
         Self {
             asks: Some(Drives::watched(move |told| {
                 post.send(Message::Plug(Plug::Told(told)))
             })),
+            wanted,
             ..Self::default()
         }
     }
@@ -89,20 +90,30 @@ impl Files {
     pub fn plug(&mut self, plug: Plug, desk: &mut Desk<Message>) {
         match plug {
             Plug::Told(OfADrive::All(drives)) => {
+                let wanted =
+                    self.plugged.wanted.take().and_then(|device| {
+                        drives.iter().find(|drive| drive.device == device).cloned()
+                    });
+
                 self.plugged.drives = drives;
                 self.plugged.measured = None;
                 self.plugged.measure(desk);
                 self.look_at_the_drive_again(desk);
                 self.read_the_bin_again(desk);
+
+                if let Some(drive) = wanted {
+                    self.plug(Plug::Open(drive), desk);
+                }
             }
 
+            Plug::Told(OfADrive::Lost) => self.plugged.drives.clear(),
             Plug::Filled(full) => self.plugged.full = full,
             Plug::Told(OfADrive::Opened(path)) => self.go(path, desk),
             Plug::Told(OfADrive::Failed(why)) if why.is_empty() => {}
             Plug::Told(OfADrive::Failed(why)) => desk.say(why),
 
             Plug::Told(OfADrive::LetGo(drive)) => {
-                let name = name_of(&drive);
+                let name = drive.called();
 
                 desk.say(if drive.make == Make::BuiltIn {
                     words::drive_let_go(name)
@@ -169,14 +180,6 @@ impl Files {
         }
 
         self.watch_what_is_shown();
-    }
-}
-
-pub fn name_of(drive: &Drive) -> String {
-    if drive.name.is_empty() {
-        words::drive_unnamed(sized(drive.size))
-    } else {
-        drive.name.clone()
     }
 }
 

@@ -65,7 +65,7 @@ pub struct Shown {
 impl Subject {
     fn name(&self) -> String {
         match self {
-            Self::Drive(drive) => plugged::name_of(drive),
+            Self::Drive(drive) => drive.called(),
             Self::ThisComputer => words::place_this_computer().to_owned(),
         }
     }

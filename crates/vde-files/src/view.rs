@@ -372,7 +372,7 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
         .plugged
         .drives
         .iter()
-        .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))));
+        .filter_map(|drive| Some((drive.at.as_deref()?, drive.called())));
     let shares = files
         .shares
         .joined
@@ -538,7 +538,7 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
         menu: Some(Rc::new(move || menus::of_a_drive(&of_the_menu))),
         ..Spot::of(
             plugged::sign_of(drive),
-            plugged::name_of(drive),
+            drive.called(),
             Message::Plug(Plug::Open(drive.clone())),
         )
     });
@@ -714,7 +714,7 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
 
     Some(Leaf {
         view: Element::column(vec![
-            Element::heading(words::drive_password_of(plugged::name_of(drive))),
+            Element::heading(words::drive_password_of(drive.called())),
             Element::Secret(SecretTyping {
                 key: "unlocking".to_owned(),
                 text: secret.clone(),

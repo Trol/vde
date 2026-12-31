@@ -21,3 +21,4 @@ was-not-allowed = { $name } nie ma na to zgody
 not-allowed-until-said = { $list }. Jeśli na to pozwolisz, uruchom program ponownie.
 a-program-was-not-allowed = Program nie ma na to zgody
 not-allowed-as-not-known = { $list }. Nie wiadomo, który to program.
+was-plugged-in = Podłączono · { $size }

@@ -26,7 +26,6 @@ place-home = Folder domowy
 place-bin = Kosz
 place-this-computer = Ten komputer
 
-drive-unnamed = Dysk { $size }
 drive-let-go = Odłączono { $name }
 drive-can-take-out = Można teraz wyjąć { $name }
 drive-let-it-go = Odłącz

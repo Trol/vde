@@ -26,7 +26,6 @@ place-home = المجلد الشخصي
 place-bin = سلة المهملات
 place-this-computer = هذا الحاسوب
 
-drive-unnamed = قرص { $size }
 drive-let-go = تم فصل { $name }
 drive-can-take-out = يمكن إخراج { $name } الآن
 drive-let-it-go = فصل

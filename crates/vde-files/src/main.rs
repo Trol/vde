@@ -42,6 +42,7 @@ use crate::{
 
 const SHOWS: &str = "--show";
 const TELLS_ABOUT: &str = "--about";
+const OPENS_THE_DRIVE: &str = "--drive";
 
 fn main() -> ExitCode {
     if let Some(made) = vde_picture::makes_pictures_small() {
@@ -63,7 +64,11 @@ fn done() -> Result<()> {
     }
 
     let how = given
-        .next_if(|said| said == SHOWS || said == TELLS_ABOUT)
+        .next_if(|said| {
+            [SHOWS, TELLS_ABOUT, OPENS_THE_DRIVE]
+                .iter()
+                .any(|how| said == how)
+        })
         .and_then(|said| said.into_string().ok())
         .unwrap_or_default();
     let mut paths: Vec<PathBuf> = given.map(path_said).collect();
@@ -105,6 +110,7 @@ fn asked_for(said: &str) -> Files {
     match how {
         SHOWS => Files::showing(&paths, false),
         TELLS_ABOUT => Files::showing(&paths, true),
+        OPENS_THE_DRIVE if !paths.is_empty() => Files::opening_the_drive(paths[0].clone()),
         _ => Files::new(
             paths
                 .into_iter()

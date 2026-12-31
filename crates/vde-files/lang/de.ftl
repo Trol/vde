@@ -26,7 +26,6 @@ place-home = Persönlicher Ordner
 place-bin = Papierkorb
 place-this-computer = Dieser Computer
 
-drive-unnamed = Laufwerk ({ $size })
 drive-let-go = { $name } wurde getrennt
 drive-can-take-out = { $name } kann jetzt entfernt werden
 drive-let-it-go = Trennen

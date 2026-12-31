@@ -12,6 +12,7 @@ use std::{
 };
 
 use vde_core::Secret;
+use vde_words::{common, sized};
 use zbus::{Connection, MatchRule, OwnedObjectPath, Variant, block_on, message::Type};
 
 use crate::{
@@ -62,6 +63,7 @@ pub enum OfADrive {
     Opened(PathBuf),
     LetGo(Drive),
     Failed(String),
+    Lost,
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +108,58 @@ impl Drives {
 }
 
 impl Drive {
+    pub fn stick(device: &str, size: u64) -> Self {
+        Self {
+            name: String::new(),
+            size,
+            make: Make::Stick,
+            is_locked: false,
+            at: None,
+            device: PathBuf::from(device),
+            format: String::new(),
+            label: String::new(),
+            is_read_only: false,
+            block: OwnedObjectPath::default(),
+            whole: None,
+            locked_by: None,
+            can_be_turned_off: false,
+            can_be_ejected: false,
+        }
+    }
+
+    pub fn plugged_in_since(before: &[Self], now: &[Self]) -> Vec<Self> {
+        let mut comers: Vec<Self> = Vec::new();
+
+        let is_new = |drive: &&Self| {
+            drive.make != Make::BuiltIn && !before.iter().any(|known| known.is_one_with(drive))
+        };
+
+        for drive in now.iter().filter(is_new) {
+            match comers.iter_mut().find(|comer| comer.is_one_with(drive)) {
+                Some(comer) if comer.size < drive.size => *comer = drive.clone(),
+                Some(_) => {}
+                None => comers.push(drive.clone()),
+            }
+        }
+
+        comers
+    }
+
+    pub fn is_one_with(&self, other: &Self) -> bool {
+        match (&self.whole, &other.whole) {
+            (Some(whole), Some(others)) => whole == others,
+            _ => self.device == other.device,
+        }
+    }
+
+    pub fn called(&self) -> String {
+        if self.name.is_empty() {
+            common::drive_unnamed(sized(self.size))
+        } else {
+            self.name.clone()
+        }
+    }
+
     pub fn can_be_let_go(&self) -> bool {
         self.at.is_some() || self.can_be_ejected || self.can_be_turned_off
     }
@@ -257,7 +311,7 @@ fn keep_up<T: Fn(OfADrive) -> bool + Send + Sync + 'static>(
             }
         }
 
-        if !told(OfADrive::All(Vec::new())) {
+        if !told(OfADrive::Lost) {
             return;
         }
 
@@ -607,6 +661,49 @@ mod tests {
         fn set_label(&self, label: String, _options: HashMap<String, OwnedVariant>) {
             *self.0.lock() = label;
         }
+    }
+
+    #[test]
+    fn a_stick_that_comes_is_told_once_by_its_largest_part_and_not_again_as_it_is_opened() {
+        let part = |whole: &str, device: &str, size, make| Drive {
+            size,
+            make,
+            device: device.into(),
+            whole: Some(path(whole)),
+            ..Drive::all_in(&HashMap::from([(
+                path("/part"),
+                HashMap::from([block("Part", "/", false), mounted(&[])]),
+            )]))
+            .remove(0)
+        };
+        let plugged_in = |before: &[Drive], now: &[Drive]| {
+            Drive::plugged_in_since(before, now)
+                .into_iter()
+                .map(|drive| drive.device)
+                .collect::<Vec<_>>()
+        };
+
+        let inside = part("/disk", "/dev/sda1", 900, Make::BuiltIn);
+        let small = part("/stick", "/dev/sdb1", 1, Make::Stick);
+        let large = part("/stick", "/dev/sdb2", 30, Make::Stick);
+        let opened = part("/stick", "/dev/dm-0", 30, Make::Stick);
+        let another = part("/other", "/dev/sdc1", 5, Make::Stick);
+
+        let with_the_stick = [inside.clone(), small, large];
+
+        assert_eq!(
+            plugged_in(std::slice::from_ref(&inside), &with_the_stick),
+            [PathBuf::from("/dev/sdb2")]
+        );
+        assert_eq!(
+            plugged_in(&with_the_stick, &[inside.clone(), opened]),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            plugged_in(&with_the_stick, &[inside.clone(), another]),
+            [PathBuf::from("/dev/sdc1")]
+        );
+        assert_eq!(plugged_in(&[], &[inside]), Vec::<PathBuf>::new());
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod keys;
 mod leave;
 mod looks;
 mod notification;
+mod plugged;
 mod power;
 mod refusals;
 mod seeing;
@@ -49,6 +50,8 @@ fn done() -> Result<()> {
 
     block_on(service::shows_files(&bus))?;
     background::watches(&bus, &windows);
+
+    plugged::told_on(&bus)?;
 
     let sight = Arc::<Sight>::default();
     let refusals = Refusals::told_on(&bus)?;

@@ -57,3 +57,4 @@ silence = كتم { $name }
 notification-settings = إعدادات الإشعارات
 clear = إزالة
 brightness = السطوع
+drive-unnamed = قرص { $size }

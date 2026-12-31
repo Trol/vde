@@ -54,3 +54,4 @@ silence = Wycisz { $name }
 notification-settings = Ustawienia powiadomień
 clear = Usuń
 brightness = Jasność
+drive-unnamed = Dysk { $size }

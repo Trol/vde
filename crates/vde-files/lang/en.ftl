@@ -26,7 +26,6 @@ place-home = Home
 place-bin = Bin
 place-this-computer = This computer
 
-drive-unnamed = { $size } drive
 drive-let-go = { $name } is let go
 drive-can-take-out = { $name } can be taken out now
 drive-let-it-go = Let it go

@@ -252,7 +252,7 @@ impl Told<'_> {
             .drives
             .iter()
             .find(|drive| drive.at.as_deref() == Some(path))
-            .map(plugged::name_of)
+            .map(|drive| drive.called())
     }
 
     fn drive_of(&self, path: &Path) -> String {
@@ -261,7 +261,7 @@ impl Told<'_> {
             .plugged
             .drives
             .iter()
-            .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))));
+            .filter_map(|drive| Some((drive.at.as_deref()?, drive.called())));
         let shares = self.files.shares.joined.iter().map(|joined| {
             (
                 joined.at(),

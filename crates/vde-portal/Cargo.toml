@@ -12,6 +12,7 @@ thiserror.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
 vde-programs.workspace = true
+vde-status.workspace = true
 vde-theme.workspace = true
 vde-wayland.workspace = true
 vde-words.workspace = true
