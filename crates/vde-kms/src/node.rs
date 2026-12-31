@@ -95,11 +95,11 @@ impl Properties {
         )
     }
 
-    pub fn most(&self, node: &Node, name: &str) -> Option<u64> {
+    pub fn range(&self, node: &Node, name: &str) -> Option<(u64, u64)> {
         let (property, _) = self.known.get(name)?;
 
         match node.get_property(*property).ok()?.value_type() {
-            ValueType::UnsignedRange(_, most) => Some(*most),
+            ValueType::UnsignedRange(least, most) => Some((*least, *most)),
             _ => None,
         }
     }

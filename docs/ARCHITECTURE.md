@@ -1490,6 +1490,9 @@ keys from the keyboard.
     A still picture darker than the one before it settles on its own light after a second, with one frame. Then all is at rest.
   - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at 1000 nits.
   - A card that cannot do the pass, or fails at it once, goes on at 1000 nits.
+- **How deep the colours go over the cable is said with every lighting.** Where a connector offers `max bpc`, it is set to ten
+  bits for HDR and to eight without, within what the connector takes, so that a screen another desktop left at six does not stay
+  there. It is not raised further without HDR, which would cost bandwidth.
 - **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.

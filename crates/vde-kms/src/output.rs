@@ -120,7 +120,6 @@ struct Bright {
     glow: Glow,
     metadata: u64,
     space: u64,
-    bits: Option<u64>,
 }
 
 pub struct Output {
@@ -144,6 +143,7 @@ pub struct Output {
     pub(crate) above: Option<RaisedPlane>,
     has_one_raised: bool,
     bright: Option<Bright>,
+    bits_it_takes: Option<(u64, u64)>,
     range: Option<u64>,
     table: u64,
     has_new_table: bool,
@@ -160,12 +160,16 @@ impl Output {
         pointer: Option<PointerPlane>,
         above: Option<RaisedPlane>,
     ) -> io::Result<Self> {
+        let of_connector = Properties::of(node, route.connector)?;
+        let bits_it_takes = of_connector.range(node, BITS_OF_A_COLOUR);
+
         Ok(Self {
             connector,
             takes_modifiers: read.usually.is_some(),
             takes_flips_at_once: read.at_once,
             modifiers: read.usually.unwrap_or_else(|| vec![DmaBuf::LINEAR]),
-            of_connector: Properties::of(node, route.connector)?,
+            of_connector,
+            bits_it_takes,
             of_crtc: Properties::of(node, route.crtc)?,
             of_plane: Properties::of(node, route.plane)?,
             deep_modifiers: read.deeply,
@@ -262,8 +266,6 @@ impl Output {
     }
 
     pub fn glows(&mut self, glow: Option<&Glow>) -> Result<()> {
-        const BITS: u64 = 10;
-
         let refused = |source| Error::Glow {
             path: self.node.path.clone(),
             source,
@@ -284,10 +286,6 @@ impl Output {
                     .create_property_blob(&glow.told())
                     .map_err(refused)?
                     .into(),
-                bits: self
-                    .of_connector
-                    .most(&self.node, BITS_OF_A_COLOUR)
-                    .map(|most| most.min(BITS)),
             }),
         };
 
@@ -608,7 +606,7 @@ impl Output {
         self.of_connector
             .set_if_known(request, &[(LINK, WHOLE_LINK)]);
 
-        if let Some(bits) = self.bright.as_ref().and_then(|bright| bright.bits) {
+        if let Some(bits) = bits_of_a_colour(self.bits_it_takes, self.bright.is_some()) {
             self.of_connector
                 .set_if_known(request, &[(BITS_OF_A_COLOUR, bits)]);
         }
@@ -637,6 +635,15 @@ impl Output {
 
 fn told_already(bright: Option<&Bright>, glow: Option<&Glow>) -> bool {
     bright.map(|bright| &bright.glow) == glow
+}
+
+fn bits_of_a_colour(taken: Option<(u64, u64)>, is_hdr: bool) -> Option<u64> {
+    const DEEP: u64 = 10;
+    const USUAL: u64 = 8;
+
+    let wanted = if is_hdr { DEEP } else { USUAL };
+
+    taken.map(|(least, most)| wanted.max(least).min(most))
 }
 
 const fn sides_of(Rect { origin, size }: Rect) -> [i32; 4] {
@@ -789,8 +796,19 @@ pub(crate) fn clear_for(node: &Node, outputs: &[&Output]) -> Result<()> {
 mod tests {
     use std::ffi::CStr;
 
-    use super::{Bright, ColourRange, told_already};
+    use super::{Bright, ColourRange, bits_of_a_colour, told_already};
     use crate::{glow::Glow, node::chosen_from};
+
+    #[test]
+    fn a_screen_without_hdr_is_brought_back_to_eight_bits_where_another_left_it_lower() {
+        assert_eq!(bits_of_a_colour(Some((6, 12)), false), Some(8));
+        assert_eq!(bits_of_a_colour(Some((6, 16)), true), Some(10));
+        assert_eq!(bits_of_a_colour(Some((6, 8)), true), Some(8));
+        assert_eq!(bits_of_a_colour(Some((6, 6)), false), Some(6));
+        assert_eq!(bits_of_a_colour(Some((10, 12)), false), Some(10));
+        assert_eq!(bits_of_a_colour(None, false), None);
+        assert_eq!(bits_of_a_colour(None, true), None);
+    }
 
     #[test]
     fn a_screen_is_not_lit_anew_to_be_told_what_it_was_told() {
@@ -807,7 +825,6 @@ mod tests {
             glow,
             metadata: 7,
             space: 1,
-            bits: Some(10),
         };
 
         assert!(told_already(None, None));
