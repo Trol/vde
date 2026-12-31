@@ -41,6 +41,7 @@ mod parts;
 mod pointers;
 mod popup;
 mod presented;
+mod profiles;
 mod representation;
 mod returning;
 mod ruling;
@@ -190,7 +191,7 @@ use self::{
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
-    colours::{Preferring, ProfileReader},
+    colours::Preferring,
     corners::AtTheCorners,
     desks::Pager,
     dragging::Dragging,
@@ -217,6 +218,7 @@ use self::{
     parts::{Layer, ShellPart},
     pointers::Pointers,
     popup::Popup,
+    profiles::ProfileReader,
     returning::Returning,
     ruling::Ruling,
     sandbox::Gate,

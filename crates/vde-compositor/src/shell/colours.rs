@@ -1,27 +1,8 @@
-use std::{
-    fs::File,
-    io,
-    os::{
-        fd::{AsFd, BorrowedFd, OwnedFd},
-        unix::fs::FileExt,
-    },
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
-};
+use std::fs::File;
 
 use parking_lot::Mutex;
-use rustix::{
-    event::{EventfdFlags, eventfd},
-    fs::{FileType, OFlags, SeekFrom, fcntl_getfl, fstat, seek},
-    io::{read, write},
-};
-use vde_color::{
-    Chromaticity, Described, Nits, Primaries, Signal,
-    icc::{Error as IccError, Profile, ReadError},
-};
+use rustix::fs::{FileType, OFlags, SeekFrom, fcntl_getfl, fstat, seek};
+use vde_color::{Chromaticity, Described, Nits, Primaries, Signal};
 use wayland_protocols::wp::color_management::v1::server::{
     wp_color_management_output_v1::{self, WpColorManagementOutputV1},
     wp_color_management_surface_feedback_v1::{self, WpColorManagementSurfaceFeedbackV1},
@@ -38,7 +19,9 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
 };
 
-use super::{Shell, offering::Audience, screens::DONE_SINCE, surface::SurfaceId};
+use super::{
+    Shell, offering::Audience, profiles::IccFile, screens::DONE_SINCE, surface::SurfaceId,
+};
 
 const CLEAR_SRGB_SINCE: u32 = 2;
 const LONG_NUMBERS_SINCE: u32 = 2;
@@ -46,7 +29,6 @@ const WINDOWS_BT2100_SINCE: u32 = 3;
 const MILLIONTHS: f64 = 1e6;
 const TEN_THOUSANDTHS: f64 = 1e4;
 const MOST_ICC_BYTES: u32 = 32 * 1024 * 1024;
-const MOST_PROFILES_IN_FLIGHT: usize = 8;
 const INTENTS: [RenderIntent; 2] = [RenderIntent::Perceptual, RenderIntent::Relative];
 const NAMED: [(Named, Primaries); 7] = [
     (Named::Srgb, Primaries::BT709),
@@ -71,56 +53,23 @@ pub struct Ready {
     is_told: bool,
 }
 
+impl Ready {
+    pub(super) fn describe(&self, described: Described) {
+        *self.described.lock() = Some(described);
+    }
+
+    pub(super) fn tell(made: &WpImageDescriptionV1, number: u64) {
+        if made.version() >= LONG_NUMBERS_SINCE {
+            made.ready2((number >> 32) as u32, number as u32);
+        } else {
+            made.ready(number as u32);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct IccSource {
     file: Option<IccFile>,
-}
-
-#[derive(Debug)]
-struct IccFile {
-    file: File,
-    offset: u64,
-    length: u64,
-}
-
-enum ProfileFailure {
-    OperatingSystem(io::Error),
-    Unsupported(IccError),
-}
-
-struct ReadProfile {
-    job: u64,
-    outcome: Result<Described, ProfileFailure>,
-}
-
-struct InFlight(Arc<AtomicUsize>);
-
-impl Drop for InFlight {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Release);
-    }
-}
-
-pub(super) struct ProfileReader {
-    wake: Arc<OwnedFd>,
-    completed: Arc<Mutex<Vec<ReadProfile>>>,
-    pending: Vec<(u64, WpImageDescriptionV1)>,
-    in_flight: Arc<AtomicUsize>,
-    next_job: u64,
-}
-
-impl ProfileReader {
-    fn new() -> io::Result<Self> {
-        let wake = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
-
-        Ok(Self {
-            wake: Arc::new(wake),
-            completed: Arc::new(Mutex::new(Vec::new())),
-            pending: Vec::new(),
-            in_flight: Arc::new(AtomicUsize::new(0)),
-            next_job: 0,
-        })
-    }
 }
 
 #[derive(Debug, Default)]
@@ -212,121 +161,11 @@ impl Shell {
         self.tell_the_captures();
     }
 
-    pub fn profiles_ready(&self) -> Option<BorrowedFd<'_>> {
-        self.profile_reader
-            .as_ref()
-            .filter(|reader| !reader.pending.is_empty())
-            .map(|reader| reader.wake.as_fd())
-    }
-
     pub fn answers_what_was_asked_of_colours(&mut self) {
         self.deliver_read_profiles();
 
         for (information, described) in self.asked_of_colours.drain(..) {
             tell_all(&information, &described);
-        }
-    }
-
-    fn deliver_read_profiles(&mut self) {
-        let ready: Vec<(WpImageDescriptionV1, Result<Described, ProfileFailure>)> = {
-            let Some(reader) = &mut self.profile_reader else {
-                return;
-            };
-            let mut drained = [0u8; 8];
-
-            let _ = read(&*reader.wake, &mut drained);
-
-            let done: Vec<ReadProfile> = reader.completed.lock().drain(..).collect();
-
-            done.into_iter()
-                .filter_map(|ReadProfile { job, outcome }| {
-                    let at = reader.pending.iter().position(|(known, _)| *known == job)?;
-                    let (_, made) = reader.pending.swap_remove(at);
-
-                    made.is_alive().then_some((made, outcome))
-                })
-                .collect()
-        };
-
-        for (made, outcome) in ready {
-            match outcome {
-                Ok(described) => {
-                    if let Some(slot) = made.data::<Ready>() {
-                        *slot.described.lock() = Some(described);
-                    }
-
-                    let number = self.next_number();
-
-                    if made.version() >= LONG_NUMBERS_SINCE {
-                        made.ready2((number >> 32) as u32, number as u32);
-                    } else {
-                        made.ready(number as u32);
-                    }
-                }
-
-                Err(ProfileFailure::OperatingSystem(error)) => {
-                    made.failed(Cause::OperatingSystem, error.to_string());
-                }
-
-                Err(ProfileFailure::Unsupported(error)) => {
-                    made.failed(Cause::Unsupported, error.to_string());
-                }
-            }
-        }
-    }
-
-    fn read_profile(&mut self, made: WpImageDescriptionV1, file: IccFile) {
-        let reader = match &mut self.profile_reader {
-            Some(reader) => reader,
-            None => match ProfileReader::new() {
-                Ok(reader) => self.profile_reader.insert(reader),
-
-                Err(error) => {
-                    made.failed(Cause::OperatingSystem, error.to_string());
-                    return;
-                }
-            },
-        };
-
-        if reader
-            .in_flight
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |now| {
-                (now < MOST_PROFILES_IN_FLIGHT).then_some(now + 1)
-            })
-            .is_err()
-        {
-            made.failed(
-                Cause::OperatingSystem,
-                "too many profiles are being read".to_owned(),
-            );
-            return;
-        }
-
-        let job = reader.next_job;
-
-        reader.next_job += 1;
-
-        let wake = Arc::clone(&reader.wake);
-        let completed = Arc::clone(&reader.completed);
-        let guard = InFlight(Arc::clone(&reader.in_flight));
-
-        let spawned = thread::Builder::new()
-            .name("icc profile".to_owned())
-            .spawn(move || {
-                let _guard = guard;
-                let outcome = read_icc_file(&file);
-
-                completed.lock().push(ReadProfile { job, outcome });
-
-                let _ = write(&*wake, &1u64.to_ne_bytes());
-            });
-
-        match spawned {
-            Ok(_) => reader.pending.push((job, made)),
-
-            Err(error) => {
-                made.failed(Cause::OperatingSystem, error.to_string());
-            }
         }
     }
 
@@ -383,13 +222,7 @@ impl Shell {
         );
 
         if is_ready {
-            let number = number.unwrap_or_else(|| self.next_number());
-
-            if made.version() >= LONG_NUMBERS_SINCE {
-                made.ready2((number >> 32) as u32, number as u32);
-            } else {
-                made.ready(number as u32);
-            }
+            Ready::tell(&made, number.unwrap_or_else(|| self.next_number()));
         }
 
         made
@@ -690,7 +523,7 @@ impl Dispatch<WpColorManagementSurfaceFeedbackV1, SurfaceId> for Shell {
 impl Dispatch<WpImageDescriptionCreatorIccV1, Mutex<IccSource>> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &WpImageDescriptionCreatorIccV1,
         request: wp_image_description_creator_icc_v1::Request,
         source: &Mutex<IccSource>,
@@ -766,7 +599,7 @@ impl Dispatch<WpImageDescriptionCreatorIccV1, Mutex<IccSource>> for Shell {
                 };
                 let made = shell.describes(image_description, (None, None), false, data);
 
-                shell.read_profile(made, file);
+                shell.read_profile(client.id(), made, file);
             }
 
             _ => {}
@@ -962,9 +795,7 @@ impl Dispatch<WpImageDescriptionV1, Ready> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &WpImageDescriptionV1, _: &Ready) {
-        if let Some(reader) = &mut shell.profile_reader {
-            reader.pending.retain(|(_, known)| known != raw);
-        }
+        shell.forget_profile(raw);
     }
 }
 
@@ -979,23 +810,6 @@ impl Dispatch<WpImageDescriptionInfoV1, ()> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
     }
-}
-
-fn read_icc_file(icc: &IccFile) -> Result<Described, ProfileFailure> {
-    let profile = Profile::read_from(icc.length, |at, into| {
-        let place = icc
-            .offset
-            .checked_add(at)
-            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-
-        icc.file.read_exact_at(into, place)
-    })
-    .map_err(|error| match error {
-        ReadError::Io(source) => ProfileFailure::OperatingSystem(source),
-        ReadError::Profile(source) => ProfileFailure::Unsupported(source),
-    })?;
-
-    profile.described().map_err(ProfileFailure::Unsupported)
 }
 
 fn curves(version: u32) -> impl Iterator<Item = (TransferFunction, (Signal, Nits))> {

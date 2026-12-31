@@ -1295,9 +1295,13 @@ keys from the keyboard.
   shader still apply; other parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
   error against the profile is checked) are drawn per channel through the shader's quad buffer, and profiles whose
   curves cannot be met closely enough or that carry only lookup tables are refused with `failed(unsupported)`. A
-  client's file is checked to be a readable, seekable regular file, never mapped, and read on a bounded worker thread
-  with positioned reads of only the header, tag table and needed tags so a slow or stalled file never holds the
-  compositor.
+  client's file is checked to be a readable, seekable regular file, never mapped, and read on a worker thread with
+  positioned reads of only the header, tag table and needed tags so a slow or stalled file never holds the
+  compositor. Profiles wait their turn: one is read at a time for each client, so a file that hangs holds up only the
+  program that brought it, and at most 64 threads read altogether, those stuck for a client long gone included, past
+  which clients wait in the order they came. At most 64 profiles of a client wait, as each holds a file open, and only
+  one past that is told `failed(operating_system)`; a description destroyed, or whose client is gone, leaves the queue
+  unread. The next is started on the compositor's thread as a result is delivered, never by a worker.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it

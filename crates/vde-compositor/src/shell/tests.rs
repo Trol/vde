@@ -258,6 +258,7 @@ enum Pointed {
 struct Desk {
     display: Display<Shell>,
     shell: Shell,
+    holds_reads: bool,
 }
 
 struct Program {
@@ -331,7 +332,11 @@ impl Desk {
 
         shell.show_on(vec![screen("DP-1", 1.0)]);
         shell.asks_before_a_capture(false);
-        Self { display, shell }
+        Self {
+            display,
+            shell,
+            holds_reads: false,
+        }
     }
 
     fn with_a_gpu(timelines: Option<Timelines>) -> Self {
@@ -392,7 +397,9 @@ impl Desk {
 
             self.display.dispatch_clients(&mut self.shell).unwrap();
 
-            while let Some(ready) = self.shell.profiles_ready() {
+            while !self.holds_reads
+                && let Some(ready) = self.shell.profiles_ready()
+            {
                 let mut polled = [PollFd::new(&ready, PollFlags::IN)];
                 let limit = Timespec {
                     tv_sec: 1,
