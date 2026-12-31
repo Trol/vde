@@ -41,6 +41,28 @@ making = Making { $name }
 changing-allowed = Changing what is allowed { $name }
 undoing = Undoing { $name }
 doing-again = Doing { $name } again
+unpacking = Unpacking { $name }
+packing = Packing { $name }
+needs-a-password = { $path } is locked with a password
+wrong-password = the password for { $path } is wrong
+no-archive = { $path } is no archive that can be read
+rar-not-read = { $path } is a RAR archive, which cannot be read
+archive-damaged = { $path } is damaged, so it was not unpacked
+archive-unknown-method = { $path } is packed in a way that cannot be read
+archive-needs-memory = { $path } needs more memory to unpack than there is to give
+archive-has-holes = { $path } holds a file with holes in it, which cannot be unpacked
+archive-reaches-outside = { $path } names files outside itself, so it was not unpacked
+archive-names-twice = { $path } uses one name for a file and for a folder, so it was not unpacked
+archive-holds-too-much = { $path } holds too many files, so it was not unpacked
+no-room-to-unpack = there is not enough room to unpack { $path }
+changed-while-packed = { $path } changed while it was packed
+name-not-text = the name of { $path } cannot be written into this kind of archive
+not-packed = { $path } could not be packed
+left-out =
+    { $count ->
+        [one] One thing in { $name } was left out: a device, or a link that leads elsewhere
+       *[other] { $count } things in { $name } were left out: devices, or links that lead elsewhere
+    }
 title-bin = Bin
 title-this-computer = This computer
 title-home = Home

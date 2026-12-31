@@ -847,7 +847,12 @@ impl Files {
             .iter()
             .filter_map(|trouble| match &trouble.why {
                 Why::NotBinned(path) => Some(path.clone()),
-                Why::Denied | Why::TooLong | Why::NotReplaced { .. } | Why::Other => None,
+                Why::Denied
+                | Why::TooLong
+                | Why::NotReplaced { .. }
+                | Why::Locked(_)
+                | Why::WrongPassword(_)
+                | Why::Other => None,
             })
             .collect();
         let troubles: Vec<String> = failed

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::words;
+use crate::{packed, words};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -62,6 +62,15 @@ pub enum Error {
     },
     #[error("{}", words::not_a_share(path.display()))]
     NotAShare { path: PathBuf },
+    #[error("{}", words::needs_a_password(path.display()))]
+    Locked { path: PathBuf },
+    #[error("{}", words::wrong_password(path.display()))]
+    WrongPassword { path: PathBuf },
+    #[error("{}", packed::told(source))]
+    Packing {
+        #[source]
+        source: Box<vde_packing::Error>,
+    },
     #[error("{}", words::nobody_asks())]
     NobodyAsks,
     #[error("{}", words::not_known_person(person))]
@@ -97,7 +106,24 @@ impl Error {
         }
     }
 
+    pub(crate) fn packing(error: vde_packing::Error, into: &Path) -> Self {
+        match error {
+            vde_packing::Error::Read { path, source } => Self::Read { path, source },
+            vde_packing::Error::Written { source, .. } => Self::written(into, source),
+            vde_packing::Error::Stopped => Self::Stopped,
+            vde_packing::Error::NeedsPassword { path } => Self::Locked { path },
+            vde_packing::Error::WrongPassword { path } => Self::WrongPassword { path },
+            source => Self::Packing {
+                source: Box::new(source),
+            },
+        }
+    }
+
     pub fn told(&self) -> String {
+        if matches!(self, Self::Packing { .. }) {
+            return self.to_string();
+        }
+
         let Some(source) = error::Error::source(self) else {
             return self.to_string();
         };

@@ -13,6 +13,7 @@ mod keyring;
 mod keys;
 mod leave;
 mod mounts;
+mod packed;
 mod said;
 mod saving;
 #[cfg(test)]
@@ -26,6 +27,8 @@ mod trouble;
 mod watch;
 mod words;
 mod work;
+
+pub use vde_packing::{Format, name_without_ending};
 
 pub use crate::{
     about::{About, Allowed, May, Names, One, Weight, Whose, can_be_run, spelled},

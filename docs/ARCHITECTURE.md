@@ -392,7 +392,8 @@ are set to, follow no place that lies outside the file, and leave out what they 
 the whole archive. Everything is written below a descriptor of a new folder, with `openat2` that follows no link and goes no
 higher, and links are made after all files, each only where following it, through the other links, stays inside what was
 unpacked. Devices are left out, and owners and setuid bits are not taken. What fills memory or a drive is bounded by what is really
-read and written and never by what the archive claims.
+read and written and never by what the archive claims. To unpack or pack is a work of `vde-work` like a copy: it is made under a
+hidden name beside its goal, moved there once it is whole, and undone by the bin.
 
 **A picture is read the way it is meant** (`vde-picture`). It stands as the camera was held, and what a matrix profile,
 `cICP`, `gAMA` or `cHRM` says of its colours is brought into sRGB, clipped where sRGB ends; a profile of another kind is left

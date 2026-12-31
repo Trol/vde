@@ -59,6 +59,19 @@ pub mod paths {
     }
 }
 
+pub mod secret {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use vde_core::Secret;
+
+    pub fn serialize<S: Serializer>(secret: &Option<Secret>, into: S) -> Result<S::Ok, S::Error> {
+        secret.as_ref().map(Secret::reveal).serialize(into)
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Option<Secret>, D::Error> {
+        Ok(Option::<String>::deserialize(from)?.map(Secret::new))
+    }
+}
+
 pub fn heard<T: for<'a> Deserialize<'a>>(mut source: impl io::Read) -> io::Result<T> {
     let mut bytes = Vec::new();
 

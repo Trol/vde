@@ -15,6 +15,8 @@ pub enum Why {
         #[serde(with = "said::path")]
         into: PathBuf,
     },
+    Locked(#[serde(with = "said::path")] PathBuf),
+    WrongPassword(#[serde(with = "said::path")] PathBuf),
     Other,
 }
 
@@ -38,6 +40,8 @@ impl From<Error> for Trouble {
             }
 
             Error::TooLong { .. } => Why::TooLong,
+            Error::Locked { path } => Why::Locked(path),
+            Error::WrongPassword { path } => Why::WrongPassword(path),
             Error::NotBinned { path, .. } => Why::NotBinned(path),
             Error::NotReplaced { by, into, .. } => Why::NotReplaced { by, into },
             _ => Why::Other,

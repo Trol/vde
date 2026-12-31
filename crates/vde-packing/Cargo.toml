@@ -15,6 +15,7 @@ jiff.workspace = true
 lzma-rust2.workspace = true
 rustix.workspace = true
 ruzstd.workspace = true
+serde.workspace = true
 sevenz-rust2.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true

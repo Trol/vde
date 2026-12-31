@@ -74,7 +74,7 @@ impl Helper {
 
         thread::spawn(move || {
             for request in asked {
-                if say(&mut into, &request).is_err() {
+                if say_secret(&mut into, &request).is_err() {
                     return;
                 }
             }
@@ -285,6 +285,7 @@ fn say(into: &mut impl Write, said: &impl Serialize) -> Result<()> {
 
 fn hear<T: DeserializeOwned>(from: &mut impl Read) -> Result<T> {
     const MOST: u64 = 1 << 30;
+    const HELD_AT_FIRST: u64 = 1 << 20;
 
     let lost = |source| Error::NotHelped { source };
     let mut length = [0; 8];
@@ -297,7 +298,7 @@ fn hear<T: DeserializeOwned>(from: &mut impl Read) -> Result<T> {
         return Err(lost(io::ErrorKind::InvalidData.into()));
     }
 
-    let mut bytes = Vec::new();
+    let mut bytes = Zeroizing::new(Vec::with_capacity(length.min(HELD_AT_FIRST) as usize));
 
     let read = from.take(length).read_to_end(&mut bytes).map_err(lost)?;
 

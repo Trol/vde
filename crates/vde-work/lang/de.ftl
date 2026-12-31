@@ -41,6 +41,28 @@ making = Anlegen: { $name }
 changing-allowed = Berechtigungen ändern: { $name }
 undoing = Rückgängig machen: { $name }
 doing-again = Wiederholen: { $name }
+unpacking = Entpacken: { $name }
+packing = Packen: { $name }
+needs-a-password = { $path } ist mit einem Passwort geschützt
+wrong-password = das Passwort für { $path } ist falsch
+no-archive = { $path } ist kein Archiv, das gelesen werden kann
+rar-not-read = { $path } ist ein RAR-Archiv, das nicht gelesen werden kann
+archive-damaged = { $path } ist beschädigt und wurde deshalb nicht entpackt
+archive-unknown-method = { $path } ist auf eine Weise gepackt, die nicht gelesen werden kann
+archive-needs-memory = zum Entpacken von { $path } braucht es mehr Arbeitsspeicher, als zur Verfügung steht
+archive-has-holes = { $path } enthält eine Datei mit Lücken, die nicht entpackt werden kann
+archive-reaches-outside = { $path } nennt Dateien außerhalb von sich und wurde deshalb nicht entpackt
+archive-names-twice = { $path } nutzt einen Namen für eine Datei und einen Ordner und wurde deshalb nicht entpackt
+archive-holds-too-much = { $path } enthält zu viele Dateien und wurde deshalb nicht entpackt
+no-room-to-unpack = es ist nicht genug Platz, um { $path } zu entpacken
+changed-while-packed = { $path } wurde während des Packens geändert
+name-not-text = der Name von { $path } kann in diese Art von Archiv nicht geschrieben werden
+not-packed = { $path } konnte nicht gepackt werden
+left-out =
+    { $count ->
+        [one] Etwas in { $name } wurde ausgelassen: ein Gerät oder eine Verknüpfung, die woandershin führt
+       *[other] { $count } Dinge in { $name } wurden ausgelassen: Geräte oder Verknüpfungen, die woandershin führen
+    }
 title-bin = Papierkorb
 title-this-computer = Dieser Computer
 title-home = Persönlicher Ordner

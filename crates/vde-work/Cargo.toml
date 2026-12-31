@@ -22,9 +22,13 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
+vde-packing.workspace = true
 vde-programs.workspace = true
 vde-words.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
 
 [build-dependencies]
 vde-words-build.workspace = true

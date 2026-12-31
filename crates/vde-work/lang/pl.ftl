@@ -41,6 +41,30 @@ making = Tworzenie: { $name }
 changing-allowed = Zmiana uprawnień: { $name }
 undoing = Cofanie: { $name }
 doing-again = Ponawianie: { $name }
+unpacking = Rozpakowywanie: { $name }
+packing = Pakowanie: { $name }
+needs-a-password = { $path } jest chronione hasłem
+wrong-password = hasło do { $path } jest błędne
+no-archive = { $path } nie jest archiwum, które da się odczytać
+rar-not-read = { $path } to archiwum RAR, którego nie da się odczytać
+archive-damaged = { $path } jest uszkodzone, więc nie zostało rozpakowane
+archive-unknown-method = { $path } jest spakowane w sposób, którego nie da się odczytać
+archive-needs-memory = do rozpakowania { $path } potrzeba więcej pamięci, niż można przydzielić
+archive-has-holes = { $path } zawiera plik z dziurami, którego nie da się rozpakować
+archive-reaches-outside = { $path } wskazuje pliki poza sobą, więc nie zostało rozpakowane
+archive-names-twice = { $path } używa jednej nazwy dla pliku i folderu, więc nie zostało rozpakowane
+archive-holds-too-much = { $path } zawiera zbyt wiele plików, więc nie zostało rozpakowane
+no-room-to-unpack = nie ma dość miejsca, aby rozpakować { $path }
+changed-while-packed = { $path } zmieniło się podczas pakowania
+name-not-text = nazwy { $path } nie da się zapisać w archiwum tego rodzaju
+not-packed = nie udało się spakować { $path }
+left-out =
+    { $count ->
+        [one] Pominięto jedną rzecz z { $name }: urządzenie lub dowiązanie prowadzące gdzie indziej
+        [few] Pominięto { $count } rzeczy z { $name }: urządzenia lub dowiązania prowadzące gdzie indziej
+        [many] Pominięto { $count } rzeczy z { $name }: urządzenia lub dowiązania prowadzące gdzie indziej
+       *[other] Pominięto { $count } rzeczy z { $name }: urządzenia lub dowiązania prowadzące gdzie indziej
+    }
 title-bin = Kosz
 title-this-computer = Ten komputer
 title-home = Folder domowy

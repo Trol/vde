@@ -14,6 +14,7 @@ use flate2::{Compression, write::GzEncoder};
 use jiff::{Timestamp, tz::TimeZone};
 use lzma_rust2::{XzOptions, XzWriter};
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+use serde::{Deserialize, Serialize};
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime};
 use zip::{CompressionMethod, ZipWriter, result::ZipError, write::FullFileOptions};
 
@@ -29,7 +30,7 @@ const FOLDER_MODE: u32 = 0o040_000;
 const FILE_MODE: u32 = 0o100_000;
 const EVERY_PERMISSION: u32 = 0o777;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Format {
     Zip,
     TarGzip,

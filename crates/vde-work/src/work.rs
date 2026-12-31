@@ -9,6 +9,8 @@ use std::{
 
 use rustix::{fs::syncfs, process::geteuid};
 use serde::{Deserialize, Serialize};
+use vde_core::Secret;
+use vde_packing::Format;
 
 use crate::{
     about::Allowed,
@@ -18,8 +20,9 @@ use crate::{
     },
     error::{Error, Result},
     held::{Held, Owner, without_links_above},
+    packed::{self, Made},
     said,
-    trouble::Trouble,
+    trouble::{Trouble, Why},
     words,
 };
 
@@ -58,6 +61,22 @@ pub enum Work {
         paths: Vec<PathBuf>,
         allowed: Vec<Allowed>,
         goes_inside: bool,
+    },
+    Unpack {
+        #[serde(with = "said::path")]
+        archive: PathBuf,
+        #[serde(with = "said::path")]
+        into: PathBuf,
+        #[serde(with = "said::secret")]
+        password: Option<Secret>,
+    },
+    Pack {
+        #[serde(with = "said::paths")]
+        paths: Vec<PathBuf>,
+        #[serde(with = "said::path")]
+        into: PathBuf,
+        name: OsString,
+        format: Format,
     },
     Undo(Vec<Done>),
     DoAgain(Vec<Done>),
@@ -126,6 +145,8 @@ impl Work {
             Self::Rename { .. } | Self::RenameAll(_) => words::renaming(name),
             Self::MakeAFolder(_) | Self::MakeAFile(_) => words::making(name),
             Self::Allow { .. } => words::changing_allowed(name),
+            Self::Unpack { .. } => words::unpacking(name),
+            Self::Pack { .. } => words::packing(name),
             Self::Undo(_) => words::undoing(name),
             Self::DoAgain(_) => words::doing_again(name),
         }
@@ -163,6 +184,19 @@ impl Work {
             Self::PutBack(paths) => worker.each(&paths, Worker::put_back),
             Self::Delete(paths) => worker.each(&paths, Worker::delete),
             Self::Undo(done) | Self::DoAgain(done) => worker.undo(done),
+
+            Self::Unpack {
+                archive,
+                into,
+                password,
+            } => worker.unpack(&archive, &into, password.as_ref()),
+
+            Self::Pack {
+                paths,
+                into,
+                name,
+                format,
+            } => worker.pack(&paths, &into, &name, format),
 
             Self::Allow {
                 paths,
@@ -387,6 +421,55 @@ impl Worker<'_> {
         self.outcome.shows.push(path.clone());
         self.outcome.done.push(Done::Made(path));
         Ok(())
+    }
+
+    fn unpack(&mut self, archive: &Path, into: &Path, password: Option<&Secret>) {
+        let unpacked = packed::unpacked(archive, into, password, self.going);
+
+        self.keep_what_was_made(unpacked, into);
+    }
+
+    fn pack(&mut self, paths: &[PathBuf], into: &Path, name: &OsStr, format: Format) {
+        let packed = packed::packed(paths, into, name, format, self.going);
+
+        self.keep_what_was_made(packed, into);
+    }
+
+    fn keep_what_was_made(&mut self, made: Result<Made>, into: &Path) {
+        let Made { path, left_out } = match made {
+            Ok(made) => made,
+            Err(error) => return self.note(Err(error)),
+        };
+
+        if self.is_the_machine {
+            self.give_all_to(self.owner_in(into), &path);
+        }
+
+        if left_out > 0 {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+
+            self.outcome.failed.push(Trouble {
+                told: words::left_out(left_out, name),
+                why: Why::Other,
+            });
+        }
+
+        self.outcome.shows.push(path.clone());
+        self.outcome.done.push(Done::Made(path));
+    }
+
+    fn give_all_to(&self, owner: Owner, path: &Path) {
+        if is_a_folder(path) {
+            for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+                self.give_all_to(owner, &entry.path());
+            }
+        }
+
+        if let Ok(path) = without_links_above(path)
+            && let Ok(about) = fs::symlink_metadata(&path)
+        {
+            let _ = owner.takes(&path, &about);
+        }
     }
 
     fn bring_all(&mut self, paths: &[PathBuf], into: &Path, way: Way, clash: Clash) {

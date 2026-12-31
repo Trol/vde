@@ -41,6 +41,32 @@ making = إنشاء { $name }
 changing-allowed = تغيير الأذونات: { $name }
 undoing = تراجع: { $name }
 doing-again = إعادة: { $name }
+unpacking = فك ضغط { $name }
+packing = ضغط { $name }
+needs-a-password = { $path } محمي بكلمة مرور
+wrong-password = كلمة المرور لـ { $path } خاطئة
+no-archive = { $path } ليس أرشيفًا يمكن قراءته
+rar-not-read = { $path } أرشيف RAR ولا يمكن قراءته
+archive-damaged = { $path } تالف، لذلك لم يُفك ضغطه
+archive-unknown-method = { $path } مضغوط بطريقة لا يمكن قراءتها
+archive-needs-memory = فك ضغط { $path } يحتاج إلى ذاكرة أكثر مما يمكن توفيره
+archive-has-holes = { $path } يحوي ملفًا فيه فجوات ولا يمكن فك ضغطه
+archive-reaches-outside = { $path } يذكر ملفات خارجه، لذلك لم يُفك ضغطه
+archive-names-twice = { $path } يستعمل اسمًا واحدًا لملف ومجلد، لذلك لم يُفك ضغطه
+archive-holds-too-much = { $path } يحوي ملفات أكثر من اللازم، لذلك لم يُفك ضغطه
+no-room-to-unpack = لا توجد مساحة كافية لفك ضغط { $path }
+changed-while-packed = تغيّر { $path } أثناء ضغطه
+name-not-text = لا يمكن كتابة اسم { $path } في هذا النوع من الأرشيف
+not-packed = تعذّر ضغط { $path }
+left-out =
+    { $count ->
+        [zero] لم يُترك شيء من { $name }
+        [one] تُرك شيء واحد من { $name }: جهاز أو رابط يقود إلى مكان آخر
+        [two] تُرك شيئان من { $name }: أجهزة أو روابط تقود إلى مكان آخر
+        [few] تُركت { $count } أشياء من { $name }: أجهزة أو روابط تقود إلى مكان آخر
+        [many] تُرك { $count } شيئًا من { $name }: أجهزة أو روابط تقود إلى مكان آخر
+       *[other] تُرك { $count } شيء من { $name }: أجهزة أو روابط تقود إلى مكان آخر
+    }
 title-bin = سلة المهملات
 title-this-computer = هذا الحاسوب
 title-home = المجلد الشخصي
