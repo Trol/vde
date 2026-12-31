@@ -47,17 +47,17 @@ fn filled(renderer: &Renderer, depth: Depth, bytes: &[u8]) -> Picture {
     picture
 }
 
-fn is_all_over(
+fn lights_of(
     renderer: &Renderer,
     picture: Picture,
+    shown: Size,
     colours: Described,
     stored: Stored,
-    wanted: f64,
-) {
-    let area = Rect::new(0, 0, SHOWN.width, SHOWN.height);
+) -> Vec<[f64; 3]> {
+    let area = Rect::new(0, 0, shown.width, shown.height);
     let onto = Onto {
         depth: Depth::Half,
-        ..Onto::plain(SHOWN)
+        ..Onto::plain(shown)
     };
 
     let mut canvas = renderer
@@ -76,18 +76,72 @@ fn is_all_over(
     canvas.draw_to_read(&scene).unwrap();
 
     let bytes = canvas.read().unwrap().unwrap();
-    let width = SHOWN.width as usize;
+    let [width, height] = [shown.width as usize, shown.height as usize];
 
-    for y in 0..SHOWN.height as usize {
-        for x in 0..width {
-            let found = unpack_half(bytes, width, x, y);
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| unpack_half(bytes, width, x, y))
+        .collect()
+}
 
-            assert!(
-                found.iter().all(|light| (light - wanted).abs() < 0.005),
-                "{x} {y} of {stored:?}: {found:?} is not {wanted}"
-            );
-        }
+fn is_all_over(
+    renderer: &Renderer,
+    picture: Picture,
+    colours: Described,
+    stored: Stored,
+    wanted: f64,
+) {
+    let lights = lights_of(renderer, picture, SHOWN, colours, stored);
+
+    for (at, found) in lights.iter().enumerate() {
+        assert!(
+            found.iter().all(|light| (light - wanted).abs() < 0.005),
+            "{at} of {stored:?}: {found:?} is not {wanted}"
+        );
     }
+}
+
+fn mean_light_of(renderer: &Renderer, picture: &Picture, side: i32, stored: Stored) -> f64 {
+    let shown = Size {
+        width: side,
+        height: side,
+    };
+    let lights = lights_of(renderer, picture.clone(), shown, Described::SRGB, stored);
+
+    lights.iter().map(|light| light[1]).sum::<f64>() / lights.len() as f64
+}
+
+fn checkerboard_in_each_way(renderer: &Renderer) -> [(Picture, Stored); 4] {
+    let in_rgb = |alpha, dark| {
+        let picture = filled(renderer, Depth::Eight, &checkered([[255; 4], dark]));
+        let stored = Stored {
+            alpha,
+            ..Stored::AS_USUAL
+        };
+
+        (picture, stored)
+    };
+    let luma = checkered([[235], [16]]);
+    let colour = vec![128; (BOARD.width * BOARD.height / 2) as usize];
+
+    let in_yuv = renderer
+        .picture_in_yuv(BOARD, DmaBuf::NV12, [&luma, &colour])
+        .unwrap();
+    let limited = Stored {
+        range: Range::Limited,
+        yuv: Some(Yuv {
+            coefficients: Coefficients::Bt709,
+            chroma: Chroma::Left,
+        }),
+        ..Stored::AS_USUAL
+    };
+
+    [
+        in_rgb(Alpha::Electrical, [0, 0, 0, 255]),
+        in_rgb(Alpha::Optical, [0; 4]),
+        in_rgb(Alpha::Straight, [255, 255, 255, 0]),
+        (in_yuv, limited),
+    ]
 }
 
 #[test]
@@ -151,4 +205,75 @@ fn a_checkerboard_in_pq_at_a_quarter_of_its_size_gives_half_its_light() {
     let picture = filled(&renderer, Depth::Ten, &board);
 
     is_all_over(&renderer, picture, PQ, Stored::AS_USUAL, 1.0);
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn a_checkerboard_shrunk_by_two_or_less_gives_half_its_light_on_average() {
+    const HALF: i32 = 32;
+    const TWO_THIRDS: i32 = 43;
+
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    for (picture, stored) in checkerboard_in_each_way(&renderer) {
+        for side in [HALF, TWO_THIRDS] {
+            let mean = mean_light_of(&renderer, &picture, side, stored);
+
+            assert!((mean - 0.5).abs() < 0.02, "{side} of {stored:?}: {mean}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn a_checkerboard_keeps_its_light_as_its_shrink_passes_two() {
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    for (picture, stored) in checkerboard_in_each_way(&renderer) {
+        let means = [33, 32, 31].map(|side| mean_light_of(&renderer, &picture, side, stored));
+
+        assert!(
+            means.iter().all(|mean| (mean - 0.5).abs() < 0.02),
+            "{stored:?}: {means:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn a_checkerboard_shown_texel_for_texel_or_enlarged_is_mixed_in_its_signal() {
+    let renderer = Renderer::open_to_draw().unwrap();
+
+    let picture = filled(
+        &renderer,
+        Depth::Eight,
+        &checkered([[255; 4], [0, 0, 0, 255]]),
+    );
+    let lights = |side| {
+        let shown = Size {
+            width: side,
+            height: side,
+        };
+
+        lights_of(
+            &renderer,
+            picture.clone(),
+            shown,
+            Described::SRGB,
+            Stored::AS_USUAL,
+        )
+    };
+    let as_it_is = lights(BOARD.width);
+    let enlarged = lights(2 * BOARD.width);
+
+    assert!(
+        as_it_is
+            .iter()
+            .all(|light| light[1] < 0.001 || light[1] > 0.999)
+    );
+
+    let between = Transfer::Srgb.decoded(0.625);
+    let found = enlarged[2 * BOARD.width as usize + 1][1];
+
+    assert!((found - between).abs() < 0.01, "{found} is not {between}");
 }

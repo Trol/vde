@@ -1183,13 +1183,16 @@ whole is corrected for the display. Mixing colours after they are encoded would 
 display is shown as a fine mixture of both, always the same at the same place, so that a dark gradient or a blur shows no steps. What is a
 whole level already, as every pixel of an ordinary picture, stays as it is to the bit.
 
-**A picture made smaller is averaged in light** (`screen.slang`). A pixel that covers no more than two of its texels each
-way takes one look between them, which the sampler mixes in the signal. One that covers more looks at every texel, up to
-eight each way with each look standing for up to two, and decodes each look to the working space before it averages them,
-premultiplied by its alpha. Averaging the signal first would make fine detail too dark: black and white dots by turns
-would give a fifth of the light of white and not half. Light past what a screen reaches is rolled off look by look. At 64
-looks the Radeon RX 9070 XT lays 4 million pixels in 25 ms, three times as long as with 16 looks decoded once, and rolling
-off each look adds nothing that can be measured.
+**A picture made smaller is averaged in light** (`screen.slang`). A picture shown texel for texel or larger is mixed by
+the sampler, in the signal. As soon as more than one texel falls on a pixel either way, each look takes its four texels
+itself, decodes them to the working space, premultiplied by their alpha, and mixes them by the weights the sampler would
+use. A look stands for up to two texels each way, up to eight looks each way, and the light past what a screen reaches is
+rolled off texel by texel. Mixing the signal would make fine detail too dark, black and white dots by turns giving a fifth
+of the light of white and not half, and doing it only past a shrink of two would make a window change its brightness as it
+glides into the overview. In YUV the four are of luma, and the colour is looked at once between them. On a picture of
+3840 by 2160 the Radeon RX 9070 XT draws six windows of that size at a third in 1.6 ms, where mixing the signal took
+0.6 ms, six of 1920 by 1080 at a third in 0.5 ms (0.3 ms) and one of 3840 by 2160 at two thirds in 0.4 ms (0.3 ms), 0.25 ms
+of each being the frame itself.
 
 **Only what changed is drawn.** The painter remembers what it laid down for the last picture and compares: what moved, came,
 went or shows something else makes up at most four areas, and only those are cleared and laid anew, in the picture of light and

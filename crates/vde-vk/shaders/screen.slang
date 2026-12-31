@@ -439,8 +439,30 @@ float4 filtered_straight(float2 place, float2 texels, float black, float stretch
     return lerp(upper, lower, share.y);
 }
 
+struct Between
+{
+    int2 first;
+    int2 last;
+    float2 share;
+
+    __init(float2 place, float2 texels)
+    {
+        float2 exact = place * texels - 0.5;
+
+        first = int2(floor(exact));
+        last = int2(texels) - 1;
+        share = frac(exact);
+    }
+
+    int3 texel(int column, int row)
+    {
+        return int3(clamp(first + int2(column, row), int2(0), last), 0);
+    }
+};
+
 struct Looks
 {
+    bool is_shrunk;
     uint2 count;
     float2 half_a_texel;
 
@@ -452,18 +474,11 @@ struct Looks
 
         float2 seen = float2(
             length(quad.across_and_down.xy * texels), length(quad.across_and_down.zw * texels));
-        float2 texels_in_a_pixel = seen / quad.area.zw;
-        bool is_one_enough = all(texels_in_a_pixel <= TEXELS_IN_A_LOOK);
+        float2 texels_in_a_pixel = seen / quad.area.zw - HARDLY;
 
         half_a_texel = min(0.5 / seen, 0.5);
-        count = is_one_enough
-            ? uint2(1)
-            : uint2(clamp(ceil(texels_in_a_pixel - HARDLY), 1.0, MOST_LOOKS));
-    }
-
-    bool is_one()
-    {
-        return count.x * count.y == 1;
+        is_shrunk = any(texels_in_a_pixel > 1.0);
+        count = uint2(clamp(ceil(texels_in_a_pixel / TEXELS_IN_A_LOOK), 1.0, MOST_LOOKS));
     }
 
     float2 place_of(uint column, uint row, float2 pixel, Quad quad)
@@ -517,6 +532,34 @@ float4 covering_light_of(float4 found, Quad quad)
     return float4(light_of_a_signal(signal, covered, quad) * found.a, found.a);
 }
 
+float4 covering_light_of_a_texel(int3 at, Quad quad)
+{
+    float4 texel = picture.Load(at);
+    float4 found = float4((texel.rgb - quad.colour.y) * quad.colour.z, texel.a);
+
+    if (uint(quad.colour.x) != STRAIGHT)
+        return covering_light_of(found, quad);
+
+    return found.a <= 0.0
+        ? float4(0.0)
+        : float4(light_of_a_signal(found.rgb, 1.0, quad) * found.a, found.a);
+}
+
+float4 covering_light_at(float2 place, float2 texels, Quad quad)
+{
+    Between between = Between(place, texels);
+    float4 upper = lerp(
+        covering_light_of_a_texel(between.texel(0, 0), quad),
+        covering_light_of_a_texel(between.texel(1, 0), quad),
+        between.share.x);
+    float4 lower = lerp(
+        covering_light_of_a_texel(between.texel(0, 1), quad),
+        covering_light_of_a_texel(between.texel(1, 1), quad),
+        between.share.x);
+
+    return lerp(upper, lower, between.share.y);
+}
+
 [shader("fragment")]
 float4 picture_pixel(Corner corner) : SV_Target
 {
@@ -527,7 +570,7 @@ float4 picture_pixel(Corner corner) : SV_Target
 
     Looks looks = Looks(quad, texels);
 
-    if (looks.is_one())
+    if (!looks.is_shrunk)
     {
         float2 at = looks.place_of(0, 0, corner.pixel, quad);
         float4 found = found_in_a_picture(at, texels, quad);
@@ -550,7 +593,7 @@ float4 picture_pixel(Corner corner) : SV_Target
         {
             float2 at = looks.place_of(column, row, corner.pixel, quad);
 
-            whole += covering_light_of(found_in_a_picture(at, texels, quad), quad);
+            whole += covering_light_at(at, texels, quad);
         }
     }
 
@@ -585,13 +628,11 @@ struct Planes
         last = max(ceil(ends - HARDLY) - 0.5, first);
     }
 
-    float3 sample_at(float2 at)
+    float2 colour_at(float2 at)
     {
         float2 of_colour = clamp(at * texels_of_colour + moved, first, last);
 
-        return float3(
-            picture.SampleLevel(at, 0.0).r,
-            plane_of_colour.SampleLevel(of_colour / texels_of_colour, 0.0).rg);
+        return plane_of_colour.SampleLevel(of_colour / texels_of_colour, 0.0).rg;
     }
 };
 
@@ -606,6 +647,29 @@ float3 signal_of_yuv(float3 found, Quad written)
         dot(written.across_and_down.xyz, sample)));
 }
 
+float3 light_of_a_luma(int3 at, float2 colour, Quad written, Quad quad)
+{
+    float3 found = float3(picture.Load(at).r, colour);
+
+    return light_of_a_signal(signal_of_yuv(found, written), 1.0, quad);
+}
+
+float3 light_at(float2 place, float2 texels, Planes planes, Quad written, Quad quad)
+{
+    Between between = Between(place, texels);
+    float2 colour = planes.colour_at(place);
+    float3 upper = lerp(
+        light_of_a_luma(between.texel(0, 0), colour, written, quad),
+        light_of_a_luma(between.texel(1, 0), colour, written, quad),
+        between.share.x);
+    float3 lower = lerp(
+        light_of_a_luma(between.texel(0, 1), colour, written, quad),
+        light_of_a_luma(between.texel(1, 1), colour, written, quad),
+        between.share.x);
+
+    return lerp(upper, lower, between.share.y);
+}
+
 [shader("fragment")]
 float4 yuv_pixel(Corner corner) : SV_Target
 {
@@ -618,9 +682,10 @@ float4 yuv_pixel(Corner corner) : SV_Target
     Planes planes = Planes(quad, written.origin);
     Looks looks = Looks(quad, texels);
 
-    if (looks.is_one())
+    if (!looks.is_shrunk)
     {
-        float3 found = planes.sample_at(looks.place_of(0, 0, corner.pixel, quad));
+        float2 at = looks.place_of(0, 0, corner.pixel, quad);
+        float3 found = float3(picture.SampleLevel(at, 0.0).r, planes.colour_at(at));
         float3 light = light_of_a_signal(signal_of_yuv(found, written), 1.0, quad);
 
         return shown_over(light, 1.0, corner.pixel, quad);
@@ -632,9 +697,9 @@ float4 yuv_pixel(Corner corner) : SV_Target
     {
         for (uint column = 0; column < looks.count.x; column++)
         {
-            float3 found = planes.sample_at(looks.place_of(column, row, corner.pixel, quad));
+            float2 at = looks.place_of(column, row, corner.pixel, quad);
 
-            whole += light_of_a_signal(signal_of_yuv(found, written), 1.0, quad);
+            whole += light_at(at, texels, planes, written, quad);
         }
     }
 

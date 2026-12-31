@@ -506,9 +506,14 @@ fn a_film_shrunk_far_is_the_mean_of_the_light_of_all_it_covers() {
 
 fn mean_light_of(film: &Film, covered: Rect, stored: Stored) -> [f64; 3] {
     let lights: Vec<[f64; 3]> = (covered.origin.y..covered.bottom())
-        .flat_map(|y| (covered.origin.x..covered.right()).map(move |x| (x, y)))
+        .step_by(2)
+        .flat_map(|y| {
+            (covered.origin.x..covered.right())
+                .step_by(2)
+                .map(move |x| (x, y))
+        })
         .map(|(x, y)| {
-            let middle = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+            let middle = [f64::from(x) + 1.0, f64::from(y) + 1.0];
 
             film.signal_at(middle, whole(film.size), stored)
                 .map(|signal| Transfer::Srgb.decoded(signal.clamp(0.0, 1.0)))
