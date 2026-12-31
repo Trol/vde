@@ -93,7 +93,11 @@ impl Screen {
             .and_then(|edid| edid.refreshes)
             .filter(|_| connector.has_variable_refresh)
             .and_then(|range| {
-                Refresh::variable(range.least.into(), u32::from(range.most).min(mode.hertz))
+                let most = range
+                    .most
+                    .map_or(mode.hertz, |most| u32::from(most).min(mode.hertz));
+
+                Refresh::variable(range.least.into(), most)
             });
 
         Some(Self {
@@ -162,6 +166,39 @@ mod tests {
             assert_eq!(screen.scale, Scale::ONE);
             assert_eq!(Some(screen.refresh), Refresh::fixed(PERIOD));
         }
+    }
+
+    #[test]
+    fn a_screen_with_variable_refresh_in_an_extension_block_varies_up_to_the_mode() {
+        let summed = |mut block: [u8; 128]| {
+            let sum = block[..127].iter().copied().fold(0, u8::wrapping_add);
+
+            block[127] = sum.wrapping_neg();
+            block
+        };
+        let mut base = [0; 128];
+
+        base[..8].copy_from_slice(&[0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]);
+        base[126] = 1;
+
+        let mut cta = [0; 128];
+
+        cta[..3].copy_from_slice(&[0x02, 3, 15]);
+        cta[4..15].copy_from_slice(&[(3 << 5) | 10, 0xd8, 0x5d, 0xc4, 1, 120, 0x80, 0, 0, 48, 0]);
+
+        let edid = [summed(base), summed(cta)].concat();
+        let mode = Mode {
+            width: 1920,
+            height: 1080,
+            is_interlaced: false,
+            hertz: 144,
+            period: Duration::from_secs(1) / 144,
+        };
+        let connector = connector(Some(edid));
+
+        let screen = Screen::on(&connector, mode).unwrap();
+
+        assert_eq!(Some(screen.refresh), Refresh::variable(48, 144));
     }
 
     #[test]

@@ -1,6 +1,10 @@
-use crate::error::{Error, Result};
+use crate::{
+    cta, displayid,
+    error::{Error, Result},
+};
 
-const BLOCK: usize = 128;
+pub(crate) const BLOCK: usize = 128;
+
 const HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 const GAMMA: usize = 23;
 const GAMMA_UNSAID: u8 = 0xff;
@@ -10,14 +14,21 @@ const DESCRIPTOR: usize = 18;
 const NAME: u8 = 0xfc;
 const RANGES: u8 = 0xfd;
 const CTA_EXTENSION: u8 = 0x02;
-const CTA_BLOCKS: usize = 4;
-const EXTENDED: u8 = 7;
-const HDR_STATIC_METADATA: u8 = 6;
+const DISPLAYID_EXTENSION: u8 = 0x70;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refreshes {
     pub least: u16,
-    pub most: u16,
+    pub most: Option<u16>,
+}
+
+impl Refreshes {
+    pub(crate) fn between(least: u16, most: u16) -> Option<Self> {
+        (least > 0 && least < most).then_some(Self {
+            least,
+            most: Some(most),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,21 +65,52 @@ impl Edid {
             return Err(Error::Checksum);
         }
 
+        let mut hdr = None;
+        let mut amd = None;
+        let mut hdmi_forum = None;
+        let mut adaptive_sync = None;
+        let mut limits = None;
+
+        for block in extensions.iter().filter(|block| adds_up(block.as_slice())) {
+            match block[0] {
+                CTA_EXTENSION => {
+                    let found = cta::parsed(block);
+
+                    hdr = hdr.or(found.hdr);
+                    amd = amd.or(found.amd);
+                    hdmi_forum = hdmi_forum.or(found.hdmi_forum);
+                }
+
+                DISPLAYID_EXTENSION => {
+                    let found = displayid::parsed(block);
+
+                    adaptive_sync = adaptive_sync.or(found.adaptive_sync);
+                    limits = limits.or(found.limits);
+                }
+
+                _ => {}
+            }
+        }
+
+        let refreshes = described(base, RANGES)
+            .and_then(refreshes_in)
+            .or(amd)
+            .or(hdmi_forum)
+            .or(adaptive_sync)
+            .or(limits);
+
         Ok(Self {
             name: described(base, NAME).map(name_in),
             gamma: gamma_in(base[GAMMA]),
             red_green_blue_white: chromaticities_in(base),
-            refreshes: described(base, RANGES).and_then(refreshes_in),
-            hdr: extensions
-                .iter()
-                .filter(|block| block[0] == CTA_EXTENSION && adds_up(block))
-                .find_map(hdr_in),
+            refreshes,
+            hdr,
         })
     }
 }
 
-fn adds_up(block: &[u8; BLOCK]) -> bool {
-    block.iter().copied().fold(0, u8::wrapping_add) == 0
+pub(crate) fn adds_up(bytes: &[u8]) -> bool {
+    bytes.iter().copied().fold(0, u8::wrapping_add) == 0
 }
 
 fn gamma_in(stored: u8) -> Option<f64> {
@@ -120,39 +162,9 @@ fn refreshes_in(descriptor: &[u8]) -> Option<Refreshes> {
     let least = u16::from(descriptor[5]) + offset_if(offsets == BOTH_ARE_OFFSET);
     let most = u16::from(descriptor[6]) + offset_if(offsets & MOST_IS_OFFSET != 0);
 
-    (least > 0 && least <= most).then_some(Refreshes { least, most })
-}
-
-fn hdr_in(block: &[u8; BLOCK]) -> Option<HdrLight> {
-    let end = usize::from(block[2]);
-    let mut left = block.get(CTA_BLOCKS..end)?;
-
-    while let Some((header, rest)) = left.split_first() {
-        let (data, after) = rest.split_at_checked(usize::from(header & 0b1_1111))?;
-
-        if header >> 5 == EXTENDED && data.first() == Some(&HDR_STATIC_METADATA) {
-            return light_in(&data[1..]);
-        }
-
-        left = after;
-    }
-
-    None
-}
-
-fn light_in(data: &[u8]) -> Option<HdrLight> {
-    const PQ: u8 = 0b100;
-
-    let stored = |index: usize| data.get(index).copied().filter(|stored| *stored != 0);
-    let most_nits = stored(2).map(|stored| 50.0 * 2_f64.powf(f64::from(stored) / 32.0));
-    let least_nits = most_nits
-        .zip(stored(4))
-        .map(|(most, stored)| most * (f64::from(stored) / 255.0).powi(2) / 100.0);
-
-    Some(HdrLight {
-        takes_pq: data.first()? & PQ != 0,
-        most_nits,
-        least_nits,
+    (least > 0 && least <= most).then_some(Refreshes {
+        least,
+        most: Some(most),
     })
 }
 
@@ -171,27 +183,172 @@ mod tests {
         block
     }
 
-    fn base() -> [u8; BLOCK] {
+    fn base_without_range() -> [u8; BLOCK] {
         let mut block = [0; BLOCK];
 
         block[..8].copy_from_slice(&HEADER);
         block[23] = 120;
         block[25..35].copy_from_slice(&SRGB_CHROMATICITIES);
-        block[54..61].copy_from_slice(&[0, 0, 0, 0xfd, 0b10, 48, 25]);
         block[72..82].copy_from_slice(b"\0\0\0\xfc\0Test\n");
+
+        summed(block)
+    }
+
+    fn base() -> [u8; BLOCK] {
+        let mut block = base_without_range();
+
+        block[54..61].copy_from_slice(&[0, 0, 0, 0xfd, 0b10, 48, 25]);
         block[126] = 1;
 
         summed(block)
     }
 
-    fn extension() -> [u8; BLOCK] {
+    fn cta_block(data_blocks: &[&[u8]]) -> [u8; BLOCK] {
         let mut block = [0; BLOCK];
+        let mut at = 4;
 
-        block[..3].copy_from_slice(&[0x02, 3, 13]);
-        block[4..6].copy_from_slice(&[0x41, 0x10]);
-        block[6..13].copy_from_slice(&[0xe6, 6, 0b101, 1, 96, 64, 0]);
+        for data_block in data_blocks {
+            block[at..at + data_block.len()].copy_from_slice(data_block);
+            at += data_block.len();
+        }
 
+        block[..3].copy_from_slice(&[0x02, 3, u8::try_from(at).unwrap()]);
         summed(block)
+    }
+
+    fn cta_data_block(tag: u8, data: &[u8]) -> Vec<u8> {
+        let mut block = Vec::with_capacity(1 + data.len());
+
+        block.push((tag << 5) | u8::try_from(data.len()).unwrap());
+        block.extend_from_slice(data);
+        block
+    }
+
+    fn hdmi_forum_vsdb(vrr_min: u8, vrr_max: u16) -> Vec<u8> {
+        let high = u8::try_from((vrr_max >> 8) & 0b11).unwrap();
+        let low = u8::try_from(vrr_max & 0xff).unwrap();
+
+        cta_data_block(
+            3,
+            &[
+                0xd8,
+                0x5d,
+                0xc4,
+                1,
+                120,
+                0x80,
+                0x00,
+                0x00,
+                (high << 6) | (vrr_min & 0x3f),
+                low,
+            ],
+        )
+    }
+
+    fn hdmi_forum_scdb(vrr_min: u8, vrr_max: u16) -> Vec<u8> {
+        let high = u8::try_from((vrr_max >> 8) & 0b11).unwrap();
+        let low = u8::try_from(vrr_max & 0xff).unwrap();
+
+        cta_data_block(
+            7,
+            &[
+                0x79,
+                0x00,
+                0x00,
+                1,
+                120,
+                0x80,
+                0x00,
+                0x00,
+                (high << 6) | (vrr_min & 0x3f),
+                low,
+            ],
+        )
+    }
+
+    fn amd_vsdb_v1(least: u8, most: u8) -> Vec<u8> {
+        cta_data_block(3, &[0x1a, 0x00, 0x00, 1, 1, least, most, 0])
+    }
+
+    fn amd_vsdb_v3(least: u8, most: u16) -> Vec<u8> {
+        let low = u8::try_from(most & 0xff).unwrap();
+        let high = u8::try_from((most >> 8) & 0b11).unwrap();
+        let extra = u8::try_from((most >> 10) & 0b11).unwrap();
+
+        let mut data = vec![
+            0x1a, 0x00, 0x00, 3, 1, least, 255, 0, 0, 0, 0, 0, 0, low, high,
+        ];
+
+        if extra != 0 {
+            data.extend_from_slice(&[0, 0, 0, 0, 0, extra]);
+        }
+
+        cta_data_block(3, &data)
+    }
+
+    fn displayid_block(version: u8, data_blocks: &[&[u8]]) -> [u8; BLOCK] {
+        let mut block = [0; BLOCK];
+        let mut at = 5;
+
+        for data_block in data_blocks {
+            block[at..at + data_block.len()].copy_from_slice(data_block);
+            at += data_block.len();
+        }
+
+        let payload_length = at - 5;
+
+        block[0] = 0x70;
+        block[1] = version;
+        block[2] = u8::try_from(payload_length).unwrap();
+        block[3] = 0x03;
+        block[4] = 0x00;
+
+        let section_sum = block[1..at].iter().copied().fold(0, u8::wrapping_add);
+
+        block[at] = section_sum.wrapping_neg();
+        summed(block)
+    }
+
+    fn adaptive_sync_block(extra_bytes: u8, least: u8, most: u16) -> Vec<u8> {
+        let stored_most = most - 1;
+        let low = u8::try_from(stored_most & 0xff).unwrap();
+        let high = u8::try_from((stored_most >> 8) & 0b11).unwrap();
+        let descriptor_size = 6 + usize::from(extra_bytes);
+        let mut block = vec![
+            0x2b,
+            extra_bytes << 4,
+            u8::try_from(descriptor_size).unwrap(),
+        ];
+
+        block.extend_from_slice(&[0x01, 0x00, least, low, high, 0x00]);
+        block.resize(3 + descriptor_size, 0);
+        block
+    }
+
+    fn displayid_v1_range_block(least: u8, most: u8) -> Vec<u8> {
+        let mut block = vec![0x09, 0x00, 15];
+
+        block.extend_from_slice(&[0; 10]);
+        block.push(least);
+        block.push(most);
+        block.extend_from_slice(&[0; 3]);
+        block
+    }
+
+    fn displayid_v2_range_block(revision: u8, least: u8, most: u16) -> Vec<u8> {
+        let low = u8::try_from(most & 0xff).unwrap();
+        let high = u8::try_from((most >> 8) & 0b11).unwrap();
+        let mut block = vec![0x25, revision, 9];
+
+        block.extend_from_slice(&[0; 6]);
+        block.push(least);
+        block.push(low);
+        block.push(high);
+        block
+    }
+
+    fn extension() -> [u8; BLOCK] {
+        cta_block(&[&[0x41, 0x10], &[0xe6, 6, 0b101, 1, 96, 64, 0]])
     }
 
     #[test]
@@ -205,7 +362,7 @@ mod tests {
             edid.refreshes,
             Some(Refreshes {
                 least: 48,
-                most: 280,
+                most: Some(280),
             })
         );
         assert_eq!(
@@ -221,6 +378,204 @@ mod tests {
             assert!((found.0 - wanted.0).abs() < 1e-3, "{found:?}");
             assert!((found.1 - wanted.1).abs() < 1e-3, "{found:?}");
         }
+    }
+
+    #[test]
+    fn hdmi_forum_blocks_give_split_and_unbounded_refresh_ranges() {
+        let cases = [
+            (
+                hdmi_forum_vsdb(48, 120),
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(120),
+                }),
+            ),
+            (
+                hdmi_forum_vsdb(48, 360),
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(360),
+                }),
+            ),
+            (
+                hdmi_forum_vsdb(48, 0),
+                Some(Refreshes {
+                    least: 48,
+                    most: None,
+                }),
+            ),
+            (
+                hdmi_forum_scdb(40, 300),
+                Some(Refreshes {
+                    least: 40,
+                    most: Some(300),
+                }),
+            ),
+            (
+                hdmi_forum_scdb(40, 0),
+                Some(Refreshes {
+                    least: 40,
+                    most: None,
+                }),
+            ),
+            (hdmi_forum_vsdb(0, 120), None),
+        ];
+
+        for (data_block, wanted) in cases {
+            let edid =
+                Edid::parsed(&[base_without_range(), cta_block(&[&data_block])].concat()).unwrap();
+
+            assert_eq!(edid.refreshes, wanted);
+        }
+    }
+
+    #[test]
+    fn amd_freesync_blocks_give_refresh_ranges_across_versions() {
+        let cases = [
+            (
+                amd_vsdb_v1(48, 144),
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(144),
+                }),
+            ),
+            (
+                amd_vsdb_v3(48, 360),
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(360),
+                }),
+            ),
+            (
+                amd_vsdb_v3(48, 1200),
+                Some(Refreshes {
+                    least: 48,
+                    most: Some(1200),
+                }),
+            ),
+        ];
+
+        for (data_block, wanted) in cases {
+            let edid =
+                Edid::parsed(&[base_without_range(), cta_block(&[&data_block])].concat()).unwrap();
+
+            assert_eq!(edid.refreshes, wanted);
+        }
+    }
+
+    #[test]
+    fn displayid_blocks_give_adaptive_sync_and_timing_range_limits() {
+        let adaptive = displayid_block(0x20, &[&adaptive_sync_block(1, 48, 360)]);
+        let v1_limits = displayid_block(0x13, &[&displayid_v1_range_block(48, 144)]);
+        let v2_rev0_limits = displayid_block(0x20, &[&displayid_v2_range_block(0, 48, 144)]);
+        let v2_rev1_limits = displayid_block(0x20, &[&displayid_v2_range_block(1, 48, 360)]);
+
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), adaptive].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(360),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), v1_limits].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(144),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), v2_rev0_limits].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(144),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), v2_rev1_limits].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(360),
+            })
+        );
+    }
+
+    #[test]
+    fn base_block_wins_over_extensions_and_variable_refresh_blocks_win_over_limits() {
+        let amd = cta_block(&[&amd_vsdb_v1(40, 144)]);
+        let hdmi = cta_block(&[&hdmi_forum_vsdb(42, 165)]);
+        let adaptive = displayid_block(0x20, &[&adaptive_sync_block(0, 44, 180)]);
+        let limits = displayid_block(0x20, &[&displayid_v2_range_block(0, 50, 120)]);
+        let unsound_amd = cta_block(&[&amd_vsdb_v1(144, 48)]);
+
+        assert_eq!(
+            Edid::parsed(&[base(), amd, hdmi, adaptive, limits].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 48,
+                most: Some(280),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), limits, adaptive, hdmi, amd].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 40,
+                most: Some(144),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), limits, adaptive, hdmi, unsound_amd].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 42,
+                most: Some(165),
+            })
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), limits, adaptive].concat())
+                .unwrap()
+                .refreshes,
+            Some(Refreshes {
+                least: 44,
+                most: Some(180),
+            })
+        );
+    }
+
+    #[test]
+    fn damaged_displayid_section_checksum_and_lying_lengths_are_skipped() {
+        let mut bad_inner = displayid_block(0x20, &[&adaptive_sync_block(0, 48, 144)]);
+        let mut lying_cta = cta_block(&[&hdmi_forum_vsdb(48, 144)]);
+
+        bad_inner[10] ^= 1;
+        bad_inner = summed(bad_inner);
+        lying_cta[4] = (3 << 5) | 30;
+        lying_cta = summed(lying_cta);
+
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), bad_inner].concat())
+                .unwrap()
+                .refreshes,
+            None
+        );
+        assert_eq!(
+            Edid::parsed(&[base_without_range(), lying_cta].concat())
+                .unwrap()
+                .refreshes,
+            None
+        );
     }
 
     #[test]
@@ -242,9 +597,24 @@ mod tests {
 
     #[test]
     fn no_byte_of_an_edid_can_make_the_reading_of_it_panic() {
-        let sound = [base(), extension()];
+        let cta_all = cta_block(&[
+            &[0xe6, 6, 0b101, 1, 96, 64, 0],
+            &amd_vsdb_v3(48, 360),
+            &hdmi_forum_vsdb(48, 360),
+            &hdmi_forum_scdb(48, 0),
+        ]);
+        let displayid_v1 = displayid_block(0x13, &[&displayid_v1_range_block(48, 144)]);
+        let displayid_v2 = displayid_block(
+            0x20,
+            &[
+                &adaptive_sync_block(1, 48, 360),
+                &displayid_v2_range_block(1, 48, 360),
+            ],
+        );
 
-        for at in 0..2 * BLOCK {
+        let sound = [base_without_range(), cta_all, displayid_v1, displayid_v2];
+
+        for at in 0..sound.len() * BLOCK {
             for value in 0..=u8::MAX {
                 let mut blocks = sound;
 

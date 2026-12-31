@@ -1302,7 +1302,9 @@ keys from the keyboard.
   A window that fills the screen is taken for a game if it says so (`wp_content_type_v1`), asks to be shown at once, holds the pointer still while it
   fills the screen, is named as Steam, gamescope and Minecraft name theirs, or has a desktop entry that says so, for which `vde-launcher` is asked
   once for each program (`vde_icons_v1`). One that says it shows a film or a photo never is.
-  It needs both the connector's word and a range in the EDID. A frame is then shown when it is
+  It needs both the connector's word and a range in the EDID: the base block first, then the
+  variable-refresh blocks of CTA-861 (AMD, HDMI Forum) and DisplayID (Adaptive-Sync), and lastly
+  DisplayID's timing range limits. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.
