@@ -124,6 +124,7 @@ jpeg-encoder = { version = "0.7.1", default-features = false, features = ["simd"
 kbvm = { version = "0.2.0", default-features = false }
 kwallet-parser = { version = "0.7.3", default-features = false }
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
+libc = { version = "0.2.192", default-features = false }
 opus-pure = "0.2.6"
 lzma-rust2 = {
     version = "0.27.0",
@@ -143,6 +144,7 @@ rustix = {
     features = ["event", "fs", "mount", "net", "pipe", "process", "std", "time"]
 }
 ruzstd = { version = "0.9.1", default-features = false, features = ["hash", "std"] }
+seccompiler = { version = "0.5.0", default-features = false }
 serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.149", default-features = false, features = ["std"] }
 sevenz-rust2 = {

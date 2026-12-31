@@ -689,10 +689,16 @@ while a compositor is on its way. It shows the wallpaper, dimmed, by the same co
 named screen so each screen can have its own picture, painted wall, or fitting (filled, fitted, centred, or tiled).
 
 **What takes a password reads no picture of others.** The face of a person and the cover of what plays are files that anyone
-may have made. `vde_picture::made_small_outside` starts the same program anew for each, with nothing but the open file, no
-environment and bounds on its memory and time. It hands back exactly the pixels that were asked for, or it is ended and none is
-shown. The login screen reads faces in the same way. Of what plays, the lock tells the title, the artist and the cover, and can
-pause it or go to another song; a setting keeps all of it back.
+may have made. `vde_picture::made_small_outside` has them made small by a process that may only reckon, and takes from it exactly
+the pixels that were asked for, or none. The login screen reads faces in the same way. Of what plays, the lock tells the title, the
+artist and the cover, and can pause it or go to another song; a setting keeps all of it back.
+
+**Previews are made by a process that can do nothing else.** `vde-files` and `vde-view` hand each file, already open, to a process of
+their own program that was started anew (`crates/vde-picture/src/outside.rs`). `seccomp` leaves it reading what it was given, writing its
+answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`). A picture that
+breaks a decoder or asks for all memory ends that process and nobody else, and the next picture gets another. One lives on for ten
+seconds after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
+A program has to call `makes_pictures_small` first in its `main`; one that does not decodes by itself, as tests do.
 
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
 anything it is built of has to, and `vde-dm` asks it in the same way. The session is locked by Super+L, by logind, before the machine sleeps and once the screens

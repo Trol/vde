@@ -1,4 +1,5 @@
 mod bands;
+mod bounds;
 mod colour;
 mod cutting;
 mod error;
@@ -22,8 +23,7 @@ pub use crate::{
     error::{Error, Result},
     look::{Looked, look},
     moving::{Frame, Moving},
-    outside::{Cut, made_small_outside, makes_a_picture_small},
-    preview::preview,
+    outside::{Cut, made_small_outside, makes_pictures_small, preview},
     read::{decoded, opened, read},
     round::round,
     shot::{Shot, Taken, shot, shot_in},

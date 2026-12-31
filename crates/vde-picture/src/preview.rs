@@ -1,4 +1,5 @@
 use std::{
+    fs::File,
     io::{Cursor, Read, Seek},
     ops::ControlFlow,
     path::Path,
@@ -8,7 +9,7 @@ use vde_core::{Pixels, Size};
 
 use crate::{
     error::{Error, Result},
-    read::{jpeg_size, of_a_jpeg, opened, stored, whole},
+    read::{jpeg_size, of_a_jpeg, stored, whole},
     shot::{EXIF, Shot, Tiff, exactly, frame_size, is_a_frame, shot_in, walk_a_jpeg, whole_part},
     turn::Turn,
 };
@@ -29,11 +30,16 @@ struct Stored {
     length: u64,
 }
 
-pub fn preview(path: &Path, side: u32, is_far_away: bool) -> Result<Pixels> {
+pub fn preview_in(
+    mut file: File,
+    size: u64,
+    path: &Path,
+    side: u32,
+    is_far_away: bool,
+) -> Result<Pixels> {
     const MOST_BYTES: u64 = 64 << 20;
     const MOST_BYTES_FAR_AWAY: u64 = 4 << 20;
 
-    let (mut file, size) = opened(path)?;
     let mut most = MOST_BYTES;
 
     if is_far_away {
@@ -290,10 +296,11 @@ mod tests {
 
     use vde_core::Pixels;
 
-    use super::{embedded, preview};
+    use super::embedded;
     use crate::{
         Error,
         made::{painted, segment},
+        preview,
     };
 
     const BRIGHT: u8 = 228;

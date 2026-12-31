@@ -106,31 +106,54 @@ impl Watch {
     }
 
     fn look_again(&self) -> Result<()> {
+        let mut watched = Vec::new();
+
+        loop {
+            let folders = self.nearest_folders();
+
+            if folders == watched {
+                return Ok(());
+            }
+
+            for folder in &folders {
+                self.look_at(folder)?;
+            }
+
+            watched = folders;
+        }
+    }
+
+    fn nearest_folders(&self) -> Vec<PathBuf> {
         let real = fs::canonicalize(&self.path).ok();
-        let folders = [Some(self.path.as_path()), real.as_deref()]
+
+        [Some(self.path.as_path()), real.as_deref()]
             .into_iter()
             .flatten()
             .filter_map(Path::parent)
-            .filter_map(|folder| folder.ancestors().find(|folder| folder.is_dir()));
+            .filter_map(|folder| folder.ancestors().find(|folder| folder.is_dir()))
+            .map(Path::to_path_buf)
+            .collect()
+    }
 
-        for folder in folders {
-            inotify::add_watch(
-                &self.changes,
-                folder,
-                WatchFlags::CLOSE_WRITE
-                    | WatchFlags::ATTRIB
-                    | WatchFlags::MOVED_FROM
-                    | WatchFlags::MOVED_TO
-                    | WatchFlags::CREATE
-                    | WatchFlags::DELETE
-                    | WatchFlags::DELETE_SELF
-                    | WatchFlags::MOVE_SELF
-                    | WatchFlags::ONLYDIR,
-            )
-            .map_err(|errno| failed(&errno))?;
+    fn look_at(&self, folder: &Path) -> Result<()> {
+        let added = inotify::add_watch(
+            &self.changes,
+            folder,
+            WatchFlags::CLOSE_WRITE
+                | WatchFlags::ATTRIB
+                | WatchFlags::MOVED_FROM
+                | WatchFlags::MOVED_TO
+                | WatchFlags::CREATE
+                | WatchFlags::DELETE
+                | WatchFlags::DELETE_SELF
+                | WatchFlags::MOVE_SELF
+                | WatchFlags::ONLYDIR,
+        );
+
+        match added {
+            Ok(_) | Err(Errno::NOENT | Errno::NOTDIR) => Ok(()),
+            Err(errno) => Err(failed(&errno)),
         }
-
-        Ok(())
     }
 }
 

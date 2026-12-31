@@ -342,7 +342,7 @@ impl App for Lock {
 }
 
 fn main() -> ExitCode {
-    if let Some(made) = vde_picture::makes_a_picture_small() {
+    if let Some(made) = vde_picture::makes_pictures_small() {
         return made;
     }
 

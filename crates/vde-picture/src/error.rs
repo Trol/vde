@@ -84,6 +84,11 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("the program that makes pictures small could not be shut in")]
+    NotBound {
+        #[source]
+        source: Box<seccompiler::Error>,
+    },
     #[error("{} was not made small", path.display())]
     NotMadeSmall { path: PathBuf },
     #[error("{} was changed by another program", path.display())]
