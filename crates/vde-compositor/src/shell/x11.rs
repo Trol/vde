@@ -442,10 +442,13 @@ impl Shell {
             return;
         }
 
+        let is_bare = now.manners.contains(Manner::Bare);
+
+        self.wears_a_bar(window, !is_bare);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
-        let is_bare = now.manners.contains(Manner::Bare);
         let is_named_anew = is_new || before.app_id != now.app_id || before.icon != now.icon;
         let changes_shape = is_new
             || before.manners != now.manners
@@ -456,7 +459,6 @@ impl Shell {
         toplevel.title.clone_from(&now.title);
         toplevel.app_id.clone_from(&now.app_id);
         toplevel.icon.clone_from(&now.icon);
-        toplevel.wants_a_bar = !is_bare;
         toplevel.margins = (!now.margins.is_none()).then_some(now.margins);
         toplevel.is_bounded(now.least, now.most);
         self.is_stale |= !is_bare;

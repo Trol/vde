@@ -68,6 +68,7 @@ atom_manager! {
         _NET_WORKAREA,
         _VDE_SELECTION,
         _XWAYLAND_ALLOW_COMMITS,
+        _XWAYLAND_RANDR_EMU_MONITOR_RECTS,
         _XSETTINGS_S0,
         _XSETTINGS_SETTINGS,
     }

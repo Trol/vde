@@ -1152,6 +1152,11 @@ a session without such programs pays for a socket.
   Many games keep no such counter, and the X server paints a window black that it makes larger. There the X Present extension tells
   when frames were shown, and the second after the new size is taken for one drawn at it. A window that shows none is waited for
   once, a fifth of a second long.
+- **A game that sets a lower resolution gets one, and the screen keeps its own.** Xwayland writes what the program set each screen to on its
+  windows (`_XWAYLAND_RANDR_EMU_MONITOR_RECTS`). A window that fills such a screen is made that large by `vde-x11`, Xwayland
+  has it scaled up to the whole screen, and the compositor knows only the whole. A window that fills the screen is told that nothing is above
+  it, as games wait for that before they believe their size.
+- **A window that gives its title bar away, or takes it back, draws as much as before**; the window as a whole gets smaller or taller by the bar.
 - **A window that does not answer is one window**, not the X server: its pulse is kept by the window, asked by `_NET_WM_PING`,
   and ending it is left to `vde-x11`, which kills the process the X server says is at the other end, where it runs on this
   machine, and cuts its connection.

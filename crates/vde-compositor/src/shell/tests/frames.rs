@@ -266,6 +266,48 @@ fn a_program_that_draws_its_own_frame_is_left_alone() {
 }
 
 #[test]
+fn a_window_that_gives_its_bar_away_or_takes_it_back_draws_as_much_as_before() {
+    let mut titled = titled(300, 200);
+
+    titled.decoration.set_mode(Mode::ClientSide);
+    titled.desk.talk(&mut titled.program);
+
+    assert_eq!(titled.told(), (300, 200));
+
+    titled.program.show(&titled.pane, 300, 200);
+    titled.desk.talk(&mut titled.program);
+
+    assert_eq!(titled.desk.sizes(), [(300, 200)]);
+
+    titled.decoration.set_mode(Mode::ServerSide);
+    titled.desk.talk(&mut titled.program);
+
+    assert_eq!(titled.told(), (300, 200));
+
+    titled.program.show(&titled.pane, 300, 200);
+    titled.desk.talk(&mut titled.program);
+
+    let Size { width, height } = titled.frame().size;
+
+    assert_eq!((width, height), (300, 200 + titled.bar));
+}
+
+#[test]
+fn a_window_that_gives_its_bar_away_while_it_fills_the_screen_comes_back_as_large_as_it_drew() {
+    let mut titled = titled(300, 200);
+
+    titled.pane.toplevel.set_fullscreen(None);
+    titled.desk.talk(&mut titled.program);
+    titled.program.show(&titled.pane, 1000, 800);
+    titled.decoration.set_mode(Mode::ClientSide);
+    titled.desk.talk(&mut titled.program);
+    titled.pane.toplevel.unset_fullscreen();
+    titled.desk.talk(&mut titled.program);
+
+    assert_eq!(titled.told(), (300, 200));
+}
+
+#[test]
 fn a_window_is_led_closed_and_enlarged_by_its_bar() {
     let mut titled = titled(300, 200);
 

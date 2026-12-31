@@ -576,18 +576,48 @@ impl Shell {
         }
     }
 
+    pub(super) fn wears_a_bar(&mut self, window: WindowId, wants_a_bar: bool) {
+        let height = self.height_of_a_bar();
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
+
+        if std::mem::replace(&mut toplevel.wants_a_bar, wants_a_bar) == wants_a_bar {
+            return;
+        }
+
+        let Some(known) = self.desktop.window_mut(window) else {
+            return;
+        };
+        let taller = |size: Size, by: i32| Size {
+            height: size.height.saturating_add(by).max(1),
+            ..size
+        };
+
+        if toplevel.wanted == Placement::Floating {
+            let by = if wants_a_bar { height } else { 0 } - toplevel.bar_told();
+
+            toplevel.asked = Some(taller(toplevel.asked.unwrap_or(known.floating.size), by));
+        } else {
+            known.floating.size = taller(
+                known.floating.size,
+                if wants_a_bar { height } else { -height },
+            );
+        }
+    }
+
     fn is_decorated_by_us(&mut self, window: WindowId, wishes: bool) {
         let mode = if wishes && self.frames.bars.is_some() {
             Mode::ServerSide
         } else {
             Mode::ClientSide
         };
+
+        self.wears_a_bar(window, mode == Mode::ServerSide);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
-
-        toplevel.wants_a_bar = mode == Mode::ServerSide;
-
         let was_told = toplevel.was_told();
 
         if let Some(decoration) = &toplevel.decoration {

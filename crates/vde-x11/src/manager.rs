@@ -46,7 +46,7 @@ use crate::{
     looks::Dress,
     pace::{Pace, Step},
     selections::Selections,
-    told::{self, Icon, Told},
+    told::{self, Icon, Told, smaller_screens},
 };
 
 const IS_WITHDRAWN: u32 = 0;
@@ -78,6 +78,7 @@ struct Known {
     raw: Option<VdeX11WindowV1>,
     is_loose: bool,
     lies: Area,
+    is_to_fill: Option<Area>,
     serial: Option<(u32, u32)>,
     told: Option<Told>,
     is: State,
@@ -128,6 +129,7 @@ impl Known {
             raw: None,
             is_loose,
             lies,
+            is_to_fill: None,
             serial: None,
             told: None,
             is: State::empty(),
@@ -480,6 +482,12 @@ impl Manager {
             Event::ConfigureRequest(asked) => self.is_asked_to_lie(&asked)?,
             Event::ConfigureNotify(told) => self.lies_now(&told),
 
+            Event::PropertyNotify(told)
+                if told.atom == self.atoms._XWAYLAND_RANDR_EMU_MONITOR_RECTS =>
+            {
+                self.fills_what_it_was_told_to(told.window)?;
+            }
+
             Event::PropertyNotify(told) => {
                 if self.is_told_by(told.atom) {
                     self.stale.insert(told.window);
@@ -687,12 +695,14 @@ impl Manager {
     }
 
     fn says_how_high_the_bar_is(&self, window: Window) -> Result<()> {
-        let is_bare = self
-            .windows
-            .get(&window)
-            .and_then(|known| known.told.as_ref())
-            .is_some_and(|told| told.manners.contains(Manner::Bare));
-        let bar = if is_bare { 0 } else { self.bar };
+        let bar = self.windows.get(&window).map_or(self.bar, |known| {
+            let is_bare = known
+                .told
+                .as_ref()
+                .is_some_and(|told| told.manners.contains(Manner::Bare));
+
+            bar_above(is_bare, known.is, self.bar)
+        });
 
         self.x11.change_property32(
             PropMode::REPLACE,
@@ -960,11 +970,23 @@ impl Manager {
                     .map_or(known.lies, |paced| paced.pace.wanted());
                 let (width, height) = size.unwrap_or((before.width, before.height));
 
-                let wanted = Area {
+                let told = Area {
                     x,
                     y,
                     width,
                     height,
+                };
+                let fills = known.is.contains(State::Fullscreen);
+
+                known.is_to_fill = fills.then_some(told);
+
+                let wanted = if fills {
+                    as_large_as_it_set_the_screen(
+                        told,
+                        &smaller_screens(&self.x11, &self.atoms, window)?,
+                    )
+                } else {
+                    told
                 };
 
                 if wanted == before {
@@ -974,6 +996,26 @@ impl Manager {
                 self.goes_to(window, wanted)
             }
         }
+    }
+
+    fn fills_what_it_was_told_to(&mut self, window: Window) -> Result<()> {
+        let Some(Area {
+            x,
+            y,
+            width,
+            height,
+        }) = self.windows.get(&window).and_then(|known| known.is_to_fill)
+        else {
+            return Ok(());
+        };
+
+        self.does(
+            window,
+            Wish::Lies {
+                at: (x, y),
+                size: Some((width, height)),
+            },
+        )
     }
 
     fn goes_to(&mut self, window: Window, to: Area) -> Result<()> {
@@ -1332,6 +1374,10 @@ impl Manager {
 
         self.says_atoms(window, atoms._NET_WM_STATE, &named)?;
 
+        if before.contains(State::Fullscreen) != states.contains(State::Fullscreen) {
+            self.says_how_high_the_bar_is(window)?;
+        }
+
         if before.contains(State::Minimized) != states.contains(State::Minimized) {
             self.is_in_state(
                 window,
@@ -1552,11 +1598,29 @@ fn latest(wishes: Vec<(Window, Wish)>) -> Vec<(Window, Wish)> {
     kept
 }
 
+fn as_large_as_it_set_the_screen(told: Area, screens: &[Area]) -> Area {
+    screens
+        .iter()
+        .find(|screen| (screen.x, screen.y) == (told.x, told.y))
+        .map_or(told, |screen| *screen)
+}
+
+fn bar_above(is_bare: bool, is: State, bar: u32) -> u32 {
+    if is_bare || is.contains(State::Fullscreen) {
+        0
+    } else {
+        bar
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use vde_protocol::x11::client::vde_x11_window_v1::{Edge, State};
 
-    use super::{Way, halves, is_to_be_killed, latest, way_of, whole};
+    use super::{
+        Area, Way, as_large_as_it_set_the_screen, bar_above, halves, is_to_be_killed, latest,
+        way_of, whole,
+    };
     use crate::desktop::Wish;
 
     #[test]
@@ -1604,5 +1668,33 @@ mod tests {
         assert_eq!(way_of(8), Some(Way::Moves));
         assert_eq!(way_of(4), Some(Way::Resizes(Edge::Bottom | Edge::Right)));
         assert_eq!(way_of(11), None);
+    }
+
+    #[test]
+    fn a_window_that_fills_the_screen_is_told_that_no_bar_is_above_it() {
+        assert_eq!(bar_above(false, State::Focused, 34), 34);
+        assert_eq!(bar_above(false, State::Maximized, 34), 34);
+        assert_eq!(bar_above(false, State::Focused | State::Fullscreen, 34), 0);
+        assert_eq!(bar_above(true, State::Focused, 34), 0);
+    }
+
+    #[test]
+    fn a_window_that_fills_the_screen_is_as_large_as_its_program_set_that_screen() {
+        let left = Area {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+        };
+        let right = Area { x: 2560, ..left };
+        let smaller = Area {
+            width: 1024,
+            height: 768,
+            ..right
+        };
+
+        assert_eq!(as_large_as_it_set_the_screen(right, &[smaller]), smaller);
+        assert_eq!(as_large_as_it_set_the_screen(left, &[smaller]), left);
+        assert_eq!(as_large_as_it_set_the_screen(left, &[]), left);
     }
 }

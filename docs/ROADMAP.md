@@ -51,7 +51,7 @@ the settings say so. For one in a sandbox it is a wall.
   it small on a scaled screen.
 - [S] Each screen's own scale told to X11 programs that understand one for each output, which now all draw for the densest.
 - [S] An X11 program that grabs the keys with a window that places itself, as some old viewers cover a screen with one, keeps the desktop's shortcuts.
-- [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.
+- [M] Steam, real games, Wine and older tools that speak X11 tried for hours in a real session. A small SDL game does all it should.
 - [S] Desktops of each screen on their own seen on two real screens, and which one each screen shows kept for the compositor that comes after one that failed.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
@@ -112,7 +112,7 @@ the settings say so. For one in a sandbox it is a wall.
   look at one screen each get their own, and one of them never makes it worse for the other.
 - [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
   that protocol says nothing of colours.
-- [S] A film goes on without a break when HDR is turned on or off, a window goes to another screen or its size changes: what it is written in is agreed on anew.
+- [S] A film goes on without a break when HDR is turned on or off or a window goes to another screen: what it is written in is agreed on anew.
 - [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
   loses none by it.
 - [M] Films ready for the encoder: P010 and NV12 drawn by the GPU, where who looks takes them, so that a stream needs no other conversion.

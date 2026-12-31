@@ -404,6 +404,26 @@ fn a_bare_window_of_x11_as_large_as_the_screen_fills_it_as_old_games_do() {
 }
 
 #[test]
+fn a_window_of_x11_that_gives_its_bar_away_draws_as_much_as_before() {
+    let mut old = Old::with_bars();
+
+    let (window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    window.manners(Manner::Bare);
+    window.done();
+    old.talk();
+
+    let Size { width, height } = old.last_told().size;
+
+    assert_eq!((width, height), (300, 200));
+
+    old.shows(&surface, 300, 200);
+    old.talk();
+
+    assert_eq!(old.desk.sizes(), [(300, 200)]);
+}
+
+#[test]
 fn a_window_of_x11_with_a_shadow_of_its_own_lies_within_it() {
     let mut old = Old::new();
 

@@ -6,7 +6,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use crate::atoms::Atoms;
+use crate::{atoms::Atoms, manager::Area};
 
 const LONGEST: u32 = 1024;
 const LARGEST_ICONS: u32 = 1 << 20;
@@ -213,6 +213,33 @@ fn squared(width: u32, height: u32, picture: &[u32]) -> Icon {
     }
 
     Icon { side, pixels }
+}
+
+pub fn smaller_screens(
+    connection: &RustConnection,
+    atoms: &Atoms,
+    window: Window,
+) -> Result<Vec<Area>, ConnectionError> {
+    let screens = numbers(answered(connection.get_property(
+        false,
+        window,
+        atoms._XWAYLAND_RANDR_EMU_MONITOR_RECTS,
+        AtomEnum::CARDINAL,
+        0,
+        LONGEST,
+    )?)?);
+
+    Ok(screens
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&[x, y, width, height]| Area {
+            x: x.cast_signed(),
+            y: y.cast_signed(),
+            width,
+            height,
+        })
+        .collect())
 }
 
 fn older_title(reply: Option<GetPropertyReply>, atoms: &Atoms) -> String {
