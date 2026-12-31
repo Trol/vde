@@ -215,6 +215,13 @@ impl Actor {
         )
     }
 
+    fn is_the_panel_on(&self, screen: Rect) -> bool {
+        matches!((self.kind, self.who), (Kind::At(_), Who::Of(_)))
+            && self.screen == screen
+            && (self.goes.size.width == screen.size.width
+                || self.goes.size.height == screen.size.height)
+    }
+
     fn glides_from(&self, before: &Self) -> bool {
         self.shows_windows() && before.shows_windows() && self.goes != before.goes
     }
@@ -338,6 +345,21 @@ impl Cast {
             .find(|actor| actor.kind.is_led_by_hand())
             .or_else(|| windows().next())
             .map(|actor| actor.who)
+    }
+
+    fn above_the_panel(&self, actor: &Actor, otherwise: Option<Who>) -> Option<Who> {
+        let place = |who: Who| self.actors.iter().position(|actor| actor.who == who);
+        let panel = self
+            .actors
+            .iter()
+            .rfind(|other| other.is_the_panel_on(actor.screen))
+            .map(|panel| panel.who);
+
+        if otherwise.and_then(place) > panel.and_then(place) {
+            otherwise
+        } else {
+            panel
+        }
     }
 
     fn holds(&self, surface: SurfaceId) -> bool {
@@ -531,13 +553,7 @@ impl Moving {
             .cast
             .actors
             .iter()
-            .find(|other| {
-                matches!(other.kind, Kind::At(_))
-                    && matches!(other.who, Who::Of(_))
-                    && other.screen == actor.screen
-                    && (other.goes.size.width == actor.screen.size.width
-                        || other.goes.size.height == actor.screen.size.height)
-            })
+            .find(|other| other.is_the_panel_on(actor.screen))
             .map_or_else(
                 || {
                     Rect::new(
@@ -736,7 +752,11 @@ impl Moving {
                     },
                     to: actor.aside(way),
                     actor: actor.clone(),
-                    above,
+                    above: if is_put_away {
+                        cast.above_the_panel(actor, above)
+                    } else {
+                        above
+                    },
                 });
             }
         }
@@ -771,6 +791,30 @@ impl Moving {
             .collect()
     }
 
+    fn comes_out_of_its_button(&self, who: Who, now: Duration) -> bool {
+        self.courses
+            .get(&who)
+            .is_some_and(|course| course.curve == Curve::OutOfTheButton && !course.is_over(now))
+    }
+
+    fn lay_an_actor(&self, cast: &Cast, actor: &Actor, now: Duration, laid: &mut Vec<Laid>) {
+        let pieces = &cast.placed[actor.pieces.clone()];
+
+        match self
+            .courses
+            .get(&actor.who)
+            .filter(|course| !course.is_over(now))
+        {
+            Some(course) => {
+                let look = course.look(actor.at_rest(), now);
+
+                lay_as(pieces, actor.lies, look, course.within, laid);
+            }
+
+            None => laid.extend(pieces.iter().copied().map(Laid::of)),
+        }
+    }
+
     fn lay(&self, now: Duration, cast: &Cast, indicated: Option<Laid>) -> Vec<Laid> {
         let mut laid = Vec::with_capacity(cast.placed.len());
         let gone_above = |who: Option<Who>, laid: &mut Vec<Laid>| {
@@ -789,6 +833,7 @@ impl Moving {
 
         let below = cast.below_which_landings_are_shown();
         let mut indicated = indicated;
+        let mut above_the_panels: Vec<(Who, &Actor)> = Vec::new();
 
         gone_above(None, &mut laid);
 
@@ -797,20 +842,19 @@ impl Moving {
                 laid.extend(indicated.take());
             }
 
-            let pieces = &cast.placed[actor.pieces.clone()];
+            let rises_above = self
+                .comes_out_of_its_button(actor.who, now)
+                .then(|| cast.above_the_panel(actor, Some(actor.who)))
+                .flatten()
+                .filter(|who| *who != actor.who);
 
-            match self
-                .courses
-                .get(&actor.who)
-                .filter(|course| !course.is_over(now))
-            {
-                Some(course) => {
-                    let look = course.look(actor.at_rest(), now);
+            match rises_above {
+                Some(panel) => above_the_panels.push((panel, actor)),
+                None => self.lay_an_actor(cast, actor, now, &mut laid),
+            }
 
-                    lay_as(pieces, actor.lies, look, course.within, &mut laid);
-                }
-
-                None => laid.extend(pieces.iter().copied().map(Laid::of)),
+            for (_, actor) in above_the_panels.extract_if(.., |(panel, _)| *panel == actor.who) {
+                self.lay_an_actor(cast, actor, now, &mut laid);
             }
 
             gone_above(Some(actor.who), &mut laid);

@@ -55,6 +55,7 @@ use crate::{
     element::{Element, ShownField, Shuffle, Turned},
     extent::Extent,
     house::{Lodger, RoomKey},
+    mirror::{is_leftward_now, mirror_rect},
     news::{Lies, Lift},
     page::{
         AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Easel, Field, Fields, Look, Page, Regions,
@@ -959,11 +960,20 @@ impl<A: App> Face<A> {
     }
 
     fn tell_what_was_marked(&mut self) {
+        let is_leftward = is_leftward_now();
+        let seen_at = |rect: Rect| {
+            if is_leftward {
+                mirror_rect(rect, self.room.window.width)
+            } else {
+                rect
+            }
+        };
+
         let marks: Vec<(String, vde_core::Rect)> = self
             .page
             .marks
             .iter()
-            .map(|(key, rect)| (key.clone(), self.extent.on_the_surface(*rect)))
+            .map(|(key, rect)| (key.clone(), self.extent.on_the_surface(seen_at(*rect))))
             .collect();
 
         if marks != self.marks {

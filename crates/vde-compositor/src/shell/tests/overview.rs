@@ -139,6 +139,42 @@ fn what_moves_is_drawn_until_it_is_there() {
 }
 
 #[test]
+fn the_view_of_all_windows_goes_back_from_where_it_is_when_it_is_left_half_way() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 980, 780);
+    desk.shell.was_stale(Duration::ZERO);
+    desk.shell.show_all_windows_or_not();
+
+    let small_after = |desk: &mut Desk, millis: u64| {
+        let at = Duration::from_millis(millis);
+
+        desk.shell.time_is(at);
+        desk.shell.was_stale(at);
+        desk.pictures()[0].size.width
+    };
+    let half_way = small_after(&mut desk, 100);
+
+    desk.shell.show_all_windows_or_not();
+
+    assert_eq!(small_after(&mut desk, 100), half_way);
+
+    let on_its_way_back = small_after(&mut desk, 108);
+
+    assert!(
+        (half_way..half_way + 60).contains(&on_its_way_back),
+        "{half_way} {on_its_way_back}"
+    );
+
+    desk.shell.show_all_windows_or_not();
+
+    assert_eq!(small_after(&mut desk, 108), on_its_way_back);
+    assert!(small_after(&mut desk, 400) < half_way);
+}
+
+#[test]
 fn keys_choose_a_window_or_leave_everything_as_it_was() {
     let mut desk = Desk::new();
 

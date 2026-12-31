@@ -493,7 +493,15 @@ impl Shell {
     }
 
     pub(super) fn buttons_of_the_windows(&self) -> HashMap<WindowId, Rect> {
-        self.buttons
+        let on_other_panels =
+            self.buttons_elsewhere
+                .iter()
+                .filter_map(|(window, (panel, button))| {
+                    Some((*window, moved_by(*button, self.origin_of(*panel)?)))
+                });
+
+        let on_ours = self
+            .buttons
             .iter()
             .filter_map(|((window, screen), button)| {
                 let known = self.desktop.window(*window)?;
@@ -506,18 +514,10 @@ impl Shell {
                     .origin_of_a_part(panel.surface)
                     .filter(|_| screen == on || screen.is_empty())?;
 
-                Some((
-                    *window,
-                    Rect {
-                        origin: Point {
-                            x: origin.x.saturating_add(button.origin.x),
-                            y: origin.y.saturating_add(button.origin.y),
-                        },
-                        size: button.size,
-                    },
-                ))
-            })
-            .collect()
+                Some((*window, moved_by(*button, origin)))
+            });
+
+        on_other_panels.chain(on_ours).collect()
     }
 
     pub(super) fn has_its_button_at(&mut self, window: WindowId, screen: String, at: Rect) {
@@ -528,6 +528,22 @@ impl Shell {
             self.buttons.remove(&(window, screen));
         } else if self.toplevels.contains_key(&window) {
             self.buttons.insert((window, screen), at);
+        }
+    }
+
+    pub(super) fn has_its_button_elsewhere(
+        &mut self,
+        window: WindowId,
+        panel: SurfaceId,
+        at: Rect,
+    ) {
+        self.buttons_elsewhere
+            .retain(|known, _| self.toplevels.contains_key(known));
+
+        if at.is_empty() {
+            self.buttons_elsewhere.remove(&window);
+        } else if self.toplevels.contains_key(&window) {
+            self.buttons_elsewhere.insert(window, (panel, at));
         }
     }
 
@@ -914,6 +930,16 @@ const fn along_the(edge: Edge, size: Size, area: Rect) -> Point {
             y: area.bottom() - size.height,
             ..area.origin
         },
+    }
+}
+
+fn moved_by(area: Rect, by: Point) -> Rect {
+    Rect {
+        origin: Point {
+            x: area.origin.x.saturating_add(by.x),
+            y: area.origin.y.saturating_add(by.y),
+        },
+        ..area
     }
 }
 

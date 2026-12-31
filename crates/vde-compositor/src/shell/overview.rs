@@ -52,6 +52,7 @@ pub enum Laid {
 #[derive(Debug)]
 pub struct Overview {
     turned: Duration,
+    turned_from: f64,
     lasts: Duration,
     is_closing: bool,
     was_moving: bool,
@@ -94,6 +95,7 @@ impl Overview {
     fn opened_at(now: Duration, lasts: Duration) -> Self {
         Self {
             turned: now,
+            turned_from: 0.0,
             lasts,
             is_closing: false,
             was_moving: true,
@@ -124,9 +126,9 @@ impl Overview {
     }
 
     fn share(&self, now: Duration) -> f64 {
-        let eased = self.eased(self.turned, now);
+        let goal = if self.is_closing { 0.0 } else { 1.0 };
 
-        if self.is_closing { 1.0 - eased } else { eased }
+        self.turned_from + (goal - self.turned_from) * self.eased(self.turned, now)
     }
 
     fn seen_at(&self, window: WindowId, goes: Rect, now: Duration) -> Rect {
@@ -164,9 +166,8 @@ impl Overview {
     }
 
     fn turns_back(&mut self, now: Duration) {
-        let gone = now.saturating_sub(self.turned).min(self.lasts);
-
-        self.turned = now.saturating_sub(self.lasts - gone);
+        self.turned_from = self.share(now);
+        self.turned = now;
         self.is_closing = !self.is_closing;
         self.was_moving = true;
         self.pressed = None;

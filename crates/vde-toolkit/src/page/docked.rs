@@ -657,8 +657,24 @@ impl<M: Clone> Pen<'_, '_, M> {
         let mark = self.draw_what_a_program_is(tile, segment, edge, run, fit);
 
         self.on.entered();
-        self.marks.push((tile.windows.join("\n"), slot));
+        self.marks.push((
+            tile.windows.join("\n"),
+            self.around_the_icon(tile, segment, run, fit),
+        ));
         mark
+    }
+
+    fn around_the_icon(&self, tile: &Tile<M>, segment: Segment, run: Run, fit: &Fit) -> Rect {
+        let slot = run.at(segment);
+
+        if has_its_name(tile, segment.length, run, fit, self.on.measure) {
+            Rect {
+                width: self.on.of(2.0 * BEFORE_AN_ICON + ICON_BESIDE_A_NAME),
+                ..slot
+            }
+        } else {
+            slot
+        }
     }
 
     fn draw_what_a_program_is(

@@ -1,6 +1,6 @@
 use std::{iter, mem};
 
-use vde_core::{Point, Rect};
+use vde_core::{Point, Rect, Size};
 use vde_wm::{Rules, Toward, WindowId};
 use wayland_protocols::xdg::shell::server::{
     xdg_popup::{self, XdgPopup},
@@ -289,6 +289,21 @@ impl Shell {
         Some(Point {
             x: origin.x.saturating_add(root.x),
             y: origin.y.saturating_add(root.y),
+        })
+    }
+
+    pub(super) fn what_it_is_beside(&self, popup: &Popup) -> Option<Point> {
+        let parent = self.origin_of(popup.of?)?;
+        let origin = self.origin_of(popup.surface)?;
+
+        let beside = popup.rules.beside();
+        let Size { width, height } = popup.area.size;
+
+        Some(Point {
+            x: (parent.x + beside.origin.x + beside.size.width / 2)
+                .clamp(origin.x, origin.x + width.max(0)),
+            y: (parent.y + beside.origin.y + beside.size.height / 2)
+                .clamp(origin.y, origin.y + height.max(0)),
         })
     }
 

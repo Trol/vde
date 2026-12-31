@@ -313,3 +313,74 @@ fn a_menu_leaves_to_where_it_came_from_wherever_the_pointer_went() {
     assert_eq!(leaves_after((990, 790)), there);
     assert_eq!(leaves_after((500, 400)), there);
 }
+
+#[test]
+fn a_menu_grows_out_of_what_it_belongs_to_wherever_the_pointer_is() {
+    let begins_after = |(x, y): (i32, i32)| {
+        let mut desk = Desk::moving();
+
+        let mut program = desk.enter();
+
+        let pane = program.opened(&mut desk, 400, 300);
+
+        desk.at(Duration::ZERO);
+        desk.at(AT_REST);
+        desk.point_at(x, y);
+        program.opened_menu(&mut desk, &pane.shell, false);
+        desk.at(AT_REST);
+
+        let rests = *desk.areas().last().unwrap();
+
+        (*desk.pictures().last().unwrap(), rests)
+    };
+
+    let (began, rests) = begins_after((10, 10));
+
+    assert_eq!(began.origin.y, rests.origin.y);
+    assert!(began.size.width < rests.size.width);
+    assert_eq!(begins_after((990, 790)), (began, rests));
+    assert_eq!(
+        begins_after((rests.right() + 20, rests.bottom() - 20)),
+        (began, rests)
+    );
+}
+
+#[test]
+fn a_window_goes_into_the_button_another_panel_says_it_has_and_passes_above_the_panel() {
+    let mut desk = Desk::moving();
+
+    let mut panel = desk.let_in(Guest::Part);
+    let mut program = desk.enter();
+
+    let _panel = panel.shown_part(&mut desk, parts::panel);
+
+    program.opened(&mut desk, 400, 300);
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+
+    let window = desk.shell.desktop.focused().unwrap().id;
+    let bar = desk.shell.placed().last().unwrap().surface;
+
+    desk.shell
+        .has_its_button_elsewhere(window, bar, Rect::new(600, 0, 32, 32));
+    desk.shell.minimize_the_focused();
+    desk.at(AT_REST);
+    desk.at(AT_REST + Duration::from_millis(290));
+
+    let highest = *desk.pictures().last().unwrap();
+
+    assert!(highest.size.width < 40, "{highest:?}");
+    assert!((560..680).contains(&highest.origin.x), "{highest:?}");
+
+    desk.at(AT_REST * 2);
+    desk.shell.bring(window);
+    desk.at(AT_REST * 2);
+
+    let highest = *desk.pictures().last().unwrap();
+
+    assert!(highest.size.width < 200, "{highest:?}");
+
+    desk.at(AT_REST * 3);
+
+    assert_eq!(desk.pictures().last().unwrap().size.height, 32);
+}

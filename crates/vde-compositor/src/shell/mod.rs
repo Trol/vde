@@ -363,6 +363,7 @@ pub struct Shell {
     indicator: Option<Indicator>,
     film_frames: Vec<FilmFrame>,
     buttons: HashMap<(WindowId, String), Rect>,
+    buttons_elsewhere: HashMap<WindowId, (SurfaceId, Rect)>,
     switching: Option<Switching>,
     listed: Vec<(WindowId, Rect)>,
     miniatures: Miniatures,
@@ -548,6 +549,7 @@ impl Shell {
             indicator: None,
             film_frames: Vec::new(),
             buttons: HashMap::new(),
+            buttons_elsewhere: HashMap::new(),
             switching: None,
             listed: Vec::new(),
             miniatures: Miniatures::default(),
@@ -827,7 +829,9 @@ impl Shell {
             .unwrap_or_default();
 
         let area = Rect { origin: at, size };
-        let grows_from = Some(self.where_it_grows_from(area, screen));
+        let grows_from = self
+            .what_it_is_beside(popup)
+            .or_else(|| Some(self.where_it_grows_from(area, screen)));
 
         let kind = Kind::Menu {
             grows_from,
@@ -849,18 +853,19 @@ impl Shell {
 
     fn where_it_grows_from(&self, card: Rect, screen: Rect) -> Point {
         const NEAR: i32 = 96;
-        const AT_THE_EDGE: i32 = 12;
+        const BY_THE_CORNER: i32 = 32;
 
-        let pointed = self
-            .pointer()
-            .map(|pointer| pointer.at)
-            .filter(|at| card.inset(-NEAR).holds(*at) && !card.inset(AT_THE_EDGE).holds(*at));
+        let corner = self.pointer().map(|pointer| pointer.at).and_then(|at| {
+            let x = nearest(at.x, card.origin.x, card.right());
+            let y = nearest(at.y, card.origin.y, card.bottom());
 
-        if let Some(at) = pointed {
-            return Point {
-                x: at.x.clamp(card.origin.x, card.right()),
-                y: at.y.clamp(card.origin.y, card.bottom()),
-            };
+            let is_by_it = (at.x - x).abs() <= BY_THE_CORNER && (at.y - y).abs() <= BY_THE_CORNER;
+
+            is_by_it.then_some(Point { x, y })
+        });
+
+        if let Some(corner) = corner {
+            return corner;
         }
 
         let along = |start: i32, end: i32, first: i32, last: i32| {
@@ -1298,6 +1303,10 @@ impl Shell {
         self.is_stale = true;
         self.look_at_the_miniatures();
     }
+}
+
+const fn nearest(at: i32, first: i32, last: i32) -> i32 {
+    if at - first <= last - at { first } else { last }
 }
 
 fn shifted(at: Point, geometry: Option<Rect>) -> Point {
