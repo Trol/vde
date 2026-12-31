@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use vde_core::{Edge, Modifiers};
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
-use vde_widgets::{Answer, Menu, Panel, Part, Picked, Rect, TabId, options_in};
+use vde_widgets::{Answer, Menu, Panel, Part, Picked, Rect, TabId};
 
 use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
@@ -770,7 +770,7 @@ impl<A: App> Face<A> {
         let target = self.pointed.and_then(|(x, y)| {
             let target = self.page.at(x, y)?;
             let place = match &target.deed {
-                Deed::Choose { means, within, .. } => options_in(means.len(), *within)
+                Deed::Choose { means, parts, .. } => parts
                     .iter()
                     .position(|part| part.holds(x, y))
                     .unwrap_or(means.len()),
@@ -1945,13 +1945,11 @@ impl<A: App> Face<A> {
             Some(Deed::Choose {
                 means,
                 chosen,
-                within,
+                parts,
             }) => {
-                let picked = self.pointed.and_then(|(x, y)| {
-                    options_in(means.len(), within)
-                        .iter()
-                        .position(|part| part.holds(x, y))
-                });
+                let picked = self
+                    .pointed
+                    .and_then(|(x, y)| parts.iter().position(|part| part.holds(x, y)));
 
                 if let Some(picked) = picked.filter(|picked| Some(*picked) != chosen) {
                     self.say(means[picked].clone(), now);

@@ -509,7 +509,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         Deed::Choose {
             means: options.iter().map(|(_, means)| means.clone()).collect(),
             chosen,
-            within: rect,
+            parts: options_in(options.len(), rect),
         }
     }
 
@@ -564,7 +564,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         Deed::Choose {
             means: options.iter().map(|(_, means)| means.clone()).collect(),
             chosen,
-            within: rect,
+            parts: options_in(options.len(), rect),
         }
     }
 

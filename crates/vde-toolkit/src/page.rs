@@ -24,7 +24,7 @@ use vde_core::{Chord, Rgb, Secret};
 use vde_theme::Wear;
 use vde_widgets::{
     Coming, Entrance, Entry, Glider, GrowsFrom, Icon, Ink, Measure, Number, Rect, SecretField,
-    Size, Sketch, Style, TextField, draw_bound, draw_choice, draw_field, draw_secret_field,
+    Size, Sketch, Style, TextField, draw_bound, draw_choice_in, draw_field, draw_secret_field,
     draw_slider, draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
 };
 
@@ -188,7 +188,7 @@ pub enum Deed<M> {
     Choose {
         means: Vec<M>,
         chosen: Option<usize>,
-        within: Rect,
+        parts: Vec<Rect>,
     },
     Slide {
         number: Number,
@@ -2266,7 +2266,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         rect: Rect,
         who: u64,
     ) {
-        let at = self.room_of_the_control(control, name, rect);
+        let at = self.room_of_the_control(control, (name, about), undo.is_some(), rect);
 
         let undo_at = undo.map(|undo| {
             let side = self.on.of(UNDO);
@@ -2301,8 +2301,33 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn room_of_the_control(&self, control: &Setting<M>, name: &str, rect: Rect) -> Rect {
-        let (wanted, tall) = size_of(control, self.on.measure);
+    fn room_of_the_control(
+        &self,
+        control: &Setting<M>,
+        (name, about): (&str, &str),
+        can_be_undone: bool,
+        rect: Rect,
+    ) -> Rect {
+        let measure = self.on.measure;
+        let (mut wanted, tall) = size_of(control, measure);
+
+        if let Setting::Choice { options, .. } = control {
+            let names = options.iter().map(|(name, _)| name.as_str());
+            let least: f32 = widths_of_options(names, measure).iter().sum();
+            let told = measure
+                .width_of(name)
+                .max(measure.width_in(Size::Small, about))
+                .ceil();
+            let undo = if can_be_undone {
+                measure.of(UNDO + BEFORE_THE_TEXT)
+            } else {
+                0.0
+            };
+            let left = rect.width - told - undo - 2.0 * measure.of(ASIDE);
+
+            wanted = left.clamp(least.min(wanted), wanted);
+        }
+
         let room = match control {
             Setting::Said(_) | Setting::Offers(_) | Setting::Typed(_) if !name.is_empty() => {
                 let taken = self.on.measure.width_of(name).ceil() + self.on.of(ASIDE);
@@ -2340,18 +2365,25 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Setting::Choice { options, chosen } => {
                 let names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
-                let pointed = self.look.pointed.and_then(|(x, y)| {
-                    options_in(names.len(), at)
-                        .iter()
-                        .position(|part| part.holds(x, y))
-                });
+                let parts = parts_of_a_choice(&names, at, self.on.measure);
+                let pointed = self
+                    .look
+                    .pointed
+                    .and_then(|(x, y)| parts.iter().position(|part| part.holds(x, y)));
 
-                draw_choice(&key, (&names, *chosen), at, pointed, &style, self.on);
+                draw_choice_in(
+                    &key,
+                    (&names, *chosen),
+                    (at, &parts),
+                    pointed,
+                    &style,
+                    self.on,
+                );
 
                 let deed = Deed::Choose {
                     means: options.iter().map(|(_, means)| means.clone()).collect(),
                     chosen: *chosen,
-                    within: at,
+                    parts,
                 };
 
                 (at, deed)
@@ -2513,7 +2545,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = Deed::Choose {
             means: choices.iter().map(|choice| choice.means.clone()).collect(),
             chosen,
-            within: rect,
+            parts: options_in(choices.len(), rect),
         };
 
         self.target(who, rect, deed, None);
@@ -2784,6 +2816,40 @@ fn line_height(size: Size, measure: &Measure) -> f32 {
     measure.letters(size).height + measure.of(4.0)
 }
 
+fn widths_of_options<'a>(names: impl Iterator<Item = &'a str>, measure: &Measure) -> Vec<f32> {
+    names
+        .map(|name| (measure.width_in(Size::Small, name) + 2.0 * measure.of(ASIDE)).ceil())
+        .collect()
+}
+
+fn parts_of_a_choice(names: &[&str], within: Rect, measure: &Measure) -> Vec<Rect> {
+    let widths = widths_of_options(names.iter().copied(), measure);
+    let widest = widths.iter().copied().fold(0.0, f32::max);
+    let spare = within.width - widths.iter().sum::<f32>();
+
+    if spare < 0.0 || widest * names.len() as f32 <= within.width {
+        return options_in(names.len(), within);
+    }
+
+    let each = spare / names.len() as f32;
+    let mut left = within.x;
+
+    widths
+        .into_iter()
+        .map(|width| {
+            let from = left;
+
+            left += width + each;
+
+            Rect {
+                x: from.round(),
+                width: left.round() - from.round(),
+                ..within
+            }
+        })
+        .collect()
+}
+
 fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
     let tall = measure.of(CONTROL).max(measure.plain.height);
 
@@ -2792,15 +2858,12 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
         Setting::Slider { .. } => (measure.of(230.0), tall),
 
         Setting::Choice { options, .. } => {
-            let widest = options
-                .iter()
-                .map(|(name, _)| measure.width_in(Size::Small, name))
+            let names = options.iter().map(|(name, _)| name.as_str());
+            let widest = widths_of_options(names, measure)
+                .into_iter()
                 .fold(0.0, f32::max);
 
-            (
-                (widest + 2.0 * measure.of(ASIDE)).ceil() * options.len() as f32,
-                tall,
-            )
+            (widest * options.len() as f32, tall)
         }
 
         Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
@@ -3467,11 +3530,19 @@ mod tests {
     use vde_widgets::{Icon, Measure, Rect, Size, Sketch};
 
     use super::{Deed, Look, Page, in_two_lines};
-    use crate::element::{Element, Item, Railed, Tone};
+    use crate::element::{Element, Item, Railed, Setting, Tone};
 
     const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
 
     fn page(root: &Element<u8>, scrolled: f32) -> Page<u8> {
+        page_within(root, VIEW, scrolled)
+    }
+
+    fn page_as_wide_as(root: &Element<u8>, width: f32) -> Page<u8> {
+        page_within(root, Rect { width, ..VIEW }, 0.0)
+    }
+
+    fn page_within(root: &Element<u8>, view: Rect, scrolled: f32) -> Page<u8> {
         let wear = Wear::of(Theme::of(Appearance::Dark));
         let measure = Measure::like(1.0, 8.0, 17.0);
 
@@ -3479,7 +3550,7 @@ mod tests {
 
         Page::drawn(
             root,
-            VIEW,
+            view,
             scrolled,
             &Look {
                 around: (0.0, 0.0),
@@ -3647,6 +3718,41 @@ mod tests {
         assert_eq!(page.beside(first, 1), Some(page.targets[1].who));
         assert_eq!(page.scrolled_to_show(last, 16.0), page.most);
         assert_eq!(page.scrolled_to_show(page.targets[1].who, 16.0), 0.0);
+    }
+
+    #[test]
+    fn options_are_alike_where_there_is_room_and_as_wide_as_their_words_where_there_is_none() {
+        let widths = |about: &str| {
+            let options = [("No", 0), ("When a window is near", 1), ("Yes", 2)]
+                .map(|(name, means)| (name.to_owned(), means));
+            let row = Element::setting(
+                "Hide",
+                about,
+                Setting::Choice {
+                    options: options.to_vec(),
+                    chosen: Some(0),
+                },
+                None,
+            );
+            let page = page_as_wide_as(&row, 760.0);
+            let Deed::Choose { parts, .. } = &page.targets[0].deed else {
+                panic!("nothing to choose from");
+            };
+
+            assert!(
+                parts
+                    .windows(2)
+                    .all(|pair| (pair[0].right() - pair[1].x).abs() < 0.1)
+            );
+            parts.iter().map(|part| part.width).collect::<Vec<_>>()
+        };
+
+        let roomy = widths("");
+        let tight = widths("It comes back at the edge of the screen");
+
+        assert!((roomy[0] - roomy[1]).abs() <= 1.0);
+        assert!(tight[1] > 2.0 * tight[0]);
+        assert!(tight.iter().sum::<f32>() < roomy.iter().sum::<f32>());
     }
 
     #[test]

@@ -84,7 +84,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = Deed::Choose {
             means: choices.iter().map(|choice| choice.means.clone()).collect(),
             chosen,
-            within,
+            parts: options_in(choices.len(), within),
         };
 
         self.target(who, rect, deed, None);
@@ -346,7 +346,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let half = (rect.height / 2.0).round();
         let nearer = self.on.of(3.0);
-        let at = self.room_of_the_control(control, "", rect);
+        let at = self.room_of_the_control(control, ("", ""), false, rect);
 
         self.on.left(
             Rect {

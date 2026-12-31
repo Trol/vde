@@ -401,12 +401,24 @@ pub fn draw_choice(
     style: &Style,
     on: &mut Sketch<'_>,
 ) {
-    let wear = *on.wear;
     let parts = options_in(names.len(), rect);
+
+    draw_choice_in(key, (names, chosen), (rect, &parts), pointed, style, on);
+}
+
+pub fn draw_choice_in(
+    key: &str,
+    (names, chosen): (&[&str], Option<usize>),
+    (rect, parts): (Rect, &[Rect]),
+    pointed: Option<usize>,
+    style: &Style,
+    on: &mut Sketch<'_>,
+) {
+    let wear = *on.wear;
 
     on.fill(rect, style.inset, style.radius);
 
-    for (place, (name, part)) in names.iter().zip(&parts).enumerate() {
+    for (place, (name, part)) in names.iter().zip(parts).enumerate() {
         let ink = if pointed == Some(place) {
             wear.text
         } else {
@@ -429,7 +441,7 @@ pub fn draw_choice(
     );
     on.on_what_glides(thumb_of(key), |on| {
         for (name, part) in names.iter().zip(parts) {
-            on.middle(part, name, Ink::of(wear.on_accent, wear.accent).small());
+            on.middle(*part, name, Ink::of(wear.on_accent, wear.accent).small());
         }
     });
 }
