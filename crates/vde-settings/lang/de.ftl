@@ -155,6 +155,7 @@ defaults-music = Musik
 defaults-pdf = PDF-Dokumente
 defaults-folders = Ordner
 defaults-archives = Archive
+defaults-task-manager = Task-Manager
 
 keyboard-not-by-keys = Nicht über Tasten
 keyboard-alt-and-shift = Alt und Shift
@@ -236,6 +237,8 @@ panel-every-screen = Auf jedem Bildschirm
 panel-show-windows-by = Fenster zeigen durch
 panel-one-button = Ein Knopf pro Programm
 panel-only-own-windows = Nur die Fenster des eigenen Bildschirms
+panel-locked = Leiste sperren
+panel-locked-about = Was darauf ist, bleibt, wo es ist
 panel-what-is-on-it = Was darauf ist
 panel-windows-on-it = Fenster darauf
 
@@ -440,6 +443,7 @@ does-take-desktop-after = Die nächste, mit dem Fenster
 does-show-all-windows = Alle Fenster auf einmal zeigen oder nicht
 does-show-desktop = Alle Fenster wegräumen oder zurückholen
 does-terminal = Terminal
+does-task-manager = Task-Manager
 does-picture = Vom ausgewählten Bereich
 does-picture-screen = Vom ganzen Bildschirm
 does-picture-window = Vom Fenster

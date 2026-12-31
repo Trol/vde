@@ -227,7 +227,8 @@ impl Panel {
                 .as_ref()
                 .is_some_and(|entry| self.beginning.contains(&entry.id));
 
-        let shuffled = (!program.is_empty()).then(|| {
+        let is_free = !self.settings.panel.is_locked && !program.is_empty();
+        let shuffled = is_free.then(|| {
             let program = program.clone();
             let said: Turned<Message, Shuffle> =
                 Rc::new(move |shuffle| Message::Shuffled(program.clone(), nth, shuffle));

@@ -26,7 +26,9 @@ mod written;
 pub use crate::{
     administrator::{ADMINISTRATORS_FILE, Administrator, Unusable},
     aeroplane::Aeroplane,
-    bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
+    bindings::{
+        AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, THE_TASK_MANAGER, Taken,
+    },
     console::Console,
     ease::Ease,
     error::{Error, Result},

@@ -1,0 +1,291 @@
+use std::{
+    fs::{self, File},
+    path::Path,
+};
+
+use vde_core::{Edge, Pixels, Size};
+use vde_picture::write_a_png;
+use vde_status::{Battery, Device, Emblem, Image, Link, Missed, Network, Power, Radios, Sound};
+use vde_toolkit::{
+    BESIDE_WHAT_IS_RAISED, Crew, Offscreen,
+    config::Settings,
+    render::Renderer,
+    theme::Appearance,
+    wayland::{Pointed, PointerButton},
+};
+use vde_words::Language;
+
+use crate::{Message, Panel, missed, status::News};
+
+const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/h/pictures");
+const LONG: u32 = 900;
+const TALL: u32 = 440;
+const BEHIND: [u8; 4] = [0x6a, 0x58, 0x4c, 0xff];
+const BEHIND_IN_THE_LIGHT: [u8; 4] = [0xd8, 0xc8, 0xb8, 0xff];
+
+#[derive(Clone, Copy)]
+struct Look {
+    name: &'static str,
+    appearance: Appearance,
+    language: Language,
+    edge: Edge,
+}
+
+struct Stage<'a> {
+    renderer: &'a Renderer,
+    look: Look,
+}
+
+impl Stage<'_> {
+    fn settings(&self) -> Settings {
+        let mut settings = Settings {
+            appearance: self.look.appearance,
+            language: Some(self.look.language),
+            ..Settings::default()
+        };
+
+        settings.panel.edge = self.look.edge;
+        settings.panel.pinned = ["files", "editor", "terminal"].map(str::to_owned).into();
+        settings
+    }
+
+    const fn is_upright(&self) -> bool {
+        matches!(self.look.edge, Edge::Left | Edge::Right)
+    }
+
+    fn screen(&self) -> (u32, u32) {
+        if self.is_upright() {
+            (520, 620)
+        } else {
+            (LONG, TALL)
+        }
+    }
+
+    fn bar(&self, settings: Settings) -> Offscreen<Panel> {
+        let measure = Offscreen::<Panel>::measure_of(self.renderer, &settings);
+        let thick = settings.panel.thick();
+        let (width, height) = self.screen();
+
+        vde_words::settle(settings.language);
+
+        let panel = Panel::new(settings.clone(), Crew::default(), None, None, None);
+        let mut bar = Offscreen::of(panel, &settings, measure);
+
+        if self.is_upright() {
+            bar.is_sized(thick, height);
+        } else {
+            bar.is_sized(width, thick);
+        }
+
+        bar.raises_what_opens();
+        fill(&mut bar);
+        bar
+    }
+
+    fn takes(&self, name: &str, bar: &mut Offscreen<Panel>) {
+        let (width, height) = self.screen();
+        let behind = if self.look.appearance == Appearance::Light {
+            BEHIND_IN_THE_LIGHT
+        } else {
+            BEHIND
+        };
+        let mut screen = Pixels {
+            size: Size {
+                width: width as i32,
+                height: height as i32,
+            },
+            bytes: behind.repeat((width * height) as usize),
+        };
+
+        let strip = bar.pictured(self.renderer).unwrap();
+        let at = match self.look.edge {
+            Edge::Bottom => (0, height as i32 - strip.size.height),
+            Edge::Right => (width as i32 - strip.size.width, 0),
+            Edge::Top | Edge::Left => (0, 0),
+        };
+
+        laid_over(&mut screen, &strip, at);
+
+        if let (Some(card), Some(raised)) =
+            (bar.raised(), bar.pictured_raised(self.renderer).unwrap())
+        {
+            let beside = BESIDE_WHAT_IS_RAISED;
+            let held = |at: i32, length: i32, most: u32| {
+                at.clamp(-beside, (most as i32 - length + beside).max(-beside))
+            };
+            let under = at.1 + card.y.round() as i32;
+            let tall = card.height.round() as i32;
+            let top = if under + tall > height as i32 {
+                under - tall
+            } else {
+                under
+            };
+            let at = (
+                held(
+                    at.0 + card.x.round() as i32 - beside,
+                    raised.size.width,
+                    width,
+                ),
+                held(top - beside, raised.size.height, height),
+            );
+
+            laid_over(&mut screen, &raised, at);
+        }
+
+        let path = Path::new(INTO).join(format!("{}-{name}.png", self.look.name));
+
+        write_a_png(&screen, File::create(path).unwrap()).unwrap();
+    }
+
+    fn takes_the_menu(&self) {
+        let mut bar = self.bar(self.settings());
+        let (width, height) = self.screen();
+        let thick = f64::from(self.settings().panel.thick());
+
+        let (x, y) = if self.is_upright() {
+            (thick / 2.0, f64::from(height) * 0.36)
+        } else {
+            (f64::from(width) / 2.0, thick / 2.0)
+        };
+
+        bar.points(Pointed::Moved { x, y });
+        bar.points(Pointed::Pressed {
+            button: PointerButton::Right,
+            at: 0,
+        });
+        bar.points(Pointed::Released {
+            button: PointerButton::Right,
+        });
+        self.takes("menu", &mut bar);
+    }
+}
+
+fn square(colour: [u8; 3]) -> Image {
+    const SIDE: i32 = 48;
+    const CUT: i32 = 10;
+
+    let [red, green, blue] = colour;
+    let bytes = (0..SIDE)
+        .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            let is_inside = x.min(SIDE - 1 - x) + y.min(SIDE - 1 - y) >= CUT;
+
+            if is_inside {
+                [blue, green, red, 255]
+            } else {
+                [0; 4]
+            }
+        })
+        .collect();
+
+    Image {
+        width: SIDE,
+        height: SIDE,
+        bytes,
+    }
+}
+
+fn emblem(id: &str, name: &str, colour: [u8; 3]) -> Emblem {
+    Emblem {
+        key: id.to_owned(),
+        id: id.to_owned(),
+        name: name.to_owned(),
+        image: Some(square(colour)),
+        ..Emblem::default()
+    }
+}
+
+fn fill(bar: &mut Offscreen<Panel>) {
+    let panel = bar.app_mut();
+
+    panel.now = "2026-03-14T10:42[UTC]".parse().unwrap();
+    panel.task_managers = vec![vde_programs::Entry::of_a_command(
+        "btop".to_owned(),
+        "btop".to_owned(),
+    )];
+    panel.shelf.learn(vec![
+        emblem("chat", "Parley", [0x5b, 0x8d, 0xd9]),
+        emblem("sync", "Cloud folder", [0x4c, 0xa8, 0x73]),
+        emblem("music", "Jukebox", [0xd9, 0x7a, 0x4a]),
+    ]);
+
+    for news in [
+        News::Sound(Some(Sound {
+            outputs: vec![Device {
+                name: "Speakers".to_owned(),
+                share: 0.6,
+                is_chosen: true,
+                ..Device::default()
+            }],
+            ..Sound::default()
+        })),
+        News::Network(Some(Network {
+            link: Link::Wireless { strength: 80 },
+            name: "Cabin".to_owned(),
+            reaches_the_internet: true,
+            radios: Radios::default(),
+        })),
+        News::Battery(Some(Battery {
+            share: 0.7,
+            power: Power::Drains,
+            lasts: None,
+        })),
+    ] {
+        bar.says(Message::Heard(news));
+    }
+
+    bar.says(Message::Missed(missed::Asked::Heard(Some(Missed {
+        count: 3,
+        notices: Vec::new(),
+    }))));
+}
+
+fn laid_over(screen: &mut Pixels, part: &Pixels, (left, top): (i32, i32)) {
+    for y in 0..part.size.height {
+        for x in 0..part.size.width {
+            let (to_x, to_y) = (left + x, top + y);
+
+            if to_x < 0 || to_y < 0 || to_x >= screen.size.width || to_y >= screen.size.height {
+                continue;
+            }
+
+            let from = ((y * part.size.width + x) * 4) as usize;
+            let to = ((to_y * screen.size.width + to_x) * 4) as usize;
+            let left_of_what_is_below = 255 - u32::from(part.bytes[from + 3]);
+
+            for channel in 0..4 {
+                let below = u32::from(screen.bytes[to + channel]) * left_of_what_is_below / 255;
+
+                screen.bytes[to + channel] =
+                    (u32::from(part.bytes[from + channel]) + below).min(255) as u8;
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_taskbar_is_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+
+    for (name, appearance, language, edge) in [
+        ("dark", Appearance::Dark, Language::English, Edge::Bottom),
+        ("light", Appearance::Light, Language::English, Edge::Bottom),
+        ("arabic", Appearance::Dark, Language::Arabic, Edge::Bottom),
+        ("upright", Appearance::Dark, Language::English, Edge::Left),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance,
+                language,
+                edge,
+            },
+        };
+
+        stage.takes_the_menu();
+    }
+}

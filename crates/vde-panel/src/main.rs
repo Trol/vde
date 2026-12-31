@@ -9,6 +9,8 @@ mod hung;
 mod knobs;
 mod menus;
 mod missed;
+#[cfg(test)]
+mod pictures;
 mod playing;
 mod power;
 mod quick;
@@ -43,7 +45,9 @@ use vde_status::{
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle, Stretches,
-    config::{self, Aeroplane, Arranged, Hiding, Part, Settings},
+    config::{
+        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, Settings, THE_TASK_MANAGER,
+    },
     theme::Appearance,
     wayland::{
         Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
@@ -112,6 +116,7 @@ struct Panel {
     quick: Quick,
     stands: Option<OnEarth>,
     night: Night,
+    task_managers: Vec<Program>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +124,14 @@ struct Stand {
     edge: Edge,
     screen: Option<String>,
     is_everywhere: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Customised {
+    Thick(u32),
+    Hides(Hiding),
+    Floats(bool),
+    Locked(bool),
 }
 
 #[derive(Clone, Debug)]
@@ -165,6 +178,9 @@ enum Message {
     Quiet(bool),
     TurnTheCalendar(i32),
     OpenTheSettings(&'static str),
+    ShowTheDesktop,
+    ShowAllWindows,
+    Customise(Customised),
     ShowTheSetting(OneSetting),
     RunTyped(Typed),
     Copy(String),
@@ -188,6 +204,17 @@ impl Stand {
             edge: settings.panel.edge,
             screen: settings.panel.screen.clone(),
             is_everywhere: settings.panel.is_everywhere,
+        }
+    }
+}
+
+impl Customised {
+    const fn make(self, taskbar: &mut Taskbar) {
+        match self {
+            Self::Thick(thickness) => taskbar.thickness = thickness,
+            Self::Hides(hides) => taskbar.hides = hides,
+            Self::Floats(floats) => taskbar.floats = floats,
+            Self::Locked(is_locked) => taskbar.is_locked = is_locked,
         }
     }
 }
@@ -409,7 +436,7 @@ impl App for Panel {
     }
 
     fn menu(&self) -> Vec<Vec<Entry<Message>>> {
-        menu_of_the_panel()
+        menu_of_the_panel(&self.settings, self.task_manager())
     }
 
     fn view(&self) -> Element<Message> {
@@ -478,6 +505,7 @@ impl Panel {
             quick: Quick::default(),
             stands: None,
             night: Night::default(),
+            task_managers: Vec::new(),
         }
     }
 
@@ -650,6 +678,29 @@ impl Panel {
             Some(says) => says.warn(of),
             None => desk.say(of),
         }
+    }
+
+    fn task_manager(&self) -> Option<&Program> {
+        vde_programs::task_manager(&self.task_managers, self.settings.task_manager.as_deref())
+    }
+
+    fn open_the_task_manager(&self, desk: &mut Desk<Message>) {
+        let chosen = self.settings.task_manager.clone();
+        let post = desk.post();
+
+        desk.leave_the_leaf();
+        thread::spawn(move || {
+            let managers = vde_programs::task_managers(&vde_programs::all());
+            let Some(manager) = vde_programs::task_manager(&managers, chosen.as_deref()) else {
+                post.send(Message::Failed(words::no_task_manager().to_owned()));
+                return;
+            };
+
+            if let Err(error) = vde_programs::start(manager, &vde_toolkit::said_to_a_new_program())
+            {
+                post.send(Message::Failed(error.to_string()));
+            }
+        });
     }
 
     fn run(command: String, desk: &mut Desk<Message>) {
@@ -896,6 +947,7 @@ impl Panel {
             }
 
             Message::Found(Found::All(programs)) => self.start.learn(programs),
+            Message::Found(Found::TaskManagers(managers)) => self.task_managers = managers,
 
             Message::Found(Found::Program(program, known)) => {
                 if let Some(faces) = &mut self.faces {
@@ -1011,7 +1063,16 @@ impl Panel {
             }
 
             Message::Knob(knob) => self.turn(knob),
+            Message::Run(command) if command == THE_TASK_MANAGER => {
+                self.open_the_task_manager(desk);
+            }
+
             Message::Run(command) => Self::run(command, desk),
+            Message::ShowTheDesktop => self.ring(Bell::show_the_desktop),
+            Message::ShowAllWindows => self.ring(Bell::show_all_windows),
+            Message::Customise(customised) => {
+                self.change(|settings| customised.make(&mut settings.panel), desk);
+            }
             Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
             Message::ShowTheSetting(setting) => {
                 Self::open_the_settings(&setting.page, Some(&setting.id()), desk);

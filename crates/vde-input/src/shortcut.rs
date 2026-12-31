@@ -45,6 +45,7 @@ pub enum Command {
     OpenTheFiles,
     OpenTheSettings,
     OpenATerminal,
+    OpenTheTaskManager,
     BeginAProgram {
         place: usize,
     },

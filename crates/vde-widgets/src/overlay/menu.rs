@@ -14,6 +14,7 @@ const ASIDE: f32 = 9.0;
 const ICON: f32 = 15.0;
 const AFTER_THE_ICON: f32 = 10.0;
 const BEFORE_THE_CHORD: f32 = 28.0;
+const TURN: f32 = 10.0;
 const NARROWEST: f32 = 190.0;
 const WIDEST: f32 = 420.0;
 const FROM_THE_EDGE: f32 = 4.0;
@@ -280,7 +281,15 @@ impl<T: Clone> Menu<T> {
         let edge = measure.of(FROM_THE_EDGE);
         let chord_of = |item: &Entry<T>| {
             item.key().map_or(0.0, |chord| {
-                measure.width_in(Size::Small, &in_words(chord)) + measure.of(BEFORE_THE_CHORD)
+                let turn = if item.leads_on() {
+                    measure.of(TURN + ASIDE)
+                } else {
+                    0.0
+                };
+
+                measure.width_in(Size::Small, &in_words(chord))
+                    + measure.of(BEFORE_THE_CHORD)
+                    + turn
             })
         };
 
@@ -473,8 +482,6 @@ impl<T> Entry<T> {
         is_chosen: bool,
         on: &mut Sketch<'_>,
     ) {
-        const TURN: f32 = 10.0;
-
         let wear = *on.wear;
         let behind = if is_chosen {
             behind_the_chosen(&wear)
@@ -499,7 +506,7 @@ impl<T> Entry<T> {
             on.icon_within(icon, ICON, self.icon, ink, behind);
         }
 
-        if self.leads_on() {
+        let turned = if self.leads_on() {
             let side = on.of(TURN);
             let turn = Rect {
                 x: within.right() - side,
@@ -508,11 +515,18 @@ impl<T> Entry<T> {
             };
 
             on.icon_within(turn, TURN, Icon::Right, ink, behind);
-        }
+            side + on.of(ASIDE)
+        } else {
+            0.0
+        };
+        let before_the_turn = Rect {
+            width: (within.width - turned).max(0.0),
+            ..within
+        };
 
         let taken = self.key().map_or(0.0, |chord| {
             on.right(
-                within,
+                before_the_turn,
                 &in_words(chord),
                 Ink::of(wear.faint, behind).small(),
             ) + on.of(ASIDE)
@@ -520,7 +534,7 @@ impl<T> Entry<T> {
 
         on.left(
             Rect {
-                width: (within.width - taken).max(0.0),
+                width: (within.width - turned - taken).max(0.0),
                 ..within
             },
             &self.text,

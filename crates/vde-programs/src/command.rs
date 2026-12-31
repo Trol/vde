@@ -186,6 +186,10 @@ fn can_be_run(program: &OsStr, folder: Option<&Path>) -> io::Result<()> {
     }
 }
 
+pub(crate) fn has_a_terminal() -> bool {
+    terminal().is_some()
+}
+
 fn a_terminal() -> Option<String> {
     let words = terminal()?;
     let command: Vec<&str> = words

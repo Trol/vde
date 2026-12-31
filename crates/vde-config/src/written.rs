@@ -65,6 +65,10 @@ impl Settings {
                 self.language.map(|language| language.code().into()),
             ),
             (
+                ["", "task-manager"],
+                self.task_manager.as_deref().and_then(said),
+            ),
+            (
                 ["", "colours-for-all"],
                 unless_usual(&self.dresses_others, &usual.dresses_others),
             ),
@@ -155,6 +159,10 @@ impl Settings {
             (
                 ["panel", "parts"],
                 unless_usual(&self.panel.parts, &usual.panel.parts),
+            ),
+            (
+                ["panel", "locked"],
+                unless_usual(&self.panel.is_locked, &usual.panel.is_locked),
             ),
             (
                 ["desktops", "count"],
@@ -1228,6 +1236,7 @@ mod tests {
                 pinned: vec!["org.example.Editor".to_owned()],
                 put_away: vec!["tray-program".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
+                is_locked: true,
             },
             desks: Desks {
                 count: 2,

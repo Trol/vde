@@ -330,6 +330,38 @@ fn notices_have_the_keys_while_they_ask_for_them_and_until_a_window_is_clicked()
 }
 
 #[test]
+fn a_part_shows_the_desktop_and_all_windows_as_the_keys_do() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _pane = program.opened(&mut desk, 100, 100);
+    let asked: VdeShellV1 = shell.global();
+    let areas = desk.areas();
+
+    asked.show_desktop();
+    desk.talk(&mut shell);
+
+    assert!(desk.areas().is_empty());
+
+    asked.show_desktop();
+    desk.talk(&mut shell);
+
+    assert_eq!(desk.areas(), areas);
+
+    asked.show_all_windows();
+    desk.talk(&mut shell);
+
+    assert!(desk.shell.is_seen_from_above());
+
+    asked.show_all_windows();
+    desk.talk(&mut shell);
+
+    assert!(!desk.shell.is_seen_from_above());
+}
+
+#[test]
 fn a_window_that_fills_the_screen_covers_the_panel() {
     let mut desk = Desk::new();
 

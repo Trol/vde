@@ -151,6 +151,12 @@
     <request name="wake">
       <description summary="lights the screens again if they were put to rest"/>
     </request>
+    <request name="show_desktop">
+      <description summary="puts every window of the desktop away, or brings back those it put away"/>
+    </request>
+    <request name="show_all_windows">
+      <description summary="lays every window side by side to be chosen from, or goes back from that"/>
+    </request>
   </interface>
   <interface name="vde_switching_v1" version="1">
     <description summary="windows that are gone through by the keyboard">

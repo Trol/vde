@@ -1101,6 +1101,8 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             }
 
             vde_shell_v1::Request::StopFilms => shell.stop_the_films(),
+            vde_shell_v1::Request::ShowDesktop => shell.show_the_desk_or_the_windows(),
+            vde_shell_v1::Request::ShowAllWindows => shell.show_all_windows_or_not(),
 
             vde_shell_v1::Request::Paste { how } => {
                 shell.pastes_once_it_is_typed_into(how.into_result().unwrap_or(Pasting::Usual));

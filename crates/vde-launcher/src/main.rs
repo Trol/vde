@@ -446,6 +446,7 @@ const fn icon_of(kind: Kind) -> Icon {
         Kind::Files => Icon::Folder,
         Kind::Settings => Icon::Settings,
         Kind::Writing => Icon::Pencil,
+        Kind::Monitor => Icon::Gauge,
         Kind::Other => Icon::Window,
     }
 }

@@ -17,8 +17,8 @@ use rustix::{
 };
 use vde_config::{
     Bindings, Clicks, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
-    Settings, Stands, SuperAlone, Text, TitleBars, Trial, Varies, Watch, When, WishedMode,
-    X11Scale,
+    Settings, Stands, SuperAlone, THE_TASK_MANAGER, Text, TitleBars, Trial, Varies, Watch, When,
+    WishedMode, X11Scale,
 };
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, warmth_changes_after};
@@ -1304,6 +1304,10 @@ impl Server {
                 Some(Command::OpenTheFiles) => self.wayland.shell.begin_a_program("vde-files"),
                 Some(Command::OpenATerminal) => self.wayland.shell.begin_a_program(""),
 
+                Some(Command::OpenTheTaskManager) => {
+                    self.wayland.shell.begin_a_program(THE_TASK_MANAGER);
+                }
+
                 Some(Command::OpenTheSettings) => {
                     self.wayland.shell.begin_a_program("vde-settings");
                 }
@@ -1639,6 +1643,7 @@ const fn command_of(does: Does) -> Command {
         Does::Files => Command::OpenTheFiles,
         Does::Settings => Command::OpenTheSettings,
         Does::Terminal => Command::OpenATerminal,
+        Does::TaskManager => Command::OpenTheTaskManager,
         Does::SwitchWindows => Command::SwitchWindows {
             is_backwards: false,
         },

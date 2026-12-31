@@ -137,6 +137,8 @@ pub struct Panel {
     pub pinned: Vec<String>,
     pub put_away: Vec<String>,
     pub parts: Vec<Part>,
+    #[serde(rename = "locked")]
+    pub is_locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -460,6 +462,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub accent: Accent,
     pub language: Option<Language>,
+    pub task_manager: Option<String>,
     #[serde(rename = "colours-for-all")]
     pub dresses_others: bool,
     pub day: Day,
@@ -777,6 +780,7 @@ impl Default for Panel {
                 Part::Day,
                 Part::Time,
             ],
+            is_locked: false,
         }
     }
 }
@@ -981,6 +985,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             accent: Accent::default(),
             language: None,
+            task_manager: None,
             dresses_others: true,
             day: Day::default(),
             night_light: NightLight::default(),

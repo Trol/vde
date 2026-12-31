@@ -11,6 +11,7 @@ pub enum Kind {
     Files,
     Settings,
     Writing,
+    Monitor,
     Other,
 }
 
@@ -222,10 +223,15 @@ impl Kind {
             ("Settings", Kind::Settings),
         ];
 
+        let holds = |category: &str| categories.iter().any(|known| known == category);
+        let watches_the_machine = holds("Monitor") && holds("System");
+
         KNOWN
             .into_iter()
-            .find(|(category, _)| categories.iter().any(|known| known == category))
-            .map_or(Self::Other, |(_, kind)| kind)
+            .find(|(category, _)| holds(category))
+            .map(|(_, kind)| kind)
+            .or(watches_the_machine.then_some(Self::Monitor))
+            .unwrap_or(Self::Other)
     }
 }
 

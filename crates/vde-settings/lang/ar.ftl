@@ -159,6 +159,7 @@ defaults-music = الموسيقى
 defaults-pdf = مستندات PDF
 defaults-folders = المجلدات
 defaults-archives = الأرشيفات
+defaults-task-manager = مدير المهام
 
 keyboard-not-by-keys = ليس بالمفاتيح
 keyboard-alt-and-shift = Alt وShift
@@ -240,6 +241,8 @@ panel-every-screen = على كل شاشة
 panel-show-windows-by = عرض النوافذ بـ
 panel-one-button = زر واحد لكل برنامج
 panel-only-own-windows = نوافذ شاشتها فقط
+panel-locked = قفل الشريط
+panel-locked-about = ما عليه يبقى في مكانه
 panel-what-is-on-it = ما يظهر عليه
 panel-windows-on-it = النوافذ عليه
 
@@ -448,6 +451,7 @@ does-take-desktop-after = التالي مع النافذة
 does-show-all-windows = عرض كل النوافذ معًا أو لا
 does-show-desktop = إخفاء كل النوافذ أو إعادتها
 does-terminal = الطرفية
+does-task-manager = مدير المهام
 does-picture = لما تختاره
 does-picture-screen = للشاشة كلها
 does-picture-window = للنافذة

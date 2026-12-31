@@ -143,6 +143,12 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         &mut settings.panel.is_stacked
     }));
 
+    place.push(sheet.switch(
+        words::panel_locked(),
+        words::panel_locked_about(),
+        |settings| &mut settings.panel.is_locked,
+    ));
+
     if is_one_of_several && is_everywhere {
         windows.push(
             sheet.switch(words::panel_only_own_windows(), "", |settings| {

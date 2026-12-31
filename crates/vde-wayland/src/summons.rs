@@ -103,6 +103,18 @@ impl Bell {
         let _ = self.connection.flush();
     }
 
+    pub fn show_the_desktop(&self) {
+        self.shell.show_desktop();
+
+        let _ = self.connection.flush();
+    }
+
+    pub fn show_all_windows(&self) {
+        self.shell.show_all_windows();
+
+        let _ = self.connection.flush();
+    }
+
     pub fn lock(&self) {
         self.shell.lock();
 

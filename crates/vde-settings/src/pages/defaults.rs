@@ -1,7 +1,7 @@
 use std::{sync::Arc, thread};
 
 use vde_programs::{Entry as Program, FOLDER, Mimes, Openers};
-use vde_toolkit::{Element, Offer, Offers, Post, Resting, Setting};
+use vde_toolkit::{Element, Offer, Offers, Post, Resting, Setting, sheet::Change};
 use vde_words::common;
 
 use crate::{
@@ -48,7 +48,7 @@ pub enum Kind {
 
 #[derive(Clone, Debug)]
 pub enum Asked {
-    Loaded(Arc<Openers>, Arc<Mimes>),
+    Loaded(Arc<Openers>, Arc<Mimes>, Vec<Program>),
     Choose(Kind, String),
 }
 
@@ -56,6 +56,7 @@ pub enum Asked {
 pub struct Defaults {
     openers: Openers,
     mimes: Arc<Mimes>,
+    task_managers: Vec<Program>,
     is_loaded: bool,
 }
 
@@ -116,14 +117,18 @@ impl Defaults {
     }
 
     pub fn loaded() -> Asked {
-        Asked::Loaded(Arc::new(Openers::load()), Arc::new(Mimes::load()))
+        let openers = Openers::load();
+        let task_managers = vde_programs::task_managers(openers.programs());
+
+        Asked::Loaded(Arc::new(openers), Arc::new(Mimes::load()), task_managers)
     }
 
     pub fn take(&mut self, asked: Asked, keeper: Option<&Resting<Write>>) {
         match asked {
-            Asked::Loaded(openers, mimes) => {
+            Asked::Loaded(openers, mimes, task_managers) => {
                 self.openers = Arc::unwrap_or_clone(openers);
                 self.mimes = mimes;
+                self.task_managers = task_managers;
                 self.is_loaded = true;
             }
 
@@ -143,40 +148,80 @@ impl Defaults {
 }
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
+    let chosen = app.settings.task_manager.as_deref();
+
     let rows = Kind::ALL
         .into_iter()
         .map(|kind| row_of(kind, &app.defaults, &app.faces))
+        .chain([row_of_the_task_manager(chosen, &app.defaults, &app.faces)])
         .collect();
 
     sheet.group("", rows);
 }
 
-fn row_of(kind: Kind, defaults: &Defaults, faces: &Faces) -> Row {
-    let name = kind.name();
+fn row_of_the_task_manager(chosen: Option<&str>, defaults: &Defaults, faces: &Faces) -> Row {
+    let managers: Vec<&Program> = defaults.task_managers.iter().collect();
+    let at = chosen
+        .and_then(|id| managers.iter().position(|manager| manager.id == id))
+        .unwrap_or(0);
+    let choose = |program: &Program| {
+        let id = program.id.clone();
 
-    if !defaults.is_loaded {
-        return Row::of(
+        Message::Change(Change::by(move |settings| {
+            settings.task_manager = Some(id.clone());
+        }))
+    };
+
+    row_of_the_programs(
+        words::defaults_task_manager(),
+        (managers, at),
+        defaults.is_loaded,
+        faces,
+        choose,
+    )
+}
+
+fn row_of(kind: Kind, defaults: &Defaults, faces: &Faces) -> Row {
+    let found = defaults.openers_of(kind);
+
+    row_of_the_programs(
+        kind.name(),
+        (found, 0),
+        defaults.is_loaded,
+        faces,
+        |program| Message::Defaults(Asked::Choose(kind, program.id.clone())),
+    )
+}
+
+fn row_of_the_programs(
+    name: &str,
+    (found, chosen): (Vec<&Program>, usize),
+    is_loaded: bool,
+    faces: &Faces,
+    choose: impl Fn(&Program) -> Message,
+) -> Row {
+    let told = |text: String| {
+        Row::of(
             name,
             "",
-            Element::setting(name, "", Setting::Told(String::new()), None),
-        );
+            Element::setting(name, "", Setting::Told(text), None),
+        )
+    };
+
+    if !is_loaded {
+        return told(String::new());
     }
 
-    let found = defaults.openers_of(kind);
-    let Some(first) = found.first() else {
-        return Row::of(
-            name,
-            "",
-            Element::setting(name, "", Setting::Told(common::none().to_owned()), None),
-        );
+    let Some(shown) = found.get(chosen) else {
+        return told(common::none().to_owned());
     };
-    let chosen_name = first.name.clone();
+    let chosen_name = shown.name.clone();
     let all = found
-        .iter()
+        .into_iter()
         .map(|program| Offer {
             text: program.name.clone(),
             picture: faces.of(Some(program)),
-            means: Message::Defaults(Asked::Choose(kind, program.id.clone())),
+            means: choose(program),
         })
         .collect();
 
@@ -188,7 +233,7 @@ fn row_of(kind: Kind, defaults: &Defaults, faces: &Faces) -> Row {
             "",
             Setting::Offers(Offers {
                 all,
-                chosen: Some(0),
+                chosen: Some(chosen),
                 unless_chosen: String::new(),
             }),
             None,
@@ -217,7 +262,7 @@ mod tests {
             Body::Free(_) => panic!("default programs must be searchable rows"),
         };
 
-        assert_eq!(rows.len(), Kind::ALL.len());
+        assert_eq!(rows.len(), Kind::ALL.len() + 1);
 
         for word in [
             "web", "mail", "text", "pictures", "films", "music", "pdf", "folders", "archives",
@@ -269,6 +314,7 @@ mod tests {
         let defaults = Defaults {
             openers,
             mimes: Arc::new(Mimes::default()),
+            task_managers: Vec::new(),
             is_loaded: true,
         };
 

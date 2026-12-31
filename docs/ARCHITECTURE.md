@@ -392,6 +392,11 @@ names a theme after what is in it, as GTK reads one of the same name only once.
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.
 
+**The task manager is another program for now.** It is an installed one that names itself `Monitor` and `System`, else
+`btop`, `htop` or `top` in the person's terminal, or the one chosen among the default programs (`task-manager` in the settings).
+The panel looks for them where it looks for icons, never where it draws. Ctrl+Shift+Esc reaches the panel as the keys of any
+program do, by the knobs, under the name `vde:task-manager`.
+
 **What moves comes from where it belongs.** The panel says where the button of each window lies on it, and a window put away
 shrinks into that and comes back out of it. The place a dragged window would take grows out of the window, glides from one to the
 next and is gone while the window glides there. An overlay covers a whole screen and says where its card lies, so that only the

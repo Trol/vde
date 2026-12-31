@@ -899,7 +899,7 @@ impl App for SettingsApp {
             }
 
             Message::Defaults(asked) => {
-                if let defaults::Asked::Loaded(openers, _) = &asked {
+                if let defaults::Asked::Loaded(openers, ..) = &asked {
                     self.shortcuts.programs = openers.programs().to_vec();
                 }
 

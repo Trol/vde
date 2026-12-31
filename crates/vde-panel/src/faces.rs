@@ -23,6 +23,7 @@ pub enum Found {
     Program(String, Box<Known>),
     Drawing(Drawing, Option<Picture>),
     All(Vec<Known>),
+    TaskManagers(Vec<Entry>),
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -162,6 +163,7 @@ fn look_up(asked: &Receiver<Ask>, dress: &Dress, told: impl Fn(Found) -> bool) {
     let mut programs: Vec<Entry> = Vec::new();
 
     for ask in asked {
+        let is_asked_for_all = matches!(ask, Ask::All);
         let found = match ask {
             Ask::Program(program) => {
                 if vde_programs::of_a_window(&programs, &program).is_none() {
@@ -207,7 +209,10 @@ fn look_up(asked: &Receiver<Ask>, dress: &Dress, told: impl Fn(Found) -> bool) {
             }
         };
 
-        if !told(found) {
+        if !told(found)
+            || is_asked_for_all
+                && !told(Found::TaskManagers(vde_programs::task_managers(&programs)))
+        {
             return;
         }
     }

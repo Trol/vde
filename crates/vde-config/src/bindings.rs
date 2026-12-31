@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use vde_core::{Chord, Holding, Key, Modifiers};
 
+pub const THE_TASK_MANAGER: &str = "vde:task-manager";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Does {
@@ -33,6 +35,7 @@ pub enum Does {
     Files,
     Settings,
     Terminal,
+    TaskManager,
     Louder,
     Quieter,
     Silent,
@@ -181,7 +184,7 @@ impl Numbers {
 }
 
 impl Does {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::SwitchWindows,
         Self::SwitchWindowsBack,
         Self::Close,
@@ -209,6 +212,7 @@ impl Does {
         Self::Files,
         Self::Settings,
         Self::Terminal,
+        Self::TaskManager,
         Self::Louder,
         Self::Quieter,
         Self::Silent,
@@ -255,6 +259,7 @@ impl Does {
             Self::Files => "super+e",
             Self::Settings => "super+i",
             Self::Terminal => "ctrl+alt+t",
+            Self::TaskManager => "ctrl+shift+escape",
             Self::SwitchWindows => "alt+tab",
             Self::SwitchWindowsBack => "alt+shift+tab",
             Self::Louder => "volume-up",

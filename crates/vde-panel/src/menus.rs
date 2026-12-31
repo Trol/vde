@@ -3,13 +3,15 @@ use std::rc::Rc;
 use vde_programs::Entry as Program;
 use vde_toolkit::{
     Menus,
-    config::{Bindings, Does},
+    config::{Bindings, Does, Hiding, Panel as Taskbar, Settings},
     wayland::{OpenWindow, screens_here},
     widgets::{Entry, Icon},
 };
 use vde_words::common;
 
-use crate::{Message, stacks::Stack, title_of, words};
+use crate::{Customised, Message, stacks::Stack, title_of, words};
+
+const SIZES: [u32; 4] = [36, 48, 60, 76];
 
 type Menu = Vec<Vec<Entry<Message>>>;
 
@@ -24,12 +26,128 @@ pub const fn entry(icon: Icon, text: String, means: Message) -> Entry<Message> {
     }
 }
 
-pub fn menu_of_the_panel() -> Menu {
-    vec![vec![entry(
+pub fn menu_of_the_panel(settings: &Settings, task_manager: Option<&Program>) -> Menu {
+    let with_a_key = |does, entry: Entry<Message>| Entry {
+        chords: settings
+            .keys
+            .of(does)
+            .iter()
+            .take(1)
+            .map(ToString::to_string)
+            .collect(),
+        ..entry
+    };
+
+    let watches = task_manager
+        .map(|program| {
+            with_a_key(
+                Does::TaskManager,
+                entry(
+                    Icon::Gauge,
+                    words::task_manager().to_owned(),
+                    Message::Begin(Box::new(program.clone())),
+                ),
+            )
+        })
+        .into_iter()
+        .collect();
+    let shows = vec![
+        with_a_key(
+            Does::ShowTheDesktop,
+            entry(
+                Icon::Screen,
+                words::show_the_desktop().to_owned(),
+                Message::ShowTheDesktop,
+            ),
+        ),
+        with_a_key(
+            Does::ShowAllWindows,
+            entry(
+                Icon::Windows,
+                words::show_all_windows().to_owned(),
+                Message::ShowAllWindows,
+            ),
+        ),
+    ];
+    let shapes = shaping(&settings.panel);
+    let opens = vec![settings_of_the_taskbar()];
+
+    [watches, shows, shapes, opens].into()
+}
+
+pub fn settings_of_the_taskbar() -> Entry<Message> {
+    entry(
         Icon::Settings,
-        words::panel_settings().to_owned(),
+        words::taskbar_settings().to_owned(),
         Message::OpenTheSettings("Panel"),
-    )]]
+    )
+}
+
+fn shaping(taskbar: &Taskbar) -> Vec<Entry<Message>> {
+    let ticked = |is_on: bool, text: &str, customised| {
+        let icon = if is_on { Icon::Check } else { Icon::Blank };
+
+        entry(icon, text.to_owned(), Message::Customise(customised))
+    };
+    let size = Entry {
+        chords: vec![
+            name_of_a_size(taskbar.thick()),
+            Entry::<Message>::LEADS_ON.to_owned(),
+        ],
+        ..entry(
+            Icon::Blank,
+            words::taskbar_size().to_owned(),
+            Message::Offer(vec![sizes(taskbar.thick())]),
+        )
+    };
+    let hides = taskbar.hides != Hiding::Never;
+    let hiding = if hides { Hiding::Never } else { Hiding::Always };
+
+    vec![
+        size,
+        ticked(hides, words::hide_by_itself(), Customised::Hides(hiding)),
+        ticked(
+            taskbar.floats,
+            words::taskbar_floats(),
+            Customised::Floats(!taskbar.floats),
+        ),
+        ticked(
+            taskbar.is_locked,
+            words::lock_the_taskbar(),
+            Customised::Locked(!taskbar.is_locked),
+        ),
+    ]
+}
+
+fn sizes(thick: u32) -> Vec<Entry<Message>> {
+    SIZES
+        .into_iter()
+        .map(|size| {
+            let icon = if size == thick {
+                Icon::Check
+            } else {
+                Icon::Blank
+            };
+
+            entry(
+                icon,
+                name_of_a_size(size),
+                Message::Customise(Customised::Thick(size)),
+            )
+        })
+        .collect()
+}
+
+fn name_of_a_size(thick: u32) -> String {
+    let [slim, medium, large, extra_large] = SIZES;
+
+    match thick {
+        _ if thick == slim => words::size_slim().to_owned(),
+        _ if thick == medium => words::size_medium().to_owned(),
+        _ if thick == large => words::size_large().to_owned(),
+        _ if thick == extra_large => words::size_extra_large().to_owned(),
+        _ => words::size_in_pixels(thick),
+    }
 }
 
 pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Menu {
@@ -251,4 +369,81 @@ pub fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -
         .filter(|group: &Vec<Entry<Message>>| !group.is_empty())
         .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_programs::Entry as Program;
+    use vde_toolkit::{
+        config::{Hiding, Settings},
+        widgets::{Entry, Icon},
+    };
+
+    use super::menu_of_the_panel;
+    use crate::{Customised, Message};
+
+    fn shown(groups: &[Vec<Entry<Message>>]) -> Vec<Vec<(Icon, &str, String)>> {
+        groups
+            .iter()
+            .filter(|group| !group.is_empty())
+            .map(|group| {
+                group
+                    .iter()
+                    .map(|entry| (entry.icon, entry.text.as_str(), entry.chords.join(" ")))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_bar_offers_the_task_manager_the_desktop_its_own_shape_and_its_settings() {
+        let manager = Program::of_a_command("btop".to_owned(), "btop".to_owned());
+        let menu = menu_of_the_panel(&Settings::default(), Some(&manager));
+
+        assert_eq!(
+            shown(&menu),
+            [
+                vec![(Icon::Gauge, "Task manager", "ctrl+shift+escape".to_owned())],
+                vec![
+                    (Icon::Screen, "Show the desktop", "super+d".to_owned()),
+                    (Icon::Windows, "Show all windows", "super+w".to_owned()),
+                ],
+                vec![
+                    (Icon::Blank, "Size", "Medium \u{203a}".to_owned()),
+                    (Icon::Blank, "Hide by itself", String::new()),
+                    (Icon::Check, "Floats", String::new()),
+                    (Icon::Blank, "Lock the taskbar", String::new()),
+                ],
+                vec![(Icon::Settings, "Taskbar settings", String::new())],
+            ]
+        );
+    }
+
+    #[test]
+    fn without_a_task_manager_the_bar_does_not_offer_one_and_ticks_follow_the_settings() {
+        let mut settings = Settings::default();
+
+        for customised in [
+            Customised::Thick(50),
+            Customised::Hides(Hiding::Always),
+            Customised::Floats(false),
+            Customised::Locked(true),
+        ] {
+            customised.make(&mut settings.panel);
+        }
+
+        let menu = menu_of_the_panel(&settings, None);
+        let groups = shown(&menu);
+
+        assert_eq!(groups.len(), 3);
+        assert_eq!(
+            groups[1],
+            [
+                (Icon::Blank, "Size", "50 px \u{203a}".to_owned()),
+                (Icon::Check, "Hide by itself", String::new()),
+                (Icon::Blank, "Floats", String::new()),
+                (Icon::Check, "Lock the taskbar", String::new()),
+            ]
+        );
+    }
 }

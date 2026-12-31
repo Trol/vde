@@ -5,6 +5,7 @@ mod error;
 mod folders;
 mod icons;
 mod mimes;
+mod monitors;
 mod openers;
 pub mod own_icons;
 mod programs;
@@ -21,6 +22,7 @@ pub use crate::{
     folders::{of_data, own_folder, own_folder_said_in, own_folders},
     icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},
     mimes::{FOLDER, Mimes},
+    monitors::{task_manager, task_managers},
     openers::Openers,
     programs::{all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own},
     used::Used,

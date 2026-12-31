@@ -60,7 +60,7 @@ pub use crate::{
     extent::Extent,
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
-    offscreen::Offscreen,
+    offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen},
     own::{Neighbour, OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},

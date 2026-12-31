@@ -3,8 +3,9 @@ use std::time::Instant;
 use vde_color::Display;
 use vde_config::Settings;
 use vde_core::{KeyEvent, Pixels, Size};
-use vde_render::{Half, Renderer, Scene, Sketched};
-use vde_widgets::{Entry, Measure, Moment, Mover, Shape, Stand};
+use vde_render::{Framed, Half, Renderer, Scene, Sketched};
+use vde_wayland::Pointed;
+use vde_widgets::{Entry, Measure, Moment, Mover, Rect, Shape, Stand, Tiles};
 
 use crate::{
     app::App,
@@ -15,6 +16,8 @@ use crate::{
     window::writing_of,
 };
 
+pub const BESIDE_WHAT_IS_RAISED: i32 = 32;
+
 pub struct Offscreen<A: App> {
     face: Face<A>,
 }
@@ -24,6 +27,7 @@ impl<A: App> Offscreen<A> {
         let mut face = Face::new(app, settings, Desk::default(), measure);
 
         face.is_still = true;
+        face.extent.states.is_full_screen = !face.is_a_window();
         face.fits(face.extent, None);
         face.is_settled(settings, Instant::now());
         face.settle(Instant::now());
@@ -46,6 +50,29 @@ impl<A: App> Offscreen<A> {
     pub fn says(&mut self, message: A::Message) {
         self.face.say(message, Instant::now());
         self.face.settle(Instant::now());
+    }
+
+    pub fn points(&mut self, pointed: Pointed) {
+        self.face.point(pointed, Instant::now());
+        self.face.settle(Instant::now());
+    }
+
+    pub const fn raises_what_opens(&mut self) {
+        self.face.raises_menus = true;
+    }
+
+    pub fn raised(&self) -> Option<Rect> {
+        let card = self.face.to_raise()?.card;
+        let width = self.face.extent.window().width as f32;
+
+        Some(if mirror::is_leftward_now() {
+            Rect {
+                x: width - card.right(),
+                ..card
+            }
+        } else {
+            card
+        })
     }
 
     pub fn types(&mut self, event: &KeyEvent) {
@@ -92,38 +119,85 @@ impl<A: App> Offscreen<A> {
 
     pub fn pictured(&mut self, renderer: &Renderer) -> Result<Pixels> {
         let window = self.face.extent.window();
-        let size = Size {
-            width: window.width as i32,
-            height: window.height as i32,
-        };
-        let moment = Moment {
-            now: Instant::now(),
-            is_still: false,
-            stand: Stand {
-                size: (window.width as u32, window.height as u32),
-                scale: 1.0,
-            },
-        };
-        let shapes = self.shapes();
-        let mut mover = Mover::default();
 
-        mover.begin(&self.face.tiles(), moment);
-        mover.place(shapes.iter(), moment);
-
-        let modifiers = renderer.modifiers(size)?;
-        let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB)?;
-        let mut scene = Scene::default();
-
-        scene.sketched(Sketched {
-            shapes: mover.placed().to_vec(),
-            from: (0.0, 0.0),
-            scale: 1.0,
-            stretched: (1.0, 1.0),
-        });
-        canvas.draw(&scene, Half::First)?;
-
-        let bytes = canvas.pixels()?.ok_or(Error::NothingWasDrawn)?;
-
-        Ok(Pixels { size, bytes })
+        drawn(
+            renderer,
+            &self.shapes(),
+            &self.face.tiles(),
+            (0.0, 0.0),
+            (window.width as i32, window.height as i32),
+        )
     }
+
+    pub fn pictured_raised(&mut self, renderer: &Renderer) -> Result<Option<Pixels>> {
+        let Some(rise) = self.face.to_raise() else {
+            return Ok(None);
+        };
+        let card = rise.card;
+        let shapes = if mirror::is_leftward_now() {
+            let mut mirror = Mirror::for_window(true, card.width);
+
+            mirror.set(true, card.x, card.width);
+            mirror.shapes(&self.face.risen, &self.face.measure)
+        } else {
+            self.face.risen.clone()
+        };
+
+        let around = BESIDE_WHAT_IS_RAISED;
+
+        drawn(
+            renderer,
+            &shapes,
+            &Tiles::NONE,
+            (
+                around as f32 - card.x.round(),
+                around as f32 - card.y.round(),
+            ),
+            (
+                card.width.ceil() as i32 + 2 * around,
+                card.height.ceil() as i32 + 2 * around,
+            ),
+        )
+        .map(Some)
+    }
+}
+
+fn drawn(
+    renderer: &Renderer,
+    shapes: &[Shape],
+    tiles: &Tiles,
+    from: (f32, f32),
+    (width, height): (i32, i32),
+) -> Result<Pixels> {
+    let size = Size { width, height };
+    let moment = Moment {
+        now: Instant::now(),
+        is_still: false,
+        stand: Stand {
+            size: (width.unsigned_abs(), height.unsigned_abs()),
+            scale: 1.0,
+        },
+    };
+    let mut mover = Mover::default();
+
+    mover.begin(tiles, moment);
+    mover.place(shapes.iter(), moment);
+
+    let modifiers = renderer.modifiers(size)?;
+    let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB)?;
+    let mut scene = Scene::default();
+
+    scene.framed = Some(Framed::see_through(size));
+
+    scene.sketched(Sketched {
+        shapes: mover.placed().to_vec(),
+        from,
+        scale: 1.0,
+        stretched: (1.0, 1.0),
+    });
+    canvas.draw(&scene, Half::First)?;
+
+    let bytes = canvas.pixels()?.ok_or(Error::NothingWasDrawn)?;
+
+    Ok(Pixels { size, bytes })
 }
