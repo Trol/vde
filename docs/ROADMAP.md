@@ -16,8 +16,7 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [S] `vde-files`: a link in a folder that leads onto a share that stopped answering still holds up the reading of that folder, as
-  it is asked what the link leads to.
+Nothing is known.
 
 ## 2. What programs may do
 

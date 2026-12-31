@@ -113,6 +113,20 @@ impl Entry {
         }
     }
 
+    fn unasked_link(name: OsString, mimes: &Mimes) -> Self {
+        let mut link = Self {
+            is_broken: false,
+            ..Self::new(name, None, true, mimes)
+        };
+
+        if link.kind == UNKNOWN {
+            FOLDER.clone_into(&mut link.kind);
+            link.is_folder = true;
+        }
+
+        link
+    }
+
     pub fn has_no_details(&self) -> bool {
         self.is_folder && self.mode == 0 && self.changed == 0 && self.created.is_none()
     }
@@ -338,6 +352,7 @@ fn entries_of_with(
         .iter()
         .any(|root| path.starts_with(root));
     let unasked = mounts.that_may_not_answer_in(path);
+    let may_ask = mounts.asked_from(path);
     let mut looked_into = 0;
 
     let entries = fs::read_dir(path)?
@@ -349,6 +364,14 @@ fn entries_of_with(
             }
 
             let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+
+            if is_link && !may_ask(&entry.path()) {
+                return Entry {
+                    changed: entry.metadata().map_or(0, |about| about.mtime()),
+                    ..Entry::unasked_link(entry.file_name(), mimes)
+                };
+            }
+
             let about = if is_link {
                 fs::metadata(entry.path())
             } else {
@@ -458,6 +481,46 @@ mod tests {
             assert!(!share.is_broken && !share.is_link);
             assert_eq!((share.size, share.kind.as_str()), (0, FOLDER));
         }
+    }
+
+    #[test]
+    fn a_link_onto_a_share_is_shown_without_asking_the_share_unless_the_folder_lies_there_too() {
+        let scratch = Scratch::new("link-onto-share");
+        let (dir, share) = (scratch.at("dir"), scratch.at("share"));
+
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(share.join("photos.zip")).unwrap();
+        fs::write(share.join("inside"), "not asked").unwrap();
+
+        for folder in [&dir, &share] {
+            symlink(share.join("inside"), folder.join("a link")).unwrap();
+            symlink(share.join("photos.zip"), folder.join("a link.txt")).unwrap();
+        }
+
+        let table = format!(
+            "22 1 0:20 / / rw - btrfs /dev/a rw\n50 22 0:44 / {} rw - cifs //box/photos rw\n",
+            fs::canonicalize(&share).unwrap().display()
+        );
+        let read = |folder: &PathBuf, table: &str, name: &str| {
+            entries_of_with(folder, &Mimes::load(), |_| false, &Mounts::read(table))
+                .unwrap()
+                .into_iter()
+                .find(|entry| entry.name == name)
+                .unwrap()
+        };
+
+        for (folder, table) in [(&dir, ""), (&share, &*table)] {
+            let asked = read(folder, table, "a link");
+
+            assert!(asked.is_link && !asked.is_folder && !asked.is_broken);
+            assert_eq!(asked.size, 9);
+        }
+
+        let unasked = read(&dir, &table, "a link");
+
+        assert!(unasked.is_link && unasked.is_folder && !unasked.is_broken);
+        assert_eq!(unasked.size, 0);
+        assert!(!read(&dir, &table, "a link.txt").is_folder);
     }
 
     #[test]

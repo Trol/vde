@@ -112,6 +112,16 @@ impl Mounts {
             .is_none_or(|mount| !mount.may_not_answer())
     }
 
+    pub(crate) fn asked_from(&self, folder: &Path) -> impl Fn(&Path) -> bool {
+        let here = self.holding(&self.settled(folder, link_at));
+        let is_here = move |mount: &Mount| here.is_some_and(|here| here.at == mount.at);
+
+        move |path| {
+            self.holding(&self.settled(path, link_at))
+                .is_none_or(|mount| !mount.may_not_answer() || is_here(mount))
+        }
+    }
+
     fn holding(&self, path: &Path) -> Option<&Mount> {
         self.0
             .iter()
