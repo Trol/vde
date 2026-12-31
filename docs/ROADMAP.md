@@ -96,9 +96,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
-- [M] A measured ICC profile and the white of a screen chosen in the settings. The engine is there (`profile` and
-  `white` of a screen); the page is not. A file that takes the name of another is not read again, so a copy gets a
-  name of its own.
+- [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [L] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen. One for each
