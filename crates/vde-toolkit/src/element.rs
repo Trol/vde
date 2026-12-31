@@ -726,6 +726,7 @@ pub enum Element<M> {
     Rule,
     Fence(f32),
     Slider(Number, Turned<M, f64>),
+    Track(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
     Secret(SecretTyping<M>),
@@ -879,6 +880,7 @@ impl<M> fmt::Debug for Element<M> {
             Self::Rule => formatter.write_str("Rule"),
             Self::Fence(_) => formatter.write_str("Fence"),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
+            Self::Track(number, _) => formatter.debug_tuple("Track").field(number).finish(),
             Self::Choices(choices, _) => formatter
                 .debug_tuple("Choices")
                 .field(&choices.len())

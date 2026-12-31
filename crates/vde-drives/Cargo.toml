@@ -8,6 +8,7 @@ license.workspace = true
 doctest = false
 
 [features]
+imagined-drives = []
 throwaway-drives = []
 
 [dependencies]

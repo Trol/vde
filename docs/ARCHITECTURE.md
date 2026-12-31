@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring and vde-view
+vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks and vde-view
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
@@ -1014,7 +1014,7 @@ whether there is anything to show at all, so that a name, a number or a word one
 
 ## Drives
 
-`vde-drives` does what `vde-disks` *(open)* shows. UDisks does the work and asks for permission. Nothing in it is run as root by VDE.
+`vde-drives` does what `vde-disks` shows. UDisks does the work and asks for permission. Nothing in it is run as root by VDE.
 
 - **What the system runs from is never touched.** A part that holds `/`, `/home`, `/boot` and the like, or swap that is used, is refused before UDisks is asked at all.
 - **What UDisks does goes on without a window**, as it is a service. Its jobs are read along with the drives (`job.rs`), whoever began them.
@@ -1026,6 +1026,12 @@ whether there is anything to show at all, so that a name, a number or a word one
   told of it is true for slow sticks as well. An image that is saved leaves out what is empty, and says how much could not be read.
 - **A disc that starts nothing as it is**, such as that of Windows, is put onto a stick file by file (`starting.rs`): one FAT32 part, from which UEFI starts. What is larger than 4 GiB
   is split into `install.swm`, `install2.swm` and so on (`wim.rs`), which setup reads by itself. Computers without UEFI do not start from it.
+- **Permission is asked once.** Entries in `fstab` and `crypttab` are only touched, which UDisks asks for separately, when a part has one there. Otherwise a part
+  is closed and locked first and then emptied.
+- **What was begun belongs to the process and not to the window** (`bench.rs` of `vde-disks`). It holds the process open once the window is closed, is told to the
+  taskbar as `Ongoing`, and shows again in the next window. Its end is said in the window if there is one, else as a notification.
+- **What is not empty is only erased once its name was typed.** Drives the system runs from offer neither that nor an image to be written.
+- **A drive counts as worth watching** when it says so itself, when the life it was rated for is used up, or when it had errors.
 - **It is tried on drives that are made up.** `cargo xtask drives-test` does all of this in a virtual machine. The tests are not even built without the feature
   `throwaway-drives`, and refuse to run anywhere else, since they empty drives.
 

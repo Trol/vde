@@ -22,7 +22,7 @@ use crate::{
     error::{Error, Result},
     extent::Extent,
     face::{Departure, Face, Lifted, Views},
-    house::{House, Knock, Newcomer, RoomKey},
+    house::{Door, House, Knock, Newcomer, RoomKey},
     listening::Listening,
     mirror::{self, Mirror},
     picking,
@@ -68,6 +68,7 @@ impl<A: App> Window<A> {
         wire: vde_wayland::Window,
         renderer: Rc<Renderer>,
         desktop: Rc<Desktop>,
+        door: Option<Door>,
     ) -> Result<Self> {
         const LONGEST: Duration = Duration::from_millis(120);
 
@@ -90,7 +91,8 @@ impl<A: App> Window<A> {
         let adapter = renderer.adapter();
         let desk = Desk::woken_by(Some(wire.waker()))
             .with_adapter(adapter.name.clone(), adapter.driver.clone())
-            .with_nameplate(wire.nameplate());
+            .with_nameplate(wire.nameplate())
+            .with_door(door);
 
         renderer
             .letters()
@@ -148,7 +150,6 @@ impl<A: App> Window<A> {
         size: Option<(u32, u32)>,
         views: Option<Views>,
     ) -> Self {
-        self.face.desk.door = Some(house.door());
         self.face.lodger = Some(house.lodges(&self.title, Some(self.wire.waker())));
         self.face.carries_windows = self.wire.can_carry_windows();
 

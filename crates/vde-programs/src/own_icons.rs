@@ -1,6 +1,7 @@
 use vde_core::{Drawing, Picture, Pixels, Rgb};
 use vde_picture::decoded;
 
+pub const DISKS: &str = "vde-disks";
 pub const EDITOR: &str = "vde-editor";
 pub const FILES: &str = "vde-files";
 pub const KEYRING: &str = "vde-keyring";
@@ -41,7 +42,8 @@ macro_rules! own {
     };
 }
 
-static ALL: [OwnIcon; 6] = [
+static ALL: [OwnIcon; 7] = [
+    own!(DISKS, "vde-disks"),
     own!(EDITOR, "vde-editor"),
     own!(FILES, "vde-files"),
     own!(KEYRING, "vde-keyring"),

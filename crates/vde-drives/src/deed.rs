@@ -10,6 +10,7 @@ use crate::{
     begins::{Change, change_of},
     disk::{Disk, Free, Holds, Kind, Part, Table},
     error::{Error, Result},
+    job::Job,
     objects::{
         BLOCK, DRIVE, ENCRYPTED, FILESYSTEM, JOB, LOOP, MANAGER, MANAGER_AT, Options, PARTITION,
         SWAP, TABLE, UDISKS, asked_of,
@@ -18,37 +19,37 @@ use crate::{
 
 #[derive(Clone, Debug)]
 pub enum Deed {
-    Open(Part),
-    Close(Part),
-    Unlock(Part, Secret),
-    Lock(Part),
-    Format(Part, Fill),
+    Open(Box<Part>),
+    Close(Box<Part>),
+    Unlock(Box<Part>, Secret),
+    Lock(Box<Part>),
+    Format(Box<Part>, Fill),
     Make {
         disk: Box<Disk>,
         free: Free,
         size: u64,
         fill: Fill,
     },
-    Remove(Part),
+    Remove(Box<Part>),
     Resize {
-        part: Part,
+        part: Box<Part>,
         size: u64,
         passphrase: Option<Secret>,
     },
-    Rename(Part, String),
+    Rename(Box<Part>, String),
     ChangePassphrase {
-        part: Part,
+        part: Box<Part>,
         old: Secret,
         new: Secret,
     },
-    BeginsAtStart(Part, bool),
+    BeginsAtStart(Box<Part>, bool),
     Clear {
         disk: Box<Disk>,
         table: Option<Table>,
         erases: bool,
     },
-    Check(Part),
-    Mend(Part),
+    Check(Box<Part>),
+    Mend(Box<Part>),
     TakeOut(Box<Disk>),
     LookAtTheHealth(Box<Disk>),
     Test {
@@ -58,7 +59,7 @@ pub enum Deed {
     StopTheTest(Box<Disk>),
     OpenAnImage(PathBuf),
     CloseTheImage(Box<Disk>),
-    Stop(OwnedObjectPath),
+    Stop(Job),
 }
 
 #[derive(Clone, Debug)]
@@ -128,7 +129,11 @@ impl Deed {
             }
 
             Self::Format(part, fill) => {
-                let options = (fill.format.as_str(), fill.options());
+                let mut options = fill.options();
+
+                options.extend(emptied(bus, &part).await?);
+
+                let options = (fill.format.as_str(), options);
 
                 asked_of(bus, &part.block, (BLOCK, "Format"), &options).await?;
             }
@@ -163,7 +168,9 @@ impl Deed {
             }
 
             Self::Remove(part) => {
-                asked_of(bus, &part.block, (PARTITION, "Delete"), &(torn_down(),)).await?;
+                let options = (emptied(bus, &part).await?,);
+
+                asked_of(bus, &part.block, (PARTITION, "Delete"), &options).await?;
             }
 
             Self::Resize {
@@ -210,7 +217,11 @@ impl Deed {
                     Some(Table::Mbr) => "dos",
                     None => "empty",
                 };
-                let mut options = torn_down();
+                let mut options = Options::new();
+
+                for part in disk.parts() {
+                    options.extend(emptied(bus, part).await?);
+                }
 
                 options.extend(erases.then(|| ("erase", Variant::from("zero"))));
                 asked_of(bus, &disk.block, (BLOCK, "Format"), &(into, options)).await?;
@@ -221,11 +232,7 @@ impl Deed {
 
             Self::TakeOut(disk) => {
                 for part in disk.parts() {
-                    closed(bus, part).await?;
-
-                    if part.opened.is_some() {
-                        asked_of(bus, &part.block, (ENCRYPTED, "Lock"), &nothing()).await?;
-                    }
+                    shut(bus, part).await?;
                 }
 
                 let way_out = if disk.can_be_turned_off {
@@ -278,7 +285,7 @@ impl Deed {
             }
 
             Self::Stop(job) => {
-                asked_of(bus, &job, (JOB, "Cancel"), &nothing()).await?;
+                asked_of(bus, &job.path, (JOB, "Cancel"), &nothing()).await?;
             }
         }
 
@@ -288,9 +295,8 @@ impl Deed {
 
 impl Fill {
     fn options(&self) -> Options<'_> {
-        let mut options = torn_down();
+        let mut options = Options::from([("update-partition-type", Variant::from(true))]);
 
-        options.insert("update-partition-type", Variant::from(true));
         options
             .extend((!self.name.is_empty()).then(|| ("label", Variant::from(self.name.as_str()))));
         options.extend(self.erases.then(|| ("erase", Variant::from("zero"))));
@@ -312,8 +318,25 @@ impl Fill {
     }
 }
 
-fn torn_down() -> Options<'static> {
-    Options::from([("tear-down", Variant::from(true))])
+async fn emptied(bus: &Connection, part: &Part) -> Result<Options<'static>> {
+    if part.is_in_the_tables {
+        return Ok(Options::from([("tear-down", Variant::from(true))]));
+    }
+
+    shut(bus, part).await?;
+    Ok(Options::new())
+}
+
+async fn shut(bus: &Connection, part: &Part) -> Result<()> {
+    closed(bus, part).await?;
+
+    if part.opened.is_some() {
+        let nothing = (Options::new(),);
+
+        asked_of(bus, &part.block, (ENCRYPTED, "Lock"), &nothing).await?;
+    }
+
+    Ok(())
 }
 
 pub async fn image_opened(bus: &Connection, image: &Path) -> Result<OwnedObjectPath> {

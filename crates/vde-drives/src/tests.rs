@@ -105,7 +105,7 @@ impl Bench {
     }
 
     fn opens(&self, label: &str) -> PathBuf {
-        match self.does(Deed::Open(self.part(label))).unwrap() {
+        match self.does(Deed::Open(Box::new(self.part(label)))).unwrap() {
             Done::Opened(at) => at,
             done => panic!("{label} is not opened: {done:?}"),
         }
@@ -113,7 +113,7 @@ impl Bench {
 
     fn resizes(&self, label: &str, size: u64, passphrase: Option<&str>) -> Result<Done> {
         self.does(Deed::Resize {
-            part: self.part(label),
+            part: Box::new(self.part(label)),
             size,
             passphrase: passphrase.map(Secret::of),
         })
@@ -141,13 +141,17 @@ fn a_part_is_made_filled_shrunk_grown_checked_renamed_and_removed() {
 
     fs::write(at.join("letter"), "still here").unwrap();
     assert!(bench.part("Kept").used().unwrap().1 > 150 * MEBIBYTE);
-    bench.does(Deed::Close(bench.part("Kept"))).unwrap();
+    bench
+        .does(Deed::Close(Box::new(bench.part("Kept"))))
+        .unwrap();
     assert!(bench.part("Kept").at.is_empty());
 
     bench.resizes("Kept", 80 * MEBIBYTE, None).unwrap();
     assert_eq!(bench.part("Kept").size, 80 * MEBIBYTE);
     assert_eq!(
-        bench.does(Deed::Check(bench.part("Kept"))).unwrap(),
+        bench
+            .does(Deed::Check(Box::new(bench.part("Kept"))))
+            .unwrap(),
         Done::Sound
     );
 
@@ -158,11 +162,18 @@ fn a_part_is_made_filled_shrunk_grown_checked_renamed_and_removed() {
     assert_eq!(fs::read_to_string(at.join("letter")).unwrap(), "still here");
     assert!(bench.part("Kept").used().unwrap().1 > 250 * MEBIBYTE);
 
-    bench.does(Deed::Close(bench.part("Kept"))).unwrap();
     bench
-        .does(Deed::Rename(bench.part("Kept"), "Letters".to_owned()))
+        .does(Deed::Close(Box::new(bench.part("Kept"))))
         .unwrap();
-    bench.does(Deed::Remove(bench.part("Letters"))).unwrap();
+    bench
+        .does(Deed::Rename(
+            Box::new(bench.part("Kept")),
+            "Letters".to_owned(),
+        ))
+        .unwrap();
+    bench
+        .does(Deed::Remove(Box::new(bench.part("Letters"))))
+        .unwrap();
     assert!(bench.disk().parts().is_empty());
 }
 
@@ -181,27 +192,31 @@ fn an_encrypted_part_is_locked_unlocked_resized_and_given_another_passphrase() {
     let at = bench.opens("Secret");
 
     fs::write(at.join("letter"), "still here").unwrap();
-    bench.does(Deed::Lock(bench.part("Secret"))).unwrap();
+    bench
+        .does(Deed::Lock(Box::new(bench.part("Secret"))))
+        .unwrap();
 
     let locked = || bench.disk().parts()[0].clone();
 
     assert_eq!(locked().holds, Holds::Locked);
     assert!(matches!(
-        bench.does(Deed::Unlock(locked(), Secret::of("wrong"))),
+        bench.does(Deed::Unlock(Box::new(locked()), Secret::of("wrong"))),
         Err(Error::WrongPassphrase)
     ));
 
     bench
         .does(Deed::ChangePassphrase {
-            part: locked(),
+            part: Box::new(locked()),
             old: Secret::of("open sesame"),
             new: Secret::of("another"),
         })
         .unwrap();
     bench
-        .does(Deed::Unlock(locked(), Secret::of("another")))
+        .does(Deed::Unlock(Box::new(locked()), Secret::of("another")))
         .unwrap();
-    bench.does(Deed::Close(bench.part("Secret"))).unwrap();
+    bench
+        .does(Deed::Close(Box::new(bench.part("Secret"))))
+        .unwrap();
 
     bench
         .resizes("Secret", 200 * MEBIBYTE, Some("another"))
@@ -216,11 +231,11 @@ fn an_encrypted_part_is_locked_unlocked_resized_and_given_another_passphrase() {
     assert!(bench.part("Secret").used().unwrap().1 > 330 * MEBIBYTE);
 
     bench
-        .does(Deed::BeginsAtStart(bench.part("Secret"), true))
+        .does(Deed::BeginsAtStart(Box::new(bench.part("Secret")), true))
         .unwrap();
     assert!(bench.part("Secret").begins.unwrap().is_on);
     bench
-        .does(Deed::BeginsAtStart(bench.part("Secret"), false))
+        .does(Deed::BeginsAtStart(Box::new(bench.part("Secret")), false))
         .unwrap();
     assert!(!bench.part("Secret").begins.unwrap().is_on);
 }
@@ -240,14 +255,16 @@ fn an_older_table_holds_parts_within_a_part() {
     assert_eq!(disk.table, Some(Table::Mbr));
     assert_eq!(disk.parts().len(), 3);
     assert!(matches!(
-        bench.does(Deed::Remove(Part {
+        bench.does(Deed::Remove(Box::new(Part {
             at: vec![PathBuf::from("/")],
             ..bench.part("TWO")
-        })),
+        }))),
         Err(Error::OfTheMachine { .. })
     ));
 
-    bench.does(Deed::Remove(bench.part("TWO"))).unwrap();
+    bench
+        .does(Deed::Remove(Box::new(bench.part("TWO"))))
+        .unwrap();
     assert_eq!(bench.free().size, 40 * MEBIBYTE);
 }
 
@@ -321,7 +338,7 @@ fn a_stick_is_taken_out_and_an_image_opened_and_closed() {
     let image = PathBuf::from("/run/opened.img");
 
     bench
-        .does(Deed::Close(bench.part("STICK")))
+        .does(Deed::Close(Box::new(bench.part("STICK"))))
         .and_then(|_| stick.save(&image, &Unwatched).map(|_| Done::Nothing))
         .unwrap();
     bench.does(Deed::OpenAnImage(image.clone())).unwrap();
@@ -411,7 +428,9 @@ fn a_disc_that_starts_a_computer_is_put_onto_a_stick_file_by_file() {
 
     assert_eq!(said("EFI/Boot/bootx64.efi"), "starts");
     assert_eq!(said("sources/install.wim"), "installs");
-    bench.does(Deed::Close(bench.part("START"))).unwrap();
+    bench
+        .does(Deed::Close(Box::new(bench.part("START"))))
+        .unwrap();
     assert!(
         !bench
             .disks()

@@ -21,11 +21,11 @@ pub struct Health {
     pub bad_sectors: u64,
     pub test: Test,
     pub looked_at: u64,
-    of: Of,
+    pub(crate) of: Of,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Of {
+pub(crate) enum Of {
     Ata,
     Nvme,
 }

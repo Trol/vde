@@ -167,7 +167,7 @@ impl Disk {
             device: self.device.clone(),
         })?;
 
-        match does(Deed::Open(part))? {
+        match does(Deed::Open(Box::new(part)))? {
             Done::Opened(at) => Ok(at),
             _ => Err(Error::Gone {
                 device: self.device.clone(),
@@ -184,7 +184,7 @@ impl Disk {
 
     fn close_every_part(&self, bus: &Connection) -> Result<()> {
         for part in self.now(bus)?.parts() {
-            block_on(Deed::Close(part.clone()).done(bus))?;
+            block_on(Deed::Close(Box::new(part.clone())).done(bus))?;
         }
 
         Ok(())

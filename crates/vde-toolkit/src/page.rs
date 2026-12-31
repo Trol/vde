@@ -1046,7 +1046,8 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Edge => self.on.fill(rect, self.on.wear.line, 0.0),
 
-            Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
+            Element::Slider(number, slid) => self.draw_slider(number, slid, (rect, true), who),
+            Element::Track(number, slid) => self.draw_slider(number, slid, (rect, false), who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
             Element::Secret(typing) => self.draw_secret(typing, rect),
@@ -2795,7 +2796,19 @@ impl<M: Clone> Pen<'_, '_, M> {
         );
     }
 
-    fn draw_slider(&mut self, number: &Number, slid: &Turned<M, f64>, rect: Rect, who: u64) {
+    fn draw_slider(
+        &mut self,
+        number: &Number,
+        slid: &Turned<M, f64>,
+        (rect, has_its_value): (Rect, bool),
+        who: u64,
+    ) {
+        let beside = rect.width - track_of(rect, self.on.measure).width;
+        let along = Rect {
+            width: rect.width + if has_its_value { 0.0 } else { beside },
+            ..rect
+        };
+
         let wear = *self.on.wear;
         let style = Style {
             ground: self.behind,
@@ -2804,11 +2817,18 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let deed = Deed::Slide {
             number: *number,
-            track: track_of(rect, self.on.measure),
+            track: track_of(along, self.on.measure),
             slid: slid.clone(),
         };
 
-        draw_slider(&who.to_string(), number, rect, true, &style, self.on);
+        draw_slider(
+            &who.to_string(),
+            number,
+            along,
+            has_its_value,
+            &style,
+            self.on,
+        );
         self.ring(who, rect);
         self.target(who, rect, deed, None);
     }
@@ -3510,6 +3530,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Canvas(_)
         | Element::Rule
         | Element::Slider(..)
+        | Element::Track(..)
         | Element::Editor(_)
         | Element::Spread
         | Element::Progress(_)
@@ -3659,6 +3680,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Button(_)
         | Element::Sign(_)
         | Element::Slider(..)
+        | Element::Track(..)
         | Element::Typing(_)
         | Element::Secret(_) => row(CONTROL),
 

@@ -667,6 +667,7 @@ impl Ready {
             window,
             Rc::clone(&self.renderer),
             Rc::clone(&self.desktop),
+            Some(house.door()),
         )?
         .lodged(house, size, views)
         .run()?;
@@ -703,6 +704,7 @@ impl Ready {
             window,
             Rc::clone(&self.renderer),
             Rc::clone(&self.desktop),
+            None,
         )?
         .run()?;
         let is_a_fixture = matches!(station, Some(Station::Panel { .. } | Station::Wallpaper));

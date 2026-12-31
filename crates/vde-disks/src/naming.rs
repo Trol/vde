@@ -1,0 +1,250 @@
+use std::{path::Path, time::Duration};
+
+use vde_drives::{Deed, Disk, Done, Error, Holds, Kind, Part, Table, Verdict};
+use vde_toolkit::{Tone, widgets::Icon};
+use vde_words::sized;
+
+use crate::{
+    bench::{Errand, Finished, Outcome},
+    words,
+};
+
+pub fn sign_of(disk: &Disk) -> Icon {
+    match disk.kind {
+        Kind::Stick | Kind::Card => Icon::Usb,
+        Kind::Image(_) => Icon::Save,
+        _ => Icon::Drive,
+    }
+}
+
+pub fn kind_of(disk: &Disk) -> &'static str {
+    match disk.kind {
+        Kind::Nvme => words::kind_nvme(),
+        Kind::Solid => words::kind_solid(),
+        Kind::Spinning => words::kind_spinning(),
+        Kind::Stick => words::kind_stick(),
+        Kind::Card => words::kind_card(),
+        Kind::Disc => words::kind_disc(),
+        Kind::Image(_) => words::kind_image(),
+        Kind::Together => words::kind_together(),
+    }
+}
+
+pub fn format_called(format: &str) -> String {
+    match format {
+        "vfat" => "FAT32",
+        "exfat" => "exFAT",
+        "ntfs" => "NTFS",
+        "btrfs" => "Btrfs",
+        "ext2" => "Ext2",
+        "ext3" => "Ext3",
+        "ext4" => "Ext4",
+        "xfs" => "XFS",
+        "f2fs" => "F2FS",
+        "udf" => "UDF",
+        "iso9660" => "ISO 9660",
+        "LVM2_member" => "LVM",
+        "linux_raid_member" => "RAID",
+        "zfs_member" => "ZFS",
+        "BitLocker" => "BitLocker",
+        other => return other.to_owned(),
+    }
+    .to_owned()
+}
+
+pub fn format_is_for(format: &str) -> &'static str {
+    match format {
+        "ext4" => words::for_linux(),
+        "btrfs" => words::for_linux_with_snapshots(),
+        "xfs" => words::for_large_files(),
+        "f2fs" => words::for_flash(),
+        "vfat" => words::for_everything_small(),
+        "exfat" => words::for_everything(),
+        "ntfs" => words::for_windows(),
+        _ => "",
+    }
+}
+
+pub fn part_called(part: &Part) -> String {
+    match (part.called(), &part.holds) {
+        (Some(name), _) => name.to_owned(),
+        (None, Holds::Swap { .. }) => words::swap().to_owned(),
+        (None, Holds::More(_)) => words::more_parts().to_owned(),
+        (None, _) if part.at.iter().any(|at| at == Path::new("/")) => words::system().to_owned(),
+
+        (None, _) if part.at.iter().any(|at| at.starts_with("/boot")) => {
+            words::starting().to_owned()
+        }
+
+        (None, _) => part
+            .number
+            .map_or_else(|| words::whole_drive().to_owned(), words::part_number),
+    }
+}
+
+pub fn holds_told(part: &Part) -> String {
+    let format = match &part.holds {
+        Holds::Files(format) | Holds::Other(format) => format_called(format),
+        Holds::Swap { .. } => words::swap().to_owned(),
+        Holds::Locked => return words::locked().to_owned(),
+        Holds::More(_) => words::more_parts().to_owned(),
+        Holds::Nothing => words::holds_nothing().to_owned(),
+    };
+
+    if part.is_encrypted {
+        words::format_encrypted(format)
+    } else {
+        format
+    }
+}
+
+pub const fn table_called(table: Table) -> &'static str {
+    match table {
+        Table::Gpt => "GPT",
+        Table::Mbr => "MBR",
+    }
+}
+
+pub fn verdict_told(verdict: Verdict) -> (&'static str, Tone) {
+    match verdict {
+        Verdict::Good => (words::healthy(), Tone::Success),
+        Verdict::Watch => (words::worth_watching(), Tone::Warning),
+        Verdict::Failing => (words::failing(), Tone::Danger),
+    }
+}
+
+pub fn warmth_told(warmth: f64) -> String {
+    words::degrees(vde_words::numbers().decimal(warmth, 0))
+}
+
+pub fn speed_told(bytes_a_second: f64) -> String {
+    words::a_second(sized(bytes_a_second as u64))
+}
+
+pub fn told_left(left: Duration) -> String {
+    const MINUTE: u64 = 60;
+    const LONGEST_IN_MINUTES: u64 = 90;
+
+    match left.as_secs().div_ceil(MINUTE) {
+        0 | 1 => words::left_a_moment().to_owned(),
+        minutes if minutes > LONGEST_IN_MINUTES => words::left_hours(minutes.div_ceil(60)),
+        minutes => words::left_minutes(minutes),
+    }
+}
+
+pub fn file_called(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn told_of_an_errand(errand: &Errand) -> String {
+    match errand {
+        Errand::SavesADisk(disk, _) => words::doing_saves(&disk.name),
+        Errand::SavesAPart(part, _) => words::doing_saves(part_called(part)),
+        Errand::Writes(disk, from, _) => words::doing_writes(&disk.name, file_called(from)),
+        Errand::Measures(disk) => words::doing_measures(&disk.name),
+
+        Errand::Does(deed) => match deed {
+            Deed::Format(part, _) => words::doing_formats(part_called(part)),
+            Deed::Make { disk, .. } => words::doing_makes(&disk.name),
+            Deed::Clear { disk, .. } => words::doing_erases(&disk.name),
+            Deed::Remove(part) => words::doing_removes(part_called(part)),
+            Deed::Resize { part, .. } => words::doing_resizes(part_called(part)),
+            Deed::Check(part) => words::doing_checks(part_called(part)),
+            Deed::Mend(part) => words::doing_mends(part_called(part)),
+            Deed::Close(part) | Deed::Lock(part) => words::doing_closes(part_called(part)),
+            Deed::TakeOut(disk) => words::doing_takes_out(&disk.name),
+
+            Deed::Open(part) | Deed::Unlock(part, _) => words::doing_opens(part_called(part)),
+            _ => words::doing_changes().to_owned(),
+        },
+    }
+}
+
+pub fn told_of_the_end(finished: &Finished) -> Option<(String, String)> {
+    let what = told_of_an_errand(&finished.errand);
+
+    match (&*finished.outcome, &finished.errand) {
+        (Outcome::Failed(Error::Stopped | Error::Dismissed), _) => None,
+
+        (Outcome::Failed(error), _) => Some((words::did_not_work(what), told_of_an_error(error))),
+
+        (Outcome::Saved(saved, into), _) if saved.unreadable > 0 => Some((
+            words::image_is_saved(file_called(into)),
+            words::image_has_gaps(sized(saved.unreadable)),
+        )),
+
+        (Outcome::Saved(_, into), _) => {
+            Some((words::image_is_saved(file_called(into)), String::new()))
+        }
+
+        (Outcome::Written, Errand::Writes(disk, ..)) => Some((
+            words::image_is_written(&disk.name),
+            words::image_is_checked().to_owned(),
+        )),
+
+        (Outcome::Did(Done::Sound), Errand::Does(Deed::Mend(part))) => {
+            Some((words::is_mended(part_called(part)), String::new()))
+        }
+
+        (Outcome::Did(Done::Sound), Errand::Does(Deed::Check(part))) => {
+            Some((words::is_sound(part_called(part)), String::new()))
+        }
+
+        (Outcome::Did(Done::Damaged), Errand::Does(Deed::Mend(part))) => Some((
+            words::is_not_mended(part_called(part)),
+            words::is_not_mended_about().to_owned(),
+        )),
+
+        (Outcome::Did(Done::Damaged), Errand::Does(Deed::Check(part))) => Some((
+            words::is_damaged(part_called(part)),
+            words::is_damaged_about().to_owned(),
+        )),
+
+        (Outcome::Did(_), Errand::Does(Deed::Format(part, _))) => {
+            Some((words::is_formatted(part_called(part)), String::new()))
+        }
+
+        (Outcome::Did(_), Errand::Does(Deed::Clear { disk, .. })) => {
+            Some((words::is_erased(&disk.name), String::new()))
+        }
+
+        (Outcome::Did(_), Errand::Does(Deed::Resize { part, .. })) => {
+            Some((words::is_resized(part_called(part)), String::new()))
+        }
+
+        (Outcome::Did(_), Errand::Does(Deed::TakeOut(disk))) => {
+            Some((words::can_be_taken_out(&disk.name), String::new()))
+        }
+
+        _ => None,
+    }
+}
+
+pub fn told_of_an_error(error: &Error) -> String {
+    match error {
+        Error::OfTheMachine { .. } => words::error_of_the_machine().to_owned(),
+        Error::Locked { .. } => words::error_locked().to_owned(),
+        Error::DoesNotFit { .. } => words::error_does_not_fit().to_owned(),
+        Error::Damaged { .. } => words::is_damaged_about().to_owned(),
+        Error::NotOpen => words::error_not_open().to_owned(),
+        Error::Busy => words::error_busy().to_owned(),
+        Error::NotAllowed => words::error_not_allowed().to_owned(),
+        Error::Dismissed | Error::Stopped => words::error_stopped().to_owned(),
+        Error::WrongPassphrase => words::error_wrong_passphrase().to_owned(),
+        Error::Refused { said } => said.clone(),
+        Error::NotReached(_) => words::error_not_reached().to_owned(),
+
+        Error::TooLarge { path, drive } => words::error_too_large(sized(*drive), file_called(path)),
+
+        Error::StartsNothing { path } => words::error_starts_nothing(file_called(path)),
+        Error::CannotBeSplit { path } => words::error_cannot_be_split(file_called(path)),
+        Error::Gone { .. } => words::error_gone().to_owned(),
+        Error::Differs { .. } => words::error_differs().to_owned(),
+        Error::Image(error) => words::error_image(error.to_string()),
+        Error::Read { path, source } => words::error_read(path.display(), source.to_string()),
+        Error::Write { path, source } => words::error_write(path.display(), source.to_string()),
+    }
+}

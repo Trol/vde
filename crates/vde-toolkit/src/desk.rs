@@ -173,6 +173,11 @@ impl<M> Desk<M> {
         self
     }
 
+    pub(crate) fn with_door(mut self, door: Option<Door>) -> Self {
+        self.door = door;
+        self
+    }
+
     pub fn door(&self) -> Option<&Door> {
         self.door.as_ref()
     }

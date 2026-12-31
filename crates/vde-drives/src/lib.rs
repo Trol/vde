@@ -6,6 +6,8 @@ mod drives;
 mod error;
 mod health;
 mod image;
+#[cfg(feature = "imagined-drives")]
+mod imagined;
 mod job;
 mod objects;
 mod speed;
@@ -13,6 +15,8 @@ mod starting;
 #[cfg(all(test, feature = "throwaway-drives"))]
 mod tests;
 mod wim;
+
+pub use vde_packing::Watching;
 
 pub use crate::{
     abilities::{Abilities, Format, Resizes},

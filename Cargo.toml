@@ -16,6 +16,7 @@ members = [
     "crates/vde-dates",
     "crates/vde-dm",
     "crates/vde-document",
+    "crates/vde-disks",
     "crates/vde-drives",
     "crates/vde-edid",
     "crates/vde-editor",
@@ -184,6 +185,7 @@ vde-config = { version = "0.1.0", path = "crates/vde-config" }
 vde-connections = { version = "0.1.0", path = "crates/vde-connections" }
 vde-core = { version = "0.1.0", path = "crates/vde-core" }
 vde-dates = { version = "0.1.0", path = "crates/vde-dates" }
+vde-drives = { version = "0.1.0", path = "crates/vde-drives" }
 vde-document = { version = "0.1.0", path = "crates/vde-document" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-emoji = { version = "0.1.0", path = "crates/vde-emoji" }

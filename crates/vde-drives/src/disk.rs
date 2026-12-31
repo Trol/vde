@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use zbus::OwnedObjectPath;
 
 use crate::{
-    begins::Begins,
+    begins::{Begins, Item},
     health::Health,
     objects::{
         ATA, About, BLOCK, DRIVE, ENCRYPTED, FILESYSTEM, LOOP, NVME, Objects, PARTITION, SWAP,
@@ -86,6 +86,7 @@ pub struct Part {
     pub is_read_only: bool,
     pub at: Vec<PathBuf>,
     pub begins: Option<Begins>,
+    pub(crate) is_in_the_tables: bool,
     pub(crate) uuid: String,
     pub(crate) block: OwnedObjectPath,
     pub(crate) opened: Option<OwnedObjectPath>,
@@ -161,6 +162,10 @@ impl Disk {
         })
     }
 
+    pub fn id(&self) -> &str {
+        self.block.as_str()
+    }
+
     pub fn parts(&self) -> Vec<&Part> {
         let mut all = Vec::new();
 
@@ -203,6 +208,14 @@ impl Part {
                 .map(|files| paths_in(files, "MountPoints"))
                 .unwrap_or_default(),
             begins: Begins::of(within_block),
+            is_in_the_tables: [
+                (Some(block), "Configuration"),
+                (Some(within_block), "Configuration"),
+                (encrypted, "ChildConfiguration"),
+            ]
+            .into_iter()
+            .filter_map(|(said, key)| taken::<Vec<Item>>(said?, key))
+            .any(|items| !items.is_empty()),
             uuid: written(within_block, "IdUUID"),
             block: path.clone(),
             opened_size: opened
