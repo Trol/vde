@@ -16,6 +16,8 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
+- [M] A frame that cannot be drawn for want of the card's memory, or any other fault of Vulkan but a lost device, ends the session with all that runs
+  in it. It should be a missed frame, tried again after a while and without blur.
 - [S] A picture that is done but waits for its beat or its time (`fifo-v1`, `commit-timing-v1`) keeps the compositor awake: its fence stays
   among those that are waited for, so a whole core is spent until the picture may pass.
 - [M] A window that is filmed alone stands still in the film once it is put away, on another desktop or behind a window that fills the screen:
@@ -34,6 +36,19 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] The last frame callbacks of a screen that goes away carry the time 0, so an animation jumps.
 - [S] `ARCHITECTURE.md` says that a slow frame with variable refresh is shown several times by VDE. Nothing does so but the driver: `times_shown` is
   unused.
+- [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
+  pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
+- [S] HDR that says its brightest light is 0, which means that it is not known, is cut off hard or its program thrown out.
+- [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
+  down.
+- [S] Each step of the brightness of an HDR screen lights it anew, though what the screen is told stays the same.
+- [S] A change of a screen's colours that fails half way leaves it with parts of both.
+- [S] A screen that another desktop left at six bits a colour stays there without HDR.
+- [S] Three waits on the GPU are looser than Vulkan asks: between two that read a program's picture, between an upload and the measuring of light, and
+  before the processor reads a picture back.
+- [S] The light of Windows games in scRGB is held to be 1000 nits, never measured as that of PQ is.
+- [S] The average light a screen can hold is not read from its EDID, and its brightest is told back in its place.
+- [S] HDR and variable refresh that a screen tells of in a CTA block inside DisplayID 2 are not seen.
 
 ## 2. What programs may do
 
@@ -124,6 +139,8 @@ the settings say so. For one in a sandbox it is a wall.
   comes back without a flicker or a hole, that `zpos` tells the truth, and which cards take one that is scaled.
 - [S] Latency and missed beats measured on real hardware with `VDE_MEASURES`, among them frames in which only the
   pointer's plane moves, and what they say written down.
+- [M] SDR drawn in ten bits where the screen and the card take it, so the night light and a measured profile, which lie in a table behind the picture,
+  leave no bands. It has eight now.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
