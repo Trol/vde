@@ -16,17 +16,11 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] A window that is filmed alone stands still in the film once it is put away, on another desktop or behind a window that fills the screen:
-  nothing gives its program a beat, and what it hands over does not count as new.
-- [M] A window across two screens takes its beat from the one it came to first, even while that one is dark or filled by another window, and then
-  stands still on the other. The fastest screen that really shows it should give the beat.
 - [M] A page flip that the kernel never tells of leaves its screen still for good, and nothing is logged. After a few seconds the screen should be lit anew.
 - [M] A game shown as it is still begins its frames as early as the slowest frame drawn before it, since a frame that draws nothing has no cost of its
   own. What it finishes in that time waits a beat more.
 - [S] A mode without a clock counts as the fastest of its size, and a screen that cannot be set up is neither tried in another mode nor listed in the
   settings.
-- [S] A program that takes another surface or shape for its pointer (`set_cursor`, `cursor-shape-v1`) still has every screen gone through anew. A new surface
-  is told its screen and scale in that pass, which it then has to be told on its own.
 - [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
   pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
 - [S] Pictures made smaller are averaged before they are decoded, so fine detail comes out too dark in the overview, in miniatures and in windows scaled
