@@ -35,7 +35,7 @@ use crate::{
     error::Error,
     finding::{self, Scope},
     keeper::{Keeper, Kept},
-    menus,
+    keys, menus,
     packing::{self, Packer, Packs},
     pictures::{Made, Pictures, Wanted},
     places::Places,
@@ -77,6 +77,7 @@ pub enum Message {
     Read(TabId, u64, Arc<Result<Folder, Trouble>>, Option<Arc<Ready>>),
     Ordered(TabId, u64, Arc<Vec<usize>>),
     OfferSorting,
+    OfferPrograms,
     TellAboutWhatIsChosen,
     Drive(drive::Said),
     Say(String),
@@ -892,7 +893,7 @@ impl Files {
                 words::command_new_file(),
                 Deed::Name(Naming::AFile),
             ),
-            does(Icon::Paste, common::paste(), Deed::Paste).on(control(Key::Letter('v'))),
+            does(Icon::Paste, common::paste(), Deed::Paste).on(keys::PASTE),
             does(Icon::Undo, common::undo(), Deed::Undo).on(control(Key::Letter('z'))),
             does(Icon::Redo, common::redo(), Deed::Redo).on(Chord::new(
                 Modifiers::CONTROL | Modifiers::SHIFT,
@@ -941,7 +942,7 @@ impl Files {
                 words::menu_properties(),
                 Message::TellAboutWhatIsChosen,
             )
-            .on(Chord::new(Modifiers::ALT, Key::Enter)),
+            .on(keys::PROPERTIES),
         );
 
         if listing.chosen.is_empty() {
@@ -956,14 +957,12 @@ impl Files {
             _ => Some((words::command_rename_all(), Deed::NameAll(Renames::Begin))),
         };
 
-        commands.extend(renames.map(|(text, deed)| {
-            does(Icon::Pencil, text, deed).on(Chord::new(Modifiers::NONE, Key::Function(2)))
-        }));
+        commands
+            .extend(renames.map(|(text, deed)| does(Icon::Pencil, text, deed).on(keys::RENAME)));
         commands.extend([
-            does(Icon::Copy, common::copy(), Deed::Take(false)).on(control(Key::Letter('c'))),
-            does(Icon::Scissors, common::cut(), Deed::Take(true)).on(control(Key::Letter('x'))),
-            does(Icon::Trash, words::menu_move_to_bin(), Deed::ThrowAway)
-                .on(Chord::new(Modifiers::NONE, Key::Delete)),
+            does(Icon::Copy, common::copy(), Deed::Take(false)).on(keys::COPY),
+            does(Icon::Scissors, common::cut(), Deed::Take(true)).on(keys::CUT),
+            does(Icon::Trash, words::menu_move_to_bin(), Deed::ThrowAway).on(keys::THROW_AWAY),
             does(Icon::Trash, words::command_delete_for_good(), Deed::Delete)
                 .on(Chord::new(Modifiers::SHIFT, Key::Delete)),
         ]);
@@ -1290,6 +1289,9 @@ impl App for Files {
             Message::OfferSorting => {
                 desk.offer(menus::of_sorting(&menus::Around::of(self, self.in_use())))
             }
+            Message::OfferPrograms => {
+                desk.offer(menus::of_programs(&menus::Around::of(self, self.in_use())))
+            }
             Message::Drive(said) => self.about_a_drive(said, desk),
             Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),
@@ -1434,8 +1436,7 @@ impl App for Files {
                 Message::Step(Step::Again),
             )
             .on(plain(Key::Function(5))),
-            Command::new(Icon::Plus, words::menu_new_tab(), Message::NewTab)
-                .on(control(Key::Letter('t'))),
+            Command::new(Icon::Plus, words::menu_new_tab(), Message::NewTab).on(keys::NEW_TAB),
             Command::new(
                 Icon::Close,
                 words::command_close_tab(),
@@ -1459,19 +1460,19 @@ impl App for Files {
                 },
                 Arranging::Hidden(!self.by.shows_hidden),
             )
-            .on(control(Key::Letter('h'))),
+            .on(keys::HIDDEN),
             arrange(
                 Icon::Grid,
                 words::command_show_icons(),
                 Arranging::As(Arranged::Grid),
             )
-            .on(control(Key::Letter('1'))),
+            .on(keys::ICONS),
             arrange(
                 Icon::Rows,
                 words::command_show_list(),
                 Arranging::As(Arranged::List),
             )
-            .on(control(Key::Letter('2'))),
+            .on(keys::LIST),
             arrange(
                 Icon::Plus,
                 words::command_larger(),

@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use vde_core::Chord;
 use vde_programs::{FOLDER, Openers};
 use vde_shares::Joined;
 use vde_status::{Drive, Make};
@@ -20,6 +21,7 @@ use crate::{
     doing::{Deed, Naming},
     drive::{Said, Subject},
     files::{Arranging, Files, Kinds, Message},
+    keys,
     packing::{Packs, is_an_archive},
     places::Places,
     plugged::{self, Plug},
@@ -66,6 +68,10 @@ pub const DETAILS: [(Label, Detail, Sorted); 6] = [
     (words::detail_owner, Detail::Owner, Sorted::Owner),
 ];
 
+trait Keyed {
+    fn on(self, chord: Chord) -> Self;
+}
+
 impl Around {
     pub fn of(files: &Files, side: TabId) -> Self {
         let seen = &files.seen[&side];
@@ -83,9 +89,16 @@ impl Around {
     }
 }
 
-pub fn of_what_is_chosen(files: &Around) -> Menu {
-    const PROGRAMS: usize = 3;
+impl Keyed for Entry<Message> {
+    fn on(self, chord: Chord) -> Self {
+        Self {
+            chords: vec![chord.to_string()],
+            ..self
+        }
+    }
+}
 
+pub fn of_what_is_chosen(files: &Around) -> Menu {
     let paths = files.listing.chosen_paths();
     let folder = match paths.as_slice() {
         [path] if files.listing.kind_of(path, &files.mimes) == FOLDER => Some(path.clone()),
@@ -108,24 +121,18 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         opened.push(terminal_in(folder.clone()));
     }
 
-    if let Some(first) = paths.first() {
+    let is_known_by_a_program = paths.first().is_some_and(|first| {
         let kind = files.listing.kind_of(first, &files.mimes);
-        let programs = files.openers.of(&kind, &files.mimes);
-        let own = usize::from(kind != FOLDER);
 
-        opened.extend(programs.iter().skip(own).take(PROGRAMS).map(|program| {
-            entry(
-                Icon::Arrow,
-                &words::menu_open_with(&program.name),
-                Message::OpenWith(program.id.clone(), paths.clone()),
-            )
-        }));
-        opened.push(entry(
-            Icon::Search,
-            words::menu_open_with_other(),
-            Message::ChooseAProgram(paths.clone()),
-        ));
-    }
+        !files.openers.of(&kind, &files.mimes).is_empty()
+    });
+    let (sign, others) = if is_known_by_a_program {
+        (Icon::Right, Message::OfferPrograms)
+    } else {
+        (Icon::Search, Message::ChooseAProgram(paths.clone()))
+    };
+
+    opened.push(entry(sign, words::menu_open_with_more(), others));
 
     let does = |icon, text: &str, deed| entry(icon, text, Message::Do(deed));
 
@@ -155,11 +162,11 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
     }
 
     let mut changed = vec![
-        does(Icon::Scissors, common::cut(), Deed::Take(true)),
-        does(Icon::Copy, common::copy(), Deed::Take(false)),
+        does(Icon::Scissors, common::cut(), Deed::Take(true)).on(keys::CUT),
+        does(Icon::Copy, common::copy(), Deed::Take(false)).on(keys::COPY),
     ];
 
-    changed.push(match paths.as_slice() {
+    let renamed = match paths.as_slice() {
         [path] => does(
             Icon::Pencil,
             words::menu_rename_more(),
@@ -170,13 +177,12 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
             words::menu_rename_all_more(),
             Deed::NameAll(Renames::Begin),
         ),
-    });
+    };
 
-    changed.push(does(
-        Icon::Trash,
-        words::menu_move_to_bin(),
-        Deed::ThrowAway,
-    ));
+    changed.extend([
+        renamed.on(keys::RENAME),
+        does(Icon::Trash, words::menu_move_to_bin(), Deed::ThrowAway).on(keys::THROW_AWAY),
+    ]);
 
     if files.has_another {
         let brings = |icon, text: &str, way| entry(icon, text, Message::Side(Siding::Bring(way)));
@@ -222,7 +228,8 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         Icon::Info,
         words::menu_properties(),
         Deed::TellAbout(told_about),
-    );
+    )
+    .on(keys::PROPERTIES);
 
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
@@ -251,13 +258,14 @@ pub fn of_the_folder(files: &Around) -> Menu {
                 words::menu_new_file_more(),
                 Message::Do(Deed::Name(Naming::AFile)),
             ),
-            entry(Icon::Paste, common::paste(), Message::Do(Deed::Paste)),
+            entry(Icon::Paste, common::paste(), Message::Do(Deed::Paste)).on(keys::PASTE),
         ]
     };
 
     let has_a_terminal =
         !files.listing.folder.is_a_bin() && path != Path::new(plugged::THIS_COMPUTER);
-    let mut about_the_folder = vec![entry(Icon::Plus, words::menu_new_tab(), Message::NewTab)];
+    let mut about_the_folder =
+        vec![entry(Icon::Plus, words::menu_new_tab(), Message::NewTab).on(keys::NEW_TAB)];
 
     about_the_folder.extend(has_a_terminal.then(|| terminal_in(path.clone())));
     about_the_folder.extend([
@@ -282,19 +290,22 @@ pub fn of_the_folder(files: &Around) -> Menu {
                 by.shows_hidden,
                 words::menu_show_hidden(),
                 Arranging::Hidden(!by.shows_hidden),
-            ),
+            )
+            .on(keys::HIDDEN),
         ],
         vec![
             checked(
                 by.arranged == Arranged::Grid,
                 words::menu_icons(),
                 Arranging::As(Arranged::Grid),
-            ),
+            )
+            .on(keys::ICONS),
             checked(
                 by.arranged == Arranged::List,
                 words::menu_list(),
                 Arranging::As(Arranged::List),
-            ),
+            )
+            .on(keys::LIST),
             entry(
                 Icon::Settings,
                 words::menu_how_shown_more(),
@@ -307,6 +318,37 @@ pub fn of_the_folder(files: &Around) -> Menu {
             Message::Do(Deed::TellAbout(vec![path])),
         )],
     ]
+}
+
+pub fn of_programs(files: &Around) -> Menu {
+    const PROGRAMS: usize = 8;
+
+    let paths = files.listing.chosen_paths();
+    let Some(first) = paths.first() else {
+        return Vec::new();
+    };
+    let kind = files.listing.kind_of(first, &files.mimes);
+
+    let programs = files
+        .openers
+        .of(&kind, &files.mimes)
+        .iter()
+        .take(PROGRAMS)
+        .map(|program| {
+            entry(
+                Icon::Arrow,
+                &program.name,
+                Message::OpenWith(program.id.clone(), paths.clone()),
+            )
+        })
+        .collect();
+    let another = entry(
+        Icon::Search,
+        words::menu_another_program_more(),
+        Message::ChooseAProgram(paths.clone()),
+    );
+
+    vec![programs, vec![another]]
 }
 
 pub fn of_sorting(files: &Around) -> Menu {
@@ -536,6 +578,29 @@ mod tests {
 
         assert!(told_of(&of_sorting(&around), "Name"));
         assert!(!told_of(&of_sorting(&around), "Created"));
+    }
+
+    #[test]
+    fn a_menu_says_by_which_keys_the_same_is_done() {
+        let files = Files::new(PathBuf::from("/"));
+        let menu = of_the_folder(&Around::of(&files, files.in_use()));
+        let keys: Vec<(&str, String)> = menu
+            .iter()
+            .flatten()
+            .filter(|entry| !entry.chords.is_empty())
+            .map(|entry| (entry.text.as_str(), entry.chords.join(" ")))
+            .collect();
+
+        assert_eq!(
+            keys,
+            [
+                ("Paste", "ctrl+v".to_owned()),
+                ("New tab", "ctrl+t".to_owned()),
+                ("Show hidden files", "ctrl+h".to_owned()),
+                ("Icons", "ctrl+1".to_owned()),
+                ("List", "ctrl+2".to_owned()),
+            ]
+        );
     }
 
     fn told_of(menu: &Menu, text: &str) -> bool {
