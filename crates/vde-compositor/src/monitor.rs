@@ -24,7 +24,7 @@ use crate::{
     screen::Screen,
     serve::{self, now},
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
+    shell::{Attached, Due, Fence, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
     titles::Letterhead,
     trouble::Trouble,
@@ -223,6 +223,7 @@ pub struct Monitor {
     varies_now: Option<bool>,
     waiting: Due,
     drawing: Option<OwnedFd>,
+    unready: Vec<Fence>,
     above: Option<Above>,
     is_stale: bool,
     holds_the_pointer: bool,
@@ -368,6 +369,7 @@ impl Monitor {
             varies_now: None,
             waiting: Due::default(),
             drawing: None,
+            unready: Vec::new(),
             above,
             is_stale: true,
             holds_the_pointer: false,
@@ -482,6 +484,38 @@ impl Monitor {
             Some(tries_at) => (!self.rhythm.is_at_rest()).then_some(tries_at),
             None => self.rhythm.starts(now),
         }
+    }
+
+    pub fn is_overdue_at(&self) -> Option<Duration> {
+        self.rhythm.is_overdue_at(kms::A_FLIP_COMES_WITHIN)
+    }
+
+    pub fn was_never_shown(&mut self, now: Duration) -> bool {
+        let Self {
+            rhythm,
+            drawing,
+            unready,
+            ..
+        } = self;
+
+        rhythm.was_never_shown(kms::A_FLIP_COMES_WITHIN, now, || {
+            drawing.is_none() && are_reached(unready)
+        })
+    }
+
+    pub fn all_lent(&self) -> Vec<AsItIs> {
+        let comes = match &self.comes {
+            Some(Comes::AsItIs(theirs)) => Some(theirs),
+            Some(Comes::Drawn) | None => None,
+        };
+        let raised = self.raising.all_up().map(|up| &up.lent);
+
+        self.shown
+            .iter()
+            .chain(comes)
+            .chain(raised)
+            .cloned()
+            .collect()
     }
 
     pub fn missed_a_frame(&mut self, now: Duration) -> bool {
@@ -1031,6 +1065,22 @@ impl Monitor {
             above.went_to(next);
         }
 
+        let lent_whole = match &whole {
+            Some(Whole::AsItIs(theirs)) => Some(theirs),
+            Some(Whole::Drawn(_)) | None => None,
+        };
+        let lent_above = match &raise {
+            Raise::Picture(up) => Some(&up.lent),
+            Raise::AsBefore | Raise::Nothing => None,
+        };
+
+        self.unready = lent_whole
+            .into_iter()
+            .chain(lent_above)
+            .flat_map(|theirs| theirs.lender.fences())
+            .chain(next.and_then(Next::awaited).map(Fence))
+            .collect();
+
         if let Some(whole) = &whole {
             self.holds_the_pointer =
                 matches!(whole, Whole::Drawn(_)) && !is_above && pointed.is_some();
@@ -1057,6 +1107,7 @@ impl Monitor {
             self.rhythm.was_passed(serve::now());
         }
 
+        self.may_be_done(serve::now());
         Ok(Course::Taken)
     }
 
@@ -1154,7 +1205,14 @@ impl Monitor {
 
     pub fn was_drawn(&mut self, now: Duration) -> Option<Duration> {
         self.drawing = None;
+        self.may_be_done(now);
         self.rhythm.was_drawn(now)
+    }
+
+    fn may_be_done(&mut self, now: Duration) {
+        if self.drawing.is_none() && are_reached(&mut self.unready) {
+            self.rhythm.was_done(now);
+        }
     }
 
     pub fn was_shown(&mut self, at: Duration) -> Option<Underway> {
@@ -1222,6 +1280,7 @@ impl Monitor {
     pub fn was_taken_away(&mut self) {
         self.gets_another_chance();
         self.drawing = None;
+        self.unready.clear();
         self.is_stale = true;
         self.comes = None;
         self.follows_what_was_drawn = false;
@@ -1236,6 +1295,11 @@ impl Monitor {
 
         self.output.was_taken_away();
     }
+}
+
+fn are_reached(fences: &mut Vec<Fence>) -> bool {
+    fences.retain(|fence| !fence.is_reached());
+    fences.is_empty()
 }
 
 trait Recoloured {

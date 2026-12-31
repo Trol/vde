@@ -101,6 +101,7 @@ pub struct Graphics {
     last_number: u64,
     is_lost: bool,
     missed: HashMap<SurfaceId, Rc<Attached>>,
+    may_still_be_read: Vec<AsItIs>,
     failed_with: Option<Error>,
 }
 
@@ -179,6 +180,7 @@ impl Graphics {
     pub fn was_given_up(&mut self) {
         self.is_ours = false;
         self.darkened.clear();
+        self.may_still_be_read.clear();
 
         for monitor in &mut self.monitors {
             monitor.trouble = Trouble::default();
@@ -246,6 +248,7 @@ impl Graphics {
                     .into_iter()
                     .chain(turns)
                     .chain(sharpens)
+                    .chain(monitor.is_overdue_at())
                     .min()
             })
             .chain(settles)
@@ -709,6 +712,7 @@ impl Graphics {
                         );
                     }
 
+                    self.may_still_be_read.extend(monitor.all_lent());
                     self.looks_again = true;
                 }
 
@@ -740,6 +744,81 @@ impl Graphics {
             self.clear_tries = 0;
             self.clear();
         }
+    }
+
+    pub fn darkens_what_was_never_shown(&mut self, now: Duration) -> bool {
+        if !self.is_ours {
+            return false;
+        }
+
+        let before = self.monitors.len();
+        let mut kept = Vec::new();
+        let mut has_darkened = false;
+
+        for mut monitor in std::mem::take(&mut self.monitors) {
+            let is_let_be = !self.is_ours || self.darkened.contains(monitor.name());
+
+            if is_let_be || !monitor.was_never_shown(now) {
+                kept.push(monitor);
+                continue;
+            }
+
+            tracing::warn!(
+                screen = monitor.name(),
+                "the card never said that a picture was shown, and the screen is lit anew"
+            );
+
+            match monitor.darken() {
+                Ok(()) => has_darkened = true,
+
+                Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => {
+                    self.is_ours = false;
+                    kept.push(monitor);
+                    continue;
+                }
+
+                Err(error) => tracing::warn!(
+                    screen = monitor.name(),
+                    error = &error as &dyn std::error::Error,
+                    "a screen does not go dark"
+                ),
+            }
+
+            let loses_all_the_time = self
+                .failures
+                .entry(monitor.name().to_owned())
+                .or_default()
+                .are_too_many(now);
+
+            if !loses_all_the_time {
+                kept.push(monitor);
+                continue;
+            }
+
+            tracing::warn!(
+                screen = monitor.name(),
+                "a screen that loses its pictures again and again stays dark"
+            );
+            refuse(
+                self.refused.entry(monitor.name().to_owned()).or_default(),
+                monitor.output().mode(),
+                &monitor.output().connector.modes,
+                false,
+            );
+            self.may_still_be_read.extend(monitor.all_lent());
+            self.looks_again = true;
+        }
+
+        self.monitors = kept;
+
+        if !self.is_ours {
+            self.was_given_up();
+        } else if self.monitors.len() < before {
+            self.clear_tries = 0;
+            self.clear();
+        }
+
+        has_darkened
     }
 
     fn hear_of_the_light(&mut self, shell: &Shell, now: Duration) {
@@ -1427,6 +1506,7 @@ impl Graphics {
                 self.is_ours = true;
                 self.clear_tries = 0;
                 self.needs_clear = false;
+                self.may_still_be_read.clear();
             }
 
             AfterClear::GivenUp => {
@@ -1509,6 +1589,7 @@ impl Graphics {
             last_number: 0,
             is_lost: false,
             missed: HashMap::new(),
+            may_still_be_read: Vec::new(),
             failed_with: None,
         };
 
@@ -1739,9 +1820,10 @@ mod tests {
     use std::{io, path::PathBuf, time::Duration};
 
     use vde_kms::{Error, Mode};
+    use vde_pace::Refresh;
 
     use super::{AfterClear, Failures, Fate, MOST_TRIES, after_clear, refuse};
-    use crate::error::Error as Failed;
+    use crate::{error::Error as Failed, rhythm::Rhythm, shell::Haste};
 
     #[test]
     fn a_frame_that_cannot_be_drawn_is_missed_and_ends_nothing() {
@@ -1760,6 +1842,36 @@ mod tests {
         assert_eq!([1, 2, 3].map(&mut fails_at), [false; 3]);
         assert!(fails_at(4));
         assert!(!fails_at(100));
+    }
+
+    #[test]
+    fn a_screen_that_loses_every_flip_is_lit_anew_thrice_and_then_stays_dark() {
+        const COMES_WITHIN: Duration = Duration::from_secs(5);
+        const STOOD_STILL_BY_THE_KERNEL: Duration = Duration::from_secs(20);
+
+        let mut rhythm = Rhythm::new(
+            Refresh::Fixed {
+                period: Duration::from_millis(10),
+            },
+            Duration::ZERO,
+        );
+        let mut failures = Failures::default();
+        let mut now = Duration::from_secs(1);
+
+        let stays_dark = [(); MOST_TRIES].map(|()| {
+            rhythm.starts(now);
+            rhythm.begins(now, Haste::AtTheBeat);
+            now += STOOD_STILL_BY_THE_KERNEL;
+            rhythm.was_done(now);
+            now = rhythm.is_overdue_at(Some(COMES_WITHIN)).unwrap();
+
+            assert!(rhythm.was_never_shown(Some(COMES_WITHIN), now, || true));
+
+            rhythm.was_taken_away();
+            failures.are_too_many(now)
+        });
+
+        assert_eq!(stays_dark, [false, false, false, true]);
     }
 
     fn refused(kind: io::ErrorKind) -> vde_kms::Result<()> {

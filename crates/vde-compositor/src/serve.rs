@@ -329,6 +329,7 @@ impl Server {
         self.take_pictures();
         self.warm_the_screens();
         self.look_through_the_lens();
+        self.darken_what_was_never_shown(now);
         self.draw()?;
         self.wayland.answer();
         Ok(Course::Stay)
@@ -665,6 +666,27 @@ impl Server {
         }
     }
 
+    fn darken_what_was_never_shown(&mut self, before_all_was_heard: Duration) {
+        let screens = self.screens();
+        let darkened: Vec<DeviceId> = self
+            .graphics
+            .iter_mut()
+            .filter_map(|graphics| {
+                graphics
+                    .darkens_what_was_never_shown(before_all_was_heard)
+                    .then_some(graphics.id)
+            })
+            .collect();
+
+        for device in darkened {
+            self.hear_a_card(device);
+        }
+
+        if self.screens() < screens {
+            self.tell_screens();
+        }
+    }
+
     fn draw(&mut self) -> Result<()> {
         let now = now();
         let before = self.screens();
@@ -919,30 +941,7 @@ impl Server {
             Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 
-            Source::Card { device } => {
-                let measures = self.measures.as_mut();
-                let failed = self
-                    .graphics
-                    .iter_mut()
-                    .find(|graphics| graphics.id == device)
-                    .is_some_and(|graphics| match graphics.hear_flips(measures) {
-                        Ok(()) => false,
-
-                        Err(Error::Kms(error)) if error.was_interrupted() => false,
-
-                        Err(error) => {
-                            tracing::warn!(
-                                error = &error as &dyn std::error::Error,
-                                "a graphics card stopped saying what it has shown"
-                            );
-                            true
-                        }
-                    });
-
-                if failed {
-                    self.take_a_card_anew(device);
-                }
-            }
+            Source::Card { device } => self.hear_a_card(device),
 
             Source::Drawing { card, monitor } => {
                 let drawn = self
@@ -963,6 +962,31 @@ impl Server {
         }
 
         Ok(Course::Stay)
+    }
+
+    fn hear_a_card(&mut self, device: DeviceId) {
+        let measures = self.measures.as_mut();
+        let failed = self
+            .graphics
+            .iter_mut()
+            .find(|graphics| graphics.id == device)
+            .is_some_and(|graphics| match graphics.hear_flips(measures) {
+                Ok(()) => false,
+
+                Err(Error::Kms(error)) if error.was_interrupted() => false,
+
+                Err(error) => {
+                    tracing::warn!(
+                        error = &error as &dyn std::error::Error,
+                        "a graphics card stopped saying what it has shown"
+                    );
+                    true
+                }
+            });
+
+        if failed {
+            self.take_a_card_anew(device);
+        }
     }
 
     fn heed_the_settings(&mut self) -> Result<()> {

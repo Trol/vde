@@ -195,6 +195,10 @@ impl Above {
 }
 
 impl Next {
+    pub fn awaited(self) -> Option<OwnedFd> {
+        self.ready
+    }
+
     pub const fn has_changed(&self) -> bool {
         self.has_changed
     }

@@ -189,6 +189,10 @@ impl<Lent: Clone> Raising<Lent> {
         self.shown.as_ref()
     }
 
+    pub fn all_up(&self) -> impl Iterator<Item = &Up<Lent>> {
+        self.shown.iter().chain(self.comes.iter().flatten())
+    }
+
     pub fn surface(&self) -> Option<SurfaceId> {
         self.latest().map(|up| up.surface)
     }

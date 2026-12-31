@@ -11,7 +11,10 @@ use drm::{
     ClientCapability, Device as _, DriverCapability,
     control::{Device as ControlDevice, Event, ModeFlags, PlaneType, connector, crtc, plane},
 };
-use rustix::fs::{fstat, major, minor};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{fstat, major, minor},
+};
 use vde_core::{DeviceNumber, DmaBuf, Size};
 
 use crate::{
@@ -70,6 +73,8 @@ pub struct Connector {
     pub millimetres: Size,
     pub has_variable_refresh: bool,
 }
+
+pub const A_FLIP_COMES_WITHIN: Option<Duration> = Some(Duration::from_secs(5));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flip {
@@ -193,6 +198,10 @@ impl Card {
     }
 
     pub fn flips(&self) -> Result<Vec<Flip>> {
+        if !self.has_something_to_say() {
+            return Ok(Vec::new());
+        }
+
         let events = match self.node.receive_events() {
             Ok(events) => events,
             Err(source) if source.kind() == io::ErrorKind::WouldBlock => return Ok(Vec::new()),
@@ -214,6 +223,12 @@ impl Card {
                 _ => None,
             })
             .collect())
+    }
+
+    fn has_something_to_say(&self) -> bool {
+        let mut polled = [PollFd::new(&self.node.fd, PollFlags::IN)];
+
+        poll(&mut polled, Some(&Timespec::default())).is_ok_and(|said| said > 0)
     }
 
     fn found_outputs(&self, chosen: &dyn Fn(&Connector) -> Option<usize>) -> io::Result<Found> {
