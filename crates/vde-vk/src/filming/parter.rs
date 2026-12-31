@@ -401,3 +401,6 @@ impl Drop for Parter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
