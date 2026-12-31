@@ -2,6 +2,7 @@ use std::{
     fs::File,
     io::{PipeReader, Read, Write},
     os::fd::AsFd,
+    time::Duration,
 };
 
 use vde_core::Rect;
@@ -775,6 +776,40 @@ fn a_carried_window_is_seen_through_while_another_takes_it_which_comes_to_the_fr
         Some(&(400, 400)),
         "the window that took it is on top"
     );
+}
+
+#[test]
+fn a_window_that_something_is_held_over_comes_to_the_front_after_a_moment() {
+    let Dragging {
+        mut desk,
+        gives: _gives,
+        takes: _takes,
+        source: _source,
+        _held,
+    } = dragging();
+    let after = Duration::from_millis;
+
+    desk.shell.time_is(after(1000));
+    desk.point_at(350, 300);
+
+    assert_eq!(desk.shell.has_to_look_at(), Some(after(1700)));
+    assert_eq!(desk.shell.brings_what_is_held_over_at(), Some(after(1700)));
+
+    desk.shell.time_is(after(1500));
+    desk.point_at(360, 300);
+    desk.shell.time_is(after(1699));
+
+    assert_eq!(desk.sizes().last(), Some(&(20, 10)));
+    assert_eq!(desk.sizes()[desk.sizes().len() - 2], (100, 100));
+
+    desk.shell.time_is(after(1700));
+
+    assert_eq!(desk.sizes()[desk.sizes().len() - 2], (400, 400));
+    assert_eq!(desk.shell.brings_what_is_held_over_at(), None);
+
+    desk.point_at(20, 20);
+
+    assert_eq!(desk.shell.brings_what_is_held_over_at(), None);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::os::fd::AsFd;
+use std::{os::fd::AsFd, time::Duration};
 
 use vde_core::{Point, Rect};
 use vde_wm::WindowId;
@@ -26,6 +26,7 @@ use super::{
 
 const ACTS_SINCE: u32 = 3;
 const SEEN_THROUGH_WHILE_TAKEN: f32 = 0.35;
+const COMES_FORWARD_AFTER: Duration = Duration::from_millis(700);
 const SHIFT: u32 = 1;
 const CONTROL: u32 = 1 << 2;
 
@@ -51,6 +52,13 @@ pub struct Drag {
     origin: WlSurface,
     pub picture: Option<SurfaceId>,
     over: Option<Over>,
+    held: Option<Held>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    window: WindowId,
+    due: Option<Duration>,
 }
 
 #[derive(Clone, Debug)]
@@ -297,6 +305,7 @@ impl Shell {
             origin,
             picture,
             over: None,
+            held: None,
         });
         self.look_below_the_pointer(0);
         self.seat.look = Look::Shape(Shape::Grabbing);
@@ -317,6 +326,12 @@ impl Shell {
 
         self.is_stale |= drag.picture.is_some();
 
+        self.hold_over(below);
+
+        let Some(drag) = &self.dragging.now else {
+            return;
+        };
+
         let below = below.filter(|id| {
             drag.source.is_some()
                 || self
@@ -334,6 +349,43 @@ impl Shell {
             for device in self.clipboard.devices_of(&surface.raw) {
                 device.motion(time, x, y);
             }
+        }
+    }
+
+    fn hold_over(&mut self, below: Option<SurfaceId>) {
+        let window = below.and_then(|surface| self.window_of(surface));
+        let due = self.now.saturating_add(COMES_FORWARD_AFTER);
+        let Some(drag) = &mut self.dragging.now else {
+            return;
+        };
+
+        if drag.held.map(|held| held.window) != window {
+            drag.held = window.map(|window| Held {
+                window,
+                due: Some(due),
+            });
+        }
+    }
+
+    pub(super) fn brings_what_is_held_over_at(&self) -> Option<Duration> {
+        self.dragging.now.as_ref()?.held?.due
+    }
+
+    pub(super) fn bring_what_is_held_over(&mut self) {
+        let now = self.now;
+        let held = self
+            .dragging
+            .now
+            .as_mut()
+            .and_then(|drag| drag.held.as_mut())
+            .filter(|held| held.due.is_some_and(|due| due <= now));
+
+        if let Some(held) = held {
+            held.due = None;
+
+            let window = held.window;
+
+            self.bring(window);
         }
     }
 
