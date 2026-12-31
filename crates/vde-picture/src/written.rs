@@ -7,7 +7,11 @@ pub fn write_a_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
         return write_an_opaque_png(pixels, to);
     }
 
-    let straight: Vec<u8> = pixels
+    encoded(pixels, png::ColorType::Rgba, &straight(pixels), to)
+}
+
+pub(crate) fn straight(pixels: &Pixels) -> Vec<u8> {
+    pixels
         .bytes
         .as_chunks::<4>()
         .0
@@ -21,9 +25,7 @@ pub fn write_a_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
 
             [unlaid(red), unlaid(green), unlaid(blue), alpha]
         })
-        .collect();
-
-    encoded(pixels, png::ColorType::Rgba, &straight, to)
+        .collect()
 }
 
 pub fn write_an_opaque_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {

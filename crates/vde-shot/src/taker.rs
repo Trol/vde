@@ -7,7 +7,10 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
+use vde_core::{
+    Chord, Key, Modifiers, Picture, Rect, Rgb, Size,
+    frame::{Sides, Spot, moved, sized, spot_of},
+};
 use vde_toolkit::{
     Afloat, App, BarButton, Command, Desk, Drawn, Element, Leads, Leaf, Place, Post, Stroke, Tone,
     Written,
@@ -20,7 +23,6 @@ use crate::{
     bar::{self, Act, Choice, Offered},
     board::Flat,
     drawing::{Drawing, Opened},
-    frame::{Sides, Spot, moved, sized, spot_of},
     loupe,
     marks::{At, Tool, between},
     outline::{self, Scene},
@@ -222,8 +224,9 @@ impl Taker {
     }
 
     fn spot(&self, at: At) -> Spot {
-        self.frame
-            .map_or(Spot::Outside, |frame| spot_of(frame, at, self.reach()))
+        self.frame.map_or(Spot::Outside, |frame| {
+            spot_of(frame, (at.x, at.y), self.reach())
+        })
     }
 
     fn tell_the_others(&self, message: &Message) {

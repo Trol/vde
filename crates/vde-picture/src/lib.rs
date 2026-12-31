@@ -1,5 +1,6 @@
 mod bands;
 mod colour;
+mod cutting;
 mod error;
 mod exposed;
 mod look;
@@ -16,6 +17,7 @@ mod turning;
 mod written;
 
 pub use crate::{
+    cutting::cut_out,
     error::{Error, Result},
     look::{Looked, look},
     moving::{Frame, Moving},

@@ -51,6 +51,23 @@ pub enum Error {
     },
     #[error("{} is a picture that cannot be turned", path.display())]
     CannotBeTurned { path: PathBuf },
+    #[error("{} is a picture that cannot be cut", path.display())]
+    CannotBeCut { path: PathBuf },
+    #[error("could not encode a picture")]
+    NotEncoded {
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not write a JPEG picture")]
+    JpegNotWritten {
+        #[source]
+        source: Box<jpeg_encoder::EncodingError>,
+    },
+    #[error("could not write a WebP picture")]
+    WebPNotWritten {
+        #[source]
+        source: Box<image_webp::EncodingError>,
+    },
     #[error("could not write a PNG picture")]
     PngNotWritten {
         #[source]

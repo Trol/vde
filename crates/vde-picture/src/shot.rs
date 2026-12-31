@@ -43,7 +43,7 @@ pub(crate) struct Tiff<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct Tag {
     pub(crate) number: u16,
-    kind: u16,
+    pub(crate) kind: u16,
     pub(crate) count: u32,
     value: [u8; 4],
 }
@@ -260,6 +260,29 @@ impl<'a> Tiff<'a> {
             LONG => value.long(0),
             _ => None,
         }
+    }
+
+    pub(crate) fn raw<'b>(&'b self, tag: &'b Tag) -> Option<&'b [u8]> {
+        const MOST: usize = 1024;
+
+        let each = match tag.kind {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 => 4,
+            5 | 10 | 12 => 8,
+            _ => return None,
+        };
+        let length = (tag.count as usize).checked_mul(each)?;
+
+        if length <= tag.value.len() {
+            return tag.value.get(..length);
+        }
+
+        let at = self.value_at(tag)?;
+
+        self.bytes
+            .get(at..at.checked_add(length)?)
+            .filter(|_| length <= MOST)
     }
 
     fn part(&self, tag: &Tag) -> Option<(u32, u32)> {

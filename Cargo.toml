@@ -117,6 +117,7 @@ jiff = {
     default-features = false,
     features = ["std", "tz-system", "tzdb-zoneinfo"]
 }
+jpeg-encoder = { version = "0.7.1", default-features = false, features = ["simd"] }
 kbvm = { version = "0.2.0", default-features = false }
 kwallet-parser = { version = "0.7.3", default-features = false }
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }

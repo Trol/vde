@@ -1,12 +1,9 @@
 use std::sync::Arc;
 
-use vde_core::Rect;
+use vde_core::{Rect, frame::Sides};
 use vde_toolkit::render::Fonts;
 
-use crate::{
-    frame::{Sides, sized_freely},
-    marks::{At, Brush, Mark, Tool},
-};
+use crate::marks::{At, Brush, Mark, Tool};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
@@ -254,4 +251,13 @@ impl Thing {
             }
         }
     }
+}
+
+fn sized_freely((from, to): (At, At), sides: Sides, (across, down): (f32, f32)) -> [At; 2] {
+    let by = |is_held: bool, by: f32| if is_held { by } else { 0.0 };
+
+    [
+        from.moved(by(sides.left, across), by(sides.top, down)),
+        to.moved(by(sides.right, across), by(sides.bottom, down)),
+    ]
 }

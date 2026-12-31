@@ -6,7 +6,6 @@ mod drawing;
 mod editor;
 mod error;
 mod filmed;
-mod frame;
 mod kept;
 mod loupe;
 mod marks;

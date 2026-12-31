@@ -4,6 +4,7 @@ mod colour;
 mod dma_buf;
 mod error;
 mod filmed;
+pub mod frame;
 mod geometry;
 mod keys;
 mod letters;
