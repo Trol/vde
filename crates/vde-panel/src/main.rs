@@ -39,7 +39,7 @@ use vde_connections::{
     sound,
 };
 use vde_core::{Edge, Key, KeyEvent, Picture, Rect};
-use vde_dates::{Dates, Place as OnEarth};
+use vde_dates::{Dates, Place as OnEarth, is_light_at};
 use vde_programs::{Dress, Entry as Program, Used, WereOpen};
 use vde_search::{Ending, Typed};
 use vde_status::{
@@ -630,11 +630,18 @@ impl Panel {
 
     fn follow_the_day(&mut self, desk: &mut Desk<Message>) {
         let day = self.settings.day;
-        let hour = self.now.hour().unsigned_abs().into();
 
-        let appearance = day.appearance_at(hour);
+        if !day.follows {
+            return;
+        }
 
-        if day.follows && self.settings.appearance != appearance {
+        let appearance = if is_light_at(&day, self.stands.as_ref(), &self.now) {
+            Appearance::Light
+        } else {
+            Appearance::Dark
+        };
+
+        if self.settings.appearance != appearance {
             self.change(|settings| settings.appearance = appearance, desk);
         }
     }
@@ -1605,6 +1612,7 @@ impl Panel {
             quick::Asked::Stands(place) => {
                 self.stands = place;
                 self.look_at_the_night();
+                self.follow_the_day(desk);
             }
 
             quick::Asked::Remembered(before) => {

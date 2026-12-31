@@ -118,6 +118,12 @@ how-long = Czas trwania
 
 appearance-light-from = Jasny od
 appearance-dark-from = Ciemny od
+appearance-changes = Zmiana
+appearance-with-the-sun = Ze słońcem
+appearance-turns-dark = Ciemny od { $time }
+appearance-turns-light = Jasny od { $time }
+times-typed = Wpisz godzinę
+times-written-as = Zapisz jak { $example }
 appearance-day-and-night = Dzień i noc
 appearance-dress-others = Inne programy w tych kolorach
 appearance-dress-others-about = Programy Qt, KDE i starsze dla GNOME, we własnym stylu

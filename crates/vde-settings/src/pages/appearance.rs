@@ -1,7 +1,9 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
-use vde_config::{Fitting, Icons, Painted, Settings, Text, Wall, Wallpaper};
+use jiff::ZonedDateTime;
+use vde_config::{Fitting, Icons, Painted, Settings, Text, Turns, Wall, Wallpaper};
 use vde_core::{Edge, Picture, Rgb};
+use vde_dates::{Dates, Place, is_light_at, light_changes_after};
 use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
 use vde_theme::{Appearance, FOLDERS};
@@ -12,7 +14,7 @@ use vde_toolkit::{
 
 use crate::{
     Choices, Message, SettingsApp,
-    pages::{accent, windows},
+    pages::{accent, times::Moment, windows},
     sheet::{Change, POINTS, Reach, Row, Sheet},
     words,
 };
@@ -235,20 +237,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.free("", looks(settings));
 
     if settings.day.follows {
-        let hours = Reach {
-            least: 0,
-            most: 23,
-            step: 1.0,
-            unit: "h",
-        };
-        let rows = vec![
-            sheet.number(words::appearance_light_from(), "", hours, |settings| {
-                &mut settings.day.light_from
-            }),
-            sheet.number(words::appearance_dark_from(), "", hours, |settings| {
-                &mut settings.day.dark_from
-            }),
-        ];
+        let rows = of_the_day(sheet, app.place.as_ref(), &ZonedDateTime::now());
 
         sheet.group(words::appearance_day_and_night(), rows);
     }
@@ -279,6 +268,40 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.group("", icons);
     sheet.group(words::appearance_text(), text);
     sheet.group(words::appearance_windows_and_pointer(), windows);
+}
+
+fn of_the_day(sheet: &mut Sheet, place: Option<&Place>, now: &ZonedDateTime) -> Vec<Row> {
+    let day = sheet.now(|settings| &mut settings.day);
+    let hours = sheet.now(|settings| &mut settings.time.hours);
+
+    let next = light_changes_after(&day, place, now)
+        .map(|at| at.to_zoned_datetime(now.time_zone().clone()).time())
+        .map(|time| Dates::of_the_person(hours).time(time))
+        .map(|time| {
+            if is_light_at(&day, place, now) {
+                words::appearance_turns_dark(time)
+            } else {
+                words::appearance_turns_light(time)
+            }
+        })
+        .unwrap_or_default();
+    let mut options = vec![(words::night_light_chosen_hours(), Turns::Times)];
+
+    if place.is_some() {
+        options.insert(0, (words::appearance_with_the_sun(), Turns::Sun));
+    }
+
+    let mut rows = vec![
+        sheet.choice(words::appearance_changes(), &next, &options, |settings| {
+            &mut settings.day.when
+        }),
+    ];
+
+    if day.when == Turns::Times || place.is_none() {
+        rows.extend([Moment::LightFrom, Moment::DarkFrom].map(|moment| moment.row(sheet)));
+    }
+
+    rows
 }
 
 pub fn looks(settings: &Settings) -> Element<Message> {

@@ -819,7 +819,7 @@ vde-compositor        bin
   │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
   │     └── vde-text          fonts found, text laid out, and letters shaped
   ├── vde-color           primaries, transfer curves, the conversion to a display
-  ├── vde-dates           when the night light is warm, by the hour or the sun
+  ├── vde-dates           when it is light and when the night light is warm, by the clock or the sun
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
   ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU

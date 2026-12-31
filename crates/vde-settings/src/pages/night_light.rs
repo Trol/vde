@@ -3,6 +3,7 @@ use vde_dates::Place;
 
 use crate::{
     SettingsApp,
+    pages::times::Moment,
     sheet::{Reach, Row, Sheet},
     words,
 };
@@ -23,13 +24,6 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 }
 
 fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> Vec<Row> {
-    const HOURS: Reach<u32> = Reach {
-        least: 0,
-        most: 23,
-        step: 1.0,
-        unit: "h",
-    };
-
     let mut options = vec![(words::always(), When::Always)];
 
     if place.is_some() {
@@ -52,12 +46,8 @@ fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> 
     };
 
     if goes_by_hours {
-        rows.push(sheet.number(words::from(), "", HOURS, |settings| {
-            &mut settings.night_light.from
-        }));
-        rows.push(sheet.number(words::until(), "", HOURS, |settings| {
-            &mut settings.night_light.to
-        }));
+        rows.push(Moment::WarmFrom.row(sheet));
+        rows.push(Moment::WarmUntil.row(sheet));
     }
 
     rows.push(sheet.number(

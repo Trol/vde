@@ -1,0 +1,193 @@
+use vde_config::{OfDay, Settings};
+use vde_dates::Dates;
+use vde_toolkit::{Element, Leaf, Tone, Typing};
+
+use crate::{
+    Message,
+    sheet::{Change, Lens, Row, Sheet, field, ticked},
+    words,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    LightFrom,
+    DarkFrom,
+    WarmFrom,
+    WarmUntil,
+}
+
+impl Moment {
+    const ALL: [Self; 4] = [
+        Self::LightFrom,
+        Self::DarkFrom,
+        Self::WarmFrom,
+        Self::WarmUntil,
+    ];
+
+    pub fn of_the_leaf(leaf: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|moment| moment.leaf() == leaf)
+    }
+
+    pub fn row(self, sheet: &mut Sheet) -> Row {
+        let lens = self.lens();
+        let hours = sheet.now(|settings| &mut settings.time.hours);
+        let time = sheet.now(lens);
+        let shown = Dates::of_the_person(hours).time_of_day(time);
+
+        sheet.leaf(self.name(), "", (shown, self.leaf()), lens)
+    }
+
+    pub fn choices(self, settings: &Settings, sought: &str) -> Leaf<Message> {
+        const WIDE: f32 = 200.0;
+        const TALLEST: f32 = 380.0;
+
+        let dates = Dates::of_the_person(settings.time.hours);
+        let lens = self.lens();
+        let now = *lens(&mut settings.clone());
+        let offered = offered(&dates, now, sought);
+        let take = |time| Message::Take(Change::to(lens, time));
+        let first = offered.first().copied().filter(|_| !sought.is_empty());
+        let options = if offered.is_empty() {
+            Element::prose(
+                words::times_written_as(dates.time_of_day(OfDay::at(19, 30))),
+                Tone::Faint,
+            )
+        } else {
+            let options = offered
+                .into_iter()
+                .map(|time| ticked(dates.time_of_day(time), time == now, take(time)))
+                .collect();
+
+            Element::scrolled("options", Element::column(options))
+        };
+        let typed = Element::Typing(Typing {
+            takes_the_keys: true,
+            entered: first.map(take),
+            ..field(
+                "sought in the leaf",
+                sought,
+                words::times_typed(),
+                Message::SeekInTheLeaf,
+            )
+        });
+
+        Leaf {
+            view: Element::column(vec![typed, options]),
+            wide: WIDE,
+            tallest: TALLEST,
+        }
+    }
+
+    const fn leaf(self) -> &'static str {
+        match self {
+            Self::LightFrom => "light from",
+            Self::DarkFrom => "dark from",
+            Self::WarmFrom => "warm from",
+            Self::WarmUntil => "warm until",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::LightFrom => words::appearance_light_from(),
+            Self::DarkFrom => words::appearance_dark_from(),
+            Self::WarmFrom => words::from(),
+            Self::WarmUntil => words::until(),
+        }
+    }
+
+    fn lens(self) -> impl Lens<OfDay> + Copy {
+        move |settings: &mut Settings| match self {
+            Self::LightFrom => &mut settings.day.light_from,
+            Self::DarkFrom => &mut settings.day.dark_from,
+            Self::WarmFrom => &mut settings.night_light.from,
+            Self::WarmUntil => &mut settings.night_light.to,
+        }
+    }
+}
+
+fn offered(dates: &Dates, now: OfDay, sought: &str) -> Vec<OfDay> {
+    const A_DAY: u16 = 24 * 60;
+    const APART: u16 = 30;
+    const BEFORE: u16 = 2 * 60;
+    const QUARTERS: [u16; 4] = [0, 15, 30, 45];
+
+    if sought.trim().is_empty() {
+        let first = now.later_by(A_DAY - BEFORE);
+
+        return (0..A_DAY / APART)
+            .map(|place| first.later_by(place * APART))
+            .collect();
+    }
+
+    let read = dates.read_time_of_day(sought);
+    let is_an_hour = sought.trim().len() < "7:0".len();
+
+    if is_an_hour {
+        read.iter()
+            .flat_map(|hour| QUARTERS.map(|minutes| hour.later_by(minutes)))
+            .collect()
+    } else {
+        read
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_config::{Hours, OfDay};
+    use vde_dates::Dates;
+
+    use super::{Moment, offered};
+
+    fn shown(hours: Hours, now: OfDay, sought: &str) -> Vec<String> {
+        let dates = Dates::in_the_region("en_GB", hours);
+
+        offered(&dates, now, sought)
+            .into_iter()
+            .map(|time| dates.time_of_day(time))
+            .collect()
+    }
+
+    #[test]
+    fn the_list_begins_shortly_before_the_time_it_is_now_and_goes_once_around_the_day() {
+        let all = shown(Hours::TwentyFour, OfDay::at(1, 10), "");
+
+        assert_eq!(all.len(), 48);
+        assert_eq!(
+            all[..6],
+            ["23:10", "23:40", "00:10", "00:40", "01:10", "01:40"]
+        );
+        assert_eq!(all[47], "22:40");
+    }
+
+    #[test]
+    fn any_minute_can_be_typed_and_an_hour_offers_its_quarters() {
+        let now = OfDay::at(7, 0);
+
+        assert_eq!(shown(Hours::TwentyFour, now, "7:23"), ["07:23"]);
+        assert_eq!(shown(Hours::TwentyFour, now, "1945"), ["19:45"]);
+        assert_eq!(
+            shown(Hours::TwentyFour, now, "19"),
+            ["19:00", "19:15", "19:30", "19:45"]
+        );
+        assert!(shown(Hours::TwentyFour, now, "25").is_empty());
+        assert!(shown(Hours::TwentyFour, now, "soon").is_empty());
+    }
+
+    #[test]
+    fn a_clock_of_two_halves_offers_both_until_one_is_said() {
+        let now = OfDay::at(7, 0);
+
+        assert_eq!(shown(Hours::Twelve, now, "7:20").len(), 2);
+        assert_eq!(shown(Hours::Twelve, now, "7:20 pm").len(), 1);
+    }
+
+    #[test]
+    fn every_moment_is_found_by_its_leaf() {
+        for moment in Moment::ALL {
+            assert_eq!(Moment::of_the_leaf(moment.leaf()), Some(moment));
+        }
+
+        assert_eq!(Moment::of_the_leaf("font"), None);
+    }
+}

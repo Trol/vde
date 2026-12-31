@@ -24,6 +24,7 @@ mod security;
 pub mod shortcuts;
 pub mod sound_quality;
 mod start;
+pub mod times;
 mod windows;
 
 use vde_config::Page;

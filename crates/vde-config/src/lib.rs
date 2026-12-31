@@ -12,6 +12,7 @@ mod lock;
 mod motion;
 mod night_light;
 mod notifiers;
+mod of_day;
 mod pages;
 mod pictures;
 mod pointers;
@@ -43,6 +44,7 @@ pub use crate::{
     motion::{Comes, Crosses, Motion},
     night_light::{NightLight, When},
     notifiers::Notifiers,
+    of_day::{NotATime, OfDay},
     pages::Page,
     pictures::{Afterwards, Backing, Filling, LastPart, Marking, PictureFile, Pictures, Stroked},
     powers::{Power, Powers, Strangers},
@@ -53,8 +55,8 @@ pub use crate::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,
         Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnSign,
         OwnText, Pace, Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings,
-        Shows, Sorted, Start, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Typing,
-        VERSION, Wall, Wallpaper, WhenEmpty, Windows, X11Scale, speak,
+        Shows, Sorted, Start, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Turns,
+        Typing, VERSION, Wall, Wallpaper, WhenEmpty, Windows, X11Scale, speak,
     },
     sound::{Depth, DeviceSound, ProgramSound, Resampling, Sound},
     trial::Trial,

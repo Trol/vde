@@ -203,8 +203,8 @@ mod tests {
     const ON: NightLight = NightLight {
         is_on: true,
         when: vde_config::When::Hours,
-        from: 20,
-        to: 7,
+        from: vde_config::OfDay::at(20, 0),
+        to: vde_config::OfDay::at(7, 0),
         warmth: 3400,
     };
 

@@ -63,6 +63,7 @@ use crate::{
         sheet_of,
         shortcuts::{self, Shortcuts, Struck, Wanted},
         sound_quality::{self, Quality},
+        times::Moment,
     },
     sheet::{Body, Change, Group},
     writing::{Write, end, writing},
@@ -744,6 +745,10 @@ impl App for SettingsApp {
             let hours = self.settings.time.hours;
 
             return Some(self.date_and_time.leaf(&self.sought_in_the_leaf, hours));
+        }
+
+        if let Some(moment) = Moment::of_the_leaf(name) {
+            return Some(moment.choices(&self.settings, &self.sought_in_the_leaf));
         }
 
         if let Some(written) = Written::of_the_leaf(name) {

@@ -718,6 +718,10 @@ impl Settings {
                 unless_usual(&self.day.follows, &usual.day.follows),
             ),
             (
+                ["day", "when"],
+                unless_usual(&self.day.when, &usual.day.when),
+            ),
+            (
                 ["day", "light-from"],
                 unless_usual(&self.day.light_from, &usual.day.light_from),
             ),
@@ -1235,11 +1239,12 @@ mod tests {
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Colours, Comes, Corner, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does, Ease,
         Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring,
-        LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
+        LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered, OfDay, Offered, Opens,
         OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power, Powers,
         Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings, Sorted,
         Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
-        TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When, WhenEmpty, Windows,
+        X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1266,14 +1271,15 @@ mod tests {
             dresses_others: false,
             day: Day {
                 follows: true,
-                light_from: 6,
-                dark_from: 21,
+                when: Turns::Sun,
+                light_from: OfDay::at(6, 30),
+                dark_from: OfDay::at(21, 0),
             },
             night_light: NightLight {
                 is_on: true,
                 when: When::Sunset,
-                from: 21,
-                to: 6,
+                from: OfDay::at(21, 15),
+                to: OfDay::at(6, 0),
                 warmth: 2800,
             },
             keyboard: Keyboard {

@@ -17,6 +17,7 @@ use crate::{
     films::Films,
     motion::Motion,
     night_light::NightLight,
+    of_day::OfDay,
     pictures::Pictures,
     powers::Powers,
     protocols::Offered,
@@ -454,8 +455,17 @@ pub struct Captures {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Day {
     pub follows: bool,
-    pub light_from: u32,
-    pub dark_from: u32,
+    pub when: Turns,
+    pub light_from: OfDay,
+    pub dark_from: OfDay,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turns {
+    Sun,
+    #[default]
+    Times,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -552,18 +562,9 @@ impl Default for Day {
     fn default() -> Self {
         Self {
             follows: false,
-            light_from: 7,
-            dark_from: 19,
-        }
-    }
-}
-
-impl Day {
-    pub const fn appearance_at(&self, hour: u32) -> Appearance {
-        if is_between(self.light_from, self.dark_from, hour) {
-            Appearance::Light
-        } else {
-            Appearance::Dark
+            when: Turns::default(),
+            light_from: OfDay::at(7, 0),
+            dark_from: OfDay::at(19, 0),
         }
     }
 }
@@ -1196,14 +1197,6 @@ pub(crate) fn place() -> Result<PathBuf> {
         .ok_or(Error::NoHome)
 }
 
-pub(crate) const fn is_between(from: u32, until: u32, hour: u32) -> bool {
-    if from <= until {
-        from <= hour && hour < until
-    } else {
-        from <= hour || hour < until
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{path::Path, time::Duration};
@@ -1212,8 +1205,8 @@ mod tests {
     use vde_theme::Appearance;
 
     use super::{
-        Buttons, Day, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Shows, Text, VERSION,
-        Wall, WhenEmpty,
+        Buttons, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Shows, Text, VERSION, Wall,
+        WhenEmpty,
     };
     use crate::Error;
 
@@ -1356,27 +1349,6 @@ mod tests {
         let refused = parsed(&format!("version = {}", VERSION + 1));
 
         assert!(matches!(refused, Err(Error::TooNew { found, .. }) if found == VERSION + 1));
-    }
-
-    #[test]
-    fn a_day_is_light_between_its_two_hours_and_past_midnight_too() {
-        let day = Day::default();
-        let turned = Day {
-            light_from: 20,
-            dark_from: 4,
-            ..day
-        };
-
-        for (hour, by_day, by_night) in [
-            (6, Appearance::Dark, Appearance::Dark),
-            (7, Appearance::Light, Appearance::Dark),
-            (19, Appearance::Dark, Appearance::Dark),
-            (23, Appearance::Dark, Appearance::Light),
-            (3, Appearance::Dark, Appearance::Light),
-        ] {
-            assert_eq!(day.appearance_at(hour), by_day, "{hour}");
-            assert_eq!(turned.appearance_at(hour), by_night, "{hour}");
-        }
     }
 
     #[test]

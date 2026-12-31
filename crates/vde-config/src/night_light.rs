@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::settings::is_between;
+use crate::of_day::OfDay;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -17,8 +17,8 @@ pub struct NightLight {
     #[serde(rename = "on")]
     pub is_on: bool,
     pub when: When,
-    pub from: u32,
-    pub to: u32,
+    pub from: OfDay,
+    pub to: OfDay,
     pub warmth: u32,
 }
 
@@ -27,8 +27,8 @@ impl Default for NightLight {
         Self {
             is_on: false,
             when: When::default(),
-            from: 20,
-            to: 7,
+            from: OfDay::at(20, 0),
+            to: OfDay::at(7, 0),
             warmth: 3400,
         }
     }
@@ -41,38 +41,11 @@ impl NightLight {
     pub fn kelvin(&self) -> u32 {
         self.warmth.clamp(Self::WARMEST, Self::COOLEST)
     }
-
-    pub const fn is_in_its_hours(&self, hour: u32) -> bool {
-        is_between(self.from, self.to, hour)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::NightLight;
-
-    #[test]
-    fn the_hours_of_a_night_go_over_midnight_and_within_one_day_too() {
-        let night = NightLight::default();
-        let noon = NightLight {
-            from: 12,
-            to: 14,
-            ..night
-        };
-
-        for (hour, over_midnight, within_the_day) in [
-            (19, false, false),
-            (20, true, false),
-            (0, true, false),
-            (6, true, false),
-            (7, false, false),
-            (12, false, true),
-            (14, false, false),
-        ] {
-            assert_eq!(night.is_in_its_hours(hour), over_midnight, "{hour}");
-            assert_eq!(noon.is_in_its_hours(hour), within_the_day, "{hour}");
-        }
-    }
 
     #[test]
     fn warmth_past_its_bounds_is_held_at_them() {
