@@ -19,13 +19,13 @@ use wayland_server::{
 
 use super::{
     Placed, Shape, Shell,
+    carried::{Fading, Lingering},
     clipboard::Source,
     seat::Look,
     surface::{Role, SurfaceId},
 };
 
 const ACTS_SINCE: u32 = 3;
-const SEEN_THROUGH_WHILE_TAKEN: f32 = 0.35;
 const COMES_FORWARD_AFTER: Duration = Duration::from_millis(700);
 const SHIFT: u32 = 1;
 const CONTROL: u32 = 1 << 2;
@@ -37,10 +37,10 @@ pub struct Offered {
 }
 
 #[derive(Debug)]
-struct Over {
-    surface: SurfaceId,
+pub struct Over {
+    pub surface: SurfaceId,
     offers: Vec<WlDataOffer>,
-    is_accepted: bool,
+    pub is_accepted: bool,
     takes: DndAction,
     prefers: DndAction,
     action: DndAction,
@@ -51,7 +51,7 @@ pub struct Drag {
     source: Option<WlDataSource>,
     origin: WlSurface,
     pub picture: Option<SurfaceId>,
-    over: Option<Over>,
+    pub over: Option<Over>,
     held: Option<Held>,
 }
 
@@ -77,6 +77,8 @@ pub struct Dragging {
     carrying: Vec<WlDataSource>,
     let_go: Option<(WlDataSource, Point)>,
     lands: Option<(WindowId, Point)>,
+    pub fading: Option<Fading>,
+    pub lingering: Option<Lingering>,
 }
 
 impl Offered {
@@ -177,6 +179,9 @@ impl Shell {
         let Some((_, at)) = self.dragging.lands.take_if(|(lands, _)| *lands == window) else {
             return;
         };
+
+        self.dragging.lingering = None;
+
         let inset = self
             .toplevels
             .get(&window)
@@ -204,23 +209,16 @@ impl Shell {
         }
     }
 
-    pub(super) fn seen_through(&self, window: WindowId) -> f32 {
-        let is_taken_elsewhere = self
-            .dragging
+    pub(super) fn window_carried(&self) -> Option<WindowId> {
+        self.dragged_window().map(|attached| attached.window)
+    }
+
+    pub(super) fn is_a_tab_carried(&self) -> bool {
+        self.dragging
             .now
             .as_ref()
-            .and_then(|drag| drag.over.as_ref())
-            .filter(|over| over.is_accepted)
-            .is_some_and(|over| self.window_of(over.surface) != Some(window));
-        let is_carried = self
-            .dragged_window()
-            .is_some_and(|attached| attached.window == window);
-
-        if is_carried && is_taken_elsewhere {
-            SEEN_THROUGH_WHILE_TAKEN
-        } else {
-            1.0
-        }
+            .and_then(|drag| drag.source.as_ref())
+            .is_some_and(|source| self.dragging.carrying.contains(source))
     }
 
     fn attach(&mut self, source: &WlDataSource, window: WindowId, at: Point) {
@@ -300,6 +298,8 @@ impl Shell {
 
         self.dragging.let_go = None;
         self.dragging.lands = None;
+        self.dragging.fading = None;
+        self.dragging.lingering = None;
         self.dragging.now = Some(Drag {
             source,
             origin,
@@ -343,6 +343,7 @@ impl Shell {
         if drag.over.as_ref().map(|over| over.surface) != below {
             self.leave_what_is_dragged_over();
             self.enter_what_is_dragged_over(below);
+            self.fade_what_is_carried();
         } else if let Some(surface) = below.and_then(|id| self.surfaces.get(&id)) {
             let (x, y) = self.place_within(below);
 
@@ -384,8 +385,13 @@ impl Shell {
             held.due = None;
 
             let window = held.window;
+            let carried = self.window_carried();
 
             self.bring(window);
+
+            if let Some(carried) = carried {
+                self.bring(carried);
+            }
         }
     }
 
@@ -469,13 +475,23 @@ impl Shell {
         }
 
         if !is_taken {
-            if let Some(source) = carrying.filter(|source| source.version() >= ACTS_SINCE) {
-                source.dnd_drop_performed();
+            if let Some(source) = &carrying {
+                let picture = self.dragging.now.as_ref().and_then(|drag| drag.picture);
+
+                if let Some((picture, pointer)) = picture.zip(self.pointer()) {
+                    self.stays_until_its_window_is_there(picture, pointer.at);
+                }
+
+                if source.version() >= ACTS_SINCE {
+                    source.dnd_drop_performed();
+                }
             }
 
             self.stop_dragging();
             return;
         }
+
+        let carried = self.window_carried();
 
         let Some(Drag {
             source,
@@ -508,6 +524,10 @@ impl Shell {
         if let Some(window) = joined {
             self.bring(window);
         }
+
+        if let Some(window) = carried {
+            self.is_whole_again_unless_it_goes(window);
+        }
     }
 
     pub(super) fn give_up_dragging(&mut self) {
@@ -516,6 +536,7 @@ impl Shell {
             .and_then(|attached| Some((attached.window, attached.was?)));
 
         self.stop_dragging();
+        self.dragging.fading = None;
 
         if let Some((window, was)) = carried {
             self.put_at_the_point(window, was);
@@ -559,6 +580,10 @@ impl Shell {
     }
 
     pub(super) fn drags_without(&mut self, gone: SurfaceId) {
+        self.dragging
+            .lingering
+            .take_if(|lingering| lingering.picture == gone);
+
         if let Some(drag) = &mut self.dragging.now {
             drag.over.take_if(|over| over.surface == gone);
             drag.picture.take_if(|picture| *picture == gone);
@@ -570,26 +595,42 @@ impl Shell {
     }
 
     pub(super) fn what_is_dragged(&self) -> Option<SurfaceId> {
-        self.dragging.now.as_ref()?.picture
+        self.picture_that_hangs().map(|(picture, _)| picture)
+    }
+
+    fn picture_that_hangs(&self) -> Option<(SurfaceId, Point)> {
+        if let Some(drag) = &self.dragging.now {
+            return drag.picture.zip(self.pointer().map(|pointer| pointer.at));
+        }
+
+        self.dragging
+            .lingering
+            .map(|lingering| (lingering.picture, lingering.at))
     }
 
     pub(super) fn place_what_is_dragged(&self, placed: &mut Vec<Placed>) {
-        let picture = self.dragging.now.as_ref().and_then(|drag| drag.picture);
+        let Some((picture, at)) = self.picture_that_hangs() else {
+            return;
+        };
+        let from = self
+            .surfaces
+            .get(&picture)
+            .map_or_else(Point::default, |surface| surface.moved);
+        let before = placed.len();
 
-        if let (Some(picture), Some(pointer)) = (picture, self.pointer()) {
-            let from = self
-                .surfaces
-                .get(&picture)
-                .map_or_else(Point::default, |surface| surface.moved);
+        self.place(
+            picture,
+            Point {
+                x: at.x.saturating_add(from.x),
+                y: at.y.saturating_add(from.y),
+            },
+            placed,
+        );
 
-            self.place(
-                picture,
-                Point {
-                    x: pointer.at.x.saturating_add(from.x),
-                    y: pointer.at.y.saturating_add(from.y),
-                },
-                placed,
-            );
+        let seen_through = self.seen_through(None);
+
+        for placed in &mut placed[before..] {
+            placed.opacity *= seen_through;
         }
     }
 
@@ -677,12 +718,9 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
 
             wl_data_offer::Request::Accept { mime_type, .. } => {
                 if let Some((source, over)) = shell.over_of(offer) {
-                    let is_accepted = mime_type.is_some();
-                    let is_another = over.is_accepted != is_accepted;
-
-                    over.is_accepted = is_accepted;
+                    over.is_accepted = mime_type.is_some();
                     source.target(mime_type);
-                    shell.is_stale |= is_another;
+                    shell.fade_what_is_carried();
                 }
             }
 

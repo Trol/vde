@@ -684,11 +684,18 @@ fn a_window_opened_for_what_was_let_go_of_lies_where_that_was_and_only_the_one()
     let torn = gives.pane();
 
     desk.talk(&mut gives);
+
+    assert!(
+        desk.sizes().contains(&(20, 10)),
+        "its picture stays until the window is there"
+    );
+
     drag.attach(&torn.toplevel, 30, 10);
     gives.show(&torn, 200, 150);
     desk.talk(&mut gives);
 
     assert!(desk.areas().contains(&Rect::new(90, 80, 200, 150)));
+    assert!(!desk.sizes().contains(&(20, 10)));
 
     let another = gives.pane();
 
@@ -698,6 +705,33 @@ fn a_window_opened_for_what_was_let_go_of_lies_where_that_was_and_only_the_one()
     desk.talk(&mut gives);
 
     assert!(!desk.areas().contains(&Rect::new(90, 80, 210, 160)));
+}
+
+#[test]
+fn the_picture_of_a_tab_goes_after_a_moment_if_no_window_opens_for_it() {
+    let (
+        Dragging {
+            mut desk,
+            mut gives,
+            takes: _takes,
+            source: _source,
+            _held,
+        },
+        _drag,
+    ) = carrying_a_window();
+
+    desk.point_at(120, 90);
+    desk.release(LEFT);
+    desk.talk(&mut gives);
+
+    assert_eq!(
+        desk.shell.what_stays_goes_at(),
+        Some(Duration::from_secs(1))
+    );
+
+    desk.shell.time_is(Duration::from_secs(1));
+
+    assert!(!desk.sizes().contains(&(20, 10)));
 }
 
 #[test]
@@ -765,10 +799,19 @@ fn a_carried_window_is_seen_through_while_another_takes_it_which_comes_to_the_fr
     offer.set_actions(DndAction::Move, DndAction::Move);
     desk.talk(&mut takes);
 
+    assert_eq!(seen(&desk), Some(1.0));
+
+    desk.shell.time_is(Duration::from_millis(200));
+
     assert_eq!(seen(&desk), Some(0.35));
 
     desk.release(LEFT);
     desk.talk(&mut takes);
+    desk.shell.time_is(Duration::from_millis(600));
+
+    assert_eq!(seen(&desk), Some(0.35), "it is about to be closed");
+
+    desk.shell.time_is(Duration::from_millis(1000));
 
     assert_eq!(seen(&desk), Some(1.0));
     assert_eq!(
@@ -776,6 +819,33 @@ fn a_carried_window_is_seen_through_while_another_takes_it_which_comes_to_the_fr
         Some(&(400, 400)),
         "the window that took it is on top"
     );
+}
+
+#[test]
+fn a_carried_window_stays_above_the_one_it_is_held_over() {
+    let (
+        Dragging {
+            mut desk,
+            mut gives,
+            takes: _takes,
+            source: _source,
+            _held,
+        },
+        drag,
+    ) = carrying_a_window();
+    let carried = gives.opened(&mut desk, 200, 150);
+
+    drag.attach(&carried.toplevel, 30, 10);
+    desk.talk(&mut gives);
+    desk.shell.time_is(Duration::from_millis(1000));
+    desk.point_at(350, 300);
+    desk.shell.time_is(Duration::from_millis(1700));
+
+    let sizes = desk.sizes();
+    let place_of = |size| sizes.iter().rposition(|known| *known == size);
+
+    assert!(place_of((200, 150)) > place_of((400, 400)), "{sizes:?}");
+    assert!(place_of((400, 400)) > place_of((100, 100)), "{sizes:?}");
 }
 
 #[test]

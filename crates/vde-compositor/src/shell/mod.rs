@@ -2,6 +2,7 @@ mod answering;
 mod asked_keys;
 mod buffer;
 mod capture;
+mod carried;
 mod clipboard;
 mod colours;
 mod compositor;

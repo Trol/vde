@@ -900,7 +900,9 @@ impl Shell {
     }
 
     pub(super) fn keep_moving(&mut self) {
-        let is_moving = self.moving.is_going_on(self.now) || self.is_the_landing_moving();
+        let is_moving = self.moving.is_going_on(self.now)
+            || self.is_the_landing_moving()
+            || self.is_what_is_carried_fading();
 
         if is_moving || self.moving.was_moving {
             self.stale.join(Stale::Everywhere);

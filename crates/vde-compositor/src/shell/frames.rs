@@ -291,7 +291,7 @@ impl Shell {
             placed.push(of_the_frame(Piece::Line, lies));
         }
 
-        let seen_through = self.seen_through(window.id);
+        let seen_through = self.seen_through(Some(window.id));
 
         for placed in &mut placed[before..] {
             placed.opacity *= seen_through;

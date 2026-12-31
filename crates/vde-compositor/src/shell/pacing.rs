@@ -67,6 +67,7 @@ impl Shell {
         self.keep_moving();
         self.look_below_the_pointer_when_due();
         self.bring_what_is_held_over();
+        self.let_go_of_what_stays_too_long();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {
@@ -103,6 +104,7 @@ impl Shell {
             .chain(self.looks_again_who_is_seen_at())
             .chain(self.looks_below_the_pointer_again_at())
             .chain(self.brings_what_is_held_over_at())
+            .chain(self.what_stays_goes_at())
             .min()
     }
 
