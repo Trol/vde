@@ -624,7 +624,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.draw(&mut self.wayland.shell, now)?;
-            graphics.hand_over_pictures(now);
+            graphics.hand_over_pictures();
 
             if graphics.has_to_draw_anew() {
                 tracing::warn!("the graphics card was reset, and all is drawn anew");

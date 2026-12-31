@@ -113,8 +113,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
   that protocol says nothing of colours.
 - [S] A film goes on without a break when HDR is turned on or off, a window goes to another screen or its size changes: what it is written in is agreed on anew.
-- [S] Films as quick as the screen, at 144 Hz and more, and in step with variable refresh, each picture with the time it was shown. The game that is filmed
-  loses no picture by it, and none is copied by the processor.
+- [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
+  loses none by it.
 - [M] Films ready for the encoder: P010 and NV12 drawn by the GPU, where who looks takes them, so that a stream needs no other conversion.
 - [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
   tried, and written down what each of them takes.

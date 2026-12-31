@@ -1,4 +1,8 @@
-use std::{io, os::fd::OwnedFd, time::Duration};
+use std::{
+    io,
+    os::fd::OwnedFd,
+    time::{Duration, Instant},
+};
 
 use rustix::{io::Errno, time::ClockId};
 
@@ -331,6 +335,14 @@ pub fn nanoseconds() -> u64 {
     let now = Duration::new(now.tv_sec.cast_unsigned(), now.tv_nsec as u32);
 
     now.as_nanos() as u64
+}
+
+pub fn nanoseconds_at(when: Instant) -> u64 {
+    let now = Instant::now();
+    let ago = now.saturating_duration_since(when).as_nanos() as u64;
+    let ahead = when.saturating_duration_since(now).as_nanos() as u64;
+
+    nanoseconds().saturating_sub(ago) + ahead
 }
 
 fn signal(event: &OwnedFd) -> Result<()> {

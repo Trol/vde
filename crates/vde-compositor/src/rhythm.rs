@@ -125,6 +125,13 @@ impl Rhythm {
         }
     }
 
+    pub const fn shows_at(&self, now: Duration) -> Duration {
+        match self.step {
+            Step::Awaited { shown, .. } => shown,
+            Step::Fresh | Step::Stale { .. } | Step::Planned { .. } => now,
+        }
+    }
+
     pub fn begins(&mut self, now: Duration, haste: Haste) {
         self.began = Some(now);
         self.step = Step::Awaited {

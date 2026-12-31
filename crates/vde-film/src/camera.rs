@@ -13,7 +13,7 @@ use rustix::{
 use vde_core::{DeviceNumber, Rect, Size};
 use vde_render::{Filmer, Sheet, Studio};
 use vde_status::Ear;
-use vde_wayland::{Cast, CastNews, FilmFrame, Sheet as Lent, ToCast};
+use vde_wayland::{Cast, CastNews, FilmFrame, Pace, Sheet as Lent, ToCast};
 
 use crate::{
     door::Door,
@@ -38,9 +38,10 @@ pub struct Camera {
     sheets: Vec<(Lent, Sheet)>,
     under_way: Option<usize>,
     last: Option<usize>,
-    taken_at: Option<Instant>,
+    pace: Pace,
     filmed_at: Option<Instant>,
     begun_at: Option<Instant>,
+    reached: Duration,
     pictures: u32,
     microphones: Option<Microphones>,
     sound: Option<Sound>,
@@ -65,9 +66,10 @@ impl Camera {
             sheets: Vec::new(),
             under_way: None,
             last: None,
-            taken_at: None,
+            pace: Pace::of(Some(AT_MOST_A_SECOND)),
             filmed_at: None,
             begun_at: None,
+            reached: Duration::ZERO,
             pictures: 0,
             microphones: None,
             sound: None,
@@ -116,7 +118,10 @@ impl Camera {
 
             for news in self.cast.look()? {
                 match news {
-                    CastNews::Taken => taken = self.under_way.take(),
+                    CastNews::Taken { shown } => {
+                        taken = self.under_way.take().map(|at| (at, shown));
+                    }
+
                     CastNews::Failed => self.under_way = None,
                     CastNews::Over => return Ok(()),
 
@@ -132,13 +137,11 @@ impl Camera {
                 }
             }
 
-            if let Some(at) = taken {
-                let now = Instant::now();
-
+            if let Some((at, shown)) = taken {
                 self.last = Some(at);
-                self.taken_at = Some(now);
+                self.pace.saw_one(shown);
 
-                let begun = *self.begun_at.get_or_insert(now);
+                let begun = *self.begun_at.get_or_insert(shown);
 
                 if let Some(microphones) = self.microphones.take() {
                     self.sound = Some(microphones.begin(begun, writer.says()));
@@ -147,8 +150,14 @@ impl Camera {
 
             self.take_the_next()?;
 
-            if let Some(at) = taken.or_else(|| self.last.filter(|_| self.is_still())) {
-                self.film(at, writer)?;
+            let still = || {
+                let at = self.last.filter(|_| self.is_still())?;
+
+                Some((at, Instant::now()))
+            };
+
+            if let Some((at, shown)) = taken.or_else(still) {
+                self.film(at, shown, writer)?;
             }
 
             if self.is_ended()? {
@@ -189,8 +198,14 @@ impl Camera {
         Ok(())
     }
 
-    fn film(&mut self, at: usize, writer: &Writer) -> Result<()> {
-        let when = self.time_of(Instant::now());
+    fn film(&mut self, at: usize, shown: Instant, writer: &Writer) -> Result<()> {
+        const AT_LEAST_APART: Duration = Duration::from_millis(1);
+
+        let when = if self.pictures == 0 {
+            self.time_of(shown)
+        } else {
+            self.time_of(shown).max(self.reached + AT_LEAST_APART)
+        };
         let coded = self
             .filmer
             .film(&self.sheets[at].1, false)
@@ -198,6 +213,7 @@ impl Camera {
 
         writer.picture(coded.to_vec(), when, self.pictures == 0)?;
         self.filmed_at = Some(Instant::now());
+        self.reached = when;
         self.pictures += 1;
 
         if self.pictures == 1 {
@@ -233,13 +249,7 @@ impl Camera {
     }
 
     fn is_due_in(&self) -> Duration {
-        const A_LITTLE_EARLY: f32 = 0.9;
-
-        let pace = Duration::from_secs(1) / AT_MOST_A_SECOND;
-
-        self.taken_at.map_or(Duration::ZERO, |at| {
-            pace.mul_f32(A_LITTLE_EARLY).saturating_sub(at.elapsed())
-        })
+        self.pace.asks_in(Instant::now())
     }
 
     fn is_still(&self) -> bool {

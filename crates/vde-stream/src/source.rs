@@ -3,13 +3,14 @@ use std::{
     fs::File,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
+    time::Instant,
 };
 
 use vde_core::Size;
 
 use crate::{
     error::{Error, Result},
-    graph::{Graph, Peer, Target, Transport, nanoseconds},
+    graph::{Graph, Peer, Target, Transport, nanoseconds_at},
     memory::Region,
     pod::{Pod, Reader},
     said::{self, Agreed, calls, events},
@@ -208,10 +209,10 @@ impl Source {
         Ok(self.runs() && self.graph.is_done()?)
     }
 
-    pub fn show(&mut self, at: usize) -> Result<()> {
+    pub fn show(&mut self, at: usize, seen: Instant) -> Result<()> {
         if let Some(buffer) = self.buffers.get(at) {
             self.numbered += 1;
-            buffer.describe(self.numbered)?;
+            buffer.describe(self.numbered, seen)?;
             self.shown = Some(at);
             self.graph.show(at as u32)?;
         }
@@ -221,7 +222,7 @@ impl Source {
 
     pub fn show_again(&mut self) -> Result<()> {
         match self.shown {
-            Some(at) => self.show(at),
+            Some(at) => self.show(at, Instant::now()),
             None => Ok(()),
         }
     }
@@ -665,13 +666,13 @@ impl Source {
 }
 
 impl Buffer {
-    fn describe(&self, number: u64) -> Result<()> {
+    fn describe(&self, number: u64, seen: Instant) -> Result<()> {
         const TIME: u64 = 8;
         const NUMBER: u64 = 24;
 
         if let Some(header) = self.header {
             self.region.put_long(header, 0)?;
-            self.region.put_long(header + TIME, nanoseconds())?;
+            self.region.put_long(header + TIME, nanoseconds_at(seen))?;
             self.region.put_long(header + NUMBER, number)?;
         }
 

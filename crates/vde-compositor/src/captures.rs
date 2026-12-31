@@ -29,6 +29,7 @@ struct Taking {
     easel: Easel,
     done: Option<OwnedFd>,
     changed: Vec<Rect>,
+    shown: Duration,
 }
 
 #[derive(Default)]
@@ -39,13 +40,14 @@ pub struct Captures {
 }
 
 impl Captures {
-    pub fn take(&mut self, capture: Capture, scene: &Scene, renderer: &Renderer) {
+    pub fn take(&mut self, capture: Capture, scene: &Scene, shown: Duration, renderer: &Renderer) {
         match self.begun(&capture, scene, renderer) {
             Ok((easel, done)) => self.taking.push(Taking {
                 changed: easel.canvas.changed().to_vec(),
                 capture,
                 easel,
                 done,
+                shown,
             }),
 
             Err(error) => {
@@ -74,7 +76,7 @@ impl Captures {
             .filter_map(|taking| taking.done.as_ref().map(AsFd::as_fd))
     }
 
-    pub fn hand_over(&mut self, now: Duration) {
+    pub fn hand_over(&mut self) {
         let done = self
             .taking
             .extract_if(.., |taking| taking.done.as_ref().is_none_or(is_reached));
@@ -83,6 +85,7 @@ impl Captures {
             capture,
             mut easel,
             changed,
+            shown,
             ..
         } in done
         {
@@ -108,7 +111,7 @@ impl Captures {
                 }
 
                 easel.drew_for = session;
-                capture.was_taken(now, follows.then_some(changed.as_slice()));
+                capture.was_taken(shown, follows.then_some(changed.as_slice()));
             } else {
                 easel.drew_for = None;
                 capture.has_failed();

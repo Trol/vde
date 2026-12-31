@@ -5,9 +5,13 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::fs::FileExt,
     },
+    time::{Duration, Instant},
 };
 
-use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::{
+    fs::{MemfdFlags, memfd_create},
+    time::{ClockId, clock_gettime},
+};
 use vde_core::{DmaBuf, Pixels, Size};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
@@ -67,7 +71,7 @@ pub struct WindowHere {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CastNews {
     Sized(Size),
-    Taken,
+    Taken { shown: Instant },
     Failed,
     Over,
 }
@@ -98,6 +102,7 @@ struct Heard {
     size: Option<Size>,
     modifiers: Vec<u64>,
     device: Option<u64>,
+    shown: Option<Duration>,
     news: Vec<CastNews>,
 }
 
@@ -147,7 +152,12 @@ pub fn picture_of(what: &ToCast) -> Result<Option<Pixels>> {
         cast.queue.hear(&mut cast.heard).map_err(not_understood)?;
     }
 
-    if !cast.heard.news.contains(&CastNews::Taken) {
+    if !cast
+        .heard
+        .news
+        .iter()
+        .any(|news| matches!(news, CastNews::Taken { .. }))
+    {
         return Ok(None);
     }
 
@@ -263,7 +273,7 @@ impl Cast {
 
         if news
             .iter()
-            .any(|news| matches!(news, CastNews::Taken | CastNews::Failed))
+            .any(|news| matches!(news, CastNews::Taken { .. } | CastNews::Failed))
             && let Some(frame) = self.frame.take()
         {
             frame.destroy();
@@ -338,6 +348,17 @@ impl Cast {
             .flush()
             .map_err(|source| Error::ConnectionLost { source })
     }
+}
+
+fn at_the_clock(shown: Duration) -> Instant {
+    const FARTHEST: Duration = Duration::from_secs(1);
+
+    let instant = Instant::now();
+    let now = Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default();
+    let ago = now.saturating_sub(shown).min(FARTHEST);
+    let ahead = shown.saturating_sub(now).min(FARTHEST);
+
+    instant.checked_sub(ago).unwrap_or(instant) + ahead
 }
 
 fn reached() -> Result<(Globals, Queue<Heard>)> {
@@ -566,7 +587,21 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            ext_image_copy_capture_frame_v1::Event::Ready => heard.news.push(CastNews::Taken),
+            ext_image_copy_capture_frame_v1::Event::PresentationTime {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+            } => {
+                let seconds = u64::from(tv_sec_hi) << 32 | u64::from(tv_sec_lo);
+
+                heard.shown = Some(Duration::new(seconds, tv_nsec));
+            }
+
+            ext_image_copy_capture_frame_v1::Event::Ready => {
+                let shown = heard.shown.take().map_or_else(Instant::now, at_the_clock);
+
+                heard.news.push(CastNews::Taken { shown });
+            }
 
             ext_image_copy_capture_frame_v1::Event::Failed { reason } => {
                 heard.news.push(match reason.into_result() {

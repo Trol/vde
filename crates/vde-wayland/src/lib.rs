@@ -23,6 +23,7 @@ mod main_device;
 mod miniatures;
 mod nameplate;
 mod open_windows;
+mod pace;
 mod places;
 mod pointer;
 mod popup;
@@ -62,6 +63,7 @@ pub use crate::{
     knobs::{Knob, Knobs, Struck},
     nameplate::Nameplate,
     open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
+    pace::Pace,
     places::KnownPlace,
     popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},

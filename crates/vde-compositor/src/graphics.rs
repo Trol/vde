@@ -487,18 +487,20 @@ impl Graphics {
         self.captures.drawing()
     }
 
-    pub fn hand_over_pictures(&mut self, now: Duration) {
-        self.captures.hand_over(now);
+    pub fn hand_over_pictures(&mut self) {
+        self.captures.hand_over();
     }
 
     fn take_a_picture(&mut self, monitor: &mut Monitor, shell: &mut Shell, now: Duration) {
+        let shown = monitor.rhythm.shows_at(now);
+
         for capture in shell.captures_due(monitor.name()) {
             let pointed = self
                 .pointed_on(monitor, shell, now)
                 .filter(|_| capture.has_the_pointer);
             let scene = self.scene_of(monitor, shell, (pointed.as_ref(), &[]), &capture.view);
 
-            self.captures.take(capture, &scene, &self.renderer);
+            self.captures.take(capture, &scene, shown, &self.renderer);
         }
     }
 

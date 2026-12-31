@@ -727,6 +727,10 @@ Three pictures within two seconds of each other are a film over `wlr-screencopy-
 `ext-image-copy-capture-v1` it is whoever waits for a change after a first picture, until they let go. The panel shows it and for how long.
 Whoever films over the older one and is stopped there gets no more pictures until it is started anew.
 
+**A film keeps the pace it was asked for on any screen** (`Pace` in `vde-wayland`). Pictures are due on a grid of their own, and each is asked for a
+little less than half a step before it is due, so that a screen of 144 Hz gives 60 a second and not the 48 that waiting from picture to picture comes to.
+Each carries the time the screen showed it, not when it was handed over.
+
 **A film is coded by the graphics card.** `vde-film` takes pictures of a screen or a window as `vde-cast` does, straight into memory of
 the GPU, parts them into light and colour with a shader (`film.slang`) and has the card write H.264 over Vulkan Video (`filming` in
 `vde-vk`), so that a film costs the processor next to nothing and no picture is copied by it. A still screen is written down once a second.

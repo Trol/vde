@@ -13,7 +13,7 @@ use rustix::{
 use vde_core::{DeviceNumber, Size};
 use vde_render::Lender;
 use vde_stream::{Memory, News, Offer, Picture, Source};
-use vde_wayland::{Cast, CastNews, Sheet, ToCast};
+use vde_wayland::{Cast, CastNews, Pace, Sheet, ToCast};
 
 use crate::error::{Error, Result};
 
@@ -26,8 +26,8 @@ pub struct Film {
     offer: Offer,
     sheets: Vec<Sheet>,
     under_way: Option<usize>,
-    taken: Option<usize>,
-    pace: Duration,
+    taken: Option<(usize, Instant)>,
+    pace: Pace,
     shown_at: Option<Instant>,
     is_wanted_again: bool,
 }
@@ -49,7 +49,7 @@ impl Film {
             sheets: Vec::new(),
             under_way: None,
             taken: None,
-            pace: Duration::ZERO,
+            pace: Pace::default(),
             shown_at: None,
             is_wanted_again: false,
         })
@@ -60,7 +60,11 @@ impl Film {
             for news in self.cast.look()? {
                 match news {
                     CastNews::Sized(_) => self.may_have_changed()?,
-                    CastNews::Taken => self.taken = self.under_way.take(),
+                    CastNews::Taken { shown } => {
+                        self.pace.saw_one(shown);
+                        self.taken = self.under_way.take().map(|at| (at, shown));
+                    }
+
                     CastNews::Failed => self.under_way = None,
                     CastNews::Over => return Ok(()),
                 }
@@ -113,9 +117,7 @@ impl Film {
 
             News::Needs { count, of } => {
                 self.forget_the_sheets();
-                self.pace = of
-                    .at_most_a_second
-                    .map_or(Duration::ZERO, |count| Duration::from_secs(1) / count);
+                self.pace = Pace::of(of.at_most_a_second);
 
                 match self.memory_for(count, &of) {
                     Ok(memory) => self.source.give(&memory)?,
@@ -222,8 +224,8 @@ impl Film {
             return Ok(());
         }
 
-        if let Some(at) = self.taken.take() {
-            self.source.show(at)?;
+        if let Some((at, shown)) = self.taken.take() {
+            self.source.show(at, shown)?;
         } else if self.is_wanted_again && self.source.can_show()? {
             self.source.show_again()?;
         } else {
@@ -236,7 +238,7 @@ impl Film {
     }
 
     fn take_the_next(&mut self) -> Result<()> {
-        let is_early = self.is_due_in().is_some_and(|due| !due.is_zero());
+        let is_early = !self.pace.asks_in(Instant::now()).is_zero();
 
         if !self.source.runs() || self.cast.is_taking() || self.taken.is_some() || is_early {
             return Ok(());
@@ -252,19 +254,13 @@ impl Film {
         Ok(())
     }
 
-    fn is_due_in(&self) -> Option<Duration> {
-        let since = self.shown_at?.elapsed();
-
-        Some(self.pace.mul_f32(0.9).saturating_sub(since))
-    }
-
     fn waits(&self) -> Result<bool> {
         const LOOKS_FOR_A_FREE_ONE_AFTER: Duration = Duration::from_millis(3);
 
         let is_idle = !self.source.runs() || self.sheets.is_empty() || self.cast.is_taking();
         let until = (!is_idle).then(|| {
-            self.is_due_in()
-                .unwrap_or_default()
+            self.pace
+                .asks_in(Instant::now())
                 .max(LOOKS_FOR_A_FREE_ONE_AFTER)
         });
         let until = until.map(|until| Timespec {
