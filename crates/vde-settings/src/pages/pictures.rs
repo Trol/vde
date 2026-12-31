@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vde_config::{Afterwards, Does, Marking, Pictures};
+use vde_config::{Afterwards, Does, Marking, PictureFile, Pictures};
 use vde_toolkit::{Element, Setting, widgets::Icon};
 use vde_words::common;
 
@@ -60,6 +60,16 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         folder(&app.settings.pictures),
         names(sheet),
         own_name(&app.settings.pictures),
+        sheet.choice(
+            words::pictures_kept_as(),
+            words::pictures_kept_as_about(),
+            &[
+                ("PNG", PictureFile::Png),
+                ("JPEG", PictureFile::Jpeg),
+                ("WebP", PictureFile::Webp),
+            ],
+            |settings| &mut settings.pictures.file,
+        ),
         sheet.switch(
             words::pictures_tell_me(),
             words::pictures_tell_me_about(),

@@ -33,6 +33,17 @@ impl Pixels {
         }
     }
 
+    #[must_use]
+    pub fn made_opaque(&self) -> Self {
+        let mut opaque = self.clone();
+
+        for [.., alpha] in opaque.bytes.as_chunks_mut::<4>().0 {
+            *alpha = u8::MAX;
+        }
+
+        opaque
+    }
+
     pub fn is_opaque(&self) -> bool {
         self.bytes
             .as_chunks()

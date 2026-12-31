@@ -15,6 +15,7 @@ mod placing;
 mod taker;
 mod things;
 mod tools;
+mod waiting;
 mod words;
 
 use std::{
@@ -29,12 +30,11 @@ use std::{
         mpsc::{Sender, channel},
     },
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
 use vde_core::{Picture, Pixels, address_of};
 use vde_toolkit::{
-    config::{Afterwards, Films, Pictures, Settings},
+    config::{Afterwards, Films, LastPart, Pictures, Settings},
     reached, run_on_each_screen,
     wayland::{Screen, SeenWindow, Taken, ToCast, picture_of},
 };
@@ -46,7 +46,8 @@ use crate::{
     kept::Offer,
     part::{Share, windows_on},
     taker::{Answer, How, Others, Take, Taker},
-    tools::remember,
+    tools::{remember, remember_the_part},
+    waiting::{UNTIL_THE_COVER_IS_GONE, waits},
 };
 
 const KEEP: &str = "keep";
@@ -55,7 +56,7 @@ const EDIT: &str = "edit";
 const FILMED: &str = "filmed";
 const TELL: &str = "--tell";
 const SEES: &str = "--sees";
-const UNTIL_THE_COVER_IS_GONE: Duration = Duration::from_millis(200);
+const WAIT: &str = "wait";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wish {
@@ -132,6 +133,11 @@ fn done() -> Result<()> {
         return filmed::offered(arguments);
     }
 
+    if arguments.next_if(|said| said == WAIT).is_some() {
+        waits(Settings::load().unwrap_or_default().pictures.delay);
+        return Ok(());
+    }
+
     if arguments.next_if(|said| said == HOLD).is_some() {
         return kept::hold();
     }
@@ -201,7 +207,7 @@ fn done() -> Result<()> {
                         is_a_film = films;
                         pictures_to_take.delay = delay;
                         seen.clear();
-                        thread::sleep(wait_of(delay));
+                        waits(delay);
                         continue;
                     }
 
@@ -217,6 +223,10 @@ fn done() -> Result<()> {
     let Some(take) = take else {
         return Ok(());
     };
+
+    if matches!(asked.wish, Wish::APart | Wish::AFilm) {
+        remember_the_part(&shown[take.screen].taken, take.area);
+    }
 
     if let How::Film(films) = take.how {
         let Shown { taken, .. } = &shown[take.screen];
@@ -238,10 +248,6 @@ fn done() -> Result<()> {
     };
 
     keep(&pixels, take.how, &pictures, asked.is_told)
-}
-
-fn wait_of(delay: u32) -> Duration {
-    Duration::from_secs(delay.min(Pictures::LONGEST_DELAY).into()).max(UNTIL_THE_COVER_IS_GONE)
 }
 
 fn is_a_file(said: &OsStr) -> bool {
@@ -363,14 +369,20 @@ fn part_chosen(
         .map(|shown| {
             let windows: Vec<Share> = shown.windows.iter().map(|(share, _)| *share).collect();
 
-            (shown.taken.screen, shown.picture.clone(), windows)
+            let last = pictures
+                .last_part
+                .as_ref()
+                .filter(|last| last.screen == shown.taken.name)
+                .map(LastPart::area);
+
+            (shown.taken.screen, shown.picture.clone(), windows, last)
         })
         .collect();
 
     let (answer, covering) = answered(move |says| {
         run_on_each_screen(move |screen| {
             let place = place_of(screen, covers.iter().map(|(known, ..)| *known));
-            let (_, picture, windows) = &covers[place];
+            let (_, picture, windows, last) = &covers[place];
 
             Taker::over(
                 (place, picture.clone()),
@@ -380,6 +392,7 @@ fn part_chosen(
                 Arc::clone(&others),
             )
             .filming(is_a_film, films)
+            .offering_again(*last)
             .kept_by(remember)
         })
     })?;

@@ -1,9 +1,10 @@
 use std::thread;
 
-use vde_core::Rgb;
+use vde_core::{Rect, Rgb};
 use vde_toolkit::{
-    config::{Backing, Filling, Marking, Pictures, Settings, Stroked},
+    config::{Backing, Filling, LastPart, Marking, Pictures, Settings, Stroked},
     theme::{Accent, Appearance},
+    wayland::Taken,
     widgets::Icon,
 };
 
@@ -248,6 +249,19 @@ pub fn remember(brush: Brush, recent: Vec<Marking>) {
             settings.pictures.recent = recent;
         });
     });
+}
+
+pub fn remember_the_part(taken: &Taken, area: Rect) {
+    let last = LastPart::on(&taken.name, area);
+    let is_whole = area.size == taken.pixels.size;
+
+    if is_whole {
+        return;
+    }
+
+    if let Err(error) = Settings::change(|settings| settings.pictures.last_part = Some(last)) {
+        eprintln!("vde-shot: the part is not offered again: {error}");
+    }
 }
 
 #[cfg(test)]

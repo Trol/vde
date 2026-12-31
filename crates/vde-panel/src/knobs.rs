@@ -9,7 +9,7 @@ use std::{
 use vde_status::{Brightness, Device, Said};
 use vde_toolkit::{
     Crew,
-    config::{Pictures, Settings},
+    config::Settings,
     wayland::{Knob, Knobs, OpenWindow, Struck, windows_seen},
 };
 
@@ -75,11 +75,11 @@ pub fn watch(crew: Crew<Message>) {
 
 pub fn take_a_picture(what: &'static str) {
     thread::spawn(move || {
-        let delay = Settings::load().unwrap_or_default().pictures.delay;
+        let waits = Settings::load().unwrap_or_default().pictures.delay > 0;
 
-        thread::sleep(Duration::from_secs(
-            delay.min(Pictures::LONGEST_DELAY).into(),
-        ));
+        if waits {
+            shoot(["wait".to_owned()]);
+        }
 
         shoot_what_is_seen(what);
     });

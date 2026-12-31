@@ -2,8 +2,6 @@ mod facts;
 
 use std::{io::Cursor, ops::ControlFlow, path::Path};
 
-use image_webp::{ColorType, WebPEncoder};
-use jpeg_encoder::{Encoder, SamplingFactor};
 use vde_core::{Pixels, Rect};
 
 use crate::{
@@ -12,7 +10,7 @@ use crate::{
     parts::{self, PNG_SIGNATURE, append_to_a_png},
     read::{Kind, MOST_BYTES, decoded, opened, whole},
     shot::{EXIF, walk_a_jpeg, whole_part},
-    written::{straight, write_a_png},
+    written::{a_jpeg, a_webp, write_a_png},
 };
 
 pub fn cut_out(path: &Path, part: Rect) -> Result<Vec<u8>> {
@@ -80,58 +78,6 @@ fn exif_in_a_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     });
 
     exif
-}
-
-fn a_jpeg(pixels: &Pixels, facts: Option<&[u8]>) -> Result<Vec<u8>> {
-    const QUALITY: u8 = 95;
-
-    let mut jpeg = Vec::new();
-
-    let mut encoder = Encoder::new(&mut jpeg, QUALITY);
-    let failed = |source| Error::JpegNotWritten {
-        source: Box::new(source),
-    };
-    let side =
-        |length: i32| u16::try_from(length).map_err(|_| Error::TooLarge { size: pixels.size });
-
-    encoder.set_sampling_factor(SamplingFactor::R_4_4_4);
-    encoder.set_optimized_huffman_tables(true);
-
-    if let Some(facts) = facts {
-        encoder.add_exif_metadata(facts).map_err(failed)?;
-    }
-
-    encoder
-        .encode(
-            &pixels.bytes,
-            side(pixels.size.width)?,
-            side(pixels.size.height)?,
-            jpeg_encoder::ColorType::Bgra,
-        )
-        .map_err(failed)?;
-    Ok(jpeg)
-}
-
-fn a_webp(pixels: &Pixels, facts: Option<Vec<u8>>) -> Result<Vec<u8>> {
-    let mut webp = Vec::new();
-
-    let mut encoder = WebPEncoder::new(&mut webp);
-
-    if let Some(facts) = facts {
-        encoder.set_exif_metadata(facts);
-    }
-
-    encoder
-        .encode(
-            &straight(pixels),
-            pixels.size.width.cast_unsigned(),
-            pixels.size.height.cast_unsigned(),
-            ColorType::Rgba8,
-        )
-        .map_err(|source| Error::WebPNotWritten {
-            source: Box::new(source),
-        })?;
-    Ok(webp)
 }
 
 fn a_png(pixels: &Pixels, facts: Option<&[u8]>) -> Result<Vec<u8>> {

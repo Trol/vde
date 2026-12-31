@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use vde_core::Rgb;
+use vde_core::{Rect, Rgb};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -55,6 +55,25 @@ pub enum Backing {
     Card,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PictureFile {
+    #[default]
+    Png,
+    Jpeg,
+    Webp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct LastPart {
+    pub screen: String,
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Pictures {
@@ -81,6 +100,24 @@ pub struct Pictures {
     pub is_bold: bool,
     pub backing: Backing,
     pub recent: Vec<Marking>,
+    pub file: PictureFile,
+    pub last_part: Option<LastPart>,
+}
+
+impl LastPart {
+    pub fn on(screen: &str, area: Rect) -> Self {
+        Self {
+            screen: screen.to_owned(),
+            left: area.origin.x,
+            top: area.origin.y,
+            width: area.size.width,
+            height: area.size.height,
+        }
+    }
+
+    pub const fn area(&self) -> Rect {
+        Rect::new(self.left, self.top, self.width, self.height)
+    }
 }
 
 impl Marking {
@@ -118,6 +155,8 @@ impl Default for Pictures {
             is_bold: true,
             backing: Backing::default(),
             recent: Vec::new(),
+            file: PictureFile::default(),
+            last_part: None,
         }
     }
 }

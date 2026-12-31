@@ -76,6 +76,7 @@ pub enum Message {
     Undo,
     Redo,
     Whole,
+    TheLast,
     Move(i32, i32),
     Size(i32, i32),
     Films(bool),
@@ -98,6 +99,7 @@ pub struct Taker {
     screen: usize,
     picture: Picture,
     windows: Vec<Rect>,
+    last: Option<Rect>,
     is_adjusted: bool,
     is_chosen_elsewhere: bool,
     films: bool,
@@ -153,6 +155,7 @@ impl Taker {
             screen,
             picture,
             windows,
+            last: None,
             is_adjusted: pictures.is_adjusted,
             is_chosen_elsewhere: false,
             films: false,
@@ -180,6 +183,13 @@ impl Taker {
             wishes,
             ..self
         }
+    }
+
+    #[must_use]
+    pub fn offering_again(self, last: Option<Rect>) -> Self {
+        let last = last.and_then(|last| last.shared_with(&self.whole()));
+
+        Self { last, ..self }
     }
 
     #[must_use]
@@ -455,7 +465,18 @@ impl Taker {
 
         let [camera, film] = self.camera_or_film(true);
 
-        Element::Bar(vec![
+        let last = self.last.map(|_| {
+            worded(
+                Icon::History,
+                words::last_part().to_owned(),
+                Leads::Nowhere,
+                Some(Message::TheLast),
+                None,
+            )
+            .told(format!("{}\tCtrl+R", words::the_part_taken_last()))
+        });
+
+        let choosing = [
             camera,
             film,
             bar::separator(),
@@ -468,6 +489,8 @@ impl Taker {
                 Some(Message::Whole),
                 None,
             ),
+        ];
+        let later = [
             worded(
                 Icon::Timer,
                 named(self.delay),
@@ -479,7 +502,9 @@ impl Taker {
             bar::separator(),
             Element::bar_button(Icon::Close, Some(Message::Leave))
                 .told(format!("{}\tEsc", words::take_nothing())),
-        ])
+        ];
+
+        Element::Bar(choosing.into_iter().chain(last).chain(later).collect())
     }
 
     fn moves() -> impl Iterator<Item = Command<Message>> {
@@ -964,6 +989,14 @@ impl App for Taker {
                 self.settle_on(self.whole(), desk);
             }
 
+            Message::TheLast => {
+                if let Some(last) = self.last {
+                    self.is_chosen_elsewhere = false;
+                    self.tell_the_others(&Message::Elsewhere);
+                    self.settle_on(last, desk);
+                }
+            }
+
             Message::Move(across, down) => {
                 self.change_the_frame(|frame, whole| moved(frame, (across, down), whole));
             }
@@ -1039,6 +1072,17 @@ impl App for Taker {
 
         if !self.is_adjusted {
             return commands;
+        }
+
+        if self.last.is_some() && self.frame.is_none() {
+            commands.push(
+                new(
+                    Icon::History,
+                    words::the_part_taken_last(),
+                    Message::TheLast,
+                )
+                .on(control(Key::Letter('r'))),
+            );
         }
 
         if self.films {
@@ -1454,6 +1498,25 @@ mod tests {
         told(&mut taker, [Message::Pick(Tool::Box)]);
 
         assert_eq!(floating(&taker), 2);
+    }
+
+    #[test]
+    fn the_part_taken_last_is_offered_again_where_it_still_fits() {
+        let (taker, _said) = taker(&Pictures::default());
+        let whole = taker.whole();
+
+        let beyond = Rect::new(whole.right() + 5, 0, 10, 10);
+        let mut taker = taker.offering_again(Some(beyond));
+
+        assert_eq!(taker.last, None);
+
+        taker = taker.offering_again(Some(Rect::new(10, 20, 30, whole.size.height)));
+        told(&mut taker, [Message::TheLast]);
+
+        assert_eq!(
+            taker.frame,
+            Some(Rect::new(10, 20, 30, whole.size.height - 20))
+        );
     }
 
     #[test]

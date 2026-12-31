@@ -410,6 +410,7 @@ fn level_of(notice: &Notice) -> Level {
         "microphone-sensitivity-muted" => Icon::MicrophoneOff,
         "microphone-sensitivity-high" => Icon::Microphone,
         "display-brightness" => Icon::Sun,
+        "camera-photo" => Icon::Camera,
         _ => Icon::Bell,
     };
     let share = notice.share.map_or(0.0, |share| share.part());
@@ -420,10 +421,10 @@ fn level_of(notice: &Notice) -> Level {
         key: named(("level", notice.id)),
         icon,
         percent: if is_off { 0 } else { percent },
-        told: if is_off {
-            common::off().to_owned()
-        } else {
-            words::level_share(percent)
+        told: match icon {
+            _ if is_off => common::off().to_owned(),
+            Icon::Camera => notice.body.clone(),
+            _ => words::level_share(percent),
         },
     }
 }

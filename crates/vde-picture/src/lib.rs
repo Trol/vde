@@ -27,5 +27,5 @@ pub use crate::{
     shot::{Shot, Taken, shot, shot_in},
     turn::Side,
     turning::turn_the_file,
-    written::{write_a_png, write_an_opaque_png},
+    written::{Format, write_a_png, write_an_opaque_png},
 };

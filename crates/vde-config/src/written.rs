@@ -624,6 +624,17 @@ impl Settings {
                 unless_usual(&self.pictures.recent, &usual.pictures.recent),
             ),
             (
+                ["pictures", "file"],
+                unless_usual(&self.pictures.file, &usual.pictures.file),
+            ),
+            (
+                ["pictures", "last-part"],
+                self.pictures
+                    .last_part
+                    .as_ref()
+                    .and_then(|last| last.serialize(ValueSerializer::new()).ok()),
+            ),
+            (
                 ["pictures", "folder"],
                 self.pictures
                     .folder
@@ -1117,11 +1128,11 @@ mod tests {
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Comes, Corner, Crosses, Day, Desks, Detail, Does, Ease, Editor, Error, Files, Filling,
-        Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight,
-        Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures,
-        Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted,
-        Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, TitleButtons,
-        Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, LastPart, Lid, Marking, Motion,
+        NightLight, Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part,
+        PictureFile, Pictures, Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper,
+        Settings, Sorted, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
+        TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1378,6 +1389,14 @@ mod tests {
                 is_bold: false,
                 backing: Backing::Card,
                 recent: vec![Marking::Ellipse],
+                file: PictureFile::Webp,
+                last_part: Some(LastPart {
+                    screen: "DP-1".to_owned(),
+                    left: 10,
+                    top: 20,
+                    width: 300,
+                    height: 200,
+                }),
             },
             films: Films {
                 shows_the_pointer: false,

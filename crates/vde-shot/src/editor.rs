@@ -179,7 +179,7 @@ impl Editor {
             return;
         };
 
-        if !kept::is_a_png(&self.path) {
+        if !kept::can_be_written_over(&self.path) {
             self.ask_where(desk);
         } else if !board.is_unsaved() {
             desk.say(words::nothing_new_to_save());

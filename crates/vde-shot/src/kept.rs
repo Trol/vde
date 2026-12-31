@@ -17,8 +17,9 @@ use std::{
 use futures_core::Stream;
 use jiff::ZonedDateTime;
 use vde_core::{Pixels, address_of};
+use vde_picture::Format;
 use vde_programs::{Mimes, Openers, own_folder};
-use vde_toolkit::config::Pictures;
+use vde_toolkit::config::{PictureFile, Pictures};
 use vde_words::common;
 use wayland_client::Connection as Compositor;
 use zbus::{Connection, MatchRule, Message, MessageStream, Variant, block_on, message::Type};
@@ -28,10 +29,9 @@ use crate::{
     words,
 };
 
-const PNG: &str = "png";
 const DBUS: &str = "org.freedesktop.DBus";
-const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
-const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
+pub const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+pub const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
 pub const OPENS: &str = "default";
 const EDITS: &str = "document-edit";
 pub const SHOWS: &str = "folder-open";
@@ -96,11 +96,23 @@ impl Offer {
 }
 
 pub fn for_the_person(pixels: &Pixels, pictures: &Pictures) -> Result<PathBuf> {
-    written(pixels, &folder_of(pictures)?, &name_now(&pictures.name))
+    let name = name_now(&pictures.name);
+
+    written(pixels, &folder_of(pictures)?, &name, format_of(pictures))
 }
 
 pub fn place_for_the_person(pictures: &Pictures) -> Result<PathBuf> {
-    Ok(folder_of(pictures)?.join(format!("{}.png", name_now(&pictures.name))))
+    let (name, ending) = (name_now(&pictures.name), format_of(pictures).ending());
+
+    Ok(folder_of(pictures)?.join(format!("{name}.{ending}")))
+}
+
+const fn format_of(pictures: &Pictures) -> Format {
+    match pictures.file {
+        PictureFile::Png => Format::Png,
+        PictureFile::Jpeg => Format::Jpeg,
+        PictureFile::Webp => Format::WebP,
+    }
 }
 
 fn folder_of(pictures: &Pictures) -> Result<PathBuf> {
@@ -156,10 +168,10 @@ pub fn for_a_program(pixels: &Pixels) -> Result<PathBuf> {
         }
     }
 
-    written(pixels, &folder, &name_now(Pictures::NAME))
+    written(pixels, &folder, &name_now(Pictures::NAME), Format::Png)
 }
 
-fn written(pixels: &Pixels, folder: &Path, name: &str) -> Result<PathBuf> {
+fn written(pixels: &Pixels, folder: &Path, name: &str, format: Format) -> Result<PathBuf> {
     let not_kept = |path: &Path| {
         let path = path.to_path_buf();
 
@@ -168,10 +180,16 @@ fn written(pixels: &Pixels, folder: &Path, name: &str) -> Result<PathBuf> {
 
     fs::create_dir_all(folder).map_err(not_kept(folder))?;
 
-    let path = unused(folder, name, PNG);
-    let file = File::create_new(&path).map_err(not_kept(&path))?;
+    let path = unused(folder, name, format.ending());
+    let mut file = File::create_new(&path).map_err(not_kept(&path))?;
 
-    vde_picture::write_an_opaque_png(pixels, BufWriter::new(file)).map_err(not_kept(&path))?;
+    if format == Format::Png {
+        vde_picture::write_an_opaque_png(pixels, BufWriter::new(file)).map_err(not_kept(&path))?;
+    } else {
+        file.write_all(&format.encoded(&pixels.made_opaque())?)
+            .map_err(not_kept(&path))?;
+    }
+
     Ok(path)
 }
 
@@ -184,22 +202,27 @@ pub fn unused(folder: &Path, stem: &str, ending: &str) -> PathBuf {
         .unwrap_or_default()
 }
 
-pub fn is_a_png(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ending| ending.eq_ignore_ascii_case(PNG))
+pub fn can_be_written_over(path: &Path) -> bool {
+    match Format::of(path) {
+        Some(Format::Png) => true,
+        Some(Format::Jpeg | Format::WebP) => {
+            vde_picture::shot(path).is_ok_and(|shot| shot.camera().is_none())
+        }
+        None => false,
+    }
 }
 
 pub fn saved(pixels: &Pixels, chosen: &Path) -> Result<PathBuf> {
-    let path = if is_a_png(chosen) {
-        chosen.to_path_buf()
+    let (path, format) = if let Some(format) = Format::of(chosen) {
+        (chosen.to_path_buf(), format)
     } else {
         let folder = chosen.parent().unwrap_or(Path::new("."));
         let name = chosen.file_name().unwrap_or_default().to_string_lossy();
 
-        unused(folder, &name, PNG)
+        (unused(folder, &name, Format::Png.ending()), Format::Png)
     };
 
-    written_over(pixels, &path).map_err(|source| Error::NotKept {
+    written_over(&format.encoded(pixels)?, &path).map_err(|source| Error::NotKept {
         path: path.clone(),
         source,
     })?;
@@ -207,7 +230,7 @@ pub fn saved(pixels: &Pixels, chosen: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn written_over(pixels: &Pixels, path: &Path) -> io::Result<()> {
+fn written_over(bytes: &[u8], path: &Path) -> io::Result<()> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut name = OsString::from(".");
 
@@ -215,11 +238,8 @@ fn written_over(pixels: &Pixels, path: &Path) -> io::Result<()> {
     name.push(format!(".{}.part", process::id()));
 
     let part = target.with_file_name(name);
-    let written = File::create_new(&part).and_then(|file| {
-        let mut into = BufWriter::new(&file);
-
-        vde_picture::write_a_png(pixels, &mut into)?;
-        into.flush()?;
+    let written = File::create_new(&part).and_then(|mut file| {
+        file.write_all(bytes)?;
 
         if let Ok(known) = fs::metadata(&target) {
             file.set_permissions(known.permissions())?;
@@ -282,10 +302,7 @@ pub fn hold() -> Result<()> {
 }
 
 pub fn offer(path: &Path, offer: Offer) -> Result<()> {
-    let bytes = fs::read(path).map_err(|source| Error::NotKept {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    let png = offer.is_copied.then(|| as_a_png(path)).transpose()?;
     let address = address_of(path);
     let told = path.to_path_buf();
 
@@ -297,8 +314,8 @@ pub fn offer(path: &Path, offer: Offer) -> Result<()> {
         })
     });
 
-    let kept = if offer.is_copied {
-        keep_in_the_clipboard(bytes, &address)
+    let kept = if let Some(png) = png {
+        keep_in_the_clipboard(png, &address)
     } else {
         lets_who_waits_go();
         Ok(())
@@ -309,6 +326,17 @@ pub fn offer(path: &Path, offer: Offer) -> Result<()> {
     }
 
     kept
+}
+
+fn as_a_png(path: &Path) -> Result<Vec<u8>> {
+    if Format::of(path) == Some(Format::Png) {
+        return fs::read(path).map_err(|source| Error::NotKept {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
+
+    Ok(Format::Png.encoded(&vde_picture::read(path, 0)?)?)
 }
 
 fn keep_in_the_clipboard(bytes: Vec<u8>, address: &str) -> Result<()> {
@@ -509,7 +537,8 @@ mod tests {
     use zbus::Message;
 
     use super::{
-        DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, Offer, heard, name_now, saved, written,
+        DBUS, Format, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, Offer, as_a_png, can_be_written_over,
+        heard, name_now, saved, written,
     };
 
     #[test]
@@ -546,8 +575,8 @@ mod tests {
         pixels.bytes.fill(u8::MAX);
 
         let paths = [
-            written(&pixels, &folder, "a").unwrap(),
-            written(&pixels, &folder, "a").unwrap(),
+            written(&pixels, &folder, "a", Format::Png).unwrap(),
+            written(&pixels, &folder, "a", Format::Png).unwrap(),
         ];
 
         assert_ne!(paths[0], paths[1]);
@@ -568,20 +597,45 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
 
         let over = folder.join("a.png");
-        let other = folder.join("a.jpg");
+        let other = folder.join("a.gif");
 
         fs::write(&over, b"before").unwrap();
-        fs::write(folder.join("a.jpg.png"), b"kept").unwrap();
+        fs::write(folder.join("a.gif.png"), b"kept").unwrap();
 
         assert_eq!(saved(&pixels, &over).unwrap(), over);
         assert_eq!(vde_picture::read(&over, 3).unwrap(), pixels);
         assert_eq!(
             saved(&pixels, &other).unwrap(),
-            folder.join("a.jpg (2).png")
+            folder.join("a.gif (2).png")
         );
-        assert_eq!(fs::read(folder.join("a.jpg.png")).unwrap(), b"kept");
+        assert_eq!(fs::read(folder.join("a.gif.png")).unwrap(), b"kept");
         assert!(saved(&pixels, &folder.join("gone/a.png")).is_err());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_picture_is_kept_as_its_name_says_and_copied_as_png() {
+        let folder = env::temp_dir().join(format!("vde-shot-kinds-{}", process::id()));
+        let mut pixels = Pixels::clear(Size {
+            width: 8,
+            height: 8,
+        });
+
+        pixels.bytes.fill(90);
+
+        for format in [Format::Png, Format::Jpeg, Format::WebP] {
+            let path = written(&pixels, &folder, "a", format).unwrap();
+            let shown = vde_picture::read(&path, 0).unwrap();
+
+            assert_eq!(Format::of(&path), Some(format));
+            assert_eq!(shown, pixels.made_opaque());
+            assert!(can_be_written_over(&path));
+            assert!(as_a_png(&path).unwrap().starts_with(b"\x89PNG"));
+        }
+
+        assert!(!can_be_written_over(&folder.join("a.gif")));
 
         fs::remove_dir_all(folder).unwrap();
     }

@@ -144,6 +144,10 @@ the brush and the points it was made of, so it can be picked up, moved, pulled b
 back is the list as it was. What is in the hand is taken out of the list and drawn on top, and only the tiles it touches are made anew.
 Text is typed on the picture itself: `Element::Lettered` gives the keys and the input method to a field that the application draws.
 
+**While a picture waits it is counted down where the volume is shown**, by a passing notice that is told anew each second and taken back
+600 ms before the picture, so it is never on it. The wait is the clock's: a desktop that shows no notices still takes its picture in time.
+Pictures are kept as PNG, WebP without loss or JPEG, and copied as PNG always. The part taken last is offered again on the screen it was on.
+
 **A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the
 picture in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts
 them side by side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never
