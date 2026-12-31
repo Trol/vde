@@ -14,7 +14,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Rule, Settings, VERSION,
+    Codec, DeviceSound, Does, Numbered, Numbers, OwnText, Power, Rule, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{ColourRange, Screen, Varies, turning},
@@ -1083,6 +1083,7 @@ impl Settings {
 
                     put(table, "bits", bits);
                     put(table, "rate", device.rate.map(number));
+                    put_a_codec(table, device.codec);
                 }
             }
         }
@@ -1338,6 +1339,18 @@ fn unless_usual<T: PartialEq + Serialize>(chosen: &T, usual: &T) -> Option<Value
         .flatten()
 }
 
+fn put_a_codec(table: &mut Table, codec: Option<Codec>) {
+    let is_of_a_later_one = codec.is_none()
+        && table
+            .get("codec")
+            .and_then(Item::as_str)
+            .is_some_and(|written| Codec::named(written).is_none());
+
+    if !is_of_a_later_one {
+        put(table, "codec", codec.map(|codec| Value::from(codec.name())));
+    }
+}
+
 fn put(table: &mut Table, key: &str, value: Option<Value>) {
     let Some(mut value) = value else {
         table.remove(key);
@@ -1416,7 +1429,7 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        ColourRange, Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail,
+        Codec, ColourRange, Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail,
         DeviceSound, Does, Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours,
         Icons, InACorner, Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight,
         Notifications, Numbered, OfDay, Offered, OnDesktop, Opens, OpensAt, OwnText, Pace, Painted,
@@ -1734,6 +1747,7 @@ mod tests {
                     "alsa_output.usb-dac.analog-stereo".to_owned(),
                     DeviceSound {
                         bits: Some(Depth::TwentyFour),
+                        codec: Some(Codec::SbcXq),
                         rate: Some(96_000),
                     },
                 )]),
@@ -1845,8 +1859,8 @@ mod tests {
         settings.sound.devices.insert(
             "speakers".to_owned(),
             DeviceSound {
-                bits: None,
                 rate: Some(48_000),
+                ..DeviceSound::default()
             },
         );
         settings.write(&path).unwrap();
@@ -1861,6 +1875,46 @@ mod tests {
         settings.write(&path).unwrap();
 
         assert!(!fs::read_to_string(&path).unwrap().contains("sound"));
+    }
+
+    #[test]
+    fn a_codec_is_written_by_its_name_and_one_that_is_not_known_spoils_nothing_and_stays() {
+        let folder = Folder::new("codecs");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(
+            &path,
+            "[sound]\nbuffer = 256\n\n[sound.devices.headset]\ncodec = \"of-the-future\"\nrate = 48000\n",
+        )
+        .unwrap();
+
+        let mut settings = Settings::read(&path).unwrap();
+        let read = DeviceSound {
+            rate: Some(48_000),
+            ..DeviceSound::default()
+        };
+
+        assert_eq!(settings.sound.buffer, Some(256));
+        assert_eq!(settings.sound.devices["headset"], read);
+
+        settings.write(&path).unwrap();
+
+        assert!(fs::read_to_string(&path).unwrap().contains("of-the-future"));
+
+        for codec in Codec::ALL {
+            settings.sound.devices.get_mut("headset").unwrap().codec = Some(codec);
+            settings.write(&path).unwrap();
+
+            let written = format!("codec = \"{}\"", codec.name());
+
+            assert!(fs::read_to_string(&path).unwrap().contains(&written));
+            assert_eq!(Settings::read(&path).unwrap().sound, settings.sound);
+        }
+
+        settings.sound.devices.get_mut("headset").unwrap().codec = None;
+        settings.write(&path).unwrap();
+
+        assert!(!fs::read_to_string(&path).unwrap().contains("codec"));
     }
 
     #[test]

@@ -66,6 +66,6 @@ pub use crate::{
     tallies::{Tallies, Tally},
     tidings::{Heeded, Tidings},
     timedate::{ClockDeed, TimeAndDate, timedate},
-    tuning::{Jack, Shape, Sounding, Tuned, Tuner, is_called},
+    tuning::{Jack, Shape, Sounding, Tuned, Tuner, Wireless, is_called},
     wireguard::{Key as WireGuardKey, NotRead, Peer as WireGuardPeer, Routes, WireGuard, endpoint},
 };

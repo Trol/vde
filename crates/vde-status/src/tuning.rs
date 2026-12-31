@@ -11,9 +11,9 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
-use vde_config::{Depth, ProgramSound, Sound};
+use vde_config::{Codec, Depth, ProgramSound, Sound};
 use vde_stream::{
-    Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROPS, Pod, Server, State,
+    Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROP_INFO, PROPS, Pod, Server, State,
 };
 
 use crate::patience::Patience;
@@ -27,6 +27,12 @@ const CLOCK_RATE: &str = "clock.rate";
 const FORCED_RATE: &str = "clock.force-rate";
 const FORCED_BUFFER: &str = "clock.force-quantum";
 const OFFERS: &str = "vde.offers";
+const ASKED_CODEC: &str = "vde.codec";
+const CODEC_BEFORE: &str = "vde.was.codec";
+
+const BLUETOOTH: &str = "bluez5";
+const PROPS_OBJECT: u32 = 0x40002;
+const CODEC_PROP: u32 = 0x10E;
 
 #[derive(Clone, Copy)]
 struct Knob {
@@ -65,6 +71,14 @@ pub struct Jack {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wireless {
+    pub name: String,
+    pub title: String,
+    pub codecs: Vec<Codec>,
+    pub now: Option<Codec>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sounding {
     pub id: u32,
     pub program: String,
@@ -80,6 +94,7 @@ pub struct Tuned {
     pub usual_rates: Vec<u32>,
     pub rates: Vec<u32>,
     pub jacks: Vec<Jack>,
+    pub wireless: Vec<Wireless>,
     pub sounding: Vec<Sounding>,
 }
 
@@ -92,7 +107,7 @@ pub struct Tuner {
 type Told = Box<dyn Fn(Option<Tuned>) -> bool + Send>;
 
 #[derive(Debug, Default)]
-struct Node {
+struct Object {
     props: Dictionary,
     state: Option<State>,
     params: BTreeMap<u32, Vec<Pod>>,
@@ -101,7 +116,8 @@ struct Node {
 #[derive(Debug, Default)]
 struct Graph {
     is_ready: bool,
-    nodes: BTreeMap<u32, Node>,
+    nodes: BTreeMap<u32, Object>,
+    devices: BTreeMap<u32, Object>,
     clients: BTreeMap<u32, Dictionary>,
     links: BTreeMap<u32, (u32, u32)>,
     metadata: BTreeMap<(u32, String), String>,
@@ -116,7 +132,7 @@ enum Deed {
         value: Option<String>,
     },
     Param {
-        node: u32,
+        id: u32,
         of: u32,
         param: Pod,
     },
@@ -134,7 +150,7 @@ struct Wishes {
     woken: UnixStream,
 }
 
-impl Node {
+impl Object {
     fn said(&self, key: &str) -> Option<&str> {
         self.props
             .get(key)
@@ -261,6 +277,43 @@ impl Node {
 
         (samples.into_iter().collect(), rates.into_iter().collect())
     }
+
+    fn codecs(&self) -> Option<Vec<u32>> {
+        const OF_WHICH: u32 = 1;
+        const TYPE: u32 = 3;
+
+        let told = self.params.get(&PROP_INFO)?;
+        let mut codecs = Vec::new();
+
+        let of_the_codec = told.iter().filter(|info| {
+            info.field(OF_WHICH)
+                .is_some_and(|field| field.pod == Pod::Id(CODEC_PROP))
+        });
+
+        for info in of_the_codec {
+            let values = info.field(TYPE).map(|field| field.pod.values());
+
+            for value in values.into_iter().flatten() {
+                if let Pod::Int(number) = value
+                    && !codecs.contains(&number.cast_unsigned())
+                {
+                    codecs.push(number.cast_unsigned());
+                }
+            }
+        }
+
+        Some(codecs)
+    }
+
+    fn codec_now(&self) -> Option<u32> {
+        self.params
+            .get(&PROPS)?
+            .iter()
+            .find_map(|props| match props.field(CODEC_PROP)?.pod {
+                Pod::Id(codec) => Some(codec),
+                _ => None,
+            })
+    }
 }
 
 impl Graph {
@@ -272,6 +325,16 @@ impl Graph {
                 props,
             } => {
                 self.nodes.entry(id).or_default().props.extend(props);
+            }
+
+            Event::Came {
+                id,
+                kind: Kind::Device,
+                props,
+            } => {
+                if props.get("device.api").is_some_and(|api| api == BLUETOOTH) {
+                    self.devices.entry(id).or_default().props.extend(props);
+                }
             }
 
             Event::Came {
@@ -298,6 +361,7 @@ impl Graph {
 
             Event::Gone { id } => {
                 self.nodes.remove(&id);
+                self.devices.remove(&id);
                 self.clients.remove(&id);
                 self.links.remove(&id);
                 self.metadata.retain(|(subject, _), _| *subject != id);
@@ -319,14 +383,22 @@ impl Graph {
                 }
             }
 
+            Event::Device { id, props, unset } => {
+                if let Some(device) = self.devices.get_mut(&id) {
+                    device.props.extend(props.into_iter().flatten());
+
+                    for of in unset {
+                        device.params.remove(&of);
+                    }
+                }
+            }
+
             Event::Param { id, of, at, param } => {
-                let params = self
-                    .nodes
-                    .entry(id)
-                    .or_default()
-                    .params
-                    .entry(of)
-                    .or_default();
+                let object = match self.devices.get_mut(&id) {
+                    Some(device) => device,
+                    None => self.nodes.entry(id).or_default(),
+                };
+                let params = object.params.entry(of).or_default();
 
                 if at == 0 {
                     params.clear();
@@ -374,13 +446,13 @@ impl Graph {
             .map(String::as_str)
     }
 
-    fn kept_for(&self, id: u32, node: &Node, key: &str) -> Option<&str> {
+    fn kept_for(&self, id: u32, node: &Object, key: &str) -> Option<&str> {
         let (serial, value) = self.kept(id, key)?.split_once(' ')?;
 
         (serial == node.serial()).then_some(value)
     }
 
-    fn called(&self, node: &Node) -> Vec<String> {
+    fn called(&self, node: &Object) -> Vec<String> {
         let client = node
             .said("client.id")
             .and_then(|id| self.clients.get(&id.parse().ok()?));
@@ -410,7 +482,7 @@ impl Graph {
         called
     }
 
-    fn apart<'a>(&self, node: &Node, wanted: &'a Sound) -> Option<&'a ProgramSound> {
+    fn apart<'a>(&self, node: &Object, wanted: &'a Sound) -> Option<&'a ProgramSound> {
         if wanted.programs.is_empty() || !node.is_of_a_program() {
             return None;
         }
@@ -493,7 +565,109 @@ impl Graph {
             }
         }
 
+        for (&id, device) in &self.devices {
+            self.choose_a_codec(id, device, wanted, &mut deeds);
+        }
+
         deeds
+    }
+
+    fn choose_a_codec(&self, id: u32, device: &Object, wanted: &Sound, deeds: &mut Vec<Deed>) {
+        let Some(offered) = device.codecs() else {
+            return;
+        };
+        let chosen = device
+            .said("device.name")
+            .and_then(|name| wanted.devices.get(name)?.codec)
+            .map(number_of_a_codec);
+        let asked = self.kept_for(id, device, ASKED_CODEC);
+        let was = self.kept_for(id, device, CODEC_BEFORE);
+
+        let property = |key: &str, value: Option<String>| Deed::Property {
+            subject: id,
+            key: key.to_owned(),
+            value: value.map(|value| format!("{} {value}", device.serial())),
+        };
+        let param = |codec: u32| Deed::Param {
+            id,
+            of: PROPS,
+            param: codec_props(codec),
+        };
+
+        let Some(chosen) = chosen else {
+            if asked.is_some() {
+                deeds.push(property(ASKED_CODEC, None));
+            }
+
+            let was = was
+                .and_then(|was| was.parse().ok())
+                .filter(|was| offered.contains(was));
+
+            if let Some(was) = was {
+                deeds.push(param(was));
+                deeds.push(property(CODEC_BEFORE, None));
+            }
+
+            return;
+        };
+
+        if !offered.contains(&chosen) {
+            if asked.is_some() {
+                deeds.push(property(ASKED_CODEC, None));
+            }
+
+            return;
+        }
+
+        let mut offer = offered.clone();
+
+        offer.sort_unstable();
+
+        let request = format!("{chosen} {}", comma_separated(&offer));
+
+        if asked == Some(request.as_str()) {
+            return;
+        }
+
+        let Some(now) = device.codec_now().filter(|now| offered.contains(now)) else {
+            return;
+        };
+
+        if now != chosen {
+            if was.is_none() {
+                deeds.push(property(CODEC_BEFORE, Some(now.to_string())));
+            }
+
+            deeds.push(param(chosen));
+        }
+
+        deeds.push(property(ASKED_CODEC, Some(request)));
+    }
+
+    fn wireless(&self) -> Vec<Wireless> {
+        let mut wireless: Vec<Wireless> = self
+            .devices
+            .values()
+            .filter_map(|device| {
+                let name = device.said("device.name")?;
+                let codecs: Vec<Codec> =
+                    device.codecs()?.into_iter().filter_map(codec_of).collect();
+
+                (!codecs.is_empty()).then(|| Wireless {
+                    name: name.to_owned(),
+                    title: device
+                        .said("device.description")
+                        .or_else(|| device.said("device.alias"))
+                        .unwrap_or(name)
+                        .to_owned(),
+                    codecs,
+                    now: device.codec_now().and_then(codec_of),
+                })
+            })
+            .collect();
+
+        wireless.sort_by(|one, other| one.title.cmp(&other.title));
+        wireless
     }
 
     fn hold(&self, key: &str, wanted: Option<String>, deeds: &mut Vec<Deed>) {
@@ -532,7 +706,7 @@ impl Graph {
     fn turn(
         &self,
         id: u32,
-        node: &Node,
+        node: &Object,
         knob: Knob,
         wanted: Option<String>,
         deeds: &mut Vec<Deed>,
@@ -544,7 +718,7 @@ impl Graph {
             value: value.map(|value| format!("{} {value}", node.serial())),
         };
         let param = |value: &str| Deed::Param {
-            node: id,
+            id,
             of: PROPS,
             param: props_of(knob.keys, value),
         };
@@ -578,7 +752,7 @@ impl Graph {
         }
     }
 
-    fn offers(&self, id: u32, node: &Node) -> (Vec<String>, Vec<u32>) {
+    fn offers(&self, id: u32, node: &Object) -> (Vec<String>, Vec<u32>) {
         let noted = self
             .kept_for(id, node, OFFERS)
             .and_then(|noted| noted.split_once('/'));
@@ -597,7 +771,7 @@ impl Graph {
         )
     }
 
-    fn shape(&self, id: u32, node: &Node, wanted: &Sound, deeds: &mut Vec<Deed>) {
+    fn shape(&self, id: u32, node: &Object, wanted: &Sound, deeds: &mut Vec<Deed>) {
         let chosen = node
             .said("node.name")
             .and_then(|name| wanted.devices.get(name))
@@ -621,8 +795,6 @@ impl Graph {
         });
 
         if shape.is_some() && self.kept_for(id, node, OFFERS).is_none() {
-            let rates: Vec<String> = rates.iter().map(u32::to_string).collect();
-
             deeds.push(Deed::Property {
                 subject: id,
                 key: OFFERS.to_owned(),
@@ -630,7 +802,7 @@ impl Graph {
                     "{} {}/{}",
                     node.serial(),
                     samples.join(","),
-                    rates.join(",")
+                    comma_separated(&rates)
                 )),
             });
         }
@@ -660,7 +832,7 @@ impl Graph {
                 .values()
                 .filter(|node| node.is_a_device() && node.state == Some(State::Running))
                 .filter(|node| node.set("audio.rate").is_none_or(|rate| rate == "0"))
-                .find_map(Node::now)
+                .find_map(Object::now)
                 .map(|shape| shape.rate)
         };
 
@@ -670,7 +842,7 @@ impl Graph {
             .unwrap_or(USUAL_RATE)
     }
 
-    fn rate_across(&self, id: u32, node: &Node) -> Option<u32> {
+    fn rate_across(&self, id: u32, node: &Object) -> Option<u32> {
         self.links
             .values()
             .filter_map(|&(from, into)| {
@@ -760,6 +932,7 @@ impl Graph {
                 .collect(),
             rates: rates.into_iter().collect(),
             jacks,
+            wireless: self.wireless(),
             sounding,
         }
     }
@@ -924,8 +1097,8 @@ fn follow(
                         value,
                     } => server.set_property(*subject, key, value.as_deref())?,
 
-                    Deed::Param { node, of, param } => {
-                        server.set_param(*node, *of, param.clone())?;
+                    Deed::Param { id, of, param } => {
+                        server.set_param(*id, *of, param.clone())?;
                     }
                 }
 
@@ -1021,6 +1194,56 @@ const fn depth_of(samples: u32) -> Option<Depth> {
     }
 }
 
+const fn number_of_a_codec(codec: Codec) -> u32 {
+    match codec {
+        Codec::Sbc => 0x001,
+        Codec::SbcXq => 0x002,
+        Codec::Mpeg => 0x003,
+        Codec::Aac => 0x004,
+        Codec::AacEld => 0x005,
+        Codec::Aptx => 0x006,
+        Codec::AptxHd => 0x007,
+        Codec::Ldac => 0x008,
+        Codec::AptxLl => 0x009,
+        Codec::AptxLlDuplex => 0x00A,
+        Codec::Faststream => 0x00B,
+        Codec::FaststreamDuplex => 0x00C,
+        Codec::Lc3plusHr => 0x00D,
+        Codec::Opus05 => 0x00E,
+        Codec::Opus0551 => 0x00F,
+        Codec::Opus0571 => 0x010,
+        Codec::Opus05Duplex => 0x011,
+        Codec::Opus05Pro => 0x012,
+        Codec::OpusG => 0x013,
+        Codec::Cvsd => 0x100,
+        Codec::Msbc => 0x101,
+        Codec::Lc3Swb => 0x102,
+        Codec::Lc3A127 => 0x103,
+        Codec::Lc3 => 0x200,
+        Codec::G722 => 0x300,
+    }
+}
+
+fn codec_of(number: u32) -> Option<Codec> {
+    Codec::ALL
+        .into_iter()
+        .find(|codec| number_of_a_codec(*codec) == number)
+}
+
+fn codec_props(codec: u32) -> Pod {
+    Pod::Object {
+        kind: PROPS_OBJECT,
+        id: PROPS,
+        fields: vec![Field::new(CODEC_PROP, Pod::Id(codec))],
+    }
+}
+
+fn comma_separated(numbers: &[u32]) -> String {
+    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+
+    numbers.join(",")
+}
+
 fn holds(rates: &Pod, rate: u32) -> bool {
     let is = |pod: &Pod| matches!(pod, Pod::Int(one) if one.cast_unsigned() == rate);
 
@@ -1044,7 +1267,6 @@ fn listed(rates: &[u32]) -> String {
 }
 
 fn props_of(keys: &[&str], value: &str) -> Pod {
-    const PROPS_OBJECT: u32 = 0x40002;
     const PARAMS: u32 = 0x80001;
 
     let pairs = keys
@@ -1068,10 +1290,12 @@ fn props_of(keys: &[&str], value: &str) -> Pod {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use vde_config::{Depth, DeviceSound, ProgramSound, Resampling, Sound};
-    use vde_stream::{Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROPS, Pod, State};
+    use vde_config::{Codec, Depth, DeviceSound, ProgramSound, Resampling, Sound};
+    use vde_stream::{
+        Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROP_INFO, PROPS, Pod, State,
+    };
 
-    use super::{Deed, Graph, Shape, is_called, props_of};
+    use super::{Deed, Graph, Shape, Wireless, codec_props, is_called, props_of};
 
     fn said(of: &[(&str, &str)]) -> Dictionary {
         of.iter()
@@ -1317,9 +1541,9 @@ mod tests {
             deeds
                 .into_iter()
                 .filter_map(|deed| match deed {
-                    Deed::Param { node, of, param } => {
+                    Deed::Param { id, of, param } => {
                         assert_eq!(of, PROPS);
-                        Some((node, param))
+                        Some((id, param))
                     }
 
                     Deed::Property { .. } => None,
@@ -1355,7 +1579,15 @@ mod tests {
     fn a_device_is_given_only_a_form_it_offers_and_it_is_remembered_what_it_offered() {
         let mut graph = server();
         let chosen = |bits, rate| Sound {
-            devices: [("speakers".to_owned(), DeviceSound { bits, rate })].into(),
+            devices: [(
+                "speakers".to_owned(),
+                DeviceSound {
+                    bits,
+                    rate,
+                    codec: None,
+                },
+            )]
+            .into(),
             ..Sound::default()
         };
 
@@ -1366,7 +1598,7 @@ mod tests {
 
         let wanted = chosen(Some(Depth::ThirtyTwo), Some(96_000));
         let form = |value: &str| Deed::Param {
-            node: 30,
+            id: 30,
             of: PROPS,
             param: props_of(&["audio.format", "audio.rate"], value),
         };
@@ -1481,7 +1713,7 @@ mod tests {
         let wanted = player();
         let start = Instant::now();
         let quality = |quality: &str| Deed::Param {
-            node: 50,
+            id: 50,
             of: PROPS,
             param: props_of(&["resample.quality"], quality),
         };
@@ -1552,5 +1784,191 @@ mod tests {
 
         assert_eq!(graph.mark_who_runs(start + Duration::from_secs(1)), None);
         assert!(graph.running.is_empty());
+    }
+
+    fn codec_offered(codecs: &[i32]) -> Pod {
+        let values: Vec<Pod> = codecs
+            .first()
+            .into_iter()
+            .chain(codecs)
+            .map(|codec| Pod::Int(*codec))
+            .collect();
+        let how = if codecs.is_empty() {
+            How::One
+        } else {
+            How::Any
+        };
+
+        Pod::Object {
+            kind: 0x40001,
+            id: PROP_INFO,
+            fields: vec![
+                Field::new(1, Pod::Id(0x10E)),
+                Field::new(3, Pod::Choice(how, values)),
+            ],
+        }
+    }
+
+    fn offering(graph: &mut Graph, codecs: &[i32], now: u32) {
+        graph.take(param(80, PROP_INFO, codec_offered(codecs)));
+        graph.take(Event::Param {
+            id: 80,
+            of: PROP_INFO,
+            at: 1,
+            param: Pod::Object {
+                kind: 0x40001,
+                id: PROP_INFO,
+                fields: vec![Field::new(1, Pod::Id(0x10F))],
+            },
+        });
+        graph.take(param(80, PROPS, codec_props(now)));
+    }
+
+    fn headset() -> Graph {
+        let mut graph = server();
+
+        graph.take(Event::Came {
+            id: 80,
+            kind: Kind::Device,
+            props: said(&[
+                ("device.api", "bluez5"),
+                ("device.name", "bluez_card.00"),
+                ("device.description", "Headphones"),
+                ("object.serial", "90"),
+            ]),
+        });
+        offering(&mut graph, &[1, 4, 8], 4);
+        graph
+    }
+
+    fn with_codec(codec: Codec) -> Sound {
+        let device = DeviceSound {
+            codec: Some(codec),
+            ..DeviceSound::default()
+        };
+
+        Sound {
+            devices: [("bluez_card.00".to_owned(), device)].into(),
+            ..Sound::default()
+        }
+    }
+
+    fn switched(graph: &mut Graph, wanted: &Sound) -> Vec<u32> {
+        let deeds = graph.deeds(wanted);
+        let mut codecs = Vec::new();
+
+        for deed in deeds {
+            match deed {
+                Deed::Property {
+                    subject,
+                    key,
+                    value,
+                } => graph.keep(subject, key, value),
+
+                Deed::Param { id, of, param } => {
+                    let Some(&Pod::Id(codec)) = param.field(0x10E).map(|field| &field.pod) else {
+                        continue;
+                    };
+
+                    assert_eq!((id, of), (80, PROPS));
+                    assert_eq!(param, codec_props(codec));
+
+                    codecs.push(codec);
+                }
+            }
+        }
+
+        codecs
+    }
+
+    #[test]
+    fn a_bluetooth_device_is_told_with_the_codecs_it_offers_and_no_other_device() {
+        let mut graph = headset();
+
+        graph.take(Event::Came {
+            id: 81,
+            kind: Kind::Device,
+            props: said(&[("device.api", "alsa"), ("device.name", "alsa_card.0")]),
+        });
+
+        assert_eq!(
+            graph.tuned().wireless,
+            [Wireless {
+                name: "bluez_card.00".to_owned(),
+                title: "Headphones".to_owned(),
+                codecs: vec![Codec::Sbc, Codec::Aac, Codec::Ldac],
+                now: Some(Codec::Aac),
+            }]
+        );
+
+        offering(&mut graph, &[], 0);
+
+        assert_eq!(graph.tuned().wireless, []);
+
+        graph.take(Event::Gone { id: 80 });
+
+        assert!(graph.devices.is_empty());
+    }
+
+    #[test]
+    fn a_chosen_codec_is_set_once_even_when_refused_and_what_was_before_comes_back() {
+        let mut graph = headset();
+        let wanted = with_codec(Codec::Ldac);
+
+        assert_eq!(switched(&mut graph, &wanted), [8]);
+        assert_eq!(switched(&mut graph, &wanted), []);
+
+        offering(&mut graph, &[1, 4, 8], 1);
+
+        assert_eq!(switched(&mut graph, &wanted), []);
+        assert_eq!(switched(&mut graph, &with_codec(Codec::Sbc)), []);
+        assert_eq!(switched(&mut graph, &wanted), [8]);
+        assert_eq!(switched(&mut graph, &Sound::default()), [4]);
+        assert_eq!(switched(&mut graph, &Sound::default()), []);
+        assert!(graph.metadata.keys().all(|(subject, _)| *subject != 80));
+    }
+
+    #[test]
+    fn a_codec_that_is_not_offered_is_never_set() {
+        let mut graph = headset();
+
+        assert_eq!(switched(&mut graph, &with_codec(Codec::Aptx)), []);
+        assert!(graph.kept(80, "vde.codec").is_none());
+        assert!(graph.kept(80, "vde.was.codec").is_none());
+    }
+
+    #[test]
+    fn a_codec_is_set_again_once_when_what_is_offered_changes() {
+        let mut graph = headset();
+        let wanted = with_codec(Codec::Ldac);
+
+        assert_eq!(switched(&mut graph, &wanted), [8]);
+
+        offering(&mut graph, &[0x100, 0x101], 0x101);
+
+        assert_eq!(switched(&mut graph, &wanted), []);
+        assert_eq!(switched(&mut graph, &wanted), []);
+        assert_eq!(switched(&mut graph, &Sound::default()), []);
+
+        offering(&mut graph, &[1, 4, 8], 1);
+
+        assert_eq!(switched(&mut graph, &wanted), [8]);
+        assert_eq!(switched(&mut graph, &wanted), []);
+        assert_eq!(switched(&mut graph, &Sound::default()), [4]);
+    }
+
+    #[test]
+    fn what_was_before_waits_until_it_is_offered_again() {
+        let mut graph = headset();
+
+        assert_eq!(switched(&mut graph, &with_codec(Codec::Ldac)), [8]);
+
+        offering(&mut graph, &[0x101], 0x101);
+
+        assert_eq!(switched(&mut graph, &Sound::default()), []);
+
+        offering(&mut graph, &[1, 4, 8], 8);
+
+        assert_eq!(switched(&mut graph, &Sound::default()), [4]);
     }
 }

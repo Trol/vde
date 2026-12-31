@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, path::Path};
 
-use vde_config::{Depth, ProgramSound, Resampling, Settings, Sound};
+use vde_config::{Codec, Depth, ProgramSound, Resampling, Settings, Sound};
 use vde_programs::Entry;
-use vde_status::{Jack, Shape, Sounding, Tuned, Tuner, is_called};
+use vde_status::{Jack, Shape, Sounding, Tuned, Tuner, Wireless, is_called};
 use vde_toolkit::{Element, Offer, Offers, Post, Setting, Tone};
 use vde_words::numbers;
 
@@ -118,6 +118,10 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     for jack in &tuned.jacks {
         for_a_device(sheet, &app.settings, jack);
+    }
+
+    for device in &tuned.wireless {
+        for_a_wireless_device(sheet, &app.settings, device);
     }
 
     for_programs(sheet, app, tuned);
@@ -254,6 +258,72 @@ fn for_a_device(sheet: &mut Sheet, settings: &Settings, jack: &Jack) {
     }
 
     sheet.group(title, rows);
+}
+
+fn for_a_wireless_device(sheet: &mut Sheet, settings: &Settings, device: &Wireless) {
+    let chosen = settings
+        .sound
+        .devices
+        .get(&device.name)
+        .and_then(|chosen| chosen.codec);
+    let about = device.now.map_or_else(
+        || words::quality_codec_about().to_owned(),
+        |now| words::quality_codec_now(name_of_a_codec(now)),
+    );
+    let not_offered = chosen.filter(|chosen| !device.codecs.contains(chosen));
+
+    let options = std::iter::once((words::quality_as_usual().to_owned(), None))
+        .chain(
+            device
+                .codecs
+                .iter()
+                .copied()
+                .chain(not_offered)
+                .map(|codec| (name_of_a_codec(codec).to_owned(), Some(codec))),
+        )
+        .collect();
+    let name = device.name.clone();
+
+    let row = sheet.drops(words::quality_codec(), &about, options, move |settings| {
+        &mut settings
+            .sound
+            .devices
+            .entry(name.clone())
+            .or_default()
+            .codec
+    });
+
+    sheet.group(device.title.clone(), vec![row]);
+}
+
+const fn name_of_a_codec(codec: Codec) -> &'static str {
+    match codec {
+        Codec::Sbc => "SBC",
+        Codec::SbcXq => "SBC XQ",
+        Codec::Mpeg => "MPEG",
+        Codec::Aac => "AAC",
+        Codec::AacEld => "AAC ELD",
+        Codec::Aptx => "aptX",
+        Codec::AptxHd => "aptX HD",
+        Codec::Ldac => "LDAC",
+        Codec::AptxLl => "aptX LL",
+        Codec::AptxLlDuplex => "aptX LL Duplex",
+        Codec::Faststream => "FastStream",
+        Codec::FaststreamDuplex => "FastStream Duplex",
+        Codec::Lc3plusHr => "LC3plus HR",
+        Codec::Opus05 => "Opus 05",
+        Codec::Opus0551 => "Opus 05 5.1",
+        Codec::Opus0571 => "Opus 05 7.1",
+        Codec::Opus05Duplex => "Opus 05 Duplex",
+        Codec::Opus05Pro => "Opus 05 Pro",
+        Codec::OpusG => "Opus G",
+        Codec::Cvsd => "CVSD",
+        Codec::Msbc => "mSBC",
+        Codec::Lc3Swb => "LC3-SWB",
+        Codec::Lc3A127 => "LC3-A127",
+        Codec::Lc3 => "LC3",
+        Codec::G722 => "G.722",
+    }
 }
 
 fn for_programs(sheet: &mut Sheet, app: &SettingsApp, tuned: &Tuned) {
@@ -604,10 +674,10 @@ fn buffer_about(buffer: Option<u32>, otherwise: &'static str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use vde_config::{Depth, ProgramSound, Settings};
+    use vde_config::{Codec, Depth, DeviceSound, ProgramSound, Settings};
     use vde_programs::{Entry, Group, Kind};
-    use vde_status::{Jack, Shape, Sounding, Tuned};
-    use vde_toolkit::{App, Desk, Element, Setting};
+    use vde_status::{Jack, Shape, Sounding, Tuned, Wireless};
+    use vde_toolkit::{App, Desk, Drops, Element, Setting};
 
     use super::{Asked, Quality, fill, heard_as, toggled};
     use crate::{
@@ -690,6 +760,7 @@ mod tests {
                     rate: 48_000,
                 }),
             }],
+            wireless: Vec::new(),
             sounding: vec![Sounding {
                 id: 9,
                 program: "music-player".to_owned(),
@@ -725,6 +796,72 @@ mod tests {
         assert_eq!(
             (playing.name.as_str(), playing.about.as_str()),
             ("Music", "16 bit, 44.1 kHz, resampled to 48 kHz")
+        );
+    }
+
+    #[test]
+    fn a_bluetooth_device_has_a_group_with_the_codecs_it_offers() {
+        let mut tuned = heard();
+
+        tuned.wireless = vec![Wireless {
+            name: "bluez_card.00".to_owned(),
+            title: "Headphones".to_owned(),
+            codecs: vec![Codec::Sbc, Codec::Ldac],
+            now: Some(Codec::Sbc),
+        }];
+
+        let mut settings = Settings::default();
+
+        let chosen = DeviceSound {
+            codec: Some(Codec::Aac),
+            ..DeviceSound::default()
+        };
+
+        settings
+            .sound
+            .devices
+            .insert("bluez_card.00".to_owned(), chosen);
+
+        let app = open(settings, tuned);
+        let groups = rows(&app);
+        let (name, rows) = &groups[3];
+
+        assert_eq!(name, "Headphones");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Codec");
+        assert_eq!(
+            rows[0].about,
+            "Now SBC. Sound stops for a moment as it changes"
+        );
+
+        let Element::Setting {
+            control:
+                Setting::Drops {
+                    text,
+                    drops: Drops::Menu(menu),
+                },
+            ..
+        } = &rows[0].element
+        else {
+            panic!("a codec is chosen from a list");
+        };
+
+        let entries = menu().concat();
+        let shown: Vec<&str> = entries.iter().map(|entry| entry.text.as_str()).collect();
+
+        assert_eq!(text, "AAC");
+        assert_eq!(shown, ["As usual", "SBC", "LDAC", "AAC"]);
+
+        let Message::Change(change) = &entries[2].means else {
+            panic!("choosing a codec changes the settings");
+        };
+        let mut settings = app.settings.clone();
+
+        change.make(&mut settings);
+
+        assert_eq!(
+            settings.sound.devices["bluez_card.00"].codec,
+            Some(Codec::Ldac)
         );
     }
 

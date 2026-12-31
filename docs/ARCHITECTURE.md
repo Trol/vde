@@ -539,6 +539,13 @@ sound while one of them runs and three seconds after, as a change of either stop
 meters a level (`stream.monitor`, `resample.peaks`) or is half of a loopback is nobody's. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
 and comes back once a choice is as usual again. With nothing chosen it lets go of PipeWire and waits for a choice. The settings watch the graph only while that part of the page is unfolded.
 
+**The codec of a Bluetooth device is chosen on the device, not on its nodes**, which go and come again when it changes, so it is
+kept under the `device.name` of the device. VDE binds only the devices of `bluez5`, reads the codecs each offers now from its
+`PropInfo` and sets one by its `Props`. Only an offered one is set, once for a device and what it offers, so a device that answers
+with another is not asked again and again; where the offer changes, as between music and calls, it is set anew. The codec before
+is noted like any other knob and comes back once it is offered. A codec the settings file names and VDE does not know counts as
+none, and stays in the file as long as something else is set for that device.
+
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 

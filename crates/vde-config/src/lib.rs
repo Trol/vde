@@ -65,7 +65,7 @@ pub use crate::{
         Shows, Sorted, Start, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Turns,
         Typing, VERSION, Wall, Wallpaper, WhenEmpty, Windows, X11Scale, speak,
     },
-    sound::{Depth, DeviceSound, ProgramSound, Resampling, Sound},
+    sound::{Codec, Depth, DeviceSound, ProgramSound, Resampling, Sound},
     trial::Trial,
     watch::Watch,
     written::{replaced, state_file},

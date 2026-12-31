@@ -10,6 +10,7 @@ use crate::{
     wire::{Connection, Heard},
 };
 
+pub const PROP_INFO: u32 = 1;
 pub const PROPS: u32 = 2;
 pub const ENUM_FORMAT: u32 = 3;
 pub const FORMAT: u32 = 4;
@@ -23,6 +24,7 @@ pub type Dictionary = BTreeMap<String, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Node,
+    Device,
     Client,
     Link,
     Metadata,
@@ -48,6 +50,11 @@ pub enum Event {
     Node {
         id: u32,
         state: Option<State>,
+        props: Option<Dictionary>,
+        unset: Vec<u32>,
+    },
+    Device {
+        id: u32,
         props: Option<Dictionary>,
         unset: Vec<u32>,
     },
@@ -84,6 +91,7 @@ impl Kind {
     const fn interface(self) -> &'static str {
         match self {
             Self::Node => "PipeWire:Interface:Node",
+            Self::Device => "PipeWire:Interface:Device",
             Self::Client => "PipeWire:Interface:Client",
             Self::Link => "PipeWire:Interface:Link",
             Self::Metadata => "PipeWire:Interface:Metadata",
@@ -91,9 +99,15 @@ impl Kind {
     }
 
     fn of(interface: &str) -> Option<Self> {
-        [Self::Node, Self::Client, Self::Link, Self::Metadata]
-            .into_iter()
-            .find(|kind| kind.interface() == interface)
+        [
+            Self::Node,
+            Self::Device,
+            Self::Client,
+            Self::Link,
+            Self::Metadata,
+        ]
+        .into_iter()
+        .find(|kind| kind.interface() == interface)
     }
 
     fn is_wanted(self, props: &Dictionary) -> bool {
@@ -101,6 +115,7 @@ impl Kind {
             Self::Node => props
                 .get("media.class")
                 .is_some_and(|class| class.split('/').any(|part| part == "Audio")),
+            Self::Device => props.get("device.api").is_some_and(|api| api == "bluez5"),
             Self::Metadata => props
                 .get("metadata.name")
                 .is_some_and(|name| name == "settings"),
@@ -310,7 +325,8 @@ impl Server {
                     self.bound.insert(proxy, (id, kind));
 
                     match kind {
-                        Kind::Node => self.subscribe(proxy)?,
+                        Kind::Node => self.subscribe(proxy, [PROPS, ENUM_FORMAT, FORMAT])?,
+                        Kind::Device => self.subscribe(proxy, [PROP_INFO, PROPS])?,
                         Kind::Metadata => self.settings = Some(proxy),
                         Kind::Client | Kind::Link => {}
                     }
@@ -333,14 +349,13 @@ impl Server {
         Ok(Some(()))
     }
 
-    fn subscribe(&mut self, proxy: u32) -> Result<()> {
+    fn subscribe<const COUNT: usize>(&mut self, proxy: u32, of: [u32; COUNT]) -> Result<()> {
         const ARRAY: u32 = 13;
         const ID: u32 = 3;
 
-        let kinds = [PROPS, ENUM_FORMAT, FORMAT];
         let body = [size_of::<u32>() as u32, ID]
             .into_iter()
-            .chain(kinds)
+            .chain(of)
             .flat_map(u32::to_ne_bytes)
             .collect();
 
@@ -369,7 +384,9 @@ impl Server {
         match (kind, what) {
             (Kind::Node, INFO) => all.push(node(id, said)?),
 
-            (Kind::Node, PARAM) => {
+            (Kind::Device, INFO) => all.push(device(id, said)?),
+
+            (Kind::Node | Kind::Device, PARAM) => {
                 let _ = said.number()?;
 
                 let (of, at) = (said.number()?, said.number()?);
@@ -415,11 +432,45 @@ fn dictionary(said: &mut Reader) -> Option<Dictionary> {
     Some(said.dictionary()?.into_iter().collect())
 }
 
+fn unreadable(params: Pod, have_changed: bool) -> Option<Vec<u32>> {
+    const CAN_BE_READ: u32 = 2;
+
+    let mut params = params.into_reader()?;
+
+    let all = (0..params.number()?)
+        .map(|_| params.number().zip(params.number()))
+        .collect::<Option<Vec<_>>>()?;
+
+    Some(
+        all.into_iter()
+            .filter(|(_, flags)| have_changed && flags & CAN_BE_READ == 0)
+            .map(|(of, _)| of)
+            .collect(),
+    )
+}
+
+fn device(id: u32, said: &mut Reader) -> Option<Event> {
+    const PROPS_CHANGED: i64 = 1;
+    const PARAMS_CHANGED: i64 = 2;
+
+    let _ = said.number()?;
+    let Pod::Long(changed) = said.pod()? else {
+        return None;
+    };
+    let props = dictionary(said)?;
+    let unset = unreadable(said.pod()?, changed & PARAMS_CHANGED != 0)?;
+
+    Some(Event::Device {
+        id,
+        props: (changed & PROPS_CHANGED != 0).then_some(props),
+        unset,
+    })
+}
+
 fn node(id: u32, said: &mut Reader) -> Option<Event> {
     const STATE_CHANGED: i64 = 4;
     const PROPS_CHANGED: i64 = 8;
     const PARAMS_CHANGED: i64 = 16;
-    const CAN_BE_READ: u32 = 2;
 
     let (_, _, _) = (said.number()?, said.number()?, said.number()?);
     let Pod::Long(changed) = said.pod()? else {
@@ -429,15 +480,8 @@ fn node(id: u32, said: &mut Reader) -> Option<Event> {
     let state = said.number()?.cast_signed();
     let _ = said.pod()?;
     let props = dictionary(said)?;
-    let mut params = said.pod()?.into_reader()?;
+    let unset = unreadable(said.pod()?, changed & PARAMS_CHANGED != 0)?;
 
-    let unset = (0..params.number()?)
-        .map(|_| params.number().zip(params.number()))
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .filter(|(_, flags)| changed & PARAMS_CHANGED != 0 && flags & CAN_BE_READ == 0)
-        .map(|(of, _)| of)
-        .collect();
     let state = (changed & STATE_CHANGED != 0).then_some(match state {
         3 => State::Running,
         2 => State::Idle,
@@ -456,7 +500,7 @@ fn node(id: u32, said: &mut Reader) -> Option<Event> {
 mod tests {
     use std::os::unix::net::UnixStream;
 
-    use super::{Dictionary, Event, Kind, PROPS, Server, State};
+    use super::{Dictionary, Event, Kind, PROP_INFO, PROPS, Server, State};
     use crate::{pod::Pod, wire::Connection};
 
     fn said(of: &[(&str, &str)]) -> Dictionary {
@@ -603,5 +647,98 @@ mod tests {
             .collect();
 
         assert_eq!(set, [(4, 1), (3, 3)]);
+    }
+
+    #[test]
+    fn a_bluetooth_device_is_bound_and_told_of_and_no_other_device() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let mut peer = Connection::over(theirs);
+        let mut server = Server::greeted(Connection::over(ours)).unwrap();
+
+        asked(&mut peer);
+
+        let headset = [("device.api", "bluez5"), ("device.name", "bluez_card.0")];
+        let card = [("device.api", "alsa"), ("media.class", "Audio/Device")];
+
+        peer.say(
+            2,
+            0,
+            appeared(70, "PipeWire:Interface:Device", &headset),
+            &[],
+        )
+        .unwrap();
+        peer.say(2, 0, appeared(71, "PipeWire:Interface:Device", &card), &[])
+            .unwrap();
+
+        assert_eq!(server.hear().unwrap().len(), 2);
+
+        let bound = asked(&mut peer);
+        let methods: Vec<(u32, u8)> = bound.iter().map(|(to, what, _)| (*to, *what)).collect();
+        let subscribed: Vec<u8> = [4, 3, PROP_INFO, PROPS]
+            .into_iter()
+            .flat_map(u32::to_ne_bytes)
+            .collect();
+
+        assert_eq!(methods, [(2, 1), (3, 1)]);
+        assert_eq!(
+            bound[0].2,
+            Pod::Struct(vec![
+                Pod::Int(70),
+                Pod::text("PipeWire:Interface:Device"),
+                Pod::Int(3),
+                Pod::Int(3)
+            ])
+        );
+        assert_eq!(bound[1].2, Pod::Struct(vec![Pod::Other(13, subscribed)]));
+
+        let info = vec![
+            Pod::Int(70),
+            Pod::Long(3),
+            Pod::Struct(Pod::dictionary(&headset)),
+            Pod::Struct(vec![
+                Pod::Int(2),
+                Pod::Id(PROP_INFO),
+                Pod::Int(2),
+                Pod::Id(PROPS),
+                Pod::Int(4),
+            ]),
+        ];
+        let param = vec![
+            Pod::Int(0),
+            Pod::Id(PROP_INFO),
+            Pod::Int(0),
+            Pod::Int(1),
+            Pod::Bool(true),
+        ];
+
+        peer.say(3, 0, info, &[]).unwrap();
+        peer.say(3, 1, param, &[]).unwrap();
+
+        assert_eq!(
+            server.hear().unwrap(),
+            [
+                Event::Device {
+                    id: 70,
+                    props: Some(said(&headset)),
+                    unset: vec![PROPS],
+                },
+                Event::Param {
+                    id: 70,
+                    of: PROP_INFO,
+                    at: 0,
+                    param: Pod::Bool(true),
+                },
+            ]
+        );
+
+        server.set_param(70, PROPS, Pod::Int(1)).unwrap();
+        server.set_param(71, PROPS, Pod::Int(1)).unwrap();
+
+        let set: Vec<(u32, u8)> = asked(&mut peer)
+            .iter()
+            .map(|(to, what, _)| (*to, *what))
+            .collect();
+
+        assert_eq!(set, [(3, 3)]);
     }
 }
