@@ -469,6 +469,7 @@ start-kinds-of-programs = Rodzaje programów
 start-kinds-of-programs-about = Internet, gry i pozostałe z boku
 start-used-most = Najczęściej używane
 start-used-most-about = Ile z najczęściej używanych pokazuje się na początku
+start-size-about = Albo przeciągnij krawędzie samego menu.
 
 windows-group-title-bars = Paski tytułu
 windows-group-switching = Przełączanie między oknami

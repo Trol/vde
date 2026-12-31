@@ -475,6 +475,7 @@ start-kinds-of-programs = أنواع البرامج
 start-kinds-of-programs-about = الإنترنت والألعاب وغيرها على الجانب
 start-used-most = الأكثر استخدامًا
 start-used-most-about = عدد أكثر البرامج استخدامًا التي تظهر أولًا
+start-size-about = أو اسحب حواف القائمة نفسها.
 
 windows-group-title-bars = أشرطة العنوان
 windows-group-switching = الانتقال من نافذة إلى أخرى

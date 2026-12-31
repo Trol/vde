@@ -757,6 +757,7 @@ impl<A: App> Face<A> {
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
             Holding::Widen { .. } => self.widen(x),
+            Holding::Stretched(_) => self.stretch_the_leaf((x, y)),
             Holding::Bar { of, aside } => self.scroll_by_the_bar(of, (x, y), aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
@@ -1128,6 +1129,7 @@ impl<A: App> Face<A> {
     ) -> bool {
         let (room, for_menus) = (self.room, self.room_for_menus());
         let raised_measure = self.measure_for_what_is_raised().clone();
+        let is_on_a_side = self.sides_of_the_leaf_at((x, y)).is_some();
 
         if let Some(Over::Palette(palette)) = &self.over
             && button == PointerButton::Left
@@ -1142,7 +1144,7 @@ impl<A: App> Face<A> {
             None => return false,
 
             Some(Over::Leaf(_)) => {
-                let is_within = self.page.view.holds(x, y);
+                let is_within = is_on_a_side || self.page.view.holds(x, y);
 
                 if !is_within {
                     self.leave_what_is_raised();
@@ -1336,6 +1338,13 @@ impl<A: App> Face<A> {
                 self.close_the_dialog(now);
             }
 
+            return;
+        }
+
+        if button == PointerButton::Left
+            && let Some(sides) = self.sides_of_the_leaf_at((x, y))
+        {
+            self.take_a_side_of_the_leaf(sides, (x, y), is_again, now);
             return;
         }
 
@@ -1679,6 +1688,7 @@ impl<A: App> Face<A> {
                 who, began, wide, ..
             }) if wide != began => self.tell_the_width(who, wide, now),
 
+            Some(Holding::Stretched(held)) => self.let_go_of_the_leaf(held, now),
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
             Some(Holding::Letters(who)) => self.mark_as_primary(who),
 
@@ -1776,6 +1786,14 @@ impl<A: App> Face<A> {
 
         if self.widened().is_some() {
             return widens;
+        }
+
+        if let Some(sides) = self
+            .stretched()
+            .map(|held| held.sides)
+            .or_else(|| self.sides_of_the_leaf_at((inner_x, inner_y)))
+        {
+            return PointerShape::Resize(sides);
         }
 
         if !self.has_a_leaf() {

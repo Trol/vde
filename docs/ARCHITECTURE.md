@@ -768,6 +768,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A panel that is made thicker, floats or hides stays the panel it was.** It tells the compositor so while it is shown, and only another
   edge or screen opens it anew. A window grows into the place of one that goes at once, and gives it back once the panel lies there
   (`comes_back`), so that no wallpaper shows between them. Such a window is never stretched: its picture is that of its size.
+- **A leaf that stretches has its largest size while it is dragged** (`App::stretches`). The popup is asked to grow once, only the card in it follows
+  the hand, held to the panel, and the popup shrinks to it when it is let go of. So the popup never moves below the pointer that pulls it.
 - **What is dragged to another width is the toolkit's until it is let go of.** The side of a `Frame` and the columns of
   a table follow the pointer with nothing asked of the program, which is told the width once. A list that is zoomed or
   laid out anew keeps under the pointer what was there.

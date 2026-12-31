@@ -23,8 +23,8 @@ use crate::{
     dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
         Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads,
-        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tone,
-        Typing, Zoom,
+        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stretches, Stroke,
+        Tone, Typing, Zoom,
     },
     extent::Extent,
     mirror::Mirror,
@@ -4559,4 +4559,216 @@ fn a_tab_is_turned_to_once_held_over_and_back_again_when_the_drag_is_given_up() 
         assert_eq!(focused(&face), if is_dropped { second } else { first });
         assert_eq!(face.app.ended, [is_dropped]);
     }
+}
+
+struct Larder {
+    size: (f32, f32),
+}
+
+impl App for Larder {
+    type Message = Option<(f32, f32)>;
+
+    fn title(&self) -> String {
+        "Larder".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Panel {
+            edge: Edge::Bottom,
+            thickness: 48,
+            bearing: Bearing::default(),
+            yields: false,
+        }
+    }
+
+    fn view(&self) -> Element<Self::Message> {
+        Element::button("Leaf", None).raises("leaf")
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Self::Message>> {
+        (name == "leaf").then(|| Leaf {
+            view: Element::scrolled(
+                "all",
+                Element::column((0..90).map(|at| Element::text(format!("{at}"))).collect()),
+            ),
+            wide: self.size.0,
+            tallest: self.size.1,
+        })
+    }
+
+    fn stretches(&self, leaf: &str) -> Option<Stretches<Self::Message>> {
+        (leaf == "leaf").then(|| Stretches {
+            least: 200.0,
+            most: 900.0,
+            told: Rc::new(|size| size),
+        })
+    }
+
+    fn update(&mut self, size: Self::Message, _: &mut Desk<Self::Message>) {
+        self.size = size.unwrap_or((400.0, 300.0));
+    }
+}
+
+fn larder_raised() -> (Face<Larder>, Instant) {
+    let now = Instant::now();
+    let mut face = Face::new(
+        Larder {
+            size: (400.0, 300.0),
+        },
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.raises_menus = true;
+    face.settle(now);
+    face.desk.raise("leaf");
+    face.raise_what_is_wished();
+    face.settle(now);
+    put_the_leaf(&mut face, now);
+    (face, now)
+}
+
+fn put_the_leaf(face: &mut Face<Larder>, now: Instant) {
+    const LEFT_EDGE: f32 = 250.0;
+    const PUSHED_BY: f32 = 14.0;
+
+    let rise = face.to_raise().unwrap();
+    let (beside, _) = rise.beside.unwrap();
+    let left = beside.x + beside.width / 2.0 - rise.card.width / 2.0;
+    let is_pushed = rise.card.height > 800.0;
+    let pushed = if is_pushed { PUSHED_BY } else { 0.0 };
+
+    face.is_put(Rect::new(
+        left.max(LEFT_EDGE),
+        beside.y - rise.card.height + pushed,
+        rise.card.width,
+        rise.card.height,
+    ));
+    face.settle(now);
+}
+
+fn press_and_pull(
+    face: &mut Face<Larder>,
+    from: (f32, f32),
+    by: (f32, f32),
+    now: Instant,
+) -> PointerShape {
+    let margins = face.extent.margins();
+    let at = |x: f32, y: f32| Pointed::Moved {
+        x: f64::from(x) + f64::from(margins.left),
+        y: f64::from(y) + f64::from(margins.top),
+    };
+    let button = PointerButton::Left;
+
+    face.point(at(from.0, from.1), now);
+
+    let shape = face.shape();
+
+    face.point(Pointed::Pressed { button, at: 0 }, now);
+    put_the_leaf(face, now);
+    face.is_seen_where_it_was_put();
+    face.point(at(from.0 + by.0, from.1 + by.1), now);
+    face.settle(now);
+    shape
+}
+
+fn card_of(face: &Face<Larder>) -> Rect {
+    face.risen
+        .iter()
+        .find_map(|shape| match shape {
+            Shape::Fill { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn let_go(face: &mut Face<Larder>, now: Instant) {
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        now,
+    );
+    face.settle(now);
+}
+
+#[test]
+fn a_leaf_is_stretched_by_its_corner_and_stays_on_the_panel() {
+    let (mut face, now) = larder_raised();
+    let put = face.put.unwrap();
+
+    assert_eq!((put.x, put.width, put.height), (250.0, 400.0, 300.0));
+
+    let shape = press_and_pull(
+        &mut face,
+        (put.right() + 3.0, put.y - 3.0),
+        (50.0, -70.0),
+        now,
+    );
+
+    assert_eq!(
+        shape,
+        PointerShape::Resize(Sides {
+            right: true,
+            top: true,
+            ..Sides::default()
+        })
+    );
+    assert_eq!(face.app.size, (400.0, 300.0));
+
+    let shown = card_of(&face);
+    let whole = face.put.unwrap();
+
+    assert_eq!(shown, Rect::new(250.0, put.bottom() - 370.0, 450.0, 370.0));
+    assert_eq!((whole.width, whole.height), (900.0, 900.0));
+
+    let_go(&mut face, now);
+
+    assert_eq!(face.app.size, (450.0, 370.0));
+
+    put_the_leaf(&mut face, now);
+
+    assert_eq!(card_of(&face), shown);
+}
+
+#[test]
+fn a_leaf_is_not_pulled_by_the_side_that_lies_on_the_panel_or_the_edge_of_the_screen() {
+    let (mut face, now) = larder_raised();
+    let put = face.put.unwrap();
+
+    for at in [
+        (put.x + 1.0, put.y + 100.0),
+        (put.x + 100.0, put.bottom() - 1.0),
+    ] {
+        press_and_pull(&mut face, at, (40.0, 40.0), now);
+        let_go(&mut face, now);
+
+        assert_eq!(face.app.size, (400.0, 300.0));
+    }
+}
+
+#[test]
+fn a_leaf_is_as_it_was_at_first_after_two_clicks_on_its_side() {
+    let (mut face, now) = larder_raised();
+    let put = face.put.unwrap();
+    let corner = (put.right() - 2.0, put.y + 2.0);
+
+    press_and_pull(&mut face, corner, (60.0, -10.0), now);
+    let_go(&mut face, now);
+    put_the_leaf(&mut face, now);
+
+    let later = now + Duration::from_secs(5);
+    let put = face.put.unwrap();
+    let corner = (put.right() - 2.0, put.y + 2.0);
+
+    assert_eq!(face.app.size, (460.0, 310.0));
+
+    press_and_pull(&mut face, corner, (0.0, 0.0), later);
+    let_go(&mut face, later);
+    put_the_leaf(&mut face, later);
+    press_and_pull(&mut face, corner, (0.0, 0.0), later);
+    let_go(&mut face, later);
+
+    assert_eq!(face.app.size, (400.0, 300.0));
 }

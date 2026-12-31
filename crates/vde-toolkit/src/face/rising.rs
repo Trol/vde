@@ -31,8 +31,8 @@ pub struct Rise {
 pub struct Open<M> {
     pub name: &'static str,
     pub leaf: Leaf<M>,
+    pub(super) beside: Option<Rect>,
     who: u64,
-    beside: Option<Rect>,
     focused: Option<u64>,
     scrolled: f32,
     takes_the_keys: bool,
@@ -165,6 +165,8 @@ impl<A: App> Face<A> {
     }
 
     pub fn is_put(&mut self, card: Rect) {
+        self.is_given_room();
+
         if self.put != Some(card) {
             self.put = Some(card);
             self.is_stale = true;
@@ -459,6 +461,9 @@ impl<A: App> Face<A> {
 
         let height = Page::height_unscrolled(&open.leaf.view, width, around, measure)
             .map_or(tallest, |height| height.min(tallest));
+        let (width, height) = self
+            .largest_while_stretched(open)
+            .map_or((width, height), |most| (most, most));
 
         match open.beside {
             Some(beside) => Rect::new(
@@ -510,7 +515,8 @@ impl<A: App> Face<A> {
             Some(Over::Menu(menu)) => menu.draw(self.room_for_menus(), on),
 
             Some(Over::Leaf(open)) => {
-                let card = put.unwrap_or_else(|| self.card_of(open));
+                let natural = self.card_of(open);
+                let card = put.map_or(natural, |put| self.card_within(open, put, natural));
 
                 on.enter(Entrance::Menu, (0.0, 0.0));
 

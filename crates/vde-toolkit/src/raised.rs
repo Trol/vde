@@ -26,6 +26,7 @@ pub struct Raised {
     scale: Option<u32>,
     mirror: Mirror,
     last_at: Option<(f64, f64)>,
+    drawn_at: Option<vde_core::Rect>,
 }
 
 impl Raised {
@@ -54,6 +55,7 @@ impl Raised {
             scale: None,
             mirror: Mirror::for_window(is_leftward, 0.0),
             last_at: None,
+            drawn_at: None,
         })
     }
 
@@ -127,8 +129,7 @@ impl Raised {
             self.mirror.shapes(&face.risen, &measure)
         });
         let shapes = turned.as_deref().unwrap_or(&face.risen);
-
-        self.stage.draw(
+        let is_drawn = self.stage.draw(
             &Picture {
                 shapes,
                 tiles: &Tiles::NONE,
@@ -145,7 +146,7 @@ impl Raised {
                     width,
                     height,
                     margins: Margins::all(AROUND),
-                    grip: 0,
+                    grip: face.grip_of_the_leaf(),
                     scale: extent.scale,
                     is_opaque: false,
                     blur_radius: None,
@@ -154,7 +155,13 @@ impl Raised {
             renderer,
             &mut self.wire,
             now,
-        )
+        )?;
+
+        if is_drawn {
+            self.drawn_at = Some(self.at);
+        }
+
+        Ok(is_drawn)
     }
 
     pub fn hear<A: App>(
@@ -167,7 +174,14 @@ impl Raised {
     ) {
         match event {
             Event::CloseAsked => face.close_what_is_raised(now),
-            Event::Seen => self.stage.is_seen(),
+            Event::Seen => {
+                self.stage.is_seen();
+
+                if self.drawn_at == Some(self.at) {
+                    face.is_seen_where_it_was_put();
+                }
+            }
+
             Event::Freed { buffer } => self.stage.was_freed(buffer),
 
             Event::Configured(configured) => {

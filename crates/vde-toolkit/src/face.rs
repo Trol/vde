@@ -5,6 +5,7 @@ mod hanging;
 mod picking;
 mod pointing;
 mod rising;
+mod stretching;
 mod titlebar;
 mod typing;
 
@@ -32,6 +33,7 @@ use self::{
     hanging::HeldOver,
     picking::Laid,
     rising::{Hint, Open},
+    stretching::Stretching,
 };
 pub use self::{picking::Band, rising::Rise};
 use crate::{
@@ -93,6 +95,7 @@ enum Holding {
         began: f32,
         wide: f32,
     },
+    Stretched(Stretching),
     Bar {
         of: BarOf,
         aside: f32,

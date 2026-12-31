@@ -467,6 +467,7 @@ start-kinds-of-programs = Arten von Programmen
 start-kinds-of-programs-about = Internet, Spiele und die anderen an der Seite
 start-used-most = Am meisten genutzt
 start-used-most-about = Wie viele deiner meistgenutzten zuerst gezeigt werden
+start-size-about = Oder zieh das Menü selbst an seinen Rändern.
 
 windows-group-title-bars = Titelleisten
 windows-group-switching = Von Fenster zu Fenster

@@ -21,6 +21,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     process::ExitCode,
+    rc::Rc,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -41,8 +42,8 @@ use vde_status::{
     Tallies, Tally, Told,
 };
 use vde_toolkit::{
-    App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle,
-    config::{Aeroplane, Arranged, Hiding, Part, Settings},
+    App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle, Stretches,
+    config::{self, Aeroplane, Arranged, Hiding, Part, Settings},
     theme::Appearance,
     wayland::{
         Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
@@ -178,6 +179,7 @@ enum Message {
     Emblem(emblems::Asked),
     Turned(i32),
     Quick(quick::Asked),
+    StretchTheStart(Option<(f32, f32)>),
 }
 
 impl Stand {
@@ -346,6 +348,14 @@ impl App for Panel {
             quick::NAME => Some(self.quick.leaf(&self.seen())),
             _ => None,
         }
+    }
+
+    fn stretches(&self, leaf: &str) -> Option<Stretches<Message>> {
+        (leaf == start::NAME).then(|| Stretches {
+            least: config::Start::SMALLEST as f32,
+            most: config::Start::LARGEST as f32,
+            told: Rc::new(Message::StretchTheStart),
+        })
     }
 
     fn is_of_cards(&self, leaf: &str) -> bool {
@@ -848,6 +858,20 @@ impl Panel {
             }
 
             Message::ScreenCame => desk.close(),
+
+            Message::StretchTheStart(size) => {
+                let usual = Settings::default().start.size();
+                let (width, height) = size.map_or(usual, |(wide, tall)| (wide as u32, tall as u32));
+
+                self.change(
+                    |settings| {
+                        settings.start.width = width;
+                        settings.start.height = height;
+                    },
+                    desk,
+                );
+            }
+
             Message::ShowWhatWasCopied => self.ring(|bell| bell.ring(Choosing::OfWhatWasCopied)),
 
             Message::Open(open) => {

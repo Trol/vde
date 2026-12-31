@@ -11,7 +11,7 @@ use crate::{
     about::About,
     desk::Desk,
     desktop::Desktop,
-    element::{Dialog, Element, Leaf, Menus, Tone},
+    element::{Dialog, Element, Leaf, Menus, Stretches, Tone},
     error::{Error, Result},
     window::{Ended, Window},
 };
@@ -161,6 +161,10 @@ pub trait App {
 
     fn is_of_cards(&self, _leaf: &str) -> bool {
         false
+    }
+
+    fn stretches(&self, _leaf: &str) -> Option<Stretches<Self::Message>> {
+        None
     }
 
     fn backs_out(&self, _leaf: &str) -> Option<Self::Message> {

@@ -467,6 +467,7 @@ start-kinds-of-programs = Kinds of programs
 start-kinds-of-programs-about = Internet, games and the others down the side
 start-used-most = Used most
 start-used-most-about = How many of those you use most are shown first
+start-size-about = Or drag the edges of the menu itself.
 
 windows-group-title-bars = Title bars
 windows-group-switching = Going from window to window

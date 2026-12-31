@@ -147,6 +147,13 @@ pub struct Leaf<M> {
 }
 
 #[derive(Clone)]
+pub struct Stretches<M> {
+    pub least: f32,
+    pub most: f32,
+    pub told: Turned<M, Option<(f32, f32)>>,
+}
+
+#[derive(Clone)]
 pub struct Dialog<M> {
     pub title: String,
     pub icon: Icon,

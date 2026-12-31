@@ -46,9 +46,12 @@ pub fn fill(sheet: &mut Sheet) {
         ),
     ];
     let size = vec![
-        sheet.number(words::width(), "", length, |settings| {
-            &mut settings.start.width
-        }),
+        sheet.number(
+            words::width(),
+            words::start_size_about(),
+            length,
+            |settings| &mut settings.start.width,
+        ),
         sheet.number(words::height(), "", length, |settings| {
             &mut settings.start.height
         }),
