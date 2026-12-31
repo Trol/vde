@@ -389,7 +389,7 @@ VDE draws itself are Phosphor's, drawn anew for every size, and in bold where th
 it from the same parts the toolkit draws its own bars from (`vde-widgets`), so that both look alike, and leads, enlarges and closes
 the window by it. To the desktop the bar is part of the window, whatever is above, beside or taken of it; only the program is
 told the size of what is left to it. Any window that is seen whole and up to its edges, with or without such a bar, has its corners cut round, a
-shadow and edges to resize it by, but for one that is maximized or tiled. All of that is laid down beside the pictures of the window, moves
+shadow and edges to resize it by, but for one that is maximized. One that was put on a part of the screen keeps its corners, its line and its shadow, and is resized by the line between it and its neighbour. All of that is laid down beside the pictures of the window, moves
 with them, and is drawn in the same pass, by what each stroke is told of the window it is cut by. What a bar shows is worked out once for each change.
 Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself. A window that gives an icon of its own over `xdg-toplevel-icon-v1`, by name or by pixels, wears it on its title bar and on its button in the panel in place of its program's.
 **The pointers of VDE are drawn from its own files** by `vde-pointers`, which lays them down as a theme (`VDE`) that every program can read, in ten

@@ -1,8 +1,9 @@
 use vde_core::{Edge, Rect};
+use wayland_client::protocol::{wl_compositor::WlCompositor, wl_region::WlRegion};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{Desk, LEFT, Pane, Program, screen};
-use crate::shell::{Look, Shape};
+use crate::shell::{Look, Piece, Shape};
 
 const SUPER: u16 = 125;
 const RIGHT: u16 = 0x111;
@@ -72,6 +73,38 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
 
     assert_eq!((width, height), (200, 100));
     assert_eq!(desk.areas(), [Rect::new(500, 290, 200, 100)]);
+}
+
+#[test]
+fn a_window_on_half_of_the_screen_keeps_its_corners_its_line_and_its_shadow() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 500, 800);
+    let whole: WlRegion = program
+        .global::<WlCompositor>()
+        .create_region(&program.handle, ());
+
+    whole.add(0, 0, 500, 800);
+    pane.surface.set_opaque_region(Some(&whole));
+    desk.shell.step_the_focused(Edge::Left);
+    program.follows(&mut desk, &pane);
+
+    let frame: Vec<(Piece, bool)> = desk
+        .shell
+        .placed()
+        .iter()
+        .map(|placed| {
+            let round = placed.round.unwrap();
+
+            (placed.piece, round.corner > 0.0 && round.area == LEFT_HALF)
+        })
+        .collect();
+
+    assert_eq!(
+        frame,
+        [Piece::Shadow, Piece::Picture, Piece::Line].map(|piece| (piece, true))
+    );
 }
 
 #[test]

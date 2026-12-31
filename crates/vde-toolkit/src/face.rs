@@ -1482,7 +1482,7 @@ impl<A: App> Face<A> {
             self.typed_at = None;
         }
 
-        if self.extent.is_floating() {
+        if self.extent.has_an_edge() {
             let thin = on.thin();
 
             on.border(window, wear.line, self.extent.radius(), thin);

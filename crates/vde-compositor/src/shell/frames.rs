@@ -248,7 +248,8 @@ impl Shell {
             size,
         };
         let bar = toplevel.bar();
-        let is_round = toplevel.is_bare && window.placement == Placement::Floating;
+        let has_an_edge = matches!(window.placement, Placement::Floating | Placement::Tiled(_));
+        let is_round = toplevel.is_bare && has_an_edge;
 
         let round = Round {
             area: lies,
@@ -358,12 +359,21 @@ impl Shell {
                 edges_around(round.area, at).is_some()
                     && self
                         .window_framed_by(placed.surface)
-                        .and_then(|window| self.toplevels.get(&window))
-                        .is_some_and(Toplevel::can_be_resized)
+                        .is_some_and(|window| self.is_resized_from_around(window))
             }
 
             (Piece::Shadow | Piece::Line, _) => false,
         }
+    }
+
+    fn is_resized_from_around(&self, window: WindowId) -> bool {
+        self.toplevels
+            .get(&window)
+            .is_some_and(Toplevel::can_be_resized)
+            && self
+                .desktop
+                .window(window)
+                .is_some_and(|known| known.placement == Placement::Floating)
     }
 
     fn spot_below(&self) -> Option<(WindowId, Spot)> {

@@ -689,6 +689,12 @@ impl Graphics {
                 piece,
                 round,
             } = placed;
+            let is_a_shadow_from_another_screen =
+                piece == Piece::Shadow && round.is_some_and(|round| !round.area.meets(&screen));
+
+            if is_a_shadow_from_another_screen {
+                continue;
+            }
 
             let cut = round.map(|round| {
                 let of_all = if piece == Piece::Picture {

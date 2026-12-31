@@ -18,13 +18,15 @@ pub struct Extent {
 
 impl Extent {
     pub fn is_floating(&self) -> bool {
-        !self.states.is_maximized
-            && !self.states.is_full_screen
-            && self.states.tiled == Sides::default()
+        self.has_an_edge() && self.states.tiled == Sides::default()
+    }
+
+    pub const fn has_an_edge(&self) -> bool {
+        !self.states.is_maximized && !self.states.is_full_screen
     }
 
     pub fn margins(&self) -> Margins {
-        if self.states.is_maximized || self.states.is_full_screen || !self.is_see_through {
+        if !self.has_an_edge() || !self.is_see_through {
             return Margins::default();
         }
 
@@ -75,10 +77,10 @@ impl Extent {
         )
     }
 
-    pub fn logical_radius(&self) -> u32 {
+    pub const fn logical_radius(&self) -> u32 {
         const RADIUS: u32 = 12;
 
-        if self.is_floating() && self.is_see_through {
+        if self.has_an_edge() && self.is_see_through {
             RADIUS
         } else {
             0
@@ -90,7 +92,7 @@ impl Extent {
     }
 
     pub fn shadow(&self) -> f32 {
-        if self.is_floating() && self.is_see_through {
+        if self.has_an_edge() && self.is_see_through {
             self.pixels(SHADOW) as f32
         } else {
             0.0
@@ -241,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tiled_side_keeps_no_margin_and_the_others_do() {
+    fn a_tiled_window_keeps_its_corners_and_a_shadow_where_it_touches_nothing() {
         let tiled = Extent {
             states: States {
                 tiled: Sides {
@@ -255,6 +257,8 @@ mod tests {
         let margins = tiled.margins();
 
         assert_eq!((margins.left, margins.right), (0, SHADOW));
+        assert_eq!(tiled.radius(), floating(120).radius());
+        assert_eq!(tiled.shadow(), floating(120).shadow());
     }
 
     #[test]
