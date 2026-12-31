@@ -400,7 +400,10 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     ("vde-protocol", &[]),
-    ("vde-status", &["vde-core", "vde-words", "vde-words-build"]),
+    (
+        "vde-status",
+        &["vde-core", "vde-dates", "vde-words", "vde-words-build"],
+    ),
     ("vde-sums", &[]),
     ("vde-supervisor", &[]),
     ("vde-words", &["vde-words-build"]),

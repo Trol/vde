@@ -21,7 +21,7 @@ use vde_config::{
     Watch, When, WishedMode, X11Scale,
 };
 use vde_core::{Edge, Scale};
-use vde_dates::{Place, warmth_changes_after};
+use vde_dates::{Place, ZoneWatch, warmth_changes_after};
 use vde_input::{
     Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck,
     TouchManner, Ways, is_held_with_others,
@@ -60,6 +60,7 @@ enum Source {
     Leaving,
     Clients,
     Settings,
+    Zone,
     Rules,
     Alarm,
     Fence,
@@ -86,6 +87,7 @@ struct Server {
     control: Control,
     settings: Settings,
     watch: Option<Watch>,
+    zone: Option<ZoneWatch>,
     rules: Rules,
     plugs: Option<Plugs>,
     seen: HashSet<DeviceId>,
@@ -178,6 +180,14 @@ impl Server {
             control,
             settings,
             watch,
+            zone: ZoneWatch::new()
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "the night light hears of another time zone minutes later"
+                    );
+                })
+                .ok(),
             rules,
             plugs: Plugs::watched()
                 .inspect_err(|error| {
@@ -725,6 +735,10 @@ impl Server {
             sources.push((Source::Settings, watch.as_fd()));
         }
 
+        if let Some(zone) = &self.zone {
+            sources.push((Source::Zone, zone.as_fd()));
+        }
+
         if let Some(watch) = self.rules.watch() {
             sources.push((Source::Rules, watch.as_fd()));
         }
@@ -798,6 +812,7 @@ impl Server {
             Source::Leaving => self.wayland.shell.shut_the_gates(),
             Source::Clients => self.wayland.hear()?,
             Source::Settings => self.heed_the_settings()?,
+            Source::Zone => self.heed_the_time_zone(),
             Source::Rules => self.heed_the_rules(),
             Source::Alarm => self.strike_the_hour(),
             Source::Plugs => self.hear_what_is_plugged_in()?,
@@ -872,6 +887,21 @@ impl Server {
         };
 
         self.settle_on(settings)
+    }
+
+    fn heed_the_time_zone(&mut self) {
+        match self.zone.as_mut().map(ZoneWatch::is_another_now) {
+            Some(Ok(true)) => self.heed_the_night_light(),
+            Some(Ok(false)) | None => {}
+
+            Some(Err(error)) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "the time zone is no longer watched"
+                );
+                self.zone = None;
+            }
+        }
     }
 
     fn heed_the_rules(&mut self) {

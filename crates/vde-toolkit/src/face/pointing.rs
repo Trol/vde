@@ -735,6 +735,8 @@ impl<A: App> Face<A> {
             }
 
             Holding::Letters(who) => self.put_the_cursor(who, x, true),
+            Holding::Lifted { who, from } => self.carry_from_a_field(who, from, (x, y)),
+            Holding::Sought => self.mark_what_is_sought(x),
 
             Holding::PanelSlider => {
                 let asked = self.with_the_panel(|panel, around| panel.slid(x, around));
@@ -1064,29 +1066,7 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
-        let measure = self.measure_for_the_page().clone();
-
-        if let Some(Deed::Type {
-            key, field, typed, ..
-        }) = self.deed(who)
-            && let Some(written) = self.fields.get_mut(&key)
-        {
-            match (written, typed) {
-                (Field::Plain(written), Typed::Plain(_)) => {
-                    written.put_the_cursor_at(field, x, keeps_the_other_end, &measure);
-                }
-
-                (Field::Secret(written), Typed::Secret { is_hidden, .. }) => {
-                    written.put_the_cursor_at(is_hidden, field, x, keeps_the_other_end, &measure);
-                }
-
-                _ => {}
-            }
-        }
-    }
-
-    fn is_again(&mut self, at: u32, (x, y): (f32, f32)) -> bool {
+    pub(super) fn is_again(&mut self, at: u32, (x, y): (f32, f32)) -> bool {
         let near = AGAIN_AS_NEAR_AS * self.measure_for_the_page().scale;
         let is_again = self.pressed.take().is_some_and(|last| {
             at.wrapping_sub(last.at) < AGAIN_WITHIN && (last.x - x).hypot(last.y - y) < near
@@ -1140,7 +1120,7 @@ impl<A: App> Face<A> {
 
         self.is_pressed_with_the_windows_shown((x, y));
 
-        if self.press_what_is_over((x, y), button, now) {
+        if self.press_what_is_over((x, y), button, at, now) {
             return;
         }
 
@@ -1167,6 +1147,7 @@ impl<A: App> Face<A> {
         &mut self,
         (x, y): (f32, f32),
         button: PointerButton,
+        at: u32,
         now: Instant,
     ) -> bool {
         let (room, for_menus) = (self.room, self.room_for_menus());
@@ -1179,6 +1160,10 @@ impl<A: App> Face<A> {
                 palette.beside_at(x, y, &room, &self.measure).cloned()
         {
             self.say(means, now);
+            return true;
+        }
+
+        if button == PointerButton::Left && self.press_what_is_sought((x, y), at) {
             return true;
         }
 
@@ -1543,17 +1528,16 @@ impl<A: App> Face<A> {
             (PointerButton::Left, Deed::Type { key, .. }) => {
                 let key = key.clone();
 
-                self.focused = Some(who);
-
                 if is_again {
+                    self.focused = Some(who);
+
                     if let Some(field) = self.fields.get_mut(&key) {
                         field.select_all();
                     }
 
                     self.mark_as_primary(who);
                 } else {
-                    self.put_the_cursor(who, x, false);
-                    self.holding = Some(Holding::Letters(who));
+                    self.press_in_a_field(who, (x, y));
                 }
 
                 self.tell_that_a_field_began(who, now);
@@ -1827,6 +1811,8 @@ impl<A: App> Face<A> {
                 self.let_go_of_what_was_chosen(who, place, now)
             }
             Some(Holding::Letters(who)) => self.mark_as_primary(who),
+            Some(Holding::Lifted { who, .. }) => self.let_go_in_a_field(who),
+            Some(Holding::Sought) => self.mark_what_is_sought_as_primary(),
 
             Some(Holding::Stroke(who)) => {
                 if let Some(Deed::Stroke { said, .. }) = self.deed(who) {

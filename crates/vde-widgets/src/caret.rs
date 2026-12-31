@@ -32,6 +32,30 @@ impl Caret {
         Self::nearest(&spans, x - rect.x + scrolled)
     }
 
+    pub fn letter_under(
+        self,
+        text: &str,
+        rect: Rect,
+        x: f32,
+        measure: &Measure,
+    ) -> Option<LetterSpan> {
+        let spans = measure.letter_spans(text);
+        let scrolled = scrolled_to_show(self.x_among(&spans), rect, measure);
+        let within = x - rect.x + scrolled;
+
+        spans
+            .iter()
+            .find(|span| (span.left..span.right).contains(&within))
+            .copied()
+    }
+
+    pub fn x_of(self, other: Self, text: &str, rect: Rect, measure: &Measure) -> f32 {
+        let spans = measure.letter_spans(text);
+        let scrolled = scrolled_to_show(self.x_among(&spans), rect, measure);
+
+        rect.x + other.x_among(&spans) - scrolled
+    }
+
     pub fn x_among(self, spans: &[LetterSpan]) -> f32 {
         let ahead = self.letter_ahead(spans).map(leading_edge);
         let behind = self.letter_behind(spans).map(trailing_edge);

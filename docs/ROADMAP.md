@@ -75,12 +75,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
-- [S] Where the keys follow the pointer, the taskbar button of a window that has them and lies behind others brings it up, which puts it away
-  now.
 - [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
-- [S] `vde-toolkit`: chosen text dragged out of a field of one line, and what is dropped in one put where the pointer is.
-- [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a left click, and text there marked by dragging. Only keys do that
-  now.
 - [S] `vde-toolkit`: a tab pulled off its window by a finger, which stays where it was now, as a finger cannot start that drag.
 - [S] Tabs dragged out of Files, the editor, Firefox and Chromium tried in a real session, on a scaled screen and on two screens.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
@@ -108,7 +103,6 @@ the settings say so. For one in a sandbox it is a wall.
   console or another desktop gets its own colours back.
 - [S] `wlr-gamma-control-v1` for programs that set the colours of a screen themselves: while one holds a screen its table is shown, and the night
   light rests there.
-- [S] The night light goes by a new time zone at once, not only from its next change on.
 - [M] One screen shown on another too, for talks.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
@@ -177,7 +171,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-shot`: a wait for a picture is stopped by Escape or by a click on the seconds that are counted down.
 - [S] The language chosen for VDE handed to the other programs of the session too.
 - [S] The first day of the week chosen apart from the region of dates, which Linux has no setting of its own for.
-- [S] A time zone chosen in the settings is shown by the panel, the lock and the other parts at once. They take up to five minutes to see it now.
 - [S] An icon of the panel carried by a finger, to put it behind the arrow, and VDE's own signs carried as programs' icons are.
 - [S] A part of the panel taken off by carrying it off the panel, while it is being arranged.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.

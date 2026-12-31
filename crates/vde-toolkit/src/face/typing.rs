@@ -389,7 +389,7 @@ impl<A: App> Face<A> {
         true
     }
 
-    fn tell_what_was_typed(&mut self, who: u64, now: Instant) {
+    pub(super) fn tell_what_was_typed(&mut self, who: u64, now: Instant) {
         let Some(Deed::Type { key, typed, .. }) = self.deed(who) else {
             return;
         };

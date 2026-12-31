@@ -875,7 +875,7 @@ impl Panel {
                 }
             }
 
-            ([window], Some(_)) => window.minimize(),
+            ([window], Some(_)) => window.press(),
 
             (windows, active) => {
                 let next = active.map_or(0, |at| (at + 1) % windows.len());
@@ -1140,8 +1140,7 @@ impl Panel {
                 }
             }
 
-            Message::Pressed(window) if window.is_active => window.minimize(),
-            Message::Pressed(window) => window.activate(),
+            Message::Pressed(window) => window.press(),
 
             Message::Peeked(windows) => self.previewed = windows,
 

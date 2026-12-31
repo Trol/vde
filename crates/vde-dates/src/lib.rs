@@ -1,10 +1,14 @@
 mod night;
+mod zone;
 
 use jiff::civil::{Date, Time, Weekday};
 use pure_rust_locales::{Locale, locale_match};
 use vde_config::Hours;
 
-pub use crate::night::{Place, is_warm_at, warmth_changes_after};
+pub use crate::{
+    night::{Place, is_warm_at, warmth_changes_after},
+    zone::ZoneWatch,
+};
 
 type Names = &'static [&'static str];
 

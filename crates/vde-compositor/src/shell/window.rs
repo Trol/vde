@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use vde_core::{Edge, Point, Rect, Size};
 use vde_protocol::x11::server::vde_x11_window_v1::VdeX11WindowV1;
-use vde_wm::{Placement, Window, WindowId};
+use vde_wm::{Desktop, Placement, Window, WindowId};
 use wayland_protocols::xdg::{
     decoration::zv1::server::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
     shell::server::{
@@ -444,6 +444,43 @@ impl Shell {
 
         self.focus();
         self.tell_the_watchers();
+    }
+
+    pub(super) fn put_away_or_bring(&mut self, window: WindowId) {
+        let has_the_keys = self.desktop.focused().map(|focused| focused.id) == Some(window);
+
+        if has_the_keys && !self.would_come_out_from_below_another(window) {
+            self.minimize(window);
+        } else {
+            self.close_the_overlay();
+            self.bring(window);
+        }
+    }
+
+    fn would_come_out_from_below_another(&self, window: WindowId) -> bool {
+        let above = |desktop: &Desktop| -> Vec<Window> {
+            desktop
+                .lowest_first()
+                .skip_while(|other| other.id != window)
+                .skip(1)
+                .copied()
+                .collect()
+        };
+        let mut raised = self.desktop.clone();
+
+        raised.raise(window);
+
+        let still_above = above(&raised);
+        let area = self
+            .desktop
+            .window(window)
+            .map(|window| self.area_of_window(window));
+
+        above(&self.desktop).iter().any(|other| {
+            self.desktop.is_seen(other)
+                && still_above.iter().all(|still| still.id != other.id)
+                && area.is_some_and(|area| area.meets(&self.area_of_window(other)))
+        })
     }
 
     pub(super) fn bring(&mut self, window: WindowId) {

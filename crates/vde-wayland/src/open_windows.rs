@@ -158,6 +158,12 @@ impl OpenWindow {
         let _ = self.connection.flush();
     }
 
+    pub fn press(&self) {
+        self.raw.press();
+
+        let _ = self.connection.flush();
+    }
+
     pub fn minimize(&self) {
         self.raw.minimize();
 

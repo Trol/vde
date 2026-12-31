@@ -268,8 +268,7 @@ impl<A: App> Face<A> {
             .map(|target| (&target.deed, &target.takes))
         {
             Some((Deed::Type { .. }, _)) => {
-                self.focused = Some(who);
-                self.insert(&arrived.text, now);
+                self.drop_into_a_field(who, &arrived.text, now);
             }
 
             Some((_, Some(takes))) if !arrived.files.is_empty() => {

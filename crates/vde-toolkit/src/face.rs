@@ -1,6 +1,7 @@
 mod afloat;
 mod dialog;
 mod editor;
+mod fields;
 mod hanging;
 mod peeking;
 mod picking;
@@ -122,6 +123,11 @@ enum Holding {
         from: (f32, f32),
         place: usize,
     },
+    Lifted {
+        who: u64,
+        from: (f32, f32),
+    },
+    Sought,
     Text {
         who: u64,
         from: (usize, usize),
@@ -267,6 +273,7 @@ pub struct Face<A: App> {
     hung: Option<u64>,
     is_brought_files: bool,
     carried_text: Option<CarriedText>,
+    lands_in_a_field: Option<(u64, usize)>,
     held_over: Option<(HeldOver, Option<Instant>)>,
     pulled: Option<Pulled>,
     tab_before_carrying: Option<TabId>,
@@ -412,6 +419,7 @@ impl<A: App> Face<A> {
             hung: None,
             is_brought_files: true,
             carried_text: None,
+            lands_in_a_field: None,
             held_over: None,
             pulled: None,
             tab_before_carrying: None,
@@ -1426,6 +1434,7 @@ impl<A: App> Face<A> {
                     canvases: &self.canvases,
                     band: self.band(),
                     hung: self.hung_in_light(),
+                    landing: self.lands_in_a_field,
                     striking: self.striking,
                     shuffled: self.shuffled(),
                     bar_held: self.bar_held(),

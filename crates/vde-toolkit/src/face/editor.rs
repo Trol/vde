@@ -39,8 +39,8 @@ pub(super) struct Clicked {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CarriedText {
-    editor: String,
-    range: Range<usize>,
+    pub from: String,
+    pub range: Range<usize>,
 }
 
 struct Writing<M> {
@@ -564,7 +564,7 @@ impl<A: App> Face<A> {
         if self.is_far_enough_to_carry(from, at) {
             self.holding = None;
             self.carried_text = Some(CarriedText {
-                editor: editor.key.clone(),
+                from: editor.key.clone(),
                 range: editor.shown.selection.range(),
             });
             self.wish(Wish::CarryText(editor.shown.selected()));
@@ -573,7 +573,12 @@ impl<A: App> Face<A> {
 
     pub(super) fn mark_where_it_lands(&mut self) {
         let landing = self.hung.and_then(|who| self.landing_in(who));
-        let mut is_elsewhere = false;
+        let in_a_field = self
+            .hung
+            .and_then(|who| Some((who, self.landing_in_a_field(who)?.1)));
+        let mut is_elsewhere = self.lands_in_a_field != in_a_field;
+
+        self.lands_in_a_field = in_a_field;
 
         for (key, view) in &mut self.editors {
             let at = landing
@@ -593,14 +598,17 @@ impl<A: App> Face<A> {
     }
 
     pub fn moves_what_hangs(&self) -> bool {
-        let landing = self.hung.and_then(|who| self.landing_in(who));
+        let landing = self.hung.and_then(|who| {
+            self.landing_in(who)
+                .or_else(|| self.landing_in_a_field(who))
+        });
 
         !self.keys_held.has(Modifiers::CONTROL)
             && self
                 .carried_text
                 .as_ref()
                 .zip(landing)
-                .is_some_and(|(carried, (editor, _))| carried.editor == editor)
+                .is_some_and(|(carried, (over, _))| carried.from == over)
     }
 
     fn landing_in(&self, who: u64) -> Option<(String, usize)> {
@@ -649,7 +657,7 @@ impl<A: App> Face<A> {
         let at = board.place_at(&view, &shown.text, pointed);
 
         let carried = self.carried_text.take().filter(|carried| {
-            carried.editor == editor.key
+            carried.from == editor.key
                 && carried.range == shown.selection.range()
                 && shown.selected() == text
         });

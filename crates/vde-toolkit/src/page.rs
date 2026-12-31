@@ -133,6 +133,7 @@ pub struct Look<'a> {
     pub regions: &'a Regions,
     pub band: Option<Band>,
     pub hung: Option<u64>,
+    pub landing: Option<(u64, usize)>,
     pub shuffled: Option<(u64, (f32, f32))>,
     pub raised: Option<&'static str>,
     pub canvases: &'a Canvases,
@@ -2586,6 +2587,30 @@ impl<M: Clone> Pen<'_, '_, M> {
             behind,
             self.on,
         );
+
+        if let Some((_, place)) = self
+            .look
+            .landing
+            .filter(|(landing, _)| *landing == named(("typing", &typing.key)))
+        {
+            self.mark_the_landing(written.x_of(place, field, self.on.measure), field);
+        }
+    }
+
+    fn mark_the_landing(&mut self, x: f32, field: Rect) {
+        const TALL: f32 = 18.0;
+
+        let wide = self.on.of(2.0).max(1.0);
+        let line = field.centered(wide, self.on.of(TALL).min(field.height));
+
+        self.on.fill(
+            Rect {
+                x: x.clamp(field.x, field.right() - wide).round(),
+                ..line
+            },
+            self.on.wear.text,
+            0.0,
+        );
     }
 
     pub(super) fn write_secret_in(
@@ -3405,6 +3430,7 @@ mod tests {
                 band: None,
                 widened: None,
                 hung: None,
+                landing: None,
                 shuffled: None,
                 raised: None,
                 bar_held: None,

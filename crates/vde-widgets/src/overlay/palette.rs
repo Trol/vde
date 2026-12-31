@@ -468,13 +468,45 @@ impl<T: Clone> Palette<T> {
         measure: &Measure,
     ) -> bool {
         let field = self.laid_out(room, measure).field;
-        let is_over_it = !self.has_nothing_to_search() && field.holds(x, y);
+        let is_over_it = !self.has_nothing_to_search()
+            && field.holds(x, y)
+            && self
+                .sweep_in(field, measure)
+                .is_none_or(|(_, place)| !place.holds(x, y));
 
         if is_over_it {
-            self.field.put_the_cursor_at(field, x, false, measure);
+            self.put_the_cursor_at(x, false, room, measure);
         }
 
         is_over_it
+    }
+
+    pub fn put_the_cursor_at(
+        &mut self,
+        x: f32,
+        keeps_the_other_end: bool,
+        room: &Room,
+        measure: &Measure,
+    ) {
+        let written = self.written_in(self.laid_out(room, measure).field, measure);
+
+        self.field
+            .put_the_cursor_at(written, x, keeps_the_other_end, measure);
+    }
+
+    fn written_in(&self, head: Rect, measure: &Measure) -> Rect {
+        let taken = match self.sweep_in(head, measure) {
+            Some((_, place)) => place.width + measure.of(WITHIN_THE_SWEEP),
+            None => measure
+                .width_in(Size::Small, &self.told)
+                .min(head.width)
+                .ceil(),
+        };
+
+        Rect {
+            width: (head.width - taken).max(0.0),
+            ..head
+        }
     }
 
     pub fn pressed(&mut self, x: f32, y: f32, room: &Room, measure: &Measure) -> Picked<T> {
@@ -604,25 +636,21 @@ impl<T: Clone> Palette<T> {
 
         on.icon_within(laid.icon, 14.0, Icon::Search, wear.accent_ink, wear.raised);
 
-        let taken = match self.sweep_in(laid.field, on.measure) {
-            Some((sweep, place)) => {
-                sweep.draw(place, on);
-                place.width + on.of(WITHIN_THE_SWEEP)
-            }
+        match self.sweep_in(laid.field, on.measure) {
+            Some((sweep, place)) => sweep.draw(place, on),
 
-            None => on.right(
-                laid.field,
-                &self.told,
-                Ink::of(wear.faint, wear.raised).small(),
-            ),
-        };
+            None => {
+                on.right(
+                    laid.field,
+                    &self.told,
+                    Ink::of(wear.faint, wear.raised).small(),
+                );
+            }
+        }
 
         draw_field(
             &self.field,
-            Rect {
-                width: (laid.field.width - taken).max(0.0),
-                ..laid.field
-            },
+            self.written_in(laid.field, on.measure),
             self.unless_typed,
             true,
             wear.raised,

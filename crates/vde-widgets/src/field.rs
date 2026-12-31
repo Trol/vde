@@ -137,6 +137,48 @@ impl TextField {
         self.put_the_caret(caret, keeps_the_other_end);
     }
 
+    pub fn is_chosen_at(&self, rect: Rect, x: f32, measure: &Measure) -> bool {
+        let letter = self.caret().letter_under(&self.text, rect, x, measure);
+
+        self.selected()
+            .zip(letter)
+            .is_some_and(|(chosen, letter)| chosen.contains(&letter.start))
+    }
+
+    pub fn x_of(&self, place: usize, rect: Rect, measure: &Measure) -> f32 {
+        let landing = Caret::ahead_of(floor_to_a_letter(&self.text, place));
+
+        self.caret().x_of(landing, &self.text, rect, measure)
+    }
+
+    pub fn carry_the_chosen_to(&mut self, place: usize, is_a_copy: bool) {
+        let Some(chosen) = self.selected() else {
+            return;
+        };
+        let place = floor_to_a_letter(&self.text, place);
+
+        if !is_a_copy && (chosen.start..=chosen.end).contains(&place) {
+            return;
+        }
+
+        self.keep_a_step();
+
+        let text = self.text[chosen.clone()].to_owned();
+        let start = if is_a_copy || place < chosen.start {
+            place
+        } else {
+            place - chosen.len()
+        };
+
+        if !is_a_copy {
+            self.text.replace_range(chosen, "");
+        }
+
+        self.text.insert_str(start, &text);
+        self.put_the_cursor(start, false);
+        self.put_the_cursor(start + text.len(), true);
+    }
+
     pub fn delete_selected(&mut self) -> bool {
         if self.selected().is_none() {
             self.anchor = None;

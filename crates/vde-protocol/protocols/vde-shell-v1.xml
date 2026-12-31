@@ -607,6 +607,11 @@
       <description summary="puts it on another desktop"/>
       <arg name="desk" type="uint" summary="1 for the first, 0 for all of them"/>
     </request>
+    <request name="press">
+      <description summary="does what a press on its button does">
+        Puts it away where it is typed into and nothing lies over it, and activates it otherwise.
+      </description>
+    </request>
     <event name="title">
       <description summary="says what the window calls itself"/>
       <arg name="title" type="string"/>

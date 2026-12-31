@@ -14,7 +14,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity,
 };
 
-use super::{Desk, LEFT, Pane, Program, Typed, locking::Locker};
+use super::{Desk, LEFT, Pane, Program, Typed, locking::Locker, watcher::watching};
 
 const LEFT_WINDOW: Rect = Rect::new(100, 100, 300, 200);
 const RIGHT_WINDOW: Rect = Rect::new(300, 100, 300, 200);
@@ -473,4 +473,43 @@ fn a_pointer_a_program_holds_moves_no_keys() {
     two.desk.talk(&mut two.right.0);
     two.desk.hear(Input::moved(-400.0, 0.0));
     two.assert_the_keys_stay_on_the_right();
+}
+
+#[test]
+fn a_press_on_the_button_of_a_window_brings_it_forward_and_puts_it_away_once_nothing_covers_it() {
+    let mut two = Two::following();
+    let mut panel = watching(&mut two.desk);
+
+    two.point_at(ON_THE_LEFT);
+    two.rests_until(120);
+
+    assert_eq!(two.has_the_keys(), two.ids[0]);
+    assert_eq!(two.is_on_top(), two.ids[1]);
+
+    let mut press = |two: &mut Two| {
+        panel.heard.windows[0].raw().press();
+        two.desk.talk(&mut panel);
+    };
+
+    press(&mut two);
+
+    assert_eq!(two.is_on_top(), two.ids[0]);
+    assert_eq!(two.has_the_keys(), two.ids[0]);
+
+    press(&mut two);
+
+    assert_eq!(two.has_the_keys(), two.ids[1]);
+
+    press(&mut two);
+
+    assert_eq!(two.has_the_keys(), two.ids[0]);
+
+    let beside = Rect::new(500, 400, 100, 100);
+
+    two.desk.shell.desktop.raise(two.ids[1]);
+    two.desk.shell.desktop.turns_to(two.ids[0]);
+    two.desk.shell.desktop.lies_at(two.ids[1], beside);
+    press(&mut two);
+
+    assert_eq!(two.has_the_keys(), two.ids[1]);
 }

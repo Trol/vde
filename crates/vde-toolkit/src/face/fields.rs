@@ -1,0 +1,387 @@
+use std::time::Instant;
+
+use vde_core::Modifiers;
+
+use super::{Face, Holding, Over, editor::CarriedText};
+use crate::{
+    app::App,
+    desk::Wish,
+    page::{Deed, Field, Typed},
+};
+
+impl<A: App> Face<A> {
+    pub(super) fn press_in_a_field(&mut self, who: u64, (x, y): (f32, f32)) {
+        let extends = self.keys_held.has(Modifiers::SHIFT);
+        let had_the_keys = self.focused.replace(who) == Some(who);
+
+        self.holding = if had_the_keys && !extends && self.is_chosen_in_a_field(who, x) {
+            Some(Holding::Lifted { who, from: (x, y) })
+        } else {
+            self.put_the_cursor(who, x, had_the_keys && extends);
+            Some(Holding::Letters(who))
+        };
+    }
+
+    fn is_chosen_in_a_field(&self, who: u64, x: f32) -> bool {
+        let Some(Deed::Type { key, field, .. }) = self.deed(who) else {
+            return false;
+        };
+
+        match self.fields.get(&key) {
+            Some(Field::Plain(written)) => {
+                written.is_chosen_at(field, x, self.measure_for_the_page())
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn carry_from_a_field(&mut self, who: u64, from: (f32, f32), at: (f32, f32)) {
+        let Some(Deed::Type { key, .. }) = self.deed(who) else {
+            return;
+        };
+        let chosen = match self.fields.get(&key) {
+            Some(Field::Plain(written)) => written
+                .selected()
+                .map(|range| (range.clone(), written.text[range].to_owned())),
+            _ => None,
+        };
+
+        if let Some((range, text)) = chosen.filter(|_| self.is_far_enough_to_carry(from, at)) {
+            self.holding = None;
+            self.carried_text = Some(CarriedText { from: key, range });
+            self.wish(Wish::CarryText(text));
+        }
+    }
+
+    pub(super) fn let_go_in_a_field(&mut self, who: u64) {
+        if let Some((x, _)) = self.pointed {
+            self.put_the_cursor(who, x, false);
+        }
+    }
+
+    pub(super) fn landing_in_a_field(&self, who: u64) -> Option<(String, usize)> {
+        if self.is_brought_files {
+            return None;
+        }
+
+        let Some(Deed::Type { key, field, .. }) = self.deed(who) else {
+            return None;
+        };
+        let Some(Field::Plain(written)) = self.fields.get(&key) else {
+            return None;
+        };
+        let mut landed = written.clone();
+
+        landed.put_the_cursor_at(field, self.pointed?.0, false, self.measure_for_the_page());
+
+        let place = landed.before_the_cursor().len();
+
+        Some((key, place))
+    }
+
+    pub(super) fn drop_into_a_field(&mut self, who: u64, text: &str, now: Instant) {
+        let landing = self.landing_in_a_field(who);
+        let carried = self.carried_text.take();
+
+        self.focused = Some(who);
+
+        if let Some((key, place)) = landing
+            && let Some(Field::Plain(written)) = self.fields.get_mut(&key)
+            && carried.is_some_and(|carried| {
+                carried.from == key
+                    && written.selected() == Some(carried.range)
+                    && written.selected_text() == Some(text)
+            })
+        {
+            written.carry_the_chosen_to(place, self.keys_held.has(Modifiers::CONTROL));
+            self.tell_what_was_typed(who, now);
+            return;
+        }
+
+        if let Some((x, _)) = self.pointed {
+            self.put_the_cursor(who, x, false);
+        }
+
+        self.insert(text, now);
+    }
+
+    pub(super) fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
+        let measure = self.measure_for_the_page().clone();
+
+        if let Some(Deed::Type {
+            key, field, typed, ..
+        }) = self.deed(who)
+            && let Some(written) = self.fields.get_mut(&key)
+        {
+            match (written, typed) {
+                (Field::Plain(written), Typed::Plain(_)) => {
+                    written.put_the_cursor_at(field, x, keeps_the_other_end, &measure);
+                }
+
+                (Field::Secret(written), Typed::Secret { is_hidden, .. }) => {
+                    written.put_the_cursor_at(is_hidden, field, x, keeps_the_other_end, &measure);
+                }
+
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn press_what_is_sought(&mut self, (x, y): (f32, f32), at: u32) -> bool {
+        let extends = self.keys_held.has(Modifiers::SHIFT);
+        let Some(Over::Palette(palette)) = &mut self.over else {
+            return false;
+        };
+        let before = palette.field.clone();
+
+        if !palette.point_at_what_is_typed(x, y, &self.room, &self.measure) {
+            return false;
+        }
+
+        if extends {
+            palette.field = before;
+            palette.put_the_cursor_at(x, true, &self.room, &self.measure);
+        }
+
+        self.holding = Some(Holding::Sought);
+
+        if self.is_again(at, (x, y))
+            && let Some(Over::Palette(palette)) = &mut self.over
+        {
+            palette.field.select_all();
+            self.holding = None;
+            self.mark_what_is_sought_as_primary();
+        }
+
+        true
+    }
+
+    pub(super) fn mark_what_is_sought(&mut self, x: f32) {
+        if let Some(Over::Palette(palette)) = &mut self.over {
+            palette.put_the_cursor_at(x, true, &self.room, &self.measure);
+        }
+    }
+
+    pub(super) fn mark_what_is_sought_as_primary(&mut self) {
+        let marked = match &self.over {
+            Some(Over::Palette(palette)) => palette.field.selected_text().map(str::to_owned),
+            _ => None,
+        };
+
+        self.offer_as_primary(marked);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use vde_core::{Key, KeyEvent, Modifiers};
+    use vde_wayland::{Arrived, Pointed, PointerButton, Source};
+
+    use super::super::{
+        Face, Over,
+        tests::{Sample, face, point, press},
+    };
+    use crate::{app::App, desk::Wish, page::Deed};
+
+    const LETTER: f32 = 8.0;
+
+    fn with_a_field_of(text: &str) -> Face<Sample> {
+        let mut face = face(Sample::default());
+
+        face.paste(text, Instant::now());
+        face.settle(Instant::now());
+        face.wishes();
+        face
+    }
+
+    fn before_letter(face: &Face<Sample>, place: usize) -> (f32, f32) {
+        let field = face
+            .page
+            .targets
+            .iter()
+            .find_map(|target| match target.deed {
+                Deed::Type { field, .. } => Some(field),
+                _ => None,
+            })
+            .unwrap();
+
+        (
+            field.x + LETTER * place as f32 + 1.0,
+            field.y + field.height / 2.0,
+        )
+    }
+
+    fn hold<A: App>(face: &mut Face<A>, at: u32) {
+        let button = PointerButton::Left;
+
+        face.point(Pointed::Pressed { button, at }, Instant::now());
+        face.settle(Instant::now());
+    }
+
+    fn let_go<A: App>(face: &mut Face<A>) {
+        let button = PointerButton::Left;
+
+        face.point(Pointed::Released { button }, Instant::now());
+        face.settle(Instant::now());
+    }
+
+    fn mark(face: &mut Face<Sample>, from: usize, to: usize) {
+        let (from, to) = (before_letter(face, from), before_letter(face, to));
+
+        point(face, from);
+        hold(face, 0);
+        point(face, to);
+        let_go(face);
+        face.wishes();
+    }
+
+    fn drop_before(face: &mut Face<Sample>, place: usize, text: &str) {
+        let (x, y) = before_letter(face, place);
+        let margins = face.extent.margins();
+        let (x, y) = (x + margins.left as f32, y + margins.top as f32);
+
+        face.is_brought_files(false);
+
+        assert!(face.hangs(Some((x.into(), y.into())), Instant::now()));
+        assert_eq!(face.lands_in_a_field.map(|(_, place)| place), Some(place));
+
+        face.dropped(
+            Arrived {
+                from: Source::Dropped {
+                    x: x as i32,
+                    y: y as i32,
+                },
+                text: text.to_owned(),
+                files: Vec::new(),
+                are_cut: false,
+            },
+            Instant::now(),
+        );
+        face.settle(Instant::now());
+
+        assert_eq!(face.lands_in_a_field, None);
+    }
+
+    fn pick_up(face: &mut Face<Sample>, place: usize) -> Vec<Wish> {
+        let (x, y) = before_letter(face, place);
+
+        point(face, (x, y));
+        hold(face, 9000);
+        point(face, (x + 40.0, y));
+        face.wishes()
+    }
+
+    #[test]
+    fn text_marked_in_a_field_is_carried_and_moved_to_where_it_is_let_go() {
+        let mut face = with_a_field_of("one two three");
+
+        mark(&mut face, 4, 8);
+
+        assert_eq!(pick_up(&mut face, 5), [Wish::CarryText("two ".to_owned())]);
+
+        drop_before(&mut face, 0, "two ");
+
+        assert_eq!(face.app.written, "two one three");
+        assert_eq!(pick_up(&mut face, 1), [Wish::CarryText("two ".to_owned())]);
+
+        face.holds(Modifiers::CONTROL);
+        drop_before(&mut face, 8, "two ");
+
+        assert_eq!(face.app.written, "two one two three");
+    }
+
+    #[test]
+    fn text_from_elsewhere_is_put_into_a_field_where_the_pointer_is() {
+        let mut face = with_a_field_of("one three");
+
+        drop_before(&mut face, 4, "two ");
+
+        assert_eq!(face.app.written, "one two three");
+    }
+
+    #[test]
+    fn a_press_on_what_is_marked_that_does_not_move_puts_the_cursor_there() {
+        let mut face = with_a_field_of("one two");
+
+        mark(&mut face, 0, 7);
+
+        let within = before_letter(&face, 3);
+
+        point(&mut face, within);
+        hold(&mut face, 9000);
+        let_go(&mut face);
+
+        assert_eq!(face.wishes(), []);
+
+        press(&mut face, Key::Letter('x'), Modifiers::NONE);
+
+        assert_eq!(face.app.written, "onex two");
+    }
+
+    #[test]
+    fn a_press_with_shift_marks_up_to_the_pointer() {
+        let mut face = with_a_field_of("one two");
+
+        let within = before_letter(&face, 3);
+
+        face.holds(Modifiers::SHIFT);
+        point(&mut face, within);
+        hold(&mut face, 9000);
+        let_go(&mut face);
+
+        assert_eq!(face.wishes(), [Wish::CopyPrimary(" two".to_owned())]);
+    }
+
+    #[test]
+    fn what_is_sought_is_written_and_marked_by_the_pointer() {
+        let mut face = face(Sample::default());
+
+        face.show_the_commands();
+        face.settle(Instant::now());
+        face.paste("save", Instant::now());
+        face.settle(Instant::now());
+
+        let Some(Over::Palette(palette)) = &face.over else {
+            panic!("the commands are not shown");
+        };
+        let card = palette.card(&face.room, &face.measure);
+        let y = card.y + 20.0;
+        let first = (0..card.width as usize)
+            .map(|step| card.x + step as f32)
+            .find(|x| {
+                let mut tried = palette.clone();
+
+                tried.point_at_what_is_typed(*x, y, &face.room, &face.measure)
+            })
+            .unwrap();
+
+        point(&mut face, (first + 2.0 * LETTER, y));
+        hold(&mut face, 0);
+        let_go(&mut face);
+        press(&mut face, Key::Letter('x'), Modifiers::NONE);
+
+        let sought = |face: &Face<Sample>| match &face.over {
+            Some(Over::Palette(palette)) => palette.field.text.clone(),
+            _ => String::new(),
+        };
+
+        assert_eq!(sought(&face), "saxve");
+
+        point(&mut face, (first, y));
+        hold(&mut face, 9000);
+        point(&mut face, (first + 3.0 * LETTER, y));
+        face.wishes();
+        let_go(&mut face);
+
+        assert_eq!(face.wishes(), [Wish::CopyPrimary("sax".to_owned())]);
+
+        face.typed(
+            &KeyEvent::pressed(Key::Backspace, Modifiers::NONE),
+            Instant::now(),
+        );
+
+        assert_eq!(sought(&face), "ve");
+    }
+}

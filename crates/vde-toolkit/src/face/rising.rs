@@ -620,6 +620,7 @@ impl<A: App> Face<A> {
                         band: None,
                         widened: None,
                         hung: self.hung_in_light(),
+                        landing: self.lands_in_a_field,
                         striking: self.striking,
                         shuffled: self.shuffled(),
                         raised: None,

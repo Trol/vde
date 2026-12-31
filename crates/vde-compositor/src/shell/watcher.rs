@@ -505,6 +505,7 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
                 shell.bring(*window);
             }
 
+            vde_window_v1::Request::Press => shell.put_away_or_bring(*window),
             vde_window_v1::Request::Minimize => shell.minimize(*window),
             vde_window_v1::Request::Maximize => shell.turn(*window, Placement::Maximized),
             vde_window_v1::Request::Fill => shell.turn(*window, Placement::Fullscreen),

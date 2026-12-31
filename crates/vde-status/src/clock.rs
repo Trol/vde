@@ -2,12 +2,14 @@ use std::{io, os::fd::OwnedFd, thread};
 
 use jiff::ZonedDateTime;
 use rustix::{
+    event::{PollFd, PollFlags, poll},
     io::Errno,
     time::{
         Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
         timerfd_settime,
     },
 };
+use vde_dates::ZoneWatch;
 
 pub struct Clock {
     timer: OwnedFd,
@@ -25,6 +27,8 @@ impl Clock {
     }
 
     fn goes_on(&self, told: impl Fn(ZonedDateTime) -> bool) -> io::Result<()> {
+        let mut zone = ZoneWatch::new().ok();
+
         loop {
             let now = ZonedDateTime::now();
 
@@ -44,9 +48,34 @@ impl Clock {
                 return Ok(());
             }
 
-            match rustix::io::read(&self.timer, &mut [0; size_of::<u64>()]) {
-                Ok(_) | Err(Errno::CANCELED | Errno::INTR) => {}
+            self.wait_for_another_minute(&mut zone)?;
+        }
+    }
+
+    fn wait_for_another_minute(&self, zone: &mut Option<ZoneWatch>) -> io::Result<()> {
+        loop {
+            let timer = PollFd::new(&self.timer, PollFlags::IN);
+            let mut polled = vec![timer];
+
+            polled.extend(zone.as_ref().map(|zone| PollFd::new(zone, PollFlags::IN)));
+
+            match poll(&mut polled, None) {
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
                 Err(errno) => return Err(errno.into()),
+            }
+
+            if !polled[0].revents().is_empty() {
+                return match rustix::io::read(&self.timer, &mut [0; size_of::<u64>()]) {
+                    Ok(_) | Err(Errno::CANCELED | Errno::INTR) => Ok(()),
+                    Err(errno) => Err(errno.into()),
+                };
+            }
+
+            match zone.as_mut().map(ZoneWatch::is_another_now) {
+                Some(Ok(true)) => return Ok(()),
+                Some(Err(_)) => *zone = None,
+                Some(Ok(false)) | None => {}
             }
         }
     }

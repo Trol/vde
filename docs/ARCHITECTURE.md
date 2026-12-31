@@ -431,7 +431,8 @@ and anything private.
 **What belongs to the whole machine is asked of the services of the system**, such as the clock and its time zone of
 `timedate1`. `vde-status` speaks to each on a thread of its own, hears what it says of changes (`served.rs`) and never
 starts it for nothing: polkit asks the person where the service wants it, and a page whose service does not answer offers
-nothing that cannot work.
+nothing that cannot work. Another time zone, whoever set it, is
+seen by the link it is said in (`ZoneWatch` in `vde-dates`), so clocks and the night light turn to it at once.
 
 **A password that is set leaves the settings only as a hash** of `yescrypt`, made on a thread of its own and handed to
 AccountsService, never on a command line and never to a log. The picture of a person is the one AccountsService keeps,

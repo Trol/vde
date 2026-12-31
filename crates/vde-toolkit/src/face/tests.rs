@@ -34,7 +34,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
-enum Message {
+pub enum Message {
     Written(String),
     Entered,
     Pressed(u8),
@@ -46,8 +46,8 @@ enum Message {
 }
 
 #[derive(Default)]
-struct Sample {
-    written: String,
+pub struct Sample {
+    pub written: String,
     pressed: Vec<u8>,
     entered: u8,
     level: f64,
@@ -562,7 +562,7 @@ fn chooser() -> Face<Chooser> {
     face
 }
 
-fn face<A: App>(app: A) -> Face<A> {
+pub fn face<A: App>(app: A) -> Face<A> {
     let mut face = Face::new(
         app,
         &Settings::default(),
@@ -575,7 +575,7 @@ fn face<A: App>(app: A) -> Face<A> {
     face
 }
 
-fn point<A: App>(face: &mut Face<A>, (x, y): (f32, f32)) {
+pub fn point<A: App>(face: &mut Face<A>, (x, y): (f32, f32)) {
     let margins = face.extent.margins();
     let moved = Pointed::Moved {
         x: f64::from(x) + f64::from(margins.left),
@@ -591,7 +591,7 @@ fn click(face: &mut Face<Sample>, at: (f32, f32), button: PointerButton) {
     face.point(Pointed::Released { button }, Instant::now());
 }
 
-fn press<A: App>(face: &mut Face<A>, key: Key, held: Modifiers) {
+pub fn press<A: App>(face: &mut Face<A>, key: Key, held: Modifiers) {
     let text = match key {
         Key::Letter(letter) if held.is_empty() => letter.to_string(),
         _ => String::new(),
