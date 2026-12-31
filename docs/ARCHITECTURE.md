@@ -1573,12 +1573,18 @@ keys from the keyboard.
 ## Frames
 
 - **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
-- **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
-  a margin, less the blank of the mode. Input is read then, so what is shown is as fresh as it can be. The time a frame
+- **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames of its
+  kind, less a margin, less the blank of the mode. Input is read then, so what is shown is as fresh as it can be. The time a frame
   is shown is that of its first line, as the kernel tells it, and the card takes a new picture only before the blank in
   front of that line. The margin is 0.5 ms at first. A frame drawn in time and shown more than half a period late widens
   it by 0.5 ms, up to a quarter of the shortest period, and every ten seconds without one narrows it by 0.1 ms. A
   new mode starts over. A nested window has no blank.
+- **A frame that draws nothing has a cost of its own**: a picture shown as it is, or a change of planes alone, costs
+  what passed from its start to the commit, not what the program drew it in. Its costs and those of drawn frames are
+  kept apart, and the next frame is planned by the kind of the last one, so that a game begins late however slow the
+  desktop was drawn before it. Once a screen is known to need drawing again, as when something comes to lie over the
+  game, the frame is planned anew with what drawing costs. A change that could not be known of may miss one beat, which
+  widens no margin. The margin learns from both kinds, each frame by its own cost.
 - **The compositor goes before other programs**, so that a compile or a game that fills the machine does not make the desktop miss beats.
   Once it runs, a thread of its own asks RealtimeKit to raise the main thread's nice to -11, or as far as the service goes (`vde-seat`),
   and the loop waits for none of it. It is a high priority and not a realtime one, under which a thread that runs for 200 ms in one

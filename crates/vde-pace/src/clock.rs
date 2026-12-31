@@ -14,6 +14,30 @@ pub struct Frame {
     pub shown: Duration,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Work {
+    #[default]
+    Drawing,
+    Passing,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Costs(VecDeque<Duration>);
+
+impl Costs {
+    fn take(&mut self, cost: Duration) {
+        if self.0.len() == REMEMBERED {
+            self.0.pop_front();
+        }
+
+        self.0.push_back(cost);
+    }
+
+    fn slowest(&self) -> Duration {
+        self.0.iter().max().copied().unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Clock {
     refresh: Refresh,
@@ -21,7 +45,9 @@ pub struct Clock {
     margin: Duration,
     calm_since: Option<Duration>,
     last_shown: Option<Duration>,
-    costs: VecDeque<Duration>,
+    expects: Work,
+    drawn: Costs,
+    passed: Costs,
 }
 
 impl Clock {
@@ -32,7 +58,9 @@ impl Clock {
             margin: MARGIN,
             calm_since: None,
             last_shown: None,
-            costs: VecDeque::new(),
+            expects: Work::Drawing,
+            drawn: Costs(VecDeque::new()),
+            passed: Costs(VecDeque::new()),
         }
     }
 
@@ -81,16 +109,30 @@ impl Clock {
         self.last_shown.is_some()
     }
 
-    pub fn was_drawn_in(&mut self, cost: Duration) {
-        if self.costs.len() == REMEMBERED {
-            self.costs.pop_front();
-        }
+    pub fn draws(&mut self) {
+        self.expects = Work::Drawing;
+    }
 
-        self.costs.push_back(cost);
+    pub fn expects_to_draw(&self) -> bool {
+        self.expects == Work::Drawing
+    }
+
+    pub fn was_drawn_in(&mut self, cost: Duration) {
+        self.draws();
+        self.drawn.take(cost);
+    }
+
+    pub fn was_passed_in(&mut self, cost: Duration) {
+        self.expects = Work::Passing;
+        self.passed.take(cost);
     }
 
     pub fn next(&self, now: Duration) -> Frame {
-        let slowest = self.costs.iter().max().copied().unwrap_or_default();
+        let costs = match self.expects {
+            Work::Drawing => &self.drawn,
+            Work::Passing => &self.passed,
+        };
+        let slowest = costs.slowest();
         let lead = slowest + self.margin + self.blank;
         let ready = now + lead;
 
@@ -213,6 +255,20 @@ mod tests {
 
         clock.was_drawn_in(ms(6));
         clock.was_drawn_in(ms(1));
+
+        assert_eq!(clock.next(ms(1001)).starts, ms(1004) - MARGIN);
+    }
+
+    #[test]
+    fn frames_that_draw_and_frames_that_do_not_are_each_planned_by_their_own_costs() {
+        let mut clock = clock(Refresh::Fixed { period: ms(10) });
+
+        clock.was_drawn_in(ms(6));
+        clock.was_passed_in(ms(1));
+
+        assert_eq!(clock.next(ms(1001)).starts, ms(1009) - MARGIN);
+
+        clock.draws();
 
         assert_eq!(clock.next(ms(1001)).starts, ms(1004) - MARGIN);
     }

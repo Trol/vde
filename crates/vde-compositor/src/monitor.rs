@@ -22,7 +22,7 @@ use crate::{
     raised::{Pace, Raise, Raising, Spot, Up},
     rhythm::Rhythm,
     screen::Screen,
-    serve::now,
+    serve::{self, now},
     shapes::{Pointers, Shapes},
     shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
@@ -469,7 +469,15 @@ impl Monitor {
         self.has_changed();
     }
 
+    fn is_known_to_need_drawing(&self) -> bool {
+        self.is_stale && (self.filled.is_none() || !self.takes_pictures_as_they_are())
+    }
+
     pub fn starts(&mut self, now: Duration) -> Option<Duration> {
+        if self.is_known_to_need_drawing() {
+            self.rhythm.draws();
+        }
+
         match self.trouble.waits_until(now) {
             Some(tries_at) => (!self.rhythm.is_at_rest()).then_some(tries_at),
             None => self.rhythm.starts(now),
@@ -1042,6 +1050,13 @@ impl Monitor {
         self.raising.was_taken(raise);
         self.rhythm.begins(now, haste);
         self.drawing = ready;
+
+        if matches!(self.comes, Some(Comes::Drawn)) {
+            self.rhythm.draws();
+        } else {
+            self.rhythm.was_passed(serve::now());
+        }
+
         Ok(Course::Taken)
     }
 
