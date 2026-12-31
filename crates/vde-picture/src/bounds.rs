@@ -67,13 +67,17 @@ fn old_threads_alone() -> std::result::Result<BpfProgram, BackendError> {
 fn bounds() -> std::result::Result<BpfProgram, BackendError> {
     const FLAGS: u8 = 0;
     const PROTECTION: u8 = 2;
+    const COMMAND: u8 = 1;
 
     let cannot_be_run = given(PROTECTION, PROT_EXEC, false)?;
     let allowed: BTreeMap<i64, Vec<SeccompRule>> = ALWAYS
         .iter()
         .map(|call| (*call, Vec::new()))
         .chain(UNLESS_IT_CAN_BE_RUN.map(|call| (call, vec![cannot_be_run.clone()])))
-        .chain([(libc::SYS_clone, vec![given(FLAGS, CLONE_THREAD, true)?])])
+        .chain([
+            (libc::SYS_clone, vec![given(FLAGS, CLONE_THREAD, true)?]),
+            (libc::SYS_fcntl, vec![is(COMMAND, libc::F_GET_SEALS)?]),
+        ])
         .collect();
 
     SeccompFilter::new(
@@ -83,6 +87,15 @@ fn bounds() -> std::result::Result<BpfProgram, BackendError> {
         TargetArch::try_from(ARCH)?,
     )?
     .try_into()
+}
+
+fn is(argument: u8, value: c_int) -> std::result::Result<SeccompRule, BackendError> {
+    SeccompRule::new(vec![SeccompCondition::new(
+        argument,
+        SeccompCmpArgLen::Dword,
+        SeccompCmpOp::Eq,
+        u64::from(value.cast_unsigned()),
+    )?])
 }
 
 fn given(

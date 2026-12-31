@@ -6,6 +6,7 @@ mod error;
 mod filming;
 mod instance;
 mod memory;
+mod pages;
 mod painter;
 mod pipelines;
 mod texture;
@@ -18,6 +19,7 @@ pub use crate::{
     error::{Error, Op, Result},
     filming::{Filmer, Sheet},
     instance::Instance,
+    pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
         Alpha, Colours, Correction, Curve, Cut, Glass, Paint, Pipelines, Quad, Round, Signal,

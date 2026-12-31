@@ -98,10 +98,10 @@ impl Service {
 
             if is_a_file(&name) {
                 self.icon(&name, LARGEST)
-                    .map(|picture| art_of(&picture, is_round))
+                    .map(|picture| art_of(&picture.copied(), is_round))
             } else {
                 self.icon(&name, LARGEST)
-                    .map(|picture| face_of(&picture, is_round))
+                    .map(|picture| face_of(&picture.copied(), is_round))
             }
         };
 
@@ -432,7 +432,7 @@ impl From<Notice> for Sent {
                 (
                     picture.size.width,
                     picture.size.height,
-                    picture.bytes.clone(),
+                    picture.bytes.to_vec(),
                 )
             })
         };

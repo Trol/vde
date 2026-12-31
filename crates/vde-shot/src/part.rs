@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use vde_core::{Pixels, Rect, Size};
 use vde_toolkit::wayland::{SeenWindow, Taken};
 
@@ -67,7 +69,10 @@ pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<Lit> {
         .collect()
 }
 
-pub fn colour_at(pixels: &Pixels, (x, y): (i32, i32)) -> Option<[u8; 3]> {
+pub fn colour_at<Held: Deref<Target = [u8]>>(
+    pixels: &Pixels<Held>,
+    (x, y): (i32, i32),
+) -> Option<[u8; 3]> {
     let Size { width, height } = pixels.size;
 
     if !(0..width).contains(&x) || !(0..height).contains(&y) {

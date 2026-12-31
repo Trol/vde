@@ -333,7 +333,9 @@ impl Taker {
 
             self.is_opening = true;
 
-            thread::spawn(move || post.send(Message::Opened(Arc::new(Opened::of(&picture)))));
+            thread::spawn(move || {
+                post.send(Message::Opened(Arc::new(Opened::of(&picture.copied()))))
+            });
         }
     }
 

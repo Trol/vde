@@ -1,16 +1,22 @@
+mod call;
+mod playing;
+mod room;
+mod showing;
+mod telling;
+
 use std::{
     env,
     ffi::OsStr,
     fs::{self, File},
-    io::{self, IoSlice, IoSliceMut, Read, Seek, Write},
+    io::{self, IoSlice, IoSliceMut, Read, Write},
     mem::MaybeUninit,
     os::{
-        fd::{AsFd, OwnedFd},
+        fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{net::UnixStream, process::CommandExt},
     },
     path::Path,
     process::{Command, ExitCode, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::OnceLock,
     thread,
     time::{Duration, Instant},
 };
@@ -28,24 +34,33 @@ use rustix::{
         Pid, PidfdFlags, Resource, Rlimit, Signal, nice, pidfd_open, pidfd_send_signal, setrlimit,
     },
 };
-use vde_core::{Pixels, Size, covering};
+use vde_core::{Maps, Pixels, Rect, Size, covering};
 
+pub(crate) use crate::outside::telling::{cut, told, turned};
+pub use crate::outside::{
+    call::Call,
+    playing::Playing,
+    showing::{Seen, Wanted, read_outside, seen},
+};
 use crate::{
     bounds::may_only_reckon,
+    cutting::Coding,
     error::{Error, Result},
     preview::{Small, first_in, preview_in},
-    raw::{MOST_CARRIED, Place, raw_in},
     read::{MOST_BYTES, decoded, opened, whole},
     round::in_a_circle,
-    turn::Turn,
+    turn::Side,
 };
 
-const ASKED: &str = "--makes-pictures-small";
+const ASKED_TO_MAKE_SMALL: &str = "--makes-pictures-small";
+const ASKED_TO_SHOW: &str = "--makes-pictures";
+const ASKED_TO_PLAY: &str = "--plays-pictures";
 const NAMED: &str = "vde-pictures";
 const LARGEST_SIDE: u32 = 4096;
+const PATIENCE: Duration = Duration::from_secs(20);
+const MOST_FILES: usize = 3;
 
-static CAN_BE_STARTED_ANEW: AtomicBool = AtomicBool::new(false);
-static AT_REST: Mutex<Vec<Hand>> = Mutex::new(Vec::new());
+static OUTSIDE: OnceLock<Outside> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
@@ -54,11 +69,25 @@ pub enum Cut {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    MakingSmall,
+    Showing,
+    Playing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Whole { is_far_away: bool },
     Cut(Cut),
-    Carried,
     First,
+    Looked { apart: i32 },
+    Read,
+    Told,
+    Cropped { part: Rect, coding: Coding },
+    Turned(Side),
+    Played,
+    Advanced,
+    Frame,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,10 +97,44 @@ struct Order {
     length: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Done {
+    #[default]
+    Failed,
+    Made,
+    Ended,
+    CannotBeTurned,
+    CannotBeCut,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Said {
+    done: Done,
+    is_moving: bool,
+    is_only_looked_at: bool,
+    grid: Option<(Size, u16)>,
+    size: Size,
+    length: u64,
+}
+
 #[derive(Debug)]
 struct Hand {
     talk: UnixStream,
     process: OwnedFd,
+}
+
+#[derive(Debug)]
+struct Pool {
+    at_rest: Mutex<Vec<Hand>>,
+    most: usize,
+}
+
+struct Outside {
+    program: Box<dyn Fn(Purpose) -> Command + Send + Sync>,
+    maps: &'static dyn Maps,
+    patience: Duration,
+    small: Pool,
+    shown: Pool,
 }
 
 impl Drop for Hand {
@@ -91,42 +154,154 @@ impl Cut {
     }
 }
 
+impl Purpose {
+    const fn asked(self) -> &'static str {
+        match self {
+            Self::MakingSmall => ASKED_TO_MAKE_SMALL,
+            Self::Showing => ASKED_TO_SHOW,
+            Self::Playing => ASKED_TO_PLAY,
+        }
+    }
+
+    fn of(said: &OsStr) -> Option<Self> {
+        [Self::MakingSmall, Self::Showing, Self::Playing]
+            .into_iter()
+            .find(|purpose| said == OsStr::new(purpose.asked()))
+    }
+
+    const fn rests_for(self) -> Option<Timespec> {
+        let seconds = match self {
+            Self::MakingSmall => 10,
+            Self::Showing => 60,
+            Self::Playing => return None,
+        };
+
+        Some(Timespec {
+            tv_sec: seconds,
+            tv_nsec: 0,
+        })
+    }
+
+    fn is_held_back(self) -> io::Result<()> {
+        const BEHIND_WHAT_IS_SEEN: i32 = 5;
+        const MEMORY: u64 = 2 << 30;
+        const MEMORY_OF_WHAT_IS_SHOWN: u64 = 3 << 30;
+        const SECONDS_IN_ALL: u64 = 120;
+        const SECONDS_OF_A_MOVING_PICTURE: u64 = 3600;
+
+        let (memory, seconds) = match self {
+            Self::MakingSmall => (MEMORY, SECONDS_IN_ALL),
+            Self::Showing => (MEMORY_OF_WHAT_IS_SHOWN, SECONDS_IN_ALL),
+            Self::Playing => (MEMORY_OF_WHAT_IS_SHOWN, SECONDS_OF_A_MOVING_PICTURE),
+        };
+
+        if self == Self::MakingSmall {
+            let _ = nice(BEHIND_WHAT_IS_SEEN);
+        }
+
+        for (resource, most) in [
+            (Resource::As, memory),
+            (Resource::Cpu, seconds),
+            (Resource::Core, 0),
+            (Resource::Fsize, 0),
+        ] {
+            setrlimit(
+                resource,
+                Rlimit {
+                    current: Some(most),
+                    maximum: Some(most),
+                },
+            )?;
+        }
+
+        Ok(())
+    }
+}
+
 impl Order {
-    const LENGTH: usize = 16;
+    const LENGTH: usize = 32;
 
     fn written(self) -> [u8; Self::LENGTH] {
-        let shape = match self.shape {
-            Shape::Whole { is_far_away: false } => 0,
-            Shape::Whole { is_far_away: true } => 1,
-            Shape::Cut(Cut::Round) => 2,
-            Shape::Cut(Cut::Square) => 3,
-            Shape::Carried => 4,
-            Shape::First => 5,
+        let mut numbers = [0_i32; 4];
+        let (shape, detail) = match self.shape {
+            Shape::Whole { is_far_away } => (0, u8::from(is_far_away)),
+            Shape::Cut(cut) => (1, u8::from(cut == Cut::Square)),
+            Shape::First => (2, 0),
+
+            Shape::Looked { apart } => {
+                numbers[0] = apart;
+                (3, 0)
+            }
+
+            Shape::Read => (4, 0),
+            Shape::Told => (5, 0),
+
+            Shape::Cropped { part, coding } => {
+                numbers = [
+                    part.origin.x,
+                    part.origin.y,
+                    part.size.width,
+                    part.size.height,
+                ];
+                (6, u8::from(coding == Coding::Anew))
+            }
+
+            Shape::Turned(side) => (7, u8::from(side == Side::Left)),
+            Shape::Played => (8, 0),
+            Shape::Advanced => (9, 0),
+            Shape::Frame => (10, 0),
         };
         let mut written = [0; Self::LENGTH];
 
         written[0] = shape;
+        written[1] = detail;
         written[4..8].copy_from_slice(&self.side.to_ne_bytes());
-        written[8..].copy_from_slice(&self.length.to_ne_bytes());
+        written[8..16].copy_from_slice(&self.length.to_ne_bytes());
+
+        for (number, into) in numbers
+            .into_iter()
+            .zip(written[16..].as_chunks_mut::<4>().0)
+        {
+            *into = number.to_ne_bytes();
+        }
+
         written
     }
 
     fn read(written: &[u8; Self::LENGTH]) -> Option<Self> {
-        let [shape, _, _, _, side @ .., _, _, _, _, _, _, _, _] = *written;
-        let [_, _, _, _, _, _, _, _, length @ ..] = *written;
+        let number = |at: usize| i32::from_ne_bytes(written[at..].first_chunk().copied()?).into();
+        let numbers: [Option<i32>; 4] = [16, 20, 24, 28].map(number);
+        let [x, y, width, height] = numbers.map(Option::unwrap_or_default);
+        let detail = written[1] == 1;
+
+        let shape = match written[0] {
+            0 => Shape::Whole {
+                is_far_away: detail,
+            },
+            1 => Shape::Cut(if detail { Cut::Square } else { Cut::Round }),
+            2 => Shape::First,
+            3 => Shape::Looked { apart: x },
+            4 => Shape::Read,
+            5 => Shape::Told,
+            6 => Shape::Cropped {
+                part: Rect::new(x, y, width, height),
+                coding: if detail {
+                    Coding::Anew
+                } else {
+                    Coding::AsStored
+                },
+            },
+            7 => Shape::Turned(if detail { Side::Left } else { Side::Right }),
+            8 => Shape::Played,
+            9 => Shape::Advanced,
+            10 => Shape::Frame,
+            _ => return None,
+        };
 
         Some(Self {
-            shape: match shape {
-                0 => Shape::Whole { is_far_away: false },
-                1 => Shape::Whole { is_far_away: true },
-                2 => Shape::Cut(Cut::Round),
-                3 => Shape::Cut(Cut::Square),
-                4 => Shape::Carried,
-                5 => Shape::First,
-                _ => return None,
-            },
-            side: u32::from_ne_bytes(side),
-            length: u64::from_ne_bytes(length),
+            shape,
+            side: u32::from_ne_bytes(*written[4..].first_chunk()?),
+            length: u64::from_ne_bytes(*written[8..].first_chunk()?),
         })
     }
 
@@ -147,8 +322,8 @@ impl Order {
                 })
             }
 
-            Shape::Carried => Err(Error::Unknown),
             Shape::First => first_in(file, path, self.side),
+            _ => Err(Error::Unknown),
         }
     }
 
@@ -158,8 +333,82 @@ impl Order {
         match self.shape {
             Shape::Whole { .. } | Shape::First => fits(size.width) && fits(size.height),
             Shape::Cut(_) => size == square(self.side),
-            Shape::Carried => false,
+            _ => false,
         }
+    }
+}
+
+impl Said {
+    const LENGTH: usize = 32;
+
+    fn made(size: Size) -> Self {
+        Self {
+            done: Done::Made,
+            size,
+            ..Self::default()
+        }
+    }
+
+    fn of(done: Done) -> Self {
+        Self {
+            done,
+            ..Self::default()
+        }
+    }
+
+    fn written(self) -> [u8; Self::LENGTH] {
+        let mut written = [0; Self::LENGTH];
+        let (block, orientation) = self.grid.unwrap_or_default();
+
+        written[0] = match self.done {
+            Done::Failed => 0,
+            Done::Made => 1,
+            Done::Ended => 2,
+            Done::CannotBeTurned => 3,
+            Done::CannotBeCut => 4,
+        };
+        written[1] = u8::from(self.is_moving) | u8::from(self.is_only_looked_at) << 1;
+        written[2..4].copy_from_slice(&orientation.to_ne_bytes());
+
+        for (number, into) in [self.size.width, self.size.height, block.width, block.height]
+            .into_iter()
+            .zip(written[4..20].as_chunks_mut::<4>().0)
+        {
+            *into = number.to_ne_bytes();
+        }
+
+        written[24..].copy_from_slice(&self.length.to_ne_bytes());
+        written
+    }
+
+    fn read(written: &[u8; Self::LENGTH]) -> Option<Self> {
+        let number = |at: usize| written[at..].first_chunk().copied().map(i32::from_ne_bytes);
+
+        let done = match written[0] {
+            0 => Done::Failed,
+            1 => Done::Made,
+            2 => Done::Ended,
+            3 => Done::CannotBeTurned,
+            4 => Done::CannotBeCut,
+            _ => return None,
+        };
+        let orientation = u16::from_ne_bytes(*written[2..].first_chunk()?);
+        let block = Size {
+            width: number(12)?,
+            height: number(16)?,
+        };
+
+        Some(Self {
+            done,
+            is_moving: written[1] & 1 != 0,
+            is_only_looked_at: written[1] & 2 != 0,
+            grid: (block != Size::default()).then_some((block, orientation)),
+            size: Size {
+                width: number(4)?,
+                height: number(8)?,
+            },
+            length: u64::from_ne_bytes(*written[24..].first_chunk()?),
+        })
     }
 }
 
@@ -197,86 +446,237 @@ impl Hand {
     }
 }
 
-pub fn makes_pictures_small() -> Option<ExitCode> {
-    if env::args_os()
-        .nth(1)
-        .is_none_or(|said| said != OsStr::new(ASKED))
-    {
-        CAN_BE_STARTED_ANEW.store(true, Ordering::Relaxed);
-        return None;
+impl Pool {
+    const fn of(most: usize) -> Self {
+        Self {
+            at_rest: Mutex::new(Vec::new()),
+            most,
+        }
     }
 
-    Some(vde_core::outcome("pictures made small", made_until_left()))
+    fn one_at_rest(&self) -> Option<Hand> {
+        let mut at_rest = self.at_rest.lock();
+
+        at_rest.retain(Hand::is_there);
+        at_rest.pop()
+    }
+
+    fn rests(&self, hand: Hand) {
+        let mut at_rest = self.at_rest.lock();
+
+        if at_rest.len() < self.most {
+            at_rest.push(hand);
+        }
+    }
 }
 
-fn made_until_left() -> Result<()> {
+impl Outside {
+    fn new(
+        program: impl Fn(Purpose) -> Command + Send + Sync + 'static,
+        maps: &'static dyn Maps,
+        patience: Duration,
+    ) -> Self {
+        const MOST_SHOWING: usize = 2;
+
+        Self {
+            program: Box::new(program),
+            maps,
+            patience,
+            small: Pool::of(usize::MAX),
+            shown: Pool::of(MOST_SHOWING),
+        }
+    }
+
+    fn begins(&self, purpose: Purpose) -> Result<Hand> {
+        Hand::begins((self.program)(purpose)).map_err(|source| Error::NoHelper { source })
+    }
+
+    fn made_by<T>(
+        &self,
+        purpose: Purpose,
+        path: &Path,
+        call: &Call,
+        asks: impl Fn(&UnixStream, Instant) -> Result<io::Result<T>>,
+    ) -> Result<T> {
+        let pool = if purpose == Purpose::MakingSmall {
+            &self.small
+        } else {
+            &self.shown
+        };
+        let called_off = || Error::CalledOff {
+            path: path.to_path_buf(),
+        };
+        let not_made = || Error::NotRead {
+            path: path.to_path_buf(),
+        };
+        let mut at_rest = pool.one_at_rest();
+
+        loop {
+            let is_fresh = at_rest.is_none();
+            let hand = match at_rest.take() {
+                Some(hand) => hand,
+                None => self.begins(purpose)?,
+            };
+
+            if !call.holds(&hand.process) {
+                pool.rests(hand);
+                return Err(called_off());
+            }
+
+            let made = asks(&hand.talk, Instant::now() + self.patience);
+
+            if call.lets_go() {
+                return Err(called_off());
+            }
+
+            let made = match made {
+                Ok(made) => made,
+
+                Err(error) => {
+                    pool.rests(hand);
+                    return Err(error);
+                }
+            };
+
+            match made {
+                Ok(made) => {
+                    pool.rests(hand);
+                    return Ok(made);
+                }
+
+                Err(error) if is_fresh || error.kind() == io::ErrorKind::TimedOut => {
+                    return Err(not_made());
+                }
+
+                Err(_) => {}
+            }
+        }
+    }
+
+    fn made(&self, path: &Path, side: u32, shape: Shape, opened: Opener<'_>) -> Result<Small> {
+        let made = self.made_by(
+            Purpose::MakingSmall,
+            path,
+            &Call::default(),
+            |talk, until| {
+                let (file, length) = opened()?;
+                let order = Order {
+                    shape,
+                    side,
+                    length,
+                };
+
+                Ok(asked(talk, order, &file, until))
+            },
+        );
+
+        match made {
+            Ok(Some(small)) => Ok(small),
+
+            Ok(None) | Err(Error::NotRead { .. }) => Err(Error::NotMadeSmall {
+                path: path.to_path_buf(),
+            }),
+
+            Err(error) => Err(error),
+        }
+    }
+
+    fn warms_up(&self) {
+        if let Ok(hand) = self.begins(Purpose::Showing) {
+            self.shown.rests(hand);
+        }
+    }
+}
+
+type Opener<'a> = &'a dyn Fn() -> Result<(File, u64)>;
+
+pub fn makes_pictures(maps: &'static dyn Maps) -> Option<ExitCode> {
+    let Some(purpose) = env::args_os().nth(1).and_then(|said| Purpose::of(&said)) else {
+        OUTSIDE.get_or_init(|| Outside::new(this_program, maps, PATIENCE));
+        return None;
+    };
+
+    Some(vde_core::outcome(
+        "pictures made",
+        made_until_left(purpose, maps),
+    ))
+}
+
+pub fn makes_pictures_by(
+    program: impl Fn() -> Command + Send + Sync + 'static,
+    maps: &'static dyn Maps,
+    patience: Duration,
+) {
+    OUTSIDE.get_or_init(|| Outside::new(move |_| program(), maps, patience));
+}
+
+pub fn warms_up() {
+    if let Some(outside) = OUTSIDE.get() {
+        outside.warms_up();
+    }
+}
+
+pub fn made_until_left_by(maps: &'static dyn Maps) -> Result<()> {
+    made_until_left(Purpose::Showing, maps)
+}
+
+fn made_until_left(purpose: Purpose, maps: &dyn Maps) -> Result<()> {
     let failed = |source| Error::NoHelper { source };
     let talk = io::stdin().as_fd().try_clone_to_owned().map_err(failed)?;
 
     let _ = fs::write("/proc/self/comm", NAMED);
 
-    is_held_back().map_err(failed)?;
+    purpose.is_held_back().map_err(failed)?;
     may_only_reckon()?;
-    serve(&mut File::from(talk)).map_err(failed)
+    serve(&mut File::from(talk), purpose.rests_for().as_ref(), maps).map_err(failed)
 }
 
-fn is_held_back() -> io::Result<()> {
-    const BEHIND_WHAT_IS_SEEN: i32 = 5;
-    const MEMORY: u64 = 2 << 30;
-    const SECONDS_IN_ALL: u64 = 120;
-
-    let _ = nice(BEHIND_WHAT_IS_SEEN);
-
-    for (resource, most) in [
-        (Resource::As, MEMORY),
-        (Resource::Cpu, SECONDS_IN_ALL),
-        (Resource::Core, 0),
-        (Resource::Fsize, 0),
-    ] {
-        setrlimit(
-            resource,
-            Rlimit {
-                current: Some(most),
-                maximum: Some(most),
-            },
-        )?;
-    }
-
-    Ok(())
-}
-
-fn serve(talk: &mut File) -> io::Result<()> {
-    const RESTS_FOR: Timespec = Timespec {
-        tv_sec: 10,
-        tv_nsec: 0,
-    };
+fn serve(talk: &mut File, rests_for: Option<&Timespec>, maps: &dyn Maps) -> io::Result<()> {
+    let mut played = playing::Played::default();
 
     loop {
-        match poll(&mut [PollFd::new(&*talk, PollFlags::IN)], Some(&RESTS_FOR)) {
+        match poll(&mut [PollFd::new(&*talk, PollFlags::IN)], rests_for) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
             Err(Errno::INTR) => continue,
             Err(errno) => return Err(errno.into()),
         }
 
-        let Some((order, file)) = taken(talk)? else {
+        let Some((order, files)) = taken(talk)? else {
             return Ok(());
         };
+        let mut files = files.into_iter();
+        let mut next_file = || files.next().ok_or(io::ErrorKind::InvalidData);
 
-        if order.shape == Shape::Carried {
-            let mut file = file;
+        match order.shape {
+            Shape::Whole { .. } | Shape::Cut(_) | Shape::First => {
+                match order.made_of(next_file()?, Path::new("")) {
+                    Ok(made) => {
+                        talk.write_all(&said_of(made.pixels.size, made.whole))?;
+                        talk.write_all(&made.pixels.bytes)?;
+                    }
 
-            talk.write_all(&said_of_a_place(place_in(&mut file)))?;
-            continue;
-        }
-
-        match order.made_of(file, Path::new("")) {
-            Ok(made) => {
-                talk.write_all(&said_of(made.pixels.size, made.whole))?;
-                talk.write_all(&made.pixels.bytes)?;
+                    Err(_) => talk.write_all(&said_of(Size::default(), Size::default()))?,
+                }
             }
 
-            Err(_) => talk.write_all(&said_of(Size::default(), Size::default()))?,
+            Shape::Looked { apart } => {
+                let (picture, kept) = (next_file()?, next_file()?);
+
+                showing::looked(talk, order, apart, picture, kept, files.next(), maps)?;
+            }
+
+            Shape::Read => showing::read(talk, order, next_file()?, next_file()?, maps)?,
+            Shape::Told => telling::tells(talk, next_file()?)?,
+
+            Shape::Cropped { part, coding } => {
+                telling::cuts(talk, next_file()?, order.length, part, coding)?;
+            }
+
+            Shape::Turned(side) => telling::turns(talk, next_file()?, order.length, side)?,
+            Shape::Played => played.opens(talk, next_file()?, order.length)?,
+            Shape::Advanced => played.advances(talk)?,
+            Shape::Frame => played.shows(talk, next_file()?, maps)?,
         }
     }
 }
@@ -287,7 +687,7 @@ fn asked(
     file: &File,
     until: Instant,
 ) -> io::Result<Option<Small>> {
-    hand_over(talk, &order.written(), file)?;
+    hand_over(talk, &order.written(), &[file.as_fd()])?;
 
     let mut told = [0; 16];
 
@@ -313,66 +713,6 @@ fn asked(
     }))
 }
 
-fn asked_where(
-    talk: &UnixStream,
-    order: Order,
-    file: &File,
-    until: Instant,
-) -> io::Result<Option<Option<Place>>> {
-    hand_over(talk, &order.written(), file)?;
-
-    let mut told = [0; 16];
-
-    hears(talk, &mut told, until)?;
-    place_told(told, order.length).map(Some)
-}
-
-fn place_in(file: &mut File) -> Option<Place> {
-    raw_in(file)?.largest()
-}
-
-fn said_of_a_place(place: Option<Place>) -> [u8; 16] {
-    let mut said = [0; 16];
-
-    if let Some(Place { at, length, turn }) = place {
-        said[..8].copy_from_slice(&at.to_ne_bytes());
-        said[8..12].copy_from_slice(&u32::try_from(length).unwrap_or_default().to_ne_bytes());
-        said[12..].copy_from_slice(&u32::from(turn.orientation()).to_ne_bytes());
-    }
-
-    said
-}
-
-fn place_told(told: [u8; 16], file_length: u64) -> io::Result<Option<Place>> {
-    let [at @ .., _, _, _, _, _, _, _, _] = told;
-    let [_, _, _, _, _, _, _, _, length @ .., _, _, _, _] = told;
-    let [.., a, b, c, d] = told;
-
-    let (at, length) = (
-        u64::from_ne_bytes(at),
-        u64::from(u32::from_ne_bytes(length)),
-    );
-    let orientation = u32::from_ne_bytes([a, b, c, d]);
-
-    if length == 0 {
-        return Ok(None);
-    }
-
-    let lies_within = at
-        .checked_add(length)
-        .is_some_and(|ends| ends <= file_length);
-
-    if !lies_within || length > MOST_CARRIED || !(1..=8).contains(&orientation) {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-
-    Ok(Some(Place {
-        at,
-        length,
-        turn: Turn::of(orientation),
-    }))
-}
-
 fn hears(mut talk: &UnixStream, mut into: &mut [u8], until: Instant) -> io::Result<()> {
     while !into.is_empty() {
         let left = until.saturating_duration_since(Instant::now());
@@ -387,11 +727,19 @@ fn hears(mut talk: &UnixStream, mut into: &mut [u8], until: Instant) -> io::Resu
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(length) => into = &mut into[length..],
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
     }
 
     Ok(())
+}
+
+fn hears_said(talk: &UnixStream, until: Instant) -> io::Result<Said> {
+    let mut said = [0; Said::LENGTH];
+
+    hears(talk, &mut said, until)?;
+    Said::read(&said).ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
 fn said_of(size: Size, whole: Size) -> [u8; 16] {
@@ -416,12 +764,11 @@ fn sizes_in(said: [u8; 16]) -> [Size; 2] {
     })
 }
 
-fn hand_over(talk: &UnixStream, order: &[u8], file: &File) -> io::Result<()> {
-    let files = [file.as_fd()];
-    let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+fn hand_over(talk: &UnixStream, order: &[u8], files: &[BorrowedFd<'_>]) -> io::Result<()> {
+    let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FILES))];
     let mut beside = SendAncillaryBuffer::new(&mut room);
 
-    beside.push(SendAncillaryMessage::ScmRights(&files));
+    beside.push(SendAncillaryMessage::ScmRights(files));
 
     let sent = sendmsg(
         talk,
@@ -437,9 +784,9 @@ fn hand_over(talk: &UnixStream, order: &[u8], file: &File) -> io::Result<()> {
     }
 }
 
-fn taken(talk: &File) -> io::Result<Option<(Order, File)>> {
+fn taken(talk: &File) -> io::Result<Option<(Order, Vec<File>)>> {
     let mut written = [0; Order::LENGTH];
-    let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FILES))];
     let mut beside = RecvAncillaryBuffer::new(&mut room);
 
     let heard = recvmsg(
@@ -448,10 +795,14 @@ fn taken(talk: &File) -> io::Result<Option<(Order, File)>> {
         &mut beside,
         RecvFlags::CMSG_CLOEXEC,
     )?;
-    let file = beside.drain().find_map(|message| match message {
-        RecvAncillaryMessage::ScmRights(mut files) => files.next(),
-        _ => None,
-    });
+    let files = beside
+        .drain()
+        .filter_map(|message| match message {
+            RecvAncillaryMessage::ScmRights(files) => Some(files.map(File::from)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
 
     if heard.bytes == 0 {
         return Ok(None);
@@ -462,33 +813,8 @@ fn taken(talk: &File) -> io::Result<Option<(Order, File)>> {
     }
 
     Order::read(&written)
-        .zip(file.map(File::from))
-        .map(Some)
+        .map(|order| Some((order, files)))
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
-}
-
-pub(crate) fn carried_picture(path: &Path, file: &File, length: u64) -> Result<Option<Place>> {
-    let given = || {
-        let file = file.try_clone().map_err(|source| Error::Read {
-            path: path.to_path_buf(),
-            source,
-        })?;
-
-        Ok((
-            Order {
-                shape: Shape::Carried,
-                side: 0,
-                length,
-            },
-            file,
-        ))
-    };
-
-    if CAN_BE_STARTED_ANEW.load(Ordering::Relaxed) {
-        made_by(this_program, path, given, asked_where)
-    } else {
-        Ok(place_in(&mut given()?.1))
-    }
 }
 
 pub fn made_small_outside(path: &Path, side: u32, cut: Cut) -> Result<Pixels> {
@@ -519,95 +845,42 @@ fn small_of(bytes: &[u8], path: &Path, side: u32) -> Result<Small> {
 
     held.write_all(bytes).map_err(not_kept)?;
 
-    made_from(path, side, Shape::Whole { is_far_away: false }, || {
+    made_from(path, side, Shape::Whole { is_far_away: false }, &|| {
         let mut held = held.try_clone().map_err(not_kept)?;
 
-        held.rewind().map_err(not_kept)?;
+        io::Seek::rewind(&mut held).map_err(not_kept)?;
         Ok((held, bytes.len() as u64))
     })
 }
 
 fn made(path: &Path, side: u32, shape: Shape) -> Result<Small> {
-    made_from(path, side, shape, || opened(path))
+    made_from(path, side, shape, &|| opened(path))
 }
 
-fn made_from(
-    path: &Path,
-    side: u32,
-    shape: Shape,
-    opened: impl Fn() -> Result<(File, u64)>,
-) -> Result<Small> {
+fn made_from(path: &Path, side: u32, shape: Shape, opened: Opener<'_>) -> Result<Small> {
     let side = side.clamp(1, LARGEST_SIDE);
-    let given = || {
-        let (file, length) = opened()?;
 
-        Ok((
-            Order {
+    match OUTSIDE.get() {
+        Some(outside) => outside.made(path, side, shape, opened),
+
+        None => {
+            let (file, length) = opened()?;
+            let order = Order {
                 shape,
                 side,
                 length,
-            },
-            file,
-        ))
-    };
+            };
 
-    if CAN_BE_STARTED_ANEW.load(Ordering::Relaxed) {
-        made_by(this_program, path, given, asked)
-    } else {
-        let (order, file) = given()?;
-
-        order.made_of(file, path)
-    }
-}
-
-fn this_program() -> Command {
-    let mut program = Command::new("/proc/self/exe");
-
-    program.arg0(NAMED).arg(ASKED);
-    program
-}
-
-fn made_by<T>(
-    program: impl Fn() -> Command,
-    path: &Path,
-    given: impl Fn() -> Result<(Order, File)>,
-    asked: impl Fn(&UnixStream, Order, &File, Instant) -> io::Result<Option<T>>,
-) -> Result<T> {
-    const PATIENCE: Duration = Duration::from_secs(20);
-
-    let not_made = || Error::NotMadeSmall {
-        path: path.to_path_buf(),
-    };
-    let asks = |hand: &Hand| {
-        let (order, file) = given()?;
-
-        Ok::<_, Error>(asked(&hand.talk, order, &file, Instant::now() + PATIENCE))
-    };
-
-    if let Some(hand) = one_at_rest() {
-        match asks(&hand)? {
-            Ok(made) => {
-                AT_REST.lock().push(hand);
-                return made.ok_or_else(not_made);
-            }
-
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(not_made()),
-            Err(_) => {}
+            order.made_of(file, path)
         }
     }
-
-    let hand = Hand::begins(program()).map_err(|source| Error::NoHelper { source })?;
-    let made = asks(&hand)?.map_err(|_| not_made())?;
-
-    AT_REST.lock().push(hand);
-    made.ok_or_else(not_made)
 }
 
-fn one_at_rest() -> Option<Hand> {
-    let mut at_rest = AT_REST.lock();
+fn this_program(purpose: Purpose) -> Command {
+    let mut program = Command::new("/proc/self/exe");
 
-    at_rest.retain(Hand::is_there);
-    at_rest.pop()
+    program.arg0(NAMED).arg(purpose.asked());
+    program
 }
 
 fn square(side: u32) -> Size {
@@ -624,29 +897,86 @@ mod tests {
     use std::{
         env,
         fs::{self, File},
+        io::{self, Seek, SeekFrom, Write},
         net::Shutdown,
-        os::unix::net::UnixStream,
+        ops::{Deref, DerefMut},
+        os::unix::{fs::FileExt, net::UnixStream},
         path::{Path, PathBuf},
         process::{self, Command},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
         thread,
         time::{Duration, Instant},
     };
 
-    use vde_core::{Pixels, Size};
+    use vde_core::{Maps, Pixels, Rect, Size};
 
-    use super::{
-        AT_REST, Cut, Order, Shape, Small, asked, asked_where, made_by, made_until_left, opened,
-        place_told, said_of_a_place, serve,
-    };
+    use super::{Call, Cut, Order, Outside, Purpose, Shape, Small, Wanted, asked, opened, serve};
     use crate::{
         bounds::may_only_reckon,
+        cutting::Coding,
         error::Error,
-        raw::{MOST_CARRIED, Place, tests::a_raw_file},
-        turn::Turn,
+        made::{GifFrame, gif_of},
+        raw::tests::a_raw_file,
+        turn::Side,
         written::{Format, write_a_png},
     };
 
     const PATIENCE: Duration = Duration::from_secs(20);
+
+    struct Copied;
+
+    struct WrittenBack {
+        file: File,
+        bytes: Vec<u8>,
+    }
+
+    impl Deref for WrittenBack {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+
+    impl DerefMut for WrittenBack {
+        fn deref_mut(&mut self) -> &mut [u8] {
+            &mut self.bytes
+        }
+    }
+
+    impl Drop for WrittenBack {
+        fn drop(&mut self) {
+            self.file.seek(SeekFrom::Start(0)).unwrap();
+            self.file.write_all(&self.bytes).unwrap();
+        }
+    }
+
+    impl Maps for Copied {
+        fn lent(
+            &self,
+            file: &File,
+            length: usize,
+        ) -> io::Result<Arc<dyn AsRef<[u8]> + Send + Sync>> {
+            let mut bytes = vec![0; length];
+
+            file.read_exact_at(&mut bytes, 0)?;
+            Ok(Arc::new(bytes))
+        }
+
+        fn filled(
+            &self,
+            file: File,
+            length: usize,
+        ) -> io::Result<Box<dyn DerefMut<Target = [u8]>>> {
+            Ok(Box::new(WrittenBack {
+                file,
+                bytes: vec![0; length],
+            }))
+        }
+    }
 
     fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("vde-picture-outside-{name}-{}", process::id()));
@@ -656,24 +986,17 @@ mod tests {
     }
 
     fn red() -> Pixels {
-        Pixels {
-            size: Size {
-                width: 40,
-                height: 20,
-            },
-            bytes: [0, 0, 255, 255].repeat(40 * 20),
-        }
+        painted(40, 20)
     }
 
     fn large() -> Pixels {
-        let size = Size {
-            width: 2400,
-            height: 1600,
-        };
+        painted(2400, 1600)
+    }
 
+    fn painted(width: i32, height: i32) -> Pixels {
         Pixels {
-            size,
-            bytes: [0, 0, 255, 255].repeat(2400 * 1600),
+            size: Size { width, height },
+            bytes: [0, 0, 255, 255].repeat((width * height) as usize),
         }
     }
 
@@ -685,13 +1008,11 @@ mod tests {
         }
     }
 
-    fn told_by(told: &'static [u8], order: Order) -> std::io::Result<Option<Small>> {
+    fn told_by(told: &'static [u8], order: Order) -> io::Result<Option<Small>> {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let file = File::open("/dev/null").unwrap();
 
         let held = thread::spawn(move || {
-            use std::io::Write;
-
             (&theirs).write_all(told).unwrap();
             theirs.shutdown(Shutdown::Write).unwrap();
             theirs
@@ -701,6 +1022,33 @@ mod tests {
 
         drop(held.join().unwrap());
         answered
+    }
+
+    fn served() -> (UnixStream, thread::JoinHandle<()>) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let held = thread::spawn(move || {
+            let mut talk = File::from(std::os::fd::OwnedFd::from(theirs));
+
+            may_only_reckon().unwrap();
+            serve(&mut talk, None, &Copied).unwrap();
+        });
+
+        (ours, held)
+    }
+
+    fn helper(named: &str) -> Command {
+        let mut program = Command::new("/proc/self/exe");
+
+        program.args(["--ignored", "--exact", &format!("outside::tests::{named}")]);
+        program
+    }
+
+    fn outside(program: impl Fn(Purpose) -> Command + Send + Sync + 'static) -> &'static Outside {
+        Box::leak(Box::new(Outside::new(program, &Copied, PATIENCE)))
+    }
+
+    fn well_behaved() -> Command {
+        helper("pictures_are_made_here_for_the_tests_above")
     }
 
     #[test]
@@ -720,15 +1068,30 @@ mod tests {
             Shape::Whole { is_far_away: true },
             Shape::Cut(Cut::Round),
             Shape::Cut(Cut::Square),
-            Shape::Carried,
             Shape::First,
+            Shape::Looked { apart: 4096 },
+            Shape::Read,
+            Shape::Told,
+            Shape::Cropped {
+                part: Rect::new(1, 2, 3, 4),
+                coding: Coding::AsStored,
+            },
+            Shape::Cropped {
+                part: Rect::new(-1, i32::MAX, 0, 9),
+                coding: Coding::Anew,
+            },
+            Shape::Turned(Side::Left),
+            Shape::Turned(Side::Right),
+            Shape::Played,
+            Shape::Advanced,
+            Shape::Frame,
         ] {
             let order = order(shape, 0x0102_0304, 0x0102_0304_0506_0708);
 
             assert_eq!(Order::read(&order.written()), Some(order));
         }
 
-        assert_eq!(Order::read(&[9; Order::LENGTH]), None);
+        assert_eq!(Order::read(&[99; Order::LENGTH]), None);
     }
 
     #[test]
@@ -762,9 +1125,9 @@ mod tests {
             let is_shut_out = File::open(secret).is_err()
                 && Command::new("/bin/true").spawn().is_err()
                 && std::net::TcpStream::connect("127.0.0.1:1")
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+                    .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
 
-            serve(&mut talk).unwrap();
+            serve(&mut talk, None, &Copied).unwrap();
             is_shut_out
         });
 
@@ -802,71 +1165,73 @@ mod tests {
     }
 
     #[test]
-    fn where_a_raw_file_carries_its_picture_is_found_by_who_may_open_nothing() {
-        let folder = folder("raw");
-        let (raw, plain) = (folder.join("raw"), folder.join("plain"));
+    fn a_picture_looked_at_by_who_may_open_nothing_is_as_one_looked_at_here() {
+        let folder = folder("looked");
+        let [large, moving, raw, plain] =
+            ["large", "moving", "raw", "plain"].map(|name| folder.join(name));
 
+        fs::write(&large, Format::Jpeg.encoded(&painted(1300, 900)).unwrap()).unwrap();
+        fs::write(&moving, a_moving_picture(2)).unwrap();
         fs::write(&raw, a_raw_file()).unwrap();
         fs::write(&plain, "no picture").unwrap();
 
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let held = thread::spawn(move || {
-            let mut talk = File::from(std::os::fd::OwnedFd::from(theirs));
-
-            may_only_reckon().unwrap();
-            serve(&mut talk).unwrap();
-        });
-        let found = |path: &Path, shape| {
+        let (ours, held) = served();
+        let outside = outside(|_| well_behaved());
+        let wanted = |with_the_large| Wanted {
+            side: 64,
+            apart: 600,
+            with_the_large,
+        };
+        let looked = |path: &Path, with_the_large| {
             let (file, length) = opened(path).unwrap();
+            let order = order(Shape::Looked { apart: 600 }, 64, length);
 
-            (file, order(shape, 64, length))
+            outside
+                .asked_to_look(
+                    &ours,
+                    order,
+                    &file,
+                    wanted(with_the_large),
+                    Instant::now() + PATIENCE,
+                )
+                .unwrap()
         };
 
-        let (file, wanted) = found(&raw, Shape::Carried);
-        let place = asked_where(&ours, wanted, &file, Instant::now() + PATIENCE)
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        for (path, with_the_large) in [
+            (&large, true),
+            (&large, false),
+            (&moving, true),
+            (&raw, true),
+        ] {
+            let apart = looked(path, with_the_large).unwrap();
+            let here = super::seen(path, wanted(with_the_large), &Call::default()).unwrap();
+            let bytes = |levels: &[vde_core::Picture]| {
+                levels
+                    .iter()
+                    .map(|level| (level.size, level.bytes.to_vec()))
+                    .collect::<Vec<_>>()
+            };
 
-        let (file, wanted) = found(&plain, Shape::Carried);
-        let nowhere = asked_where(&ours, wanted, &file, Instant::now() + PATIENCE).unwrap();
+            assert_eq!(apart.size, here.size);
+            assert_eq!(bytes(&apart.large), bytes(&here.large));
+            assert_eq!(bytes(&apart.kept), bytes(&here.kept));
+            assert_eq!(apart.grid, here.grid);
+            assert_eq!(apart.is_moving, here.is_moving);
+            assert_eq!(apart.is_only_looked_at, here.is_only_looked_at);
+        }
 
-        let (file, wanted) = found(&raw, Shape::Whole { is_far_away: false });
-        let small = asked(&ours, wanted, &file, Instant::now() + PATIENCE)
-            .unwrap()
-            .unwrap();
+        let small_levels = looked(&large, true).unwrap();
+
+        assert_eq!(small_levels.large.len(), 2);
+        assert_eq!(small_levels.kept[0].size.width, 325);
+        assert!(looked(&large, false).unwrap().large.is_empty());
+        assert!(looked(&moving, true).unwrap().is_moving);
+        assert!(looked(&raw, true).unwrap().is_only_looked_at);
+        assert!(looked(&plain, true).is_none());
 
         drop(ours);
         held.join().unwrap();
-
-        let bytes = fs::read(&raw).unwrap();
-
         fs::remove_dir_all(folder).unwrap();
-
-        assert_eq!(bytes[place.at as usize..][..3], [0xff, 0xd8, 0xff]);
-        assert_eq!(place.turn, Turn::of(6));
-        assert_eq!(nowhere, Some(None));
-        assert_eq!(
-            (small.pixels.size.width, small.pixels.size.height),
-            (48, 64)
-        );
-    }
-
-    #[test]
-    fn a_place_outside_the_file_is_not_believed() {
-        let said = |at, length| {
-            said_of_a_place(Some(Place {
-                at,
-                length,
-                turn: Turn::default(),
-            }))
-        };
-
-        assert!(place_told(said(8, 12), 20).unwrap().is_some());
-        assert!(place_told(said(9, 12), 20).is_err());
-        assert!(place_told(said(u64::MAX, 12), 20).is_err());
-        assert!(place_told(said(0, MOST_CARRIED + 1), u64::MAX).is_err());
-        assert!(place_told([0; 16], 20).unwrap().is_none());
     }
 
     #[test]
@@ -910,29 +1275,17 @@ mod tests {
         write_a_png(&large(), File::create(&good).unwrap()).unwrap();
         fs::write(&bad, "no picture").unwrap();
 
-        let helper = || {
-            let mut program = Command::new("/proc/self/exe");
-
-            program.args([
-                "--ignored",
-                "--exact",
-                "outside::tests::pictures_are_made_small_here_for_the_test_above",
-            ]);
-            program
+        let outside = outside(|_| well_behaved());
+        let made = |path: &Path| outside.made(path, 8, Shape::Cut(Cut::Square), &|| opened(path));
+        let at_rest = || {
+            outside
+                .small
+                .at_rest
+                .lock()
+                .iter()
+                .map(process_of)
+                .collect::<Vec<_>>()
         };
-        let made = |path: &Path| {
-            made_by(
-                helper,
-                path,
-                || {
-                    let (file, length) = opened(path)?;
-
-                    Ok((order(Shape::Cut(Cut::Square), 8, length), file))
-                },
-                asked,
-            )
-        };
-        let at_rest = || AT_REST.lock().iter().map(process_of).collect::<Vec<_>>();
 
         assert_eq!(made(&good).unwrap().pixels.size.width, 8);
 
@@ -944,15 +1297,243 @@ mod tests {
         assert_eq!(first.len(), 1);
 
         let _ = rustix::process::pidfd_send_signal(
-            &AT_REST.lock()[0].process,
+            &outside.small.at_rest.lock()[0].process,
             rustix::process::Signal::KILL,
         );
 
         assert_eq!(made(&good).unwrap().pixels.size.width, 8);
         assert_ne!(at_rest(), first);
 
-        AT_REST.lock().clear();
+        outside.small.at_rest.lock().clear();
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn one_that_crashes_hangs_or_lies_is_an_error_and_the_next_picture_is_read() {
+        let folder = folder("badly");
+        let (good, lie) = (folder.join("good"), folder.join("lie"));
+
+        write_a_png(&red(), File::create(&good).unwrap()).unwrap();
+
+        let said =
+            |width: i32, height: i32| super::Said::made(Size { width, height }).written().to_vec();
+        let wanted = Wanted {
+            side: 64,
+            apart: 4096,
+            with_the_large: true,
+        };
+
+        let lies = [
+            "exit 3".to_owned(),
+            "kill -SEGV $$".to_owned(),
+            format!("cat {} >&0; exec sleep 30", lie.display()),
+        ];
+        let answers = [
+            said(100_000, 100_000),
+            said(-4, 4),
+            said(30_000, 30_000),
+            said(400, 300),
+            b"short".to_vec(),
+        ];
+        let turns = lies
+            .iter()
+            .take(2)
+            .map(|script| (script.clone(), Vec::new()))
+            .chain(answers.into_iter().map(|answer| (lies[2].clone(), answer)))
+            .chain([("exec sleep 30".to_owned(), Vec::new())]);
+
+        for (script, answer) in turns {
+            fs::write(&lie, &answer).unwrap();
+
+            let started = AtomicUsize::new(0);
+            let told = script.clone();
+            let outside = Box::leak(Box::new(Outside::new(
+                move |_| {
+                    if started.fetch_add(1, Ordering::Relaxed) == 0 {
+                        let mut program = Command::new("/bin/sh");
+
+                        program.args(["-c", &told]);
+                        program
+                    } else {
+                        well_behaved()
+                    }
+                },
+                &Copied,
+                Duration::from_secs(2),
+            )));
+            let call = Call::default();
+
+            let failed = outside.seen(&good, wanted, &call);
+
+            assert!(
+                matches!(failed, Err(Error::NotRead { .. })),
+                "{script} {answer:?} {failed:?}"
+            );
+
+            let next = outside.seen(&good, wanted, &call).unwrap();
+
+            assert_eq!(next.kept[0].bytes[..4], [0, 0, 255, 255], "{script}");
+        }
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn one_that_reaches_for_another_file_is_refused() {
+        let folder = folder("reaching");
+        let path = folder.join("picture");
+
+        write_a_png(&red(), File::create(&path).unwrap()).unwrap();
+
+        let outside = outside(|_| helper("another_file_is_reached_for_here"));
+
+        let made = outside
+            .made(&path, 1, Shape::Cut(Cut::Square), &|| opened(&path))
+            .unwrap();
+
+        assert_eq!(made.pixels.bytes, [0, 0, 255, 255]);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_picture_that_is_no_longer_wanted_is_called_off_at_once() {
+        let folder = folder("off");
+        let path = folder.join("picture");
+
+        write_a_png(&red(), File::create(&path).unwrap()).unwrap();
+
+        let outside = outside(|_| {
+            let mut program = Command::new("/bin/sh");
+
+            program.args(["-c", "exec sleep 30"]);
+            program
+        });
+        let call = Call::default();
+        let other = call.clone();
+        let wanted = Wanted {
+            side: 64,
+            apart: 4096,
+            with_the_large: false,
+        };
+
+        let began = Instant::now();
+        let off = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            other.off();
+        });
+        let failed = outside.seen(&path, wanted, &call);
+
+        off.join().unwrap();
+
+        assert!(matches!(failed, Err(Error::CalledOff { .. })), "{failed:?}");
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert!(matches!(
+            outside.seen(&path, wanted, &call),
+            Err(Error::CalledOff { .. })
+        ));
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_a_camera_wrote_is_told_and_files_are_cut_and_turned_by_who_may_open_nothing() {
+        let folder = folder("told");
+        let (path, gif) = (folder.join("picture"), folder.join("gif"));
+
+        fs::write(&path, Format::Png.encoded(&red()).unwrap()).unwrap();
+        fs::write(&gif, a_moving_picture(2)).unwrap();
+
+        let outside = outside(|_| well_behaved());
+        let cut = |path: &Path| {
+            let shape = Shape::Cropped {
+                part: Rect::new(0, 0, 10, 8),
+                coding: Coding::Anew,
+            };
+
+            outside.written_anew(path, shape, || opened(path))
+        };
+
+        assert_eq!(outside.told(&path).unwrap().size, Some((40, 20)));
+        assert_eq!(
+            crate::decoded(&cut(&path).unwrap(), 0).unwrap().size,
+            Size {
+                width: 10,
+                height: 8
+            }
+        );
+        assert!(matches!(cut(&gif), Err(Error::CannotBeCut { .. })));
+
+        let turned = outside
+            .written_anew(&path, Shape::Turned(Side::Right), || opened(&path))
+            .unwrap();
+
+        assert_eq!(
+            crate::decoded(&turned, 0).unwrap().size,
+            Size {
+                width: 20,
+                height: 40
+            }
+        );
+
+        fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+
+        assert!(matches!(
+            outside.written_anew(&path, Shape::Turned(Side::Right), || opened(&path)),
+            Err(Error::CannotBeTurned { .. })
+        ));
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_moving_picture_is_played_frame_by_frame_by_who_may_open_nothing() {
+        let folder = folder("playing");
+        let (moving, still) = (folder.join("moving"), folder.join("still"));
+
+        fs::write(&moving, a_moving_picture(3)).unwrap();
+        write_a_png(&red(), File::create(&still).unwrap()).unwrap();
+
+        let outside = outside(|_| well_behaved());
+        let call = Call::default();
+
+        assert!(outside.plays(&still, &call).unwrap().is_none());
+
+        let mut apart = outside.plays(&moving, &call).unwrap().unwrap();
+        let mut shade = || {
+            let lasts = apart.advance().unwrap().unwrap();
+            let frame = apart.frame().unwrap();
+
+            assert_eq!(lasts, Duration::from_millis(50));
+            frame[0].bytes[..4].to_vec()
+        };
+        let seen: Vec<_> = (0..4).map(|_| shade()).collect();
+
+        assert!(seen[0] != seen[1] && seen[1] != seen[2] && seen[2] != seen[0]);
+        assert_eq!(seen[0], seen[3]);
+
+        call.off();
+
+        assert!(matches!(apart.advance(), Err(Error::CalledOff { .. })));
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn a_moving_picture(frames: u8) -> Vec<u8> {
+        let shades: Vec<[u8; 4]> = (0..frames).map(|frame| [frame; 4]).collect();
+        let frames: Vec<GifFrame<'_>> = shades
+            .iter()
+            .map(|indices| GifFrame {
+                at: (0, 0),
+                size: (2, 2),
+                indices,
+                delay: 5,
+                dispose: gif::DisposalMethod::Keep,
+                is_interlaced: false,
+            })
+            .collect();
+
+        gif_of((2, 2), gif::Repeat::Infinite, &frames)
     }
 
     fn process_of(hand: &super::Hand) -> String {
@@ -964,10 +1545,40 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "only the tests above start it"]
+    fn pictures_are_made_here_for_the_tests_above() {
+        if rustix::net::sockopt::socket_type(io::stdin()).is_ok() {
+            let mut talk = File::from(rustix::io::dup(io::stdin()).unwrap());
+
+            may_only_reckon().unwrap();
+            serve(&mut talk, None, &Copied).unwrap();
+        }
+    }
+
+    #[test]
     #[ignore = "only the test above starts it"]
-    fn pictures_are_made_small_here_for_the_test_above() {
-        if rustix::net::sockopt::socket_type(std::io::stdin()).is_ok() {
-            made_until_left().unwrap();
+    fn another_file_is_reached_for_here() {
+        if rustix::net::sockopt::socket_type(io::stdin()).is_ok() {
+            let mut talk = File::from(rustix::io::dup(io::stdin()).unwrap());
+            let mut order = [0; Order::LENGTH];
+
+            io::Read::read_exact(&mut talk, &mut order).unwrap();
+            may_only_reckon().unwrap();
+
+            let is_refused = File::open("/etc/passwd")
+                .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
+            let shade = if is_refused {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            };
+            let size = Size {
+                width: 1,
+                height: 1,
+            };
+
+            talk.write_all(&super::said_of(size, size)).unwrap();
+            talk.write_all(&shade).unwrap();
         }
     }
 }

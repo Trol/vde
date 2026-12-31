@@ -249,9 +249,9 @@ the whole picture, and only up to 4 MiB of it. Either is turned as the camera wa
 
 **A raw file of a camera is shown by a picture it carries** (`raw.rs` of `vde-picture`), never developed. The directories of
 TIFF-like files and the notes of their makers, the boxes of a CR3 and the head of a RAF say where JPEGs lie, and no more is read
-than leads to the one taken: for a preview the smallest that is large enough, to look at the largest. The walk is made in the
-process that may open nothing, and `vde-view` is told only where the picture lies and how it is held. Such a file is never written
-to, and a TIFF picture that no sensor wrote is not taken for one.
+than leads to the one taken: for a preview the smallest that is large enough, to look at the largest. The walk and the decoding
+are made in the process that may open nothing. Such a file is never written to, and a TIFF picture that no sensor wrote is not
+taken for one.
 
 **On a drive of the machine the small picture a camera wrote is there first**, however small, and the whole one is drawn after
 it. That second drawing has a queue and hands of its own (`pictures.rs` of `vde-files`), so that it holds up no first picture, and
@@ -446,7 +446,7 @@ is lost; a PNG has its pixels turned and keeps depth, colour type and what else 
 for the size of its screen and the place and pixels of each frame, which are turned and packed again, so that timing, loops,
 palettes and comments stay. The new file is written beside the old, synced and renamed over it.
 
-**A picture is there before it is whole** (`vde-view`). Two threads read what is shown, and then the two before and after it, so
+**A picture is there before it is whole** (`vde-view`). Two threads have what is shown decoded, and then the two before and after it, so
 that a step shows what is ready. A large one is first shown from a halving of at most 4096 pixels, and what is closer comes in
 pieces of 512, each with its own halvings, of which the smallest that is large enough is drawn. Its small picture in the strip is
 made from those as well, and only what lies further off is read for the strip alone. Turned, it is seen turned at once from what
@@ -790,14 +790,26 @@ may have made. `vde_picture::made_small_outside` has them made small by a proces
 the pixels that were asked for, or none. The login screen reads faces in the same way. Of what plays, the lock tells the title, the
 artist and the cover, and can pause it or go to another song; a setting keeps all of it back.
 
-**Previews are made by a process that can do nothing else.** `vde-files`, `vde-view`, `vde-notifications` and `vde-clipboard`, which take pictures from programs in
-sandboxes too, hand each file, already open, to a process of
-their own program that was started anew (`crates/vde-picture/src/outside.rs`). `seccomp` leaves it reading what it was given, writing its
-answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`). A picture that
-breaks a decoder or asks for all memory ends that process and nobody else, and the next picture gets another. One lives on for ten
-seconds after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
+**Pictures are decoded by a process that can do nothing else.** `vde-files`, `vde-view`, `vde-notifications` and `vde-clipboard`, which
+take pictures from programs in sandboxes too, hand each file, already open, to a process of their own program that was started anew
+(`crates/vde-picture/src/outside.rs`), and so do the wallpaper and what else shows it. `seccomp` leaves it reading what it was given,
+writing its answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`).
+It has a set measure of memory and of processor time, and twenty seconds for each answer. A picture that breaks a decoder or asks for
+all memory ends that process and nobody else, and the next picture gets another. One that makes previews lives on for ten seconds
+after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
 A notification waits two seconds for its picture, which may lie on a share that is gone, and is shown without it then.
-A program has to call `makes_pictures_small` first in its `main`; one that does not decodes by itself, as tests do.
+A program has to call `makes_pictures` first in its `main`; one that does not decodes by itself, as tests do.
+
+**What is looked at comes back without a copy.** The program makes memory by `memfd_create`, forbids it to grow or shrink and hands
+it over with the file. The process decodes straight into it (`Pages` of `vde-vk`, the one crate that may map memory), with huge
+pages where the kernel gives them, and a thread beside the decoder has the pages of a large picture made ready ahead of it, which
+counts where the kernel gives small ones alone. The program then forbids writing to it, which fails while the other side still
+could, and only then maps it, so nobody changes or cuts short what is being drawn. What is said of it is checked: the size against the limits, every
+length is worked out by the program itself, and that much must have been filled. `vde-view` starts its process as it starts itself,
+keeps it for a minute after the last picture, and ends it to call off a picture that was stepped past. It never waits for it where
+it draws; only the size of the first picture, which the window opens at, is waited for, a quarter of a second at most. What a camera
+wrote, a crop and a turn go the same way: the process reads the file and gives back what is to be written, and the program writes it.
+A moving picture has a process of its own for as long as it is shown, which holds it and hands over one frame at a time.
 
 **A document is an archive, and Files reads only the parts it needs.** `vde_work::Document` knows which parts of an OpenDocument, Office or EPUB
 file hold its words and which one is the picture of its first page. The search takes the words out of the XML without building a tree, joins those that were
@@ -833,7 +845,7 @@ person used last is remembered. A desktop that closes within seconds is told of 
 ```
 vde-compositor        bin
   ├── vde-render          a scene, turned into what the GPU draws
-  │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
+  │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`, so memory is mapped there too
   │     └── vde-text          fonts found, text laid out, and letters shaped
   ├── vde-color           primaries, transfer curves, the conversion to a display
   ├── vde-dates           when it is light and when the night light is warm, by the clock or the sun

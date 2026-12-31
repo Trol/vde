@@ -45,7 +45,7 @@ const TELLS_ABOUT: &str = "--about";
 const OPENS_THE_DRIVE: &str = "--drive";
 
 fn main() -> ExitCode {
-    if let Some(made) = vde_picture::makes_pictures_small() {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
         return made;
     }
 

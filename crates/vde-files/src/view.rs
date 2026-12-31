@@ -1121,7 +1121,7 @@ impl Shown {
                 .chosen_entries()
                 .next()
                 .and_then(|entry| self.picture_of(entry, sizes::shown(&self.by)))
-                .map(|picture| in_a_square(&picture, (SIDE * FINER) as i32).into()),
+                .map(|picture| in_a_square(&picture.copied(), (SIDE * FINER) as i32).into()),
         }
     }
 

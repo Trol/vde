@@ -160,6 +160,7 @@ const ALLOWED: Allowed<'static> = &[
         "vde-wallpaper",
         &[
             "vde-core",
+            "vde-picture",
             "vde-scenery",
             "vde-toolkit",
             "vde-words",

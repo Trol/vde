@@ -7,9 +7,7 @@ use std::{
 
 use parking_lot::{Condvar, Mutex};
 use vde_core::Picture;
-use vde_picture::Moving;
-
-use crate::loading::halvings;
+use vde_picture::{Call, Playing};
 
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -30,20 +28,24 @@ pub struct Player {
     pub number: u64,
     pub frame: Option<Arc<[Picture]>>,
     wished: Arc<(Mutex<Wished>, Condvar)>,
+    call: Call,
 }
 
 impl Player {
     pub fn of(path: PathBuf, number: u64, shows: impl Fn(Frame) -> bool + Send + 'static) -> Self {
         let wished = Arc::<(Mutex<Wished>, Condvar)>::default();
         let (heeded, played) = (Arc::clone(&wished), path.clone());
+        let call = Call::default();
+        let calls = call.clone();
 
-        thread::spawn(move || play(&played, number, &heeded, &shows));
+        thread::spawn(move || play(&played, number, &calls, &heeded, &shows));
 
         Self {
             path,
             number,
             frame: None,
             wished,
+            call,
         }
     }
 
@@ -74,29 +76,33 @@ impl Drop for Player {
     fn drop(&mut self) {
         self.wished.0.lock().is_over = true;
         self.wished.1.notify_all();
+        self.call.off();
     }
 }
 
 fn play(
     path: &Path,
     number: u64,
+    call: &Call,
     wished: &(Mutex<Wished>, Condvar),
     shows: &impl Fn(Frame) -> bool,
 ) {
     const LATEST: Duration = Duration::from_millis(100);
 
-    let Ok(Some(mut moving)) = Moving::open(path) else {
+    let Ok(Some(mut playing)) = Playing::open(path, call) else {
         return;
     };
     let mut due = Instant::now();
     let mut shown_at = due;
 
-    while let Ok(Some(frame)) = moving.next() {
+    while let Ok(Some(lasts)) = playing.advance() {
         let late = due.elapsed();
-        let is_left_out = late > frame.lasts && shown_at.elapsed() < LATEST;
+        let is_left_out = late > lasts && shown_at.elapsed() < LATEST;
 
         if !is_left_out {
-            let halvings: Arc<[Picture]> = halvings(frame.pixels).into();
+            let Ok(halvings) = playing.frame() else {
+                return;
+            };
 
             if !is_reached(&mut due, wished) {
                 return;
@@ -106,7 +112,7 @@ fn play(
 
             if !shows(Frame {
                 of: number,
-                halvings,
+                halvings: halvings.into(),
             }) {
                 return;
             }
@@ -115,7 +121,7 @@ fn play(
         due = if late > LATEST {
             Instant::now()
         } else {
-            due + frame.lasts
+            due + lasts
         };
     }
 }

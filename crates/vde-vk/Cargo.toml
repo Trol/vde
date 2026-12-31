@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 ash.workspace = true
+rustix = { workspace = true, features = ["mm"] }
 thiserror.workspace = true
 vde-core.workspace = true
 

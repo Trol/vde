@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, sync::LazyLock};
+use std::{collections::VecDeque, ops::Deref, sync::LazyLock};
 
 use crate::{Pixels, Size};
 
@@ -37,9 +37,9 @@ struct Share {
     weights: Vec<f32>,
 }
 
-pub fn scaled(pixels: &Pixels, to: Size) -> Pixels {
+pub fn scaled<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>, to: Size) -> Pixels {
     if to == pixels.size {
-        return pixels.clone();
+        return pixels.copied();
     }
 
     of_a_part(
@@ -50,7 +50,7 @@ pub fn scaled(pixels: &Pixels, to: Size) -> Pixels {
     )
 }
 
-pub fn covering(pixels: &Pixels, to: Size) -> Pixels {
+pub fn covering<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>, to: Size) -> Pixels {
     let (width, height) = (f64::from(pixels.size.width), f64::from(pixels.size.height));
 
     let scale = (f64::from(to.width) / width).max(f64::from(to.height) / height);
@@ -60,7 +60,7 @@ pub fn covering(pixels: &Pixels, to: Size) -> Pixels {
     of_a_part(pixels, from, seen, to)
 }
 
-pub fn fitting(pixels: &Pixels, to: Size) -> Pixels {
+pub fn fitting<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>, to: Size) -> Pixels {
     if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
         return Pixels::clear(to);
     }
@@ -81,7 +81,7 @@ pub fn fitting(pixels: &Pixels, to: Size) -> Pixels {
     centred(&fit, to)
 }
 
-pub fn centred(pixels: &Pixels, to: Size) -> Pixels {
+pub fn centred<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>, to: Size) -> Pixels {
     let mut made = Pixels::clear(to);
 
     if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
@@ -115,7 +115,7 @@ pub fn centred(pixels: &Pixels, to: Size) -> Pixels {
     made
 }
 
-pub fn tiled(pixels: &Pixels, to: Size) -> Pixels {
+pub fn tiled<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>, to: Size) -> Pixels {
     let mut made = Pixels::clear(to);
 
     if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
@@ -147,7 +147,12 @@ pub fn tiled(pixels: &Pixels, to: Size) -> Pixels {
     made
 }
 
-fn of_a_part(pixels: &Pixels, from: (f64, f64), seen: (f64, f64), to: Size) -> Pixels {
+fn of_a_part<Held: Deref<Target = [u8]>>(
+    pixels: &Pixels<Held>,
+    from: (f64, f64),
+    seen: (f64, f64),
+    to: Size,
+) -> Pixels {
     let across = shares(from.0, seen.0, pixels.size.width, to.width);
     let down = shares(from.1, seen.1, pixels.size.height, to.height);
 

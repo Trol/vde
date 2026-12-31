@@ -1,0 +1,194 @@
+use std::{
+    ffi::c_void,
+    fs::File,
+    io,
+    ops::{Deref, DerefMut},
+    ptr::{self, NonNull},
+    slice,
+    sync::Arc,
+    thread::{self, JoinHandle},
+};
+
+use rustix::{
+    fs::{SealFlags, SeekFrom, fcntl_get_seals, seek},
+    mm::{Advice, MapFlags, ProtFlags, madvise, mmap, munmap},
+};
+use vde_core::Maps;
+
+const WORTH_HUGE_PAGES: usize = 2 << 20;
+
+pub struct Pages;
+
+struct Mapping {
+    at: NonNull<u8>,
+    length: usize,
+}
+
+struct Lent(Mapping);
+
+struct Filled {
+    mapping: Mapping,
+    ahead: Option<JoinHandle<()>>,
+}
+
+unsafe impl Send for Lent {}
+
+unsafe impl Sync for Lent {}
+
+impl Mapping {
+    fn of(
+        file: &File,
+        length: usize,
+        sealed: SealFlags,
+        protection: ProtFlags,
+        flags: MapFlags,
+    ) -> io::Result<Self> {
+        if !fcntl_get_seals(file)?.contains(sealed) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+
+        if length == 0 || seek(file, SeekFrom::End(0))? < length as u64 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+
+        let at = unsafe { mmap(ptr::null_mut(), length, protection, flags, file, 0) }?;
+        let mapping = NonNull::new(at.cast())
+            .map(|at| Self { at, length })
+            .ok_or(io::ErrorKind::AddrNotAvailable)?;
+
+        if length >= WORTH_HUGE_PAGES {
+            let _ = unsafe { madvise(mapping.start(), length, Advice::LinuxHugepage) };
+        }
+
+        Ok(mapping)
+    }
+
+    fn start(&self) -> *mut c_void {
+        self.at.as_ptr().cast()
+    }
+}
+
+impl Filled {
+    fn made_ready_ahead(mapping: Mapping) -> Self {
+        let (at, length) = (mapping.start().expose_provenance(), mapping.length);
+        let ahead = (length >= WORTH_HUGE_PAGES)
+            .then(|| {
+                thread::Builder::new().spawn(move || {
+                    let at = ptr::with_exposed_provenance_mut(at);
+                    let _ = unsafe { madvise(at, length, Advice::LinuxPopulateWrite) };
+                })
+            })
+            .and_then(Result::ok);
+
+        Self { mapping, ahead }
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        let _ = unsafe { munmap(self.start(), self.length) };
+    }
+}
+
+impl Drop for Filled {
+    fn drop(&mut self) {
+        if let Some(ahead) = self.ahead.take() {
+            let _ = ahead.join();
+        }
+    }
+}
+
+impl AsRef<[u8]> for Lent {
+    fn as_ref(&self) -> &[u8] {
+        unsafe { slice::from_raw_parts(self.0.at.as_ptr(), self.0.length) }
+    }
+}
+
+impl Deref for Filled {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        unsafe { slice::from_raw_parts(self.mapping.at.as_ptr(), self.mapping.length) }
+    }
+}
+
+impl DerefMut for Filled {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        unsafe { slice::from_raw_parts_mut(self.mapping.at.as_ptr(), self.mapping.length) }
+    }
+}
+
+impl Maps for Pages {
+    fn lent(&self, file: &File, length: usize) -> io::Result<Arc<dyn AsRef<[u8]> + Send + Sync>> {
+        let mapping = Mapping::of(
+            file,
+            length,
+            SealFlags::WRITE | SealFlags::SHRINK,
+            ProtFlags::READ,
+            MapFlags::PRIVATE,
+        )?;
+
+        Ok(Arc::new(Lent(mapping)))
+    }
+
+    fn filled(&self, file: File, length: usize) -> io::Result<Box<dyn DerefMut<Target = [u8]>>> {
+        let mapping = Mapping::of(
+            &file,
+            length,
+            SealFlags::SHRINK,
+            ProtFlags::READ | ProtFlags::WRITE,
+            MapFlags::SHARED,
+        )?;
+
+        Ok(Box::new(Filled::made_ready_ahead(mapping)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
+    use vde_core::Maps;
+
+    use super::Pages;
+
+    fn room(length: u64) -> File {
+        let held = memfd_create("a room", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING).unwrap();
+        let file = File::from(held);
+
+        ftruncate(&file, length).unwrap();
+        file
+    }
+
+    fn again(file: &File) -> File {
+        file.try_clone().unwrap()
+    }
+
+    #[test]
+    fn what_is_filled_is_lent_once_nobody_can_change_or_shrink_it() {
+        let file = room(8192);
+
+        assert!(Pages.filled(again(&file), 4096).is_err());
+
+        fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::GROW).unwrap();
+
+        assert!(Pages.filled(again(&file), 8193).is_err());
+
+        let mut filled = Pages.filled(again(&file), 4096).unwrap();
+
+        filled[4095] = 7;
+
+        assert!(Pages.lent(&file, 4096).is_err());
+        assert!(fcntl_add_seals(&file, SealFlags::WRITE).is_err());
+
+        drop(filled);
+        fcntl_add_seals(&file, SealFlags::WRITE | SealFlags::SEAL).unwrap();
+
+        let lent = Pages.lent(&file, 4096).unwrap();
+
+        assert_eq!((*lent).as_ref()[4095], 7);
+        assert!(ftruncate(&file, 0).is_err());
+        assert!(Pages.filled(again(&file), 4096).is_err());
+    }
+}

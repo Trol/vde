@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, mpsc::channel},
     thread,
     time::Duration,
 };
@@ -136,7 +136,7 @@ impl Viewer {
             height: 1500,
         };
 
-        let of_the_first = vde_picture::shot(&picture).ok().and_then(|shot| shot.size);
+        let of_the_first = size_told_soon(&picture);
         let size = window_for(of_the_first, LARGEST);
 
         Self {
@@ -1553,6 +1553,17 @@ fn orders_otherwise(before: &config::Files, after: &config::Files) -> bool {
 
 fn done(work: Work) -> Outcome {
     work.done_by(&Bin::of_the_person(), &Going::new(|_| {}))
+}
+
+fn size_told_soon(picture: &Path) -> Option<(u32, u32)> {
+    const SOON: Duration = Duration::from_millis(250);
+
+    let (says, heard) = channel();
+    let picture = picture.to_path_buf();
+
+    thread::spawn(move || says.send(vde_picture::shot(&picture).ok().and_then(|shot| shot.size)));
+
+    heard.recv_timeout(SOON).ok().flatten()
 }
 
 fn window_for(picture: Option<(u32, u32)>, most: Size) -> Size {

@@ -50,5 +50,5 @@ fn icon_name(name: &str, programs: &Programs) -> Option<String> {
 fn found(icon: &str, side: u32, settings: &Settings, shelf: &mut Shelf) -> Option<Pixels> {
     let picture = shelf.icons(&dress_of(settings)).drawn(icon, side)?;
 
-    Some((*picture).clone())
+    Some(picture.copied())
 }

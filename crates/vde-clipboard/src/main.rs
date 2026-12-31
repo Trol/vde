@@ -154,7 +154,7 @@ fn pasting_into(app_id: &str) -> Pasting {
 }
 
 fn main() -> ExitCode {
-    if let Some(made) = vde_picture::makes_pictures_small() {
+    if let Some(made) = vde_picture::makes_pictures(&vde_toolkit::render::Pages) {
         return made;
     }
 

@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use vde_core::{Pixels, Rect, Size};
 
 use crate::bands::in_bands;
@@ -17,7 +19,7 @@ pub(crate) struct Turn {
 
 impl Side {
     #[must_use]
-    pub fn applied(self, pixels: &Pixels) -> Pixels {
+    pub fn applied<Held: Deref<Target = [u8]>>(self, pixels: &Pixels<Held>) -> Pixels {
         Turn::default().then(self).laid(pixels)
     }
 }
@@ -105,15 +107,23 @@ impl Turn {
         self.laid(&pixels)
     }
 
-    fn laid(self, pixels: &Pixels) -> Pixels {
+    fn laid<Held: Deref<Target = [u8]>>(self, pixels: &Pixels<Held>) -> Pixels {
         let mut turned = Pixels::clear(self.size_of(pixels.size));
 
+        self.laid_into(pixels, &mut turned.bytes);
+        turned
+    }
+
+    pub(crate) fn laid_into<Held: Deref<Target = [u8]>>(
+        self,
+        pixels: &Pixels<Held>,
+        into: &mut [u8],
+    ) {
         self.lay(
             pixels.bytes.as_chunks::<4>().0,
             pixels.size.width as usize,
-            turned.bytes.as_chunks_mut::<4>().0,
+            into.as_chunks_mut::<4>().0,
         );
-        turned
     }
 
     pub(crate) fn lay<const N: usize>(self, from: &[[u8; N]], wide: usize, into: &mut [[u8; N]]) {

@@ -1101,7 +1101,7 @@ impl<A: App> Window<A> {
                         .as_ref()
                         .filter(|_| paths.len() > 1)
                         .and_then(|first| self.bundled(first, paths.len()));
-                    let seen = bundle.as_ref().or(seen.as_deref());
+                    let seen = bundle.or_else(|| seen.map(|seen| seen.copied()));
                     let files = Files {
                         paths,
                         are_cut: false,
@@ -1110,9 +1110,9 @@ impl<A: App> Window<A> {
                     if let Some(raised) = &mut self.raised
                         && (raised.wire.is_pointed_at() || self.touch.on() == Some(Surface::Popup))
                     {
-                        raised.wire.carry_files(&files, seen);
+                        raised.wire.carry_files(&files, seen.as_ref());
                     } else {
-                        self.wire.carry_files(&files, seen);
+                        self.wire.carry_files(&files, seen.as_ref());
                     }
                 }
 

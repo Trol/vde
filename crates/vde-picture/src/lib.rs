@@ -4,6 +4,7 @@ mod colour;
 mod cutting;
 mod error;
 mod exposed;
+mod levels;
 mod look;
 #[cfg(test)]
 mod made;
@@ -22,11 +23,13 @@ mod written;
 pub use crate::{
     cutting::{Coding, Grid, cut_out},
     error::{Error, Result},
+    levels::halvings,
     look::{Looked, look},
     moving::{Frame, Moving},
     outside::{
-        Cut, first_preview, made_small, made_small_outside, makes_pictures_small, preview,
-        preview_of,
+        Call, Cut, Playing, Seen, Wanted, first_preview, made_small, made_small_outside,
+        made_until_left_by, makes_pictures, makes_pictures_by, preview, preview_of, read_outside,
+        seen, warms_up,
     },
     parts::said_in_a_png,
     preview::Small,

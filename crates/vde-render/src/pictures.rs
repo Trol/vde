@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc};
 
 use vde_core::{Picture as Pixels, Pixels as Raw, Size, scaled};
 use vde_vk::Pipelines;
@@ -113,7 +113,7 @@ impl Pictures {
         Ok(shown)
     }
 
-    fn sent_over(&self, pixels: &Raw) -> Result<Picture> {
+    fn sent_over<Held: Deref<Target = [u8]>>(&self, pixels: &Raw<Held>) -> Result<Picture> {
         let made = Picture::new(&self.pipelines, pixels.size, true)?;
         let stride = pixels.size.width.unsigned_abs() * Raw::BYTES_OF_ONE as u32;
 

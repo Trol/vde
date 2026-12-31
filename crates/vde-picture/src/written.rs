@@ -1,5 +1,6 @@
 use std::{
     io::{self, Write},
+    ops::Deref,
     path::Path,
 };
 
@@ -51,7 +52,10 @@ impl Format {
     }
 }
 
-pub fn write_a_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
+pub fn write_a_png<Held: Deref<Target = [u8]>>(
+    pixels: &Pixels<Held>,
+    to: impl Write,
+) -> io::Result<()> {
     if pixels.is_opaque() {
         return write_an_opaque_png(pixels, to);
     }
@@ -59,7 +63,7 @@ pub fn write_a_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
     encoded(pixels, png::ColorType::Rgba, &straight(pixels), to)
 }
 
-pub(crate) fn straight(pixels: &Pixels) -> Vec<u8> {
+pub(crate) fn straight<Held: Deref<Target = [u8]>>(pixels: &Pixels<Held>) -> Vec<u8> {
     pixels
         .bytes
         .as_chunks::<4>()
@@ -129,7 +133,10 @@ pub(crate) fn a_webp(pixels: &Pixels, facts: Option<Vec<u8>>) -> Result<Vec<u8>>
     Ok(webp)
 }
 
-pub fn write_an_opaque_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
+pub fn write_an_opaque_png<Held: Deref<Target = [u8]>>(
+    pixels: &Pixels<Held>,
+    to: impl Write,
+) -> io::Result<()> {
     let bare: Vec<u8> = pixels
         .bytes
         .as_chunks::<4>()
@@ -141,7 +148,12 @@ pub fn write_an_opaque_png(pixels: &Pixels, to: impl Write) -> io::Result<()> {
     encoded(pixels, png::ColorType::Rgb, &bare, to)
 }
 
-fn encoded(pixels: &Pixels, colour: png::ColorType, raw: &[u8], to: impl Write) -> io::Result<()> {
+fn encoded<Held>(
+    pixels: &Pixels<Held>,
+    colour: png::ColorType,
+    raw: &[u8],
+    to: impl Write,
+) -> io::Result<()> {
     let side = |length: i32| {
         u32::try_from(length)
             .ok()

@@ -1,8 +1,4 @@
-use std::{
-    fs::File,
-    io::{self, Read, Seek, SeekFrom},
-    os::unix::fs::FileExt,
-};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use vde_core::{Pixels, Size};
 
@@ -484,12 +480,6 @@ impl<R: Read + Seek> Seek for Within<'_, R> {
         self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
         Ok(self.at)
     }
-}
-
-pub(crate) fn may_be_a_raw(file: &File) -> bool {
-    let mut start = [0; 16];
-
-    file.read_exact_at(&mut start, 0).is_ok() && Container::of(&start).is_some()
 }
 
 pub(crate) fn raw_in(from: &mut (impl Read + Seek)) -> Option<Raw> {

@@ -5,10 +5,14 @@ pub(crate) mod of_png;
 mod of_webp;
 mod replacing;
 
-use std::{fs, path::Path};
+use std::{
+    fs::{self, File},
+    path::Path,
+};
 
 use crate::{
     error::{Error, Result},
+    outside,
     read::{Kind, MOST_BYTES, opened, whole},
     turn::Side,
 };
@@ -27,7 +31,14 @@ pub fn turn_the_file(path: &Path, side: Side) -> Result<()> {
         path: path.to_path_buf(),
         source,
     })?;
-    let bytes = whole(file, &aim, size, MOST_BYTES)?;
+
+    let turned = outside::turned(path, file, size, side)?;
+
+    replacing::replace(&aim, &held, &before, &turned)
+}
+
+pub(crate) fn turned_bytes(file: File, path: &Path, size: u64, side: Side) -> Result<Vec<u8>> {
+    let bytes = whole(file, path, size, MOST_BYTES)?;
 
     let turned = match Kind::of(&bytes).ok_or(Error::Unknown)? {
         Kind::Jpeg => of_jpeg::turned(&bytes, side),
@@ -36,11 +47,10 @@ pub fn turn_the_file(path: &Path, side: Side) -> Result<()> {
         Kind::Gif => of_gif::turned(&bytes, side)?,
         Kind::Svg => None,
     };
-    let turned = turned.ok_or_else(|| Error::CannotBeTurned {
-        path: path.to_path_buf(),
-    })?;
 
-    replacing::replace(&aim, &held, &before, &turned)
+    turned.ok_or_else(|| Error::CannotBeTurned {
+        path: path.to_path_buf(),
+    })
 }
 
 #[cfg(test)]

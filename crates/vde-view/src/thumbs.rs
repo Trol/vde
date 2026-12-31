@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    ops::Deref,
     path::{Path, PathBuf},
     sync::Arc,
     thread,
@@ -179,11 +180,11 @@ fn drawn(path: &Path) -> Option<Pixels> {
     Some(small_square(&whole))
 }
 
-fn small_square(whole: &Pixels) -> Pixels {
+fn small_square<Held: Deref<Target = [u8]>>(whole: &Pixels<Held>) -> Pixels {
     rounded(squared(whole, (SIDE as u32 * FINER) as i32))
 }
 
-fn squared(whole: &Pixels, side: i32) -> Pixels {
+fn squared<Held: Deref<Target = [u8]>>(whole: &Pixels<Held>, side: i32) -> Pixels {
     let Size { width, height } = whole.size;
     let shorter = width.min(height);
     let middle = whole.cut(Rect::new(

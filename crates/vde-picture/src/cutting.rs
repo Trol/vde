@@ -5,7 +5,7 @@ mod of_jpeg;
 mod of_png;
 mod scans;
 
-use std::{io::Cursor, ops::ControlFlow, path::Path};
+use std::{fs::File, io::Cursor, ops::ControlFlow, path::Path};
 
 use vde_core::{Pixels, Rect};
 
@@ -13,9 +13,9 @@ pub use crate::cutting::grid::Grid;
 pub(crate) use crate::cutting::of_jpeg::grid_of as grid_of_a_jpeg;
 use crate::{
     error::{Error, Result},
-    moving,
+    moving, outside,
     parts::{self, PNG_SIGNATURE, append_to_a_png},
-    read::{Kind, MOST_BYTES, decoded, opened, whole},
+    read::{Kind, MOST_BYTES, decoded, whole},
     shot::{EXIF, walk_a_jpeg, whole_part},
     written::{a_jpeg, a_webp, write_a_png},
 };
@@ -27,7 +27,16 @@ pub enum Coding {
 }
 
 pub fn cut_out(path: &Path, part: Rect, coding: Coding) -> Result<Vec<u8>> {
-    let (file, size) = opened(path)?;
+    outside::cut(path, part, coding)
+}
+
+pub(crate) fn cut_bytes(
+    file: File,
+    path: &Path,
+    size: u64,
+    part: Rect,
+    coding: Coding,
+) -> Result<Vec<u8>> {
     let bytes = whole(file, path, size, MOST_BYTES)?;
     let kind = Kind::of(&bytes).ok_or(Error::Unknown)?;
     let cannot = || Error::CannotBeCut {

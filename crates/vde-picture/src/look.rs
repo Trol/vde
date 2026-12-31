@@ -1,14 +1,23 @@
-use std::{fs::File, os::unix::fs::FileExt, path::Path, sync::Arc};
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+    ops::DerefMut,
+    path::Path,
+    sync::Arc,
+};
 
-use vde_core::Pixels;
+use vde_core::{Pixels, Size};
 
 use crate::{
     cutting::{Grid, grid_of_a_jpeg},
     error::{Error, Result},
     moving::{self, Moving},
-    outside::carried_picture,
-    raw::{Place, may_be_a_raw},
-    read::{MOST_BYTES, decoded, of_a_jpeg, opened, whole},
+    raw::{MOST_CARRIED, Place, raw_in},
+    read::{
+        MOST_BYTES, copied_into, decoded_into, of_a_jpeg, of_a_jpeg_into, opened, owned,
+        turned_into, whole,
+    },
+    turn::Turn,
 };
 
 #[derive(Debug)]
@@ -19,59 +28,115 @@ pub struct Looked {
     pub is_only_looked_at: bool,
 }
 
-pub fn look(path: &Path, side: u32) -> Result<Looked> {
-    let (file, size) = opened(path)?;
-
-    if may_be_a_raw(&file)
-        && let Some(place) = carried_picture(path, &file, size)?
-    {
-        return looked_at_the_carried(&file, path, place);
-    }
-
-    let bytes = whole(file, path, size, MOST_BYTES)?;
-
-    looked_at(&bytes, side)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Found {
+    pub(crate) is_moving: bool,
+    pub(crate) grid: Option<Grid>,
+    pub(crate) is_only_looked_at: bool,
 }
 
-fn looked_at_the_carried(file: &File, path: &Path, place: Place) -> Result<Looked> {
+pub fn look(path: &Path, side: u32) -> Result<Looked> {
+    let (mut file, length) = opened(path)?;
+
+    let (pixels, found) = looked_into(&mut file, path, length, side, |size, _| owned(size))?;
+
+    Ok(Looked {
+        pixels,
+        is_moving: found.is_moving,
+        grid: found.grid,
+        is_only_looked_at: found.is_only_looked_at,
+    })
+}
+
+pub(crate) fn looked_into<Held: DerefMut<Target = [u8]>>(
+    file: &mut File,
+    path: &Path,
+    length: u64,
+    side: u32,
+    room: impl FnOnce(Size, bool) -> Result<Held>,
+) -> Result<(Pixels<Held>, Found)> {
     let failed = |source| Error::Read {
         path: path.to_path_buf(),
         source,
     };
-    let length = usize::try_from(place.length).map_err(|_| Error::NoPictureCarried {
-        path: path.to_path_buf(),
-    })?;
-    let mut bytes = vec![0; length];
 
-    file.read_exact_at(&mut bytes, place.at).map_err(failed)?;
+    if let Some(place) = raw_in(file).and_then(|raw| raw.largest()) {
+        return looked_at_the_carried(file, path, length, place, |size| room(size, false));
+    }
 
-    Ok(Looked {
-        pixels: place.turn.applied(of_a_jpeg(&bytes)?),
-        is_moving: false,
-        grid: None,
-        is_only_looked_at: true,
-    })
+    file.seek(SeekFrom::Start(0)).map_err(failed)?;
+
+    let bytes = whole(file, path, length, MOST_BYTES)?;
+
+    looked_at_into(&bytes, side, room)
 }
 
-fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
+fn looked_at_the_carried<Held: DerefMut<Target = [u8]>>(
+    file: &mut File,
+    path: &Path,
+    length: u64,
+    place: Place,
+    room: impl FnOnce(Size) -> Result<Held>,
+) -> Result<(Pixels<Held>, Found)> {
+    let failed = |source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    };
+    let nowhere = || Error::NoPictureCarried {
+        path: path.to_path_buf(),
+    };
+    let lies_within = place
+        .at
+        .checked_add(place.length)
+        .is_some_and(|ends| ends <= length);
+
+    if !lies_within || place.length > MOST_CARRIED {
+        return Err(nowhere());
+    }
+
+    let mut bytes = vec![0; usize::try_from(place.length).map_err(|_| nowhere())?];
+
+    file.seek(SeekFrom::Start(place.at)).map_err(failed)?;
+    file.read_exact(&mut bytes).map_err(failed)?;
+
+    let pixels = if place.turn == Turn::default() {
+        of_a_jpeg_into(&bytes, room)?
+    } else {
+        turned_into(place.turn, &of_a_jpeg(&bytes)?, room)?
+    };
+    let found = Found {
+        is_only_looked_at: true,
+        ..Found::default()
+    };
+
+    Ok((pixels, found))
+}
+
+fn looked_at_into<Held: DerefMut<Target = [u8]>>(
+    bytes: &[u8],
+    side: u32,
+    room: impl FnOnce(Size, bool) -> Result<Held>,
+) -> Result<(Pixels<Held>, Found)> {
     if !moving::moves(bytes) {
-        return Ok(Looked {
-            pixels: decoded(bytes, side)?,
-            is_moving: false,
+        let found = Found {
             grid: grid_of_a_jpeg(bytes),
-            is_only_looked_at: false,
-        });
+            ..Found::default()
+        };
+        let pixels = decoded_into(bytes, side, |size| room(size, false))?;
+
+        return Ok((pixels, found));
     }
 
     let mut moving = Moving::of(Arc::from(bytes))?;
     let first = moving.next()?.ok_or(Error::NoFrame)?;
 
-    Ok(Looked {
-        pixels: first.pixels,
+    let pixels = copied_into(&first.pixels, |size| room(size, true))?;
+    let found = Found {
         is_moving: true,
-        grid: None,
-        is_only_looked_at: false,
-    })
+        ..Found::default()
+    };
+
+    Ok((pixels, found))
 }
 
 #[cfg(test)]
@@ -80,7 +145,7 @@ mod tests {
 
     use vde_core::Size;
 
-    use super::{look, looked_at};
+    use super::{Looked, look, looked_at_into};
     use crate::{
         colour::tests::{
             DISPLAY_P3_UNDER_D50, SRGB_COLORANTS, gamma_curve, grey_profile, matrix_profile,
@@ -91,6 +156,7 @@ mod tests {
             profile_segments, scratch, seen, segment, small_png, still_webp, webp_of, zlib,
         },
         read,
+        read::owned,
         turn::{Side, Turn},
         turning::turn_the_file,
     };
@@ -98,6 +164,17 @@ mod tests {
     const COLOUR: [u8; 3] = [200, 100, 50];
     const IN_SRGB: [u8; 4] = [31, 93, 215, 255];
     const AS_STORED: [u8; 4] = [50, 100, 200, 255];
+
+    fn looked_at(bytes: &[u8], side: u32) -> crate::Result<Looked> {
+        let (pixels, found) = looked_at_into(bytes, side, |size, _| owned(size))?;
+
+        Ok(Looked {
+            pixels,
+            is_moving: found.is_moving,
+            grid: found.grid,
+            is_only_looked_at: found.is_only_looked_at,
+        })
+    }
 
     fn p3() -> Vec<u8> {
         matrix_profile(DISPLAY_P3_UNDER_D50, srgb_curve())

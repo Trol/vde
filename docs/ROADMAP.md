@@ -41,8 +41,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A program that sends requests without a pause holds the compositor for as long as it does, since `wayland-backend` hears one program out before the next. Each
   heard for a share of a turn instead.
 - [M] The keyring reviewed for its security by somebody who did not write it, before anyone relies on it: the file, the keys, who is let in and what is asked.
-- [M] What is still decoded in the program itself given to `vde_picture::outside` too: the whole picture in `vde-view`, handed over without a copy, icons and
-  wallpapers, and songs, sounds and archives, which are read by other decoders.
+- [M] What is still decoded in the program itself given to `vde_picture::outside` too: icons, the picture that `vde-shot` opens to mark, the faces that the panel
+  and the settings show, the pictures of a question for a permission, and songs, sounds and archives, which are read by other decoders.
 - [S] What the parts of the shell, the greeter and the services are started with is cut to what each needs, in their systemd units.
 
 ## 3. A window

@@ -19,6 +19,10 @@ impl Grid {
         Self { block, turn }
     }
 
+    pub(crate) const fn parts(self) -> (Size, Turn) {
+        (self.block, self.turn)
+    }
+
     #[must_use]
     pub fn turned(self, side: Side) -> Self {
         Self {

@@ -5,7 +5,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{Picture, Pixels, Point, Rect, Size};
+use vde_core::{Picture, Point, Rect, Size};
 use vde_protocol::server::{
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
@@ -582,9 +582,9 @@ fn send_icon(raw: &VdeWindowV1, picture: &Picture) {
     }
 }
 
-fn held(pixels: &Pixels) -> io::Result<File> {
+fn held(picture: &Picture) -> io::Result<File> {
     let memory = File::from(memfd_create("icon", MemfdFlags::CLOEXEC)?);
 
-    memory.write_all_at(&pixels.bytes, 0)?;
+    memory.write_all_at(&picture.bytes, 0)?;
     Ok(memory)
 }
