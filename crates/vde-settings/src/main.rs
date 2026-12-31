@@ -61,6 +61,7 @@ use crate::{
         screens::{Known, Screens},
         sheet_of,
         shortcuts::{self, Shortcuts, Struck, Wanted},
+        sound_quality::{self, Quality},
     },
     sheet::{Body, Change, Group},
     writing::{Write, end, writing},
@@ -95,6 +96,7 @@ pub struct SettingsApp {
     remembered: Vec<Remembered>,
     connections: Connections,
     networks: Networks,
+    quality: Quality,
     settings: Settings,
     administrator: Arc<Administrator>,
     choices: Choices,
@@ -153,6 +155,7 @@ pub enum Message {
     Networks(networks::Asked),
     Bluetooth(bluetooth::Asked),
     Sound(sound::Asked),
+    Quality(sound_quality::Asked),
     Heard(Heard),
     Beginning(beginning::Asked),
     Defaults(defaults::Asked),
@@ -381,6 +384,11 @@ impl SettingsApp {
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
         self.people.leave();
         self.networks.leave();
+
+        if page != Page::Sound {
+            self.quality.close();
+        }
+
         self.page = page;
         self.marked = None;
         self.sought.clear();
@@ -981,6 +989,11 @@ impl App for SettingsApp {
             Message::Networks(asked) => self.networks.take(asked, desk),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),
+            Message::Quality(asked) => {
+                if let Some(change) = self.quality.take(asked, &desk.post()) {
+                    self.change(&change, desk);
+                }
+            }
             Message::Heard(heard) => self.connections.hear(heard),
         }
     }

@@ -1,0 +1,819 @@
+use std::{collections::BTreeSet, path::Path};
+
+use vde_config::{Depth, ProgramSound, Resampling, Settings, Sound};
+use vde_programs::Entry;
+use vde_status::{Jack, Shape, Sounding, Tuned, Tuner, is_called};
+use vde_toolkit::{Element, Offer, Offers, Post, Setting, Tone};
+use vde_words::numbers;
+
+use crate::{
+    Message, SettingsApp,
+    sheet::{Change, Row, Sheet},
+    words,
+};
+
+#[derive(Default)]
+pub struct Quality {
+    is_open: bool,
+    tuner: Option<Tuner>,
+    tuned: Option<Tuned>,
+    unfolded: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Asked {
+    Open(bool),
+    Unfold(Option<String>),
+    Add { id: String, heard_as: Vec<String> },
+    Heard(Option<Tuned>),
+}
+
+impl From<Asked> for Message {
+    fn from(asked: Asked) -> Self {
+        Self::Quality(asked)
+    }
+}
+
+impl Quality {
+    pub fn take(&mut self, asked: Asked, post: &Post<Message>) -> Option<Change> {
+        match asked {
+            Asked::Open(true) => {
+                let post = post.clone();
+                let watched =
+                    Tuner::watching(move |tuned| post.send(Message::Quality(Asked::Heard(tuned))));
+
+                self.is_open = true;
+                self.tuner = watched
+                    .inspect_err(|error| eprintln!("vde-settings: sound is not watched: {error}"))
+                    .ok();
+            }
+
+            Asked::Open(false) => self.close(),
+            Asked::Unfold(program) => self.unfolded = program,
+
+            Asked::Add { id, heard_as } => {
+                self.unfolded = Some(id.clone());
+
+                return Some(Change::by(move |settings| {
+                    apart(settings, &id).heard_as.clone_from(&heard_as);
+                }));
+            }
+
+            Asked::Heard(tuned) => {
+                if self.is_open {
+                    self.tuned = tuned;
+                }
+            }
+        }
+
+        None
+    }
+
+    pub fn close(&mut self) {
+        *self = Self::default();
+    }
+
+    #[cfg(test)]
+    pub fn showing(tuned: Tuned, unfolded: Option<&str>) -> Self {
+        Self {
+            is_open: true,
+            tuner: None,
+            tuned: Some(tuned),
+            unfolded: unfolded.map(str::to_owned),
+        }
+    }
+}
+
+pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
+    let page = &app.quality;
+    let turned = Asked::Open(!page.is_open).into();
+    let fold = Element::setting(
+        words::quality(),
+        words::quality_about(),
+        Setting::Folds {
+            is_open: page.is_open,
+            turned,
+        },
+        None,
+    );
+
+    sheet.group(
+        "",
+        vec![Row::of(words::quality(), words::quality_about(), fold)],
+    );
+
+    if !page.is_open {
+        return;
+    }
+
+    let Some(tuned) = &page.tuned else {
+        let waiting = Element::toned(words::quality_waiting(), Tone::Faint);
+
+        sheet.group("", vec![Row::of("", "", waiting)]);
+        return;
+    };
+
+    for_all_sound(sheet, &app.settings, tuned);
+
+    for jack in &tuned.jacks {
+        for_a_device(sheet, &app.settings, jack);
+    }
+
+    for_programs(sheet, app, tuned);
+}
+
+fn for_all_sound(sheet: &mut Sheet, settings: &Settings, tuned: &Tuned) {
+    let buffer = settings.sound.buffer;
+    let crackles = buffer_about(buffer, words::quality_buffer_about());
+
+    let rows = vec![
+        rates_row(&settings.sound, tuned),
+        sheet.drops(
+            words::quality_resampling(),
+            words::quality_resampling_about(),
+            resampling_options(),
+            |settings| &mut settings.sound.resampling,
+        ),
+        sheet.drops(
+            words::quality_buffer(),
+            crackles,
+            buffer_options(tuned.rate),
+            |settings| &mut settings.sound.buffer,
+        ),
+    ];
+
+    sheet.group(words::quality_everything(), rows);
+}
+
+fn rates_row(sound: &Sound, tuned: &Tuned) -> Row {
+    let chosen = if sound.rates.is_empty() {
+        &tuned.usual_rates
+    } else {
+        &sound.rates
+    };
+    let offered: BTreeSet<u32> = tuned.rates.iter().chain(&sound.rates).copied().collect();
+    let about = if offered.is_empty() {
+        words::quality_no_rates()
+    } else {
+        words::quality_rates_about()
+    };
+    let options = offered
+        .into_iter()
+        .map(|rate| {
+            let is_chosen = chosen.contains(&rate);
+            let next = toggled(chosen, rate);
+            let kept = next.unwrap_or_else(|| sound.rates.clone());
+            let means = Change::by(move |settings| settings.sound.rates.clone_from(&kept));
+
+            (in_thousands(rate), is_chosen, means.into())
+        })
+        .collect();
+    let undo = (!sound.rates.is_empty())
+        .then(|| Change::by(|settings| settings.sound.rates.clear()).into());
+
+    Row::of(
+        words::quality_rates(),
+        about,
+        Element::setting(
+            words::quality_rates(),
+            about,
+            Setting::Several { options },
+            undo,
+        ),
+    )
+}
+
+fn toggled(chosen: &[u32], rate: u32) -> Option<Vec<u32>> {
+    let mut next = chosen.to_vec();
+
+    if !chosen.contains(&rate) {
+        next.push(rate);
+        next.sort_unstable();
+    } else if chosen.len() > 1 {
+        next.retain(|kept| *kept != rate);
+    } else {
+        return None;
+    }
+
+    Some(next)
+}
+
+fn for_a_device(sheet: &mut Sheet, settings: &Settings, jack: &Jack) {
+    if jack.depths.is_empty() && jack.rates.is_empty() {
+        return;
+    }
+
+    let title = if jack.is_input {
+        words::quality_recording(&jack.title)
+    } else {
+        jack.title.clone()
+    };
+    let chosen = settings
+        .sound
+        .devices
+        .get(&jack.name)
+        .copied()
+        .unwrap_or_default();
+    let now = jack
+        .now
+        .map_or_else(String::new, |now| words::quality_now(told(now)));
+    let mut rows = Vec::new();
+
+    if !jack.depths.is_empty() {
+        let mut depths = jack.depths.clone();
+
+        depths.extend(chosen.bits.filter(|bits| !jack.depths.contains(bits)));
+
+        let options = std::iter::once((words::quality_as_usual().to_owned(), None))
+            .chain(
+                depths
+                    .into_iter()
+                    .map(|depth| (name_of_a_depth(depth).to_owned(), Some(depth))),
+            )
+            .collect();
+        let name = jack.name.clone();
+
+        rows.push(
+            sheet.drops(words::quality_bits(), &now, options, move |settings| {
+                &mut settings.sound.devices.entry(name.clone()).or_default().bits
+            }),
+        );
+    }
+
+    if !jack.rates.is_empty() {
+        let name = jack.name.clone();
+
+        rows.push(sheet.drops(
+            words::quality_rate(),
+            words::quality_device_waits_about(),
+            rate_options(&jack.rates, chosen.rate),
+            move |settings| &mut settings.sound.devices.entry(name.clone()).or_default().rate,
+        ));
+    }
+
+    sheet.group(title, rows);
+}
+
+fn for_programs(sheet: &mut Sheet, app: &SettingsApp, tuned: &Tuned) {
+    let installed = &app.shortcuts.programs;
+    let sound = &app.settings.sound;
+    let mut rows = Vec::new();
+
+    for (id, program) in &sound.programs {
+        rows.extend(rows_of_a_program(sheet, app, tuned, (id, program)));
+    }
+
+    let mut shown = BTreeSet::new();
+    let others = tuned.sounding.iter().filter(|sounding| {
+        !sound
+            .programs
+            .iter()
+            .any(|(id, program)| is_called(id, program, &sounding.called))
+    });
+
+    for sounding in others {
+        let entry = entry_of(installed, &sounding.called);
+        let name = entry.map_or(sounding.program.as_str(), |entry| entry.name.as_str());
+
+        if !shown.insert(name.to_owned()) {
+            continue;
+        }
+
+        let about = line_of(sounding);
+        let control = entry.map_or_else(
+            || Setting::Told(String::new()),
+            |entry| Setting::Press {
+                text: words::quality_set_apart().to_owned(),
+                means: Some(added(entry, &sounding.called)),
+            },
+        );
+
+        rows.push(Row::of(
+            name,
+            &about,
+            app.faces
+                .beside(entry, Element::setting(name, &about, control, None)),
+        ));
+    }
+
+    rows.push(row_to_add(app));
+    sheet.group(words::quality_programs(), rows);
+}
+
+fn rows_of_a_program(
+    sheet: &mut Sheet,
+    app: &SettingsApp,
+    tuned: &Tuned,
+    (id, program): (&String, &ProgramSound),
+) -> Vec<Row> {
+    let entry = app.shortcuts.programs.iter().find(|entry| entry.id == *id);
+    let name = entry.map_or(id.as_str(), |entry| entry.name.as_str());
+    let about = tuned
+        .sounding
+        .iter()
+        .find(|sounding| is_called(id, program, &sounding.called))
+        .map_or_else(|| words::quality_program_quiet().to_owned(), line_of);
+    let is_unfolded = app.quality.unfolded.as_ref() == Some(id);
+    let control = Setting::Folds {
+        is_open: is_unfolded,
+        turned: Asked::Unfold((!is_unfolded).then(|| id.clone())).into(),
+    };
+    let head = app
+        .faces
+        .beside(entry, Element::setting(name, &about, control, None));
+    let head = Row::of(name, &about, head);
+
+    if !is_unfolded {
+        return vec![head];
+    }
+
+    let crackles = buffer_about(program.buffer, words::quality_program_buffer_about());
+    let of_rate = id.clone();
+    let of_resampling = id.clone();
+    let of_buffer = id.clone();
+    let removed = id.clone();
+    let remove = Change::by(move |settings| {
+        settings.sound.programs.remove(&removed);
+    });
+
+    vec![
+        head,
+        sheet.drops(
+            words::quality_program_rate(),
+            "",
+            rate_options(&tuned.rates, program.rate),
+            move |settings| &mut apart(settings, &of_rate).rate,
+        ),
+        sheet.drops(
+            words::quality_resampling(),
+            "",
+            resampling_options(),
+            move |settings| &mut apart(settings, &of_resampling).resampling,
+        ),
+        sheet.drops(
+            words::quality_program_buffer(),
+            crackles,
+            buffer_options(tuned.rate),
+            move |settings| &mut apart(settings, &of_buffer).buffer,
+        ),
+        Row::of(
+            "",
+            "",
+            Element::setting(
+                "",
+                "",
+                Setting::Press {
+                    text: words::quality_remove().to_owned(),
+                    means: Some(remove.into()),
+                },
+                None,
+            ),
+        ),
+    ]
+}
+
+fn row_to_add(app: &SettingsApp) -> Row {
+    let all = app
+        .shortcuts
+        .programs
+        .iter()
+        .filter(|entry| !app.settings.sound.programs.contains_key(&entry.id))
+        .map(|entry| Offer {
+            text: entry.name.clone(),
+            picture: app.faces.of(Some(entry)),
+            means: added(entry, &[]),
+        })
+        .collect();
+    let offers = Offers {
+        all,
+        chosen: None,
+        unless_chosen: words::quality_choose_a_program().to_owned(),
+    };
+
+    Row::of(
+        words::quality_add_a_program(),
+        "",
+        Element::setting(
+            words::quality_add_a_program(),
+            "",
+            Setting::Offers(offers),
+            None,
+        ),
+    )
+}
+
+fn apart<'a>(settings: &'a mut Settings, id: &str) -> &'a mut ProgramSound {
+    settings.sound.programs.entry(id.to_owned()).or_default()
+}
+
+fn added(entry: &Entry, called: &[String]) -> Message {
+    Asked::Add {
+        id: entry.id.clone(),
+        heard_as: heard_as(entry, called),
+    }
+    .into()
+}
+
+fn heard_as(entry: &Entry, called: &[String]) -> Vec<String> {
+    const OF_MANY_PROGRAMS: [&str; 11] = [
+        "bash",
+        "electron",
+        "env",
+        "flatpak",
+        "gtk-launch",
+        "java",
+        "python",
+        "python3",
+        "sh",
+        "snap",
+        "wine",
+    ];
+
+    let in_a_sandbox = entry
+        .command
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("--command="));
+    let command = entry
+        .command
+        .split_whitespace()
+        .map(|word| word.trim_matches('"'))
+        .find(|word| !word.contains('=') && *word != "env")
+        .and_then(|word| Path::new(word).file_name())
+        .and_then(|word| word.to_str());
+    let mut heard_as: Vec<String> = Vec::new();
+
+    let own = Some(entry.name.as_str());
+
+    for name in [entry.window.as_deref(), in_a_sandbox, command, own]
+        .into_iter()
+        .flatten()
+        .chain(called.iter().map(String::as_str))
+    {
+        let is_known = heard_as
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(name));
+
+        if !name.is_empty() && !is_known && !OF_MANY_PROGRAMS.contains(&name) {
+            heard_as.push(name.to_owned());
+        }
+    }
+
+    heard_as
+}
+
+fn entry_of<'a>(installed: &'a [Entry], called: &[String]) -> Option<&'a Entry> {
+    let by_its_id = installed.iter().find(|entry| {
+        called
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&entry.id))
+    });
+
+    by_its_id.or_else(|| {
+        installed.iter().find(|entry| {
+            let program = ProgramSound {
+                heard_as: heard_as(entry, &[]),
+                ..ProgramSound::default()
+            };
+
+            is_called(&entry.id, &program, called)
+        })
+    })
+}
+
+fn line_of(sounding: &Sounding) -> String {
+    let Some(now) = sounding.now else {
+        return words::quality_program_quiet().to_owned();
+    };
+    let form = told(now);
+
+    match sounding.played_at {
+        Some(rate) if rate != now.rate => words::quality_plays_resampled(form, kilohertz(rate)),
+        Some(_) => words::quality_plays_as_it_is(form),
+        None => form,
+    }
+}
+
+fn told(shape: Shape) -> String {
+    let rate = kilohertz(shape.rate);
+
+    match shape.depth {
+        Some(depth) => words::quality_form(name_of_a_depth(depth), rate),
+        None => rate,
+    }
+}
+
+fn in_thousands(rate: u32) -> String {
+    numbers().shortest(f64::from(rate) / 1000.0, 1)
+}
+
+fn kilohertz(rate: u32) -> String {
+    words::kilohertz(in_thousands(rate))
+}
+
+fn name_of_a_depth(depth: Depth) -> &'static str {
+    match depth {
+        Depth::Sixteen => words::quality_bits_16(),
+        Depth::TwentyFour => words::quality_bits_24(),
+        Depth::ThirtyTwo => words::quality_bits_32(),
+        Depth::Float => words::quality_bits_float(),
+    }
+}
+
+fn rate_options(offered: &[u32], chosen: Option<u32>) -> Vec<(String, Option<u32>)> {
+    let not_offered = chosen.filter(|chosen| !offered.contains(chosen));
+
+    std::iter::once((words::quality_as_usual().to_owned(), None))
+        .chain(
+            offered
+                .iter()
+                .copied()
+                .chain(not_offered)
+                .map(|rate| (kilohertz(rate), Some(rate))),
+        )
+        .collect()
+}
+
+fn resampling_options() -> Vec<(String, Option<Resampling>)> {
+    [
+        (words::quality_as_usual(), None),
+        (words::quality_light(), Some(Resampling::Light)),
+        (words::quality_fine(), Some(Resampling::Fine)),
+        (words::quality_best(), Some(Resampling::Best)),
+    ]
+    .map(|(name, resampling)| (name.to_owned(), resampling))
+    .into()
+}
+
+fn buffer_options(rate: u32) -> Vec<(String, Option<u32>)> {
+    let lengths = Sound::BUFFERS
+        .into_iter()
+        .map(|samples| (name_of_a_buffer(samples, rate), Some(samples)));
+
+    std::iter::once((words::quality_as_usual().to_owned(), None))
+        .chain(lengths)
+        .collect()
+}
+
+fn name_of_a_buffer(samples: u32, rate: u32) -> String {
+    const WHOLE_FROM: f64 = 10.0;
+
+    let time = f64::from(samples) * 1000.0 / f64::from(rate.max(1));
+    let places = usize::from(time < WHOLE_FROM);
+    let time = numbers().decimal(time, places);
+
+    match samples {
+        ..=64 => words::quality_buffer_shortest(time),
+        65..=128 => words::quality_buffer_very_short(time),
+        129..=256 => words::quality_buffer_short(time),
+        257..=512 => words::quality_buffer_middle(time),
+        513..=1024 => words::quality_buffer_long(time),
+        _ => words::quality_buffer_very_long(time),
+    }
+}
+
+fn buffer_about(buffer: Option<u32>, otherwise: &'static str) -> &'static str {
+    const LONG_ENOUGH: u32 = 256;
+
+    if buffer.is_some_and(|samples| samples < LONG_ENOUGH) {
+        words::quality_buffer_crackles_about()
+    } else {
+        otherwise
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_config::{Depth, ProgramSound, Settings};
+    use vde_programs::{Entry, Group, Kind};
+    use vde_status::{Jack, Shape, Sounding, Tuned};
+    use vde_toolkit::{App, Desk, Element, Setting};
+
+    use super::{Asked, Quality, fill, heard_as, toggled};
+    use crate::{
+        Message, SettingsApp,
+        sheet::{Body, Row, Sheet},
+    };
+
+    fn entry(id: &str, name: &str, command: &str) -> Entry {
+        Entry {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            about: String::new(),
+            kind: Kind::Other,
+            group: Group::default(),
+            icon: None,
+            window: None,
+            command: command.to_owned(),
+            folder: None,
+            needs: None,
+            is_in_a_terminal: false,
+            opens: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+
+    fn open(settings: Settings, tuned: Tuned) -> SettingsApp {
+        let mut app = SettingsApp {
+            settings,
+            quality: Quality {
+                is_open: true,
+                tuned: Some(tuned),
+                ..Quality::default()
+            },
+            ..SettingsApp::default()
+        };
+
+        app.shortcuts.programs = vec![entry("org.example.Music", "Music", "music-player %U")];
+        app
+    }
+
+    fn rows(app: &SettingsApp) -> Vec<(String, Vec<Row>)> {
+        let mut sheet = Sheet::of(&app.settings);
+
+        fill(&mut sheet, app);
+        sheet
+            .groups
+            .into_iter()
+            .map(|group| match group.body {
+                Body::Rows(rows) => (group.name, rows),
+                Body::Free(_) => panic!("every setting is a row that search finds"),
+            })
+            .collect()
+    }
+
+    fn several(row: &Row) -> Vec<(String, bool, Message)> {
+        let Element::Setting {
+            control: Setting::Several { options },
+            ..
+        } = &row.element
+        else {
+            panic!("rates are chosen several at once");
+        };
+
+        options.clone()
+    }
+
+    fn heard() -> Tuned {
+        Tuned {
+            rate: 48_000,
+            usual_rates: vec![48_000],
+            rates: vec![44_100, 48_000, 96_000],
+            jacks: vec![Jack {
+                name: "speakers".to_owned(),
+                title: "Speakers".to_owned(),
+                is_input: false,
+                depths: vec![Depth::Sixteen, Depth::TwentyFour],
+                rates: vec![44_100, 48_000],
+                now: Some(Shape {
+                    depth: Some(Depth::ThirtyTwo),
+                    rate: 48_000,
+                }),
+            }],
+            sounding: vec![Sounding {
+                id: 9,
+                program: "music-player".to_owned(),
+                called: vec!["music-player".to_owned()],
+                now: Some(Shape {
+                    depth: Some(Depth::Sixteen),
+                    rate: 44_100,
+                }),
+                played_at: Some(48_000),
+            }],
+        }
+    }
+
+    #[test]
+    fn folded_there_is_one_row_and_unfolded_every_part_has_its_own() {
+        let closed = SettingsApp::default();
+
+        assert_eq!(rows(&closed).len(), 1);
+
+        let app = open(Settings::default(), heard());
+        let groups = rows(&app);
+        let names: Vec<&str> = groups.iter().map(|(name, _)| name.as_str()).collect();
+
+        assert_eq!(
+            names,
+            ["", "For all sound", "Speakers", "Programs on their own"]
+        );
+        assert_eq!(groups[2].1[0].about, "Now 32 bit, 48 kHz");
+
+        let playing = &groups[3].1[0];
+
+        assert_eq!(
+            (playing.name.as_str(), playing.about.as_str()),
+            ("Music", "16 bit, 44.1 kHz, resampled to 48 kHz")
+        );
+    }
+
+    #[test]
+    fn rates_are_chosen_several_at_once_and_one_always_stays() {
+        assert_eq!(toggled(&[48_000], 44_100), Some(vec![44_100, 48_000]));
+        assert_eq!(toggled(&[44_100, 48_000], 48_000), Some(vec![44_100]));
+        assert_eq!(toggled(&[48_000], 48_000), None);
+
+        let app = open(Settings::default(), heard());
+        let options = several(&rows(&app)[1].1[0]);
+        let shown: Vec<(&str, bool)> = options
+            .iter()
+            .map(|(name, is_chosen, _)| (name.as_str(), *is_chosen))
+            .collect();
+
+        assert_eq!(shown, [("44.1", false), ("48", true), ("96", false)]);
+
+        let mut settings = app.settings.clone();
+
+        for (_, _, means) in [&options[0], &options[1]] {
+            let Message::Change(change) = means else {
+                panic!("choosing a rate changes the settings");
+            };
+
+            change.make(&mut settings);
+        }
+
+        assert_eq!(settings.sound.rates, Vec::<u32>::new());
+
+        let Message::Change(change) = &options[0].2 else {
+            panic!("choosing a rate changes the settings");
+        };
+
+        change.make(&mut settings);
+
+        assert_eq!(settings.sound.rates, [44_100, 48_000]);
+    }
+
+    #[test]
+    fn a_program_set_apart_keeps_its_row_while_it_is_quiet() {
+        let mut settings = Settings::default();
+
+        settings
+            .sound
+            .programs
+            .insert("org.example.Music".to_owned(), ProgramSound::default());
+
+        let mut tuned = heard();
+
+        tuned.sounding.clear();
+
+        let app = open(settings, tuned);
+        let groups = rows(&app);
+        let program = &groups[3].1[0];
+
+        assert_eq!(
+            (program.name.as_str(), program.about.as_str()),
+            ("Music", "Not playing now")
+        );
+    }
+
+    #[test]
+    fn a_program_that_is_added_is_written_down_and_shows_what_can_be_chosen_for_it() {
+        let mut app = open(Settings::default(), heard());
+        let mut desk = Desk::default();
+        let added = Asked::Add {
+            id: "org.example.Music".to_owned(),
+            heard_as: vec!["music-player".to_owned()],
+        };
+
+        app.update(added.into(), &mut desk);
+
+        assert_eq!(
+            app.settings.sound.programs["org.example.Music"].heard_as,
+            ["music-player"]
+        );
+
+        let groups = rows(&app);
+        let names: Vec<&str> = groups[3].1.iter().map(|row| row.name.as_str()).collect();
+
+        assert_eq!(
+            names,
+            [
+                "Music",
+                "Rate while it plays",
+                "Resampling",
+                "Buffer while it plays",
+                "",
+                "Settings for one program"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_program_is_heard_as_its_window_its_command_and_its_name_but_never_as_a_launcher() {
+        let player = entry(
+            "org.example.Music",
+            "Music",
+            "env A=1 /usr/bin/music-player %U",
+        );
+        let launched = entry(
+            "com.example.Other",
+            "Other",
+            "flatpak run --command=other-bin com.example.Other",
+        );
+
+        assert_eq!(
+            heard_as(&player, &["music".to_owned(), "python3".to_owned()]),
+            ["music-player", "Music"]
+        );
+        assert_eq!(heard_as(&launched, &[]), ["other-bin", "Other"]);
+    }
+}

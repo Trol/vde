@@ -28,6 +28,7 @@ struct Gallery {
     page: usize,
     fruit: usize,
     is_unfolded: bool,
+    days: [bool; 3],
 }
 
 #[derive(Clone, Debug)]
@@ -48,9 +49,21 @@ enum Message {
     Page(usize),
     Fruit(usize),
     Unfold,
+    Day(usize),
 }
 
 impl Gallery {
+    fn days(&self) -> Setting<Message> {
+        let options = ["Mon", "Tue", "Wed"]
+            .into_iter()
+            .zip(self.days)
+            .enumerate()
+            .map(|(place, (name, is_chosen))| (name.to_owned(), is_chosen, Message::Day(place)))
+            .collect();
+
+        Setting::Several { options }
+    }
+
     fn fruit(&self) -> Offers<Message> {
         Offers {
             all: FRUIT
@@ -384,6 +397,7 @@ impl App for Gallery {
             },
             Element::setting("A value", "", Setting::Said(value), None),
             Element::setting("More", "", folds, None),
+            Element::setting("Several at once", "", self.days(), None),
         ];
 
         if self.is_unfolded {
@@ -431,6 +445,7 @@ impl App for Gallery {
             Message::Page(page) => self.page = page,
             Message::Fruit(fruit) => self.fruit = fruit,
             Message::Unfold => self.is_unfolded = !self.is_unfolded,
+            Message::Day(place) => self.days[place] = !self.days[place],
 
             Message::Greet => {
                 self.presses += 1;
@@ -477,6 +492,7 @@ fn main() -> ExitCode {
             page: 0,
             fruit: 0,
             is_unfolded: false,
+            days: [true, false, true],
         }),
     )
 }

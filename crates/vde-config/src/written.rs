@@ -11,7 +11,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    Does, Numbered, Numbers, OwnText, Power, Settings, VERSION,
+    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -771,6 +771,7 @@ impl Settings {
         self.write_the_protocols(file.as_table_mut());
         self.write_who_may_capture(file.as_table_mut());
         self.write_the_powers(file.as_table_mut());
+        self.write_the_sound(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -937,6 +938,80 @@ impl Settings {
         }
     }
 
+    fn write_the_sound(&self, file: &mut Table) {
+        let sound = &self.sound;
+        let is_chosen = |device: &DeviceSound| *device != DeviceSound::default();
+        let has_devices = sound.devices.values().any(is_chosen);
+        let has_programs = !sound.programs.is_empty();
+        let is_needed = has_devices
+            || has_programs
+            || !sound.rates.is_empty()
+            || sound.resampling.is_some()
+            || sound.buffer.is_some();
+        let Some(table) = table_in(file, "sound", is_needed) else {
+            return;
+        };
+        let rates = (!sound.rates.is_empty()).then(|| {
+            Value::Array(Array::from_iter(
+                sound.rates.iter().map(|rate| i64::from(*rate)),
+            ))
+        });
+        let resampling = sound
+            .resampling
+            .and_then(|resampling| resampling.serialize(ValueSerializer::new()).ok());
+
+        put(table, "rates", rates);
+        put(table, "resampling", resampling);
+        put(table, "buffer", sound.buffer.map(number));
+
+        if let Some(devices) = table_in(table, "devices", has_devices) {
+            devices.retain(|name, _| sound.devices.get(name).is_some_and(is_chosen));
+
+            for (name, device) in sound.devices.iter().filter(|(_, kept)| is_chosen(kept)) {
+                if let Some(table) = table_in(devices, name, true) {
+                    let bits = device
+                        .bits
+                        .and_then(|bits| bits.serialize(ValueSerializer::new()).ok());
+
+                    put(table, "bits", bits);
+                    put(table, "rate", device.rate.map(number));
+                }
+            }
+        }
+
+        if !has_devices {
+            table.remove("devices");
+        }
+
+        if let Some(programs) = table_in(table, "programs", has_programs) {
+            programs.retain(|program, _| sound.programs.contains_key(program));
+
+            for (name, program) in &sound.programs {
+                if let Some(table) = table_in(programs, name, true) {
+                    let heard_as = (!program.heard_as.is_empty())
+                        .then(|| Value::Array(Array::from_iter(&program.heard_as)));
+                    let resampling = program
+                        .resampling
+                        .and_then(|resampling| resampling.serialize(ValueSerializer::new()).ok());
+
+                    put(table, "heard-as", heard_as);
+                    put(table, "rate", program.rate.map(number));
+                    put(table, "resampling", resampling);
+                    put(table, "buffer", program.buffer.map(number));
+                    table.set_implicit(false);
+                }
+            }
+        }
+
+        if !has_programs {
+            table.remove("programs");
+        }
+
+        if table.is_empty() {
+            file.remove("sound");
+        }
+    }
+
     fn write_the_programs(&self, file: &mut Table) {
         let is_needed = !self.keys.programs.is_empty();
         let Some(programs) = table_in(file, "keys", is_needed)
@@ -1051,6 +1126,10 @@ fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'
     item.as_table_mut()
 }
 
+fn number(number: u32) -> Value {
+    Value::from(i64::from(number))
+}
+
 fn unless_usual<T: PartialEq + Serialize>(chosen: &T, usual: &T) -> Option<Value> {
     (chosen != usual)
         .then(|| chosen.serialize(ValueSerializer::new()).ok())
@@ -1135,13 +1214,13 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Colours, Comes, Corner, Crosses, Day, Desks, Detail, Does, Ease, Editor, Error, Files,
-        Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, LastPart, Lid, Marking,
-        Motion, NightLight, Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel,
-        Part, PictureFile, Pictures, Pointer, Power, Powers, Preferences, Rest, Screen,
-        ScreenWallpaper, Settings, Sorted, Start, Strangers, Stroked, SuperAlone, Switcher, Text,
-        Time, TitleBars, TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty,
-        Windows, X11Scale,
+        Colours, Comes, Corner, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does, Ease,
+        Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring,
+        LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
+        OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power, Powers,
+        Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings, Sorted,
+        Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
+        TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1413,6 +1492,30 @@ mod tests {
                 has_the_sound: false,
                 has_the_microphone: true,
             },
+            sound: Sound {
+                rates: vec![44_100, 96_000],
+                resampling: Some(Resampling::Fine),
+                buffer: Some(256),
+                devices: BTreeMap::from([(
+                    "alsa_output.usb-dac.analog-stereo".to_owned(),
+                    DeviceSound {
+                        bits: Some(Depth::TwentyFour),
+                        rate: Some(96_000),
+                    },
+                )]),
+                programs: BTreeMap::from([
+                    (
+                        "org.example.Player".to_owned(),
+                        ProgramSound {
+                            heard_as: vec!["player".to_owned()],
+                            rate: Some(88_200),
+                            resampling: Some(Resampling::Best),
+                            buffer: Some(2048),
+                        },
+                    ),
+                    ("org.example.Other".to_owned(), ProgramSound::default()),
+                ]),
+            },
             ease: Ease {
                 is_in_high_contrast: true,
                 colours: Colours::ForWeakGreen,
@@ -1489,6 +1592,34 @@ mod tests {
 
         assert_eq!(Settings::read(&path).unwrap(), everything());
         assert_eq!(fs::read_dir(folder.0.join("vde")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn nothing_of_sound_is_left_in_the_file_once_all_of_it_is_as_usual_again() {
+        let folder = Folder::new("usual-sound");
+        let path = folder.0.join("settings.toml");
+        let mut settings = Settings::default();
+
+        settings.sound.rates = vec![44_100];
+        settings.sound.devices.insert(
+            "speakers".to_owned(),
+            DeviceSound {
+                bits: None,
+                rate: Some(48_000),
+            },
+        );
+        settings.write(&path).unwrap();
+
+        assert_eq!(Settings::read(&path).unwrap().sound, settings.sound);
+
+        settings.sound.rates.clear();
+        settings
+            .sound
+            .devices
+            .insert("speakers".to_owned(), DeviceSound::default());
+        settings.write(&path).unwrap();
+
+        assert!(!fs::read_to_string(&path).unwrap().contains("sound"));
     }
 
     #[test]

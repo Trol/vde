@@ -472,6 +472,13 @@ action and names a program by `desktop-entry`, its window is brought up instead.
 is urgent. A name is looked up in the chosen sound theme and in `freedesktop`. A thread of its own finds, reads and decodes
 the sound and hands it to the sound server as an event; what comes while one plays, or just after, is let go.
 
+**How sound is played is changed while PipeWire runs**, never by a file of its own and never by restarting it. What was chosen
+lies under `[sound]` in the settings file, and `vde-panel`, which is always there, holds PipeWire to it (`tuning.rs` of
+`vde-status`): the rates and the buffer in the `settings` metadata, resampling on each node, the bits and rate of a device on
+its ALSA node, and a program's own rate and buffer for all sound while it plays and three seconds after, as a change of either
+stops its stream for a moment. What was there before is noted in that metadata, so that it lives just as long as PipeWire does,
+and comes back once a choice is as usual again. With nothing chosen it lets go of PipeWire and waits for a choice. The settings watch the graph only while that part of the page is unfolded.
+
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 
@@ -767,7 +774,7 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
-vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
+vde-status            sound and how it is played, network, Bluetooth, battery and missed notifications, as they change
 vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
 vde-words             the language that is spoken, its numbers and plurals, and the words crates share
@@ -776,7 +783,7 @@ vde-dates             days and times in the words of the person's language, and 
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, GIF, WebP and SVG read, played and scaled
       └── vde-color           the curves and primaries their colours are brought into sRGB by
-vde-stream            pictures handed to other programs over PipeWire
+vde-stream            PipeWire's own protocol: pictures handed to other programs, and the sound graph heard and tuned
 vde-core              geometry, scale, colour, shared memory, secrets, how a program ends
 xtask                 the checks
 ```

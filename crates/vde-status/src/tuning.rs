@@ -1,0 +1,1442 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{Read, Write},
+    os::unix::net::UnixStream,
+    sync::mpsc::{Receiver, Sender, channel},
+    thread,
+    time::{Duration, Instant},
+};
+
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::Errno,
+};
+use vde_config::{Depth, ProgramSound, Sound};
+use vde_stream::{
+    Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROPS, Pod, Server, State,
+};
+
+use crate::patience::Patience;
+
+const EVERYTHING: u32 = 0;
+const USUAL_RATE: u32 = 48_000;
+const NOT_CHOSEN: &str = "UNKNOWN";
+
+const ALLOWED_RATES: &str = "clock.allowed-rates";
+const CLOCK_RATE: &str = "clock.rate";
+const FORCED_RATE: &str = "clock.force-rate";
+const FORCED_BUFFER: &str = "clock.force-quantum";
+const OFFERS: &str = "vde.offers";
+
+#[derive(Clone, Copy)]
+struct Knob {
+    asked: &'static str,
+    was: &'static str,
+    keys: &'static [&'static str],
+}
+
+impl Knob {
+    const RESAMPLING: Self = Self {
+        asked: "vde.resampling",
+        was: "vde.was.resampling",
+        keys: &["resample.quality"],
+    };
+    const FORMAT: Self = Self {
+        asked: "vde.format",
+        was: "vde.was.format",
+        keys: &["audio.format", "audio.rate"],
+    };
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shape {
+    pub depth: Option<Depth>,
+    pub rate: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Jack {
+    pub name: String,
+    pub title: String,
+    pub is_input: bool,
+    pub depths: Vec<Depth>,
+    pub rates: Vec<u32>,
+    pub now: Option<Shape>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sounding {
+    pub id: u32,
+    pub program: String,
+    pub called: Vec<String>,
+    pub now: Option<Shape>,
+    pub played_at: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tuned {
+    pub rate: u32,
+    pub usual_rates: Vec<u32>,
+    pub rates: Vec<u32>,
+    pub jacks: Vec<Jack>,
+    pub sounding: Vec<Sounding>,
+}
+
+#[derive(Debug)]
+pub struct Tuner {
+    wishes: Sender<Sound>,
+    wakes: UnixStream,
+}
+
+type Told = Box<dyn Fn(Option<Tuned>) -> bool + Send>;
+
+#[derive(Debug, Default)]
+struct Node {
+    props: Dictionary,
+    state: Option<State>,
+    params: BTreeMap<u32, Vec<Pod>>,
+}
+
+#[derive(Debug, Default)]
+struct Graph {
+    is_ready: bool,
+    nodes: BTreeMap<u32, Node>,
+    clients: BTreeMap<u32, Dictionary>,
+    links: BTreeMap<u32, (u32, u32)>,
+    metadata: BTreeMap<(u32, String), String>,
+    playing: BTreeMap<u32, Option<Instant>>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Deed {
+    Property {
+        subject: u32,
+        key: String,
+        value: Option<String>,
+    },
+    Param {
+        node: u32,
+        of: u32,
+        param: Pod,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Followed {
+    NobodyAsks,
+    NothingIsChosen,
+}
+
+struct Wishes {
+    wanted: Option<Sound>,
+    asked: Receiver<Sound>,
+    woken: UnixStream,
+}
+
+impl Node {
+    fn said(&self, key: &str) -> Option<&str> {
+        self.props
+            .get(key)
+            .map(String::as_str)
+            .filter(|value| !value.is_empty())
+    }
+
+    fn class(&self) -> &str {
+        self.said("media.class").unwrap_or_default()
+    }
+
+    fn is_a_device(&self) -> bool {
+        matches!(self.class(), "Audio/Sink" | "Audio/Source" | "Audio/Duplex")
+    }
+
+    fn is_of_a_driver(&self, driver: &str) -> bool {
+        self.is_a_device()
+            && self
+                .said("factory.name")
+                .is_some_and(|factory| factory.starts_with(driver))
+    }
+
+    fn plays(&self) -> bool {
+        self.class() == "Stream/Output/Audio" && self.said("node.link-group").is_none()
+    }
+
+    fn serial(&self) -> &str {
+        self.said("object.serial").unwrap_or_default()
+    }
+
+    fn set(&self, key: &str) -> Option<String> {
+        const PARAMS: u32 = 0x80001;
+
+        self.params.get(&PROPS)?.iter().find_map(|props| {
+            let Pod::Struct(pairs) = &props.field(PARAMS)?.pod else {
+                return None;
+            };
+
+            pairs.as_chunks::<2>().0.iter().find_map(|pair| match pair {
+                [Pod::Text(name), value] if name == key => match value {
+                    Pod::Text(text) => Some(text.clone()),
+                    Pod::Int(number) => Some(number.to_string()),
+                    _ => None,
+                },
+
+                _ => None,
+            })
+        })
+    }
+
+    fn now(&self) -> Option<Shape> {
+        const SAMPLES: u32 = 0x10001;
+        const RATE: u32 = 0x10003;
+
+        let format = self.params.get(&FORMAT)?.first()?;
+        let Pod::Int(rate) = format.field(RATE)?.pod.values().first()? else {
+            return None;
+        };
+        let depth = match format
+            .field(SAMPLES)
+            .and_then(|field| field.pod.values().first())
+        {
+            Some(Pod::Id(samples)) => depth_of(*samples),
+            _ => None,
+        };
+
+        Some(Shape {
+            depth,
+            rate: u32::try_from(*rate).ok()?,
+        })
+    }
+
+    fn offers(&self) -> (Vec<&'static str>, Vec<u32>) {
+        const KIND: u32 = 2;
+        const SAMPLES: u32 = 0x10001;
+        const RATE: u32 = 0x10003;
+        const RAW: u32 = 1;
+
+        let mut samples = BTreeSet::new();
+        let mut rates = BTreeSet::new();
+        let raw = self
+            .params
+            .get(&ENUM_FORMAT)
+            .into_iter()
+            .flatten()
+            .filter(|format| {
+                format
+                    .field(KIND)
+                    .is_some_and(|field| field.pod.values().first() == Some(&Pod::Id(RAW)))
+            });
+
+        for format in raw {
+            if let Some(field) = format.field(SAMPLES) {
+                samples.extend(field.pod.values().iter().filter_map(|value| match value {
+                    Pod::Id(id) => written_of(*id),
+                    _ => None,
+                }));
+            }
+
+            if let Some(field) = format.field(RATE) {
+                rates.extend(
+                    Sound::RATES
+                        .into_iter()
+                        .filter(|rate| holds(&field.pod, *rate)),
+                );
+            }
+        }
+
+        (samples.into_iter().collect(), rates.into_iter().collect())
+    }
+}
+
+impl Graph {
+    fn take(&mut self, event: Event) {
+        match event {
+            Event::Came {
+                id,
+                kind: Kind::Node,
+                props,
+            } => {
+                self.nodes.entry(id).or_default().props.extend(props);
+            }
+
+            Event::Came {
+                id,
+                kind: Kind::Link,
+                props,
+            } => {
+                let end = |key: &str| props.get(key)?.parse().ok();
+
+                if let Some(ends) = end("link.output.node").zip(end("link.input.node")) {
+                    self.links.insert(id, ends);
+                }
+            }
+
+            Event::Came {
+                id,
+                kind: Kind::Client,
+                props,
+            } => {
+                self.clients.insert(id, props);
+            }
+
+            Event::Client { id, props } => self.clients.entry(id).or_default().extend(props),
+
+            Event::Gone { id } => {
+                self.nodes.remove(&id);
+                self.clients.remove(&id);
+                self.links.remove(&id);
+                self.metadata.retain(|(subject, _), _| *subject != id);
+            }
+
+            Event::Node {
+                id,
+                state,
+                props,
+                unset,
+            } => {
+                let node = self.nodes.entry(id).or_default();
+
+                node.state = state.or(node.state);
+                node.props.extend(props.into_iter().flatten());
+
+                for of in unset {
+                    node.params.remove(&of);
+                }
+            }
+
+            Event::Param { id, of, at, param } => {
+                let params = self
+                    .nodes
+                    .entry(id)
+                    .or_default()
+                    .params
+                    .entry(of)
+                    .or_default();
+
+                if at == 0 {
+                    params.clear();
+                }
+
+                params.push(param);
+            }
+
+            Event::Property {
+                subject,
+                key: Some(key),
+                value,
+            } => self.keep(subject, key, value),
+
+            Event::Property {
+                subject, key: None, ..
+            } => self.metadata.retain(|(kept, _), _| *kept != subject),
+
+            Event::Ready => self.is_ready = true,
+
+            Event::Refused { why } => eprintln!("vde: PipeWire refuses to tune sound: {why}"),
+
+            Event::Came {
+                kind: Kind::Metadata,
+                ..
+            } => {}
+        }
+    }
+
+    fn keep(&mut self, subject: u32, key: String, value: Option<String>) {
+        match value {
+            Some(value) => {
+                self.metadata.insert((subject, key), value);
+            }
+
+            None => {
+                self.metadata.remove(&(subject, key));
+            }
+        }
+    }
+
+    fn kept(&self, subject: u32, key: &str) -> Option<&str> {
+        self.metadata
+            .get(&(subject, key.to_owned()))
+            .map(String::as_str)
+    }
+
+    fn kept_for(&self, id: u32, node: &Node, key: &str) -> Option<&str> {
+        let (serial, value) = self.kept(id, key)?.split_once(' ')?;
+
+        (serial == node.serial()).then_some(value)
+    }
+
+    fn called(&self, node: &Node) -> Vec<String> {
+        let client = node
+            .said("client.id")
+            .and_then(|id| self.clients.get(&id.parse().ok()?));
+        let mut called = Vec::new();
+
+        for key in [
+            "application.id",
+            "pipewire.access.portal.app_id",
+            "application.process.binary",
+            "application.name",
+            "application.icon-name",
+            "application.icon_name",
+            "node.name",
+        ] {
+            let said = [
+                node.said(key),
+                client.and_then(|client| client.get(key).map(String::as_str)),
+            ];
+
+            for name in said.into_iter().flatten() {
+                if !name.is_empty() && called.iter().all(|known| known != name) {
+                    called.push(name.to_owned());
+                }
+            }
+        }
+
+        called
+    }
+
+    fn apart<'a>(&self, node: &Node, wanted: &'a Sound) -> Option<&'a ProgramSound> {
+        if wanted.programs.is_empty() || !node.plays() {
+            return None;
+        }
+
+        let called = self.called(node);
+
+        wanted
+            .programs
+            .iter()
+            .find(|(id, program)| is_called(id, program, &called))
+            .map(|(_, program)| program)
+    }
+
+    fn mark_who_plays(&mut self, now: Instant) -> Option<Duration> {
+        const QUIET_FOR: Duration = Duration::from_secs(3);
+
+        for (&id, node) in &self.nodes {
+            if node.plays() && node.state == Some(State::Running) {
+                self.playing.insert(id, None);
+            } else if let Some(quiet @ None) = self.playing.get_mut(&id) {
+                *quiet = Some(now + QUIET_FOR);
+            }
+        }
+
+        self.playing.retain(|id, quiet| {
+            self.nodes.contains_key(id) && quiet.is_none_or(|until| until > now)
+        });
+        self.playing
+            .values()
+            .flatten()
+            .map(|until| until.duration_since(now))
+            .min()
+    }
+
+    fn deeds(&self, wanted: &Sound) -> Vec<Deed> {
+        let mut deeds = Vec::new();
+
+        let playing: Vec<&ProgramSound> = self
+            .playing
+            .keys()
+            .filter_map(|id| self.apart(self.nodes.get(id)?, wanted))
+            .collect();
+        let rates = (!wanted.rates.is_empty()).then(|| listed(&wanted.rates));
+        let rate = wanted
+            .rates
+            .iter()
+            .find(|rate| **rate == USUAL_RATE)
+            .or_else(|| wanted.rates.first());
+        let forced_rate = playing.iter().filter_map(|program| program.rate).max();
+        let buffer = playing
+            .iter()
+            .filter_map(|program| program.buffer)
+            .min()
+            .or(wanted.buffer);
+
+        self.hold(ALLOWED_RATES, rates, &mut deeds);
+        self.hold(CLOCK_RATE, rate.map(u32::to_string), &mut deeds);
+        self.hold(
+            FORCED_RATE,
+            forced_rate.map(|rate| rate.to_string()),
+            &mut deeds,
+        );
+        self.hold(
+            FORCED_BUFFER,
+            buffer.map(|buffer| buffer.to_string()),
+            &mut deeds,
+        );
+
+        for (&id, node) in &self.nodes {
+            let quality = self
+                .apart(node, wanted)
+                .and_then(|program| program.resampling)
+                .or(wanted.resampling)
+                .map(|resampling| quality_of(resampling).to_string());
+
+            self.turn(id, node, Knob::RESAMPLING, quality, &mut deeds);
+
+            if node.is_of_a_driver("api.alsa.") {
+                self.shape(id, node, wanted, &mut deeds);
+            }
+        }
+
+        deeds
+    }
+
+    fn hold(&self, key: &str, wanted: Option<String>, deeds: &mut Vec<Deed>) {
+        let was_key = format!("vde.was.{key}");
+        let was = self.kept(EVERYTHING, &was_key);
+        let property = |key: &str, value: Option<&str>| Deed::Property {
+            subject: EVERYTHING,
+            key: key.to_owned(),
+            value: value.map(str::to_owned),
+        };
+
+        match wanted {
+            Some(wanted) => {
+                let Some(now) = self.kept(EVERYTHING, key) else {
+                    return;
+                };
+
+                if now != wanted {
+                    if was.is_none() {
+                        deeds.push(property(&was_key, Some(now)));
+                    }
+
+                    deeds.push(property(key, Some(&wanted)));
+                }
+            }
+
+            None => {
+                if let Some(was) = was {
+                    deeds.push(property(key, Some(was)));
+                    deeds.push(property(&was_key, None));
+                }
+            }
+        }
+    }
+
+    fn turn(
+        &self,
+        id: u32,
+        node: &Node,
+        knob: Knob,
+        wanted: Option<String>,
+        deeds: &mut Vec<Deed>,
+    ) {
+        let was = self.kept_for(id, node, knob.was);
+        let property = |key: &str, value: Option<&str>| Deed::Property {
+            subject: id,
+            key: key.to_owned(),
+            value: value.map(|value| format!("{} {value}", node.serial())),
+        };
+        let param = |value: &str| Deed::Param {
+            node: id,
+            of: PROPS,
+            param: props_of(knob.keys, value),
+        };
+
+        match wanted {
+            Some(wanted) => {
+                if self.kept_for(id, node, knob.asked) == Some(wanted.as_str()) {
+                    return;
+                }
+
+                let now: Option<Vec<String>> = knob.keys.iter().map(|key| node.set(key)).collect();
+                let Some(now) = now else {
+                    return;
+                };
+
+                if was.is_none() {
+                    deeds.push(property(knob.was, Some(&now.join(" "))));
+                }
+
+                deeds.push(param(&wanted));
+                deeds.push(property(knob.asked, Some(&wanted)));
+            }
+
+            None => {
+                if let Some(was) = was {
+                    deeds.push(param(was));
+                    deeds.push(property(knob.was, None));
+                    deeds.push(property(knob.asked, None));
+                }
+            }
+        }
+    }
+
+    fn offers(&self, id: u32, node: &Node) -> (Vec<String>, Vec<u32>) {
+        let noted = self
+            .kept_for(id, node, OFFERS)
+            .and_then(|noted| noted.split_once('/'));
+        let Some((samples, rates)) = noted else {
+            let (samples, rates) = node.offers();
+
+            return (samples.into_iter().map(str::to_owned).collect(), rates);
+        };
+
+        (
+            samples.split_terminator(',').map(str::to_owned).collect(),
+            rates
+                .split_terminator(',')
+                .filter_map(|rate| rate.parse().ok())
+                .collect(),
+        )
+    }
+
+    fn shape(&self, id: u32, node: &Node, wanted: &Sound, deeds: &mut Vec<Deed>) {
+        let chosen = node
+            .said("node.name")
+            .and_then(|name| wanted.devices.get(name))
+            .copied()
+            .unwrap_or_default();
+        let (samples, rates) = self.offers(id, node);
+        let format = chosen.bits.and_then(|bits| {
+            samples_of(bits)
+                .iter()
+                .find(|written| samples.iter().any(|offered| offered == *written))
+        });
+        let rate = chosen.rate.filter(|rate| rates.contains(rate));
+        let shape = (format.is_some() || rate.is_some()).then(|| {
+            format!(
+                "{} {}",
+                format.copied().unwrap_or(NOT_CHOSEN),
+                rate.unwrap_or(0)
+            )
+        });
+
+        if shape.is_some() && self.kept_for(id, node, OFFERS).is_none() {
+            let rates: Vec<String> = rates.iter().map(u32::to_string).collect();
+
+            deeds.push(Deed::Property {
+                subject: id,
+                key: OFFERS.to_owned(),
+                value: Some(format!(
+                    "{} {}/{}",
+                    node.serial(),
+                    samples.join(","),
+                    rates.join(",")
+                )),
+            });
+        }
+
+        self.turn(id, node, Knob::FORMAT, shape, deeds);
+    }
+
+    fn did(&mut self, deed: Deed) {
+        if let Deed::Property {
+            subject,
+            key,
+            value,
+        } = deed
+        {
+            self.keep(subject, key, value);
+        }
+    }
+
+    fn rate(&self) -> u32 {
+        let number = |key: &str| {
+            self.kept(EVERYTHING, key)
+                .and_then(|rate| rate.parse::<u32>().ok())
+                .filter(|rate| *rate > 0)
+        };
+        let running = || {
+            self.nodes
+                .values()
+                .filter(|node| node.is_a_device() && node.state == Some(State::Running))
+                .filter(|node| node.set("audio.rate").is_none_or(|rate| rate == "0"))
+                .find_map(Node::now)
+                .map(|shape| shape.rate)
+        };
+
+        number(FORCED_RATE)
+            .or_else(running)
+            .or_else(|| number(CLOCK_RATE))
+            .unwrap_or(USUAL_RATE)
+    }
+
+    fn tuned(&self) -> Tuned {
+        let usual = self
+            .kept(EVERYTHING, &format!("vde.was.{ALLOWED_RATES}"))
+            .or_else(|| self.kept(EVERYTHING, ALLOWED_RATES))
+            .unwrap_or_default();
+        let mut rates = BTreeSet::new();
+        let mut jacks = Vec::new();
+
+        for (&id, node) in &self.nodes {
+            if !node.is_of_a_driver("api.") {
+                continue;
+            }
+
+            let (samples, offered) = self.offers(id, node);
+
+            rates.extend(offered.iter().copied());
+
+            if !node.is_of_a_driver("api.alsa.") {
+                continue;
+            }
+
+            let depths = [
+                Depth::Sixteen,
+                Depth::TwentyFour,
+                Depth::ThirtyTwo,
+                Depth::Float,
+            ]
+            .into_iter()
+            .filter(|depth| {
+                samples_of(*depth)
+                    .iter()
+                    .any(|written| samples.iter().any(|offered| offered == written))
+            })
+            .collect();
+            let name = node.said("node.name").unwrap_or_default();
+
+            jacks.push(Jack {
+                name: name.to_owned(),
+                title: node.said("node.description").unwrap_or(name).to_owned(),
+                is_input: node.class() == "Audio/Source",
+                depths,
+                rates: offered,
+                now: node.now(),
+            });
+        }
+
+        jacks.sort_by(|one, other| (one.is_input, &one.title).cmp(&(other.is_input, &other.title)));
+
+        let sounding = self
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.plays())
+            .map(|(&id, node)| {
+                let played_at = self
+                    .links
+                    .values()
+                    .filter(|(from, _)| *from == id)
+                    .find_map(|(_, into)| self.nodes.get(into)?.now())
+                    .map(|shape| shape.rate);
+
+                Sounding {
+                    id,
+                    program: node
+                        .said("application.name")
+                        .or_else(|| node.said("node.name"))
+                        .unwrap_or_default()
+                        .to_owned(),
+                    called: self.called(node),
+                    now: node.now(),
+                    played_at,
+                }
+            })
+            .collect();
+
+        Tuned {
+            rate: self.rate(),
+            usual_rates: usual
+                .split(|letter: char| !letter.is_ascii_digit())
+                .filter_map(|rate| rate.parse().ok())
+                .collect(),
+            rates: rates.into_iter().collect(),
+            jacks,
+            sounding,
+        }
+    }
+}
+
+impl Tuner {
+    pub fn keeping(wanted: Sound) -> std::io::Result<Self> {
+        Self::begun(Some(wanted), None)
+    }
+
+    pub fn watching(
+        told: impl Fn(Option<Tuned>) -> bool + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::begun(None, Some(Box::new(told)))
+    }
+
+    pub fn wants(&self, wanted: Sound) {
+        if self.wishes.send(wanted).is_ok() {
+            let _ = (&self.wakes).write(&[0]);
+        }
+    }
+
+    fn begun(wanted: Option<Sound>, told: Option<Told>) -> std::io::Result<Self> {
+        let (wishes, asked) = channel();
+        let (wakes, woken) = UnixStream::pair()?;
+
+        wakes.set_nonblocking(true)?;
+
+        let wished = Wishes {
+            wanted,
+            asked,
+            woken,
+        };
+
+        thread::spawn(move || keep_up(wished, told.as_ref()));
+        Ok(Self { wishes, wakes })
+    }
+}
+
+impl Wishes {
+    fn heed(&mut self) -> bool {
+        const AT_ONCE: usize = 64;
+
+        let is_still_asked = self
+            .woken
+            .read(&mut [0; AT_ONCE])
+            .is_ok_and(|read| read > 0);
+
+        if let Some(wanted) = self.asked.try_iter().last() {
+            self.wanted = Some(wanted);
+        }
+
+        is_still_asked
+    }
+
+    fn wants_nothing(&self) -> bool {
+        self.wanted
+            .as_ref()
+            .is_some_and(|wanted| *wanted == Sound::default())
+    }
+
+    fn rest(&mut self) -> bool {
+        while self.wants_nothing() {
+            if !self.heed() {
+                return false;
+            }
+        }
+
+        true
+    }
+
+    fn pass(&mut self, time: Duration) -> bool {
+        let time = timespec(time);
+        let mut waited = [PollFd::new(&self.woken, PollFlags::IN)];
+
+        match poll(&mut waited, Some(&time)) {
+            Ok(0) | Err(Errno::INTR) => true,
+            Ok(_) => self.heed(),
+            Err(_) => false,
+        }
+    }
+}
+
+pub fn is_called(id: &str, program: &ProgramSound, called: &[String]) -> bool {
+    let end = id.rsplit('.').next().unwrap_or(id);
+
+    [id, end]
+        .into_iter()
+        .chain(program.heard_as.iter().map(String::as_str))
+        .any(|name| {
+            called
+                .iter()
+                .any(|called| called.eq_ignore_ascii_case(name))
+        })
+}
+
+fn keep_up(mut wishes: Wishes, told: Option<&Told>) {
+    const LONGEST_WAIT: Duration = Duration::from_secs(4);
+
+    let mut patience = Patience::up_to(LONGEST_WAIT);
+
+    loop {
+        match Server::reached() {
+            Ok(mut server) => {
+                patience = Patience::up_to(LONGEST_WAIT);
+
+                match follow(&mut server, &mut wishes, told) {
+                    Ok(Followed::NobodyAsks) => return,
+
+                    Ok(Followed::NothingIsChosen) => {
+                        drop(server);
+
+                        if !wishes.rest() {
+                            return;
+                        }
+
+                        continue;
+                    }
+
+                    Err(error) => eprintln!("vde: sound is not tuned for a moment: {error}"),
+                }
+            }
+
+            Err(vde_stream::Error::NotReached { .. }) => {}
+            Err(error) => eprintln!("vde: PipeWire is not reached to tune sound: {error}"),
+        }
+
+        if told.is_some_and(|told| !told(None)) || !wishes.pass(patience.waits()) {
+            return;
+        }
+    }
+}
+
+fn follow(
+    server: &mut Server,
+    wishes: &mut Wishes,
+    told: Option<&Told>,
+) -> vde_stream::Result<Followed> {
+    const UNTIL_ALL_IS_TAKEN_BACK: Duration = Duration::from_secs(2);
+
+    let mut graph = Graph::default();
+    let mut last = None;
+
+    loop {
+        for event in server.hear()? {
+            graph.take(event);
+        }
+
+        let quiet_in = graph.mark_who_plays(Instant::now());
+
+        if graph.is_ready {
+            let deeds = wishes
+                .wanted
+                .as_ref()
+                .map_or_else(Vec::new, |wanted| graph.deeds(wanted));
+
+            for deed in deeds {
+                match &deed {
+                    Deed::Property {
+                        subject,
+                        key,
+                        value,
+                    } => server.set_property(*subject, key, value.as_deref())?,
+                    Deed::Param { node, of, param } => {
+                        server.set_param(*node, *of, param.clone())?;
+                    }
+                }
+
+                graph.did(deed);
+            }
+
+            if let Some(told) = told {
+                let tuned = graph.tuned();
+
+                if last.as_ref() != Some(&tuned) {
+                    last = Some(tuned.clone());
+
+                    if !told(Some(tuned)) {
+                        return Ok(Followed::NobodyAsks);
+                    }
+                }
+            }
+        }
+
+        let may_rest = graph.is_ready && wishes.wants_nothing();
+        let mut waited = [
+            PollFd::new(server, PollFlags::IN),
+            PollFd::new(&wishes.woken, PollFlags::IN),
+        ];
+
+        let wakes_in = if may_rest {
+            Some(UNTIL_ALL_IS_TAKEN_BACK)
+        } else {
+            quiet_in
+        };
+
+        match poll(&mut waited, wakes_in.map(timespec).as_ref()) {
+            Ok(0) if may_rest => return Ok(Followed::NothingIsChosen),
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(errno) => {
+                return Err(vde_stream::Error::Lost {
+                    source: errno.into(),
+                });
+            }
+        }
+
+        let is_asked = !waited[1].revents().is_empty();
+
+        if is_asked && !wishes.heed() {
+            return Ok(Followed::NobodyAsks);
+        }
+    }
+}
+
+const fn timespec(time: Duration) -> Timespec {
+    Timespec {
+        tv_sec: time.as_secs().cast_signed(),
+        tv_nsec: time.subsec_nanos() as _,
+    }
+}
+
+const fn quality_of(resampling: vde_config::Resampling) -> u32 {
+    match resampling {
+        vde_config::Resampling::Light => 1,
+        vde_config::Resampling::Fine => 10,
+        vde_config::Resampling::Best => 14,
+    }
+}
+
+const fn samples_of(depth: Depth) -> &'static [&'static str] {
+    match depth {
+        Depth::Sixteen => &["S16LE"],
+        Depth::TwentyFour => &["S24_32LE", "S24LE"],
+        Depth::ThirtyTwo => &["S32LE"],
+        Depth::Float => &["F32LE"],
+    }
+}
+
+const fn written_of(samples: u32) -> Option<&'static str> {
+    match samples {
+        0x103 => Some("S16LE"),
+        0x107 => Some("S24_32LE"),
+        0x10B => Some("S32LE"),
+        0x10F => Some("S24LE"),
+        0x11B => Some("F32LE"),
+        _ => None,
+    }
+}
+
+const fn depth_of(samples: u32) -> Option<Depth> {
+    match samples {
+        0x103..=0x106 | 0x202 => Some(Depth::Sixteen),
+        0x107..=0x10A | 0x10F..=0x112 | 0x203 | 0x205 => Some(Depth::TwentyFour),
+        0x10B..=0x10E | 0x204 => Some(Depth::ThirtyTwo),
+        0x11B | 0x11C | 0x206 => Some(Depth::Float),
+        _ => None,
+    }
+}
+
+fn holds(rates: &Pod, rate: u32) -> bool {
+    let is = |pod: &Pod| matches!(pod, Pod::Int(one) if one.cast_unsigned() == rate);
+
+    match rates {
+        Pod::Choice(How::Range | How::Step, values) => match values.as_slice() {
+            [_, Pod::Int(least), Pod::Int(most), ..] => {
+                (least.cast_unsigned()..=most.cast_unsigned()).contains(&rate)
+            }
+
+            _ => false,
+        },
+
+        rates => rates.values().iter().any(is),
+    }
+}
+
+fn listed(rates: &[u32]) -> String {
+    let rates: Vec<String> = rates.iter().map(u32::to_string).collect();
+
+    format!("[ {} ]", rates.join(", "))
+}
+
+fn props_of(keys: &[&str], value: &str) -> Pod {
+    const PROPS_OBJECT: u32 = 0x40002;
+    const PARAMS: u32 = 0x80001;
+
+    let pairs = keys
+        .iter()
+        .zip(value.split(' '))
+        .flat_map(|(key, value)| {
+            let value = value.parse().map_or_else(|_| Pod::text(value), Pod::Int);
+
+            [Pod::text(key), value]
+        })
+        .collect();
+
+    Pod::Object {
+        kind: PROPS_OBJECT,
+        id: PROPS,
+        fields: vec![Field::new(PARAMS, Pod::Struct(pairs))],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use vde_config::{Depth, DeviceSound, ProgramSound, Resampling, Sound};
+    use vde_stream::{Dictionary, ENUM_FORMAT, Event, FORMAT, Field, How, Kind, PROPS, Pod, State};
+
+    use super::{Deed, Graph, Shape, is_called, props_of};
+
+    fn said(of: &[(&str, &str)]) -> Dictionary {
+        of.iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    fn property(subject: u32, key: &str, value: &str) -> Event {
+        Event::Property {
+            subject,
+            key: Some(key.to_owned()),
+            value: Some(value.to_owned()),
+        }
+    }
+
+    fn node(id: u32, props: &[(&str, &str)]) -> Event {
+        Event::Came {
+            id,
+            kind: Kind::Node,
+            props: said(props),
+        }
+    }
+
+    fn state(id: u32, state: State) -> Event {
+        Event::Node {
+            id,
+            state: Some(state),
+            props: None,
+            unset: Vec::new(),
+        }
+    }
+
+    fn param(id: u32, of: u32, param: Pod) -> Event {
+        Event::Param {
+            id,
+            of,
+            at: 0,
+            param,
+        }
+    }
+
+    fn format_of(samples: Pod, rate: Pod) -> Pod {
+        Pod::Object {
+            kind: 0x40003,
+            id: ENUM_FORMAT,
+            fields: vec![
+                Field::new(2, Pod::Id(1)),
+                Field::new(0x10001, samples),
+                Field::new(0x10003, rate),
+            ],
+        }
+    }
+
+    fn server() -> Graph {
+        let mut graph = Graph::default();
+        let samples = [0x103, 0x103, 0x10B, 0x206].map(Pod::Id).to_vec();
+        let rates = [48_000, 44_100, 96_000].map(Pod::Int).to_vec();
+
+        for event in [
+            property(0, "clock.rate", "48000"),
+            property(0, "clock.allowed-rates", "[ 48000 ]"),
+            property(0, "clock.force-rate", "0"),
+            property(0, "clock.force-quantum", "0"),
+            node(
+                30,
+                &[
+                    ("media.class", "Audio/Sink"),
+                    ("factory.name", "api.alsa.pcm.sink"),
+                    ("node.name", "speakers"),
+                    ("node.description", "Speakers"),
+                    ("object.serial", "40"),
+                ],
+            ),
+            param(30, PROPS, props_of(&["resample.quality"], "4")),
+            param(
+                30,
+                ENUM_FORMAT,
+                format_of(
+                    Pod::Choice(How::Any, samples),
+                    Pod::Choice(How::Range, rates),
+                ),
+            ),
+            node(
+                50,
+                &[
+                    ("media.class", "Stream/Output/Audio"),
+                    ("node.name", "Player"),
+                    ("application.process.binary", "player-bin"),
+                    ("application.name", "Player"),
+                    ("object.serial", "60"),
+                ],
+            ),
+            param(50, PROPS, props_of(&["resample.quality"], "4")),
+            Event::Ready,
+        ] {
+            graph.take(event);
+        }
+
+        let format = Pod::Object {
+            kind: 0x40003,
+            id: FORMAT,
+            fields: vec![
+                Field::new(0x10001, Pod::Id(0x103)),
+                Field::new(0x10003, Pod::Int(44_100)),
+            ],
+        };
+
+        graph.take(param(50, FORMAT, format));
+        graph
+    }
+
+    fn player() -> Sound {
+        let program = ProgramSound {
+            heard_as: vec!["player-bin".to_owned()],
+            rate: Some(96_000),
+            resampling: Some(Resampling::Best),
+            buffer: Some(128),
+        };
+
+        Sound {
+            programs: [("org.example.Music".to_owned(), program)].into(),
+            ..Sound::default()
+        }
+    }
+
+    fn told(graph: &mut Graph, wanted: &Sound) -> Vec<(u32, String, Option<String>)> {
+        let deeds = graph.deeds(wanted);
+
+        deeds
+            .into_iter()
+            .filter_map(|deed| match deed {
+                Deed::Property {
+                    subject,
+                    key,
+                    value,
+                } => {
+                    graph.keep(subject, key.clone(), value.clone());
+                    Some((subject, key, value))
+                }
+
+                Deed::Param { .. } => None,
+            })
+            .collect()
+    }
+
+    fn set(subject: u32, key: &str, value: &str) -> (u32, String, Option<String>) {
+        (subject, key.to_owned(), Some(value.to_owned()))
+    }
+
+    fn forgotten(subject: u32, key: &str) -> (u32, String, Option<String>) {
+        (subject, key.to_owned(), None)
+    }
+
+    #[test]
+    fn nothing_is_touched_while_all_is_as_usual() {
+        assert_eq!(server().deeds(&Sound::default()), []);
+    }
+
+    #[test]
+    fn chosen_rates_and_buffer_are_set_once_and_what_was_before_comes_back() {
+        let mut graph = server();
+        let wanted = Sound {
+            rates: vec![44_100, 96_000],
+            buffer: Some(256),
+            ..Sound::default()
+        };
+
+        assert_eq!(
+            told(&mut graph, &wanted),
+            [
+                set(0, "vde.was.clock.allowed-rates", "[ 48000 ]"),
+                set(0, "clock.allowed-rates", "[ 44100, 96000 ]"),
+                set(0, "vde.was.clock.rate", "48000"),
+                set(0, "clock.rate", "44100"),
+                set(0, "vde.was.clock.force-quantum", "0"),
+                set(0, "clock.force-quantum", "256"),
+            ]
+        );
+        assert_eq!(told(&mut graph, &wanted), []);
+        assert_eq!(graph.tuned().usual_rates, [48_000]);
+
+        assert_eq!(
+            told(&mut graph, &Sound::default()),
+            [
+                set(0, "clock.allowed-rates", "[ 48000 ]"),
+                forgotten(0, "vde.was.clock.allowed-rates"),
+                set(0, "clock.rate", "48000"),
+                forgotten(0, "vde.was.clock.rate"),
+                set(0, "clock.force-quantum", "0"),
+                forgotten(0, "vde.was.clock.force-quantum"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_program_has_its_rate_and_buffer_while_it_plays_and_a_moment_after() {
+        let mut graph = server();
+        let mut wanted = player();
+
+        wanted.buffer = Some(1024);
+        wanted
+            .programs
+            .get_mut("org.example.Music")
+            .unwrap()
+            .resampling = None;
+
+        let start = Instant::now();
+        let forced = |graph: &mut Graph, wanted: &Sound| {
+            told(graph, wanted);
+
+            (
+                graph.kept(0, "clock.force-rate").unwrap().to_owned(),
+                graph.kept(0, "clock.force-quantum").unwrap().to_owned(),
+            )
+        };
+        let both = |rate: &str, buffer: &str| (rate.to_owned(), buffer.to_owned());
+
+        assert_eq!(graph.mark_who_plays(start), None);
+        assert_eq!(forced(&mut graph, &wanted), both("0", "1024"));
+
+        graph.take(state(50, State::Running));
+
+        assert_eq!(graph.mark_who_plays(start), None);
+        assert_eq!(forced(&mut graph, &wanted), both("96000", "128"));
+
+        graph.take(state(50, State::Suspended));
+
+        let quiet_for = graph.mark_who_plays(start).unwrap();
+
+        assert_eq!(forced(&mut graph, &wanted), both("96000", "128"));
+        assert_eq!(graph.mark_who_plays(start + quiet_for), None);
+        assert_eq!(forced(&mut graph, &wanted), both("0", "1024"));
+    }
+
+    #[test]
+    fn a_program_resamples_its_own_way_and_a_new_node_under_an_old_number_is_set_anew() {
+        let mut graph = server();
+        let mut wanted = player();
+
+        wanted.resampling = Some(Resampling::Fine);
+
+        let asked = |deeds: Vec<Deed>| -> Vec<(u32, Pod)> {
+            deeds
+                .into_iter()
+                .filter_map(|deed| match deed {
+                    Deed::Param { node, of, param } => {
+                        assert_eq!(of, PROPS);
+                        Some((node, param))
+                    }
+
+                    Deed::Property { .. } => None,
+                })
+                .collect()
+        };
+        let quality = |quality: &str| props_of(&["resample.quality"], quality);
+
+        assert_eq!(
+            asked(graph.deeds(&wanted)),
+            [(30, quality("10")), (50, quality("14"))]
+        );
+
+        told(&mut graph, &wanted);
+
+        assert_eq!(asked(graph.deeds(&wanted)), []);
+        assert_eq!(
+            asked(graph.deeds(&Sound::default())),
+            [(30, quality("4")), (50, quality("4"))]
+        );
+
+        graph.take(Event::Node {
+            id: 30,
+            state: None,
+            props: Some(said(&[("object.serial", "41")])),
+            unset: Vec::new(),
+        });
+
+        assert_eq!(asked(graph.deeds(&wanted)), [(30, quality("10"))]);
+    }
+
+    #[test]
+    fn a_device_is_given_only_a_form_it_offers_and_it_is_remembered_what_it_offered() {
+        let mut graph = server();
+        let chosen = |bits, rate| Sound {
+            devices: [("speakers".to_owned(), DeviceSound { bits, rate })].into(),
+            ..Sound::default()
+        };
+
+        assert_eq!(
+            graph.deeds(&chosen(Some(Depth::TwentyFour), Some(192_000))),
+            []
+        );
+
+        let wanted = chosen(Some(Depth::ThirtyTwo), Some(96_000));
+        let form = |value: &str| Deed::Param {
+            node: 30,
+            of: PROPS,
+            param: props_of(&["audio.format", "audio.rate"], value),
+        };
+
+        graph.take(Event::Param {
+            id: 30,
+            of: PROPS,
+            at: 1,
+            param: props_of(&["audio.format", "audio.rate"], "UNKNOWN 0"),
+        });
+
+        let deeds = graph.deeds(&wanted);
+
+        assert!(deeds.contains(&form("S32LE 96000")), "{deeds:?}");
+
+        told(&mut graph, &wanted);
+        graph.take(param(
+            30,
+            ENUM_FORMAT,
+            format_of(Pod::Id(0x10B), Pod::Int(96_000)),
+        ));
+
+        let jack = &graph.tuned().jacks[0];
+
+        assert_eq!(
+            (jack.depths.clone(), jack.rates.clone()),
+            (
+                vec![Depth::Sixteen, Depth::ThirtyTwo],
+                vec![44_100, 48_000, 88_200, 96_000]
+            )
+        );
+        assert!(graph.deeds(&Sound::default()).contains(&form("UNKNOWN 0")));
+    }
+
+    #[test]
+    fn what_plays_is_told_with_the_rate_it_is_played_at() {
+        let mut graph = server();
+
+        graph.take(Event::Came {
+            id: 70,
+            kind: Kind::Link,
+            props: said(&[("link.output.node", "50"), ("link.input.node", "30")]),
+        });
+        graph.take(param(
+            30,
+            FORMAT,
+            format_of(Pod::Id(0x10B), Pod::Int(48_000)),
+        ));
+
+        let tuned = graph.tuned();
+        let sounding = &tuned.sounding[0];
+
+        assert_eq!(sounding.program, "Player");
+        assert_eq!(
+            sounding.now,
+            Some(Shape {
+                depth: Some(Depth::Sixteen),
+                rate: 44_100
+            })
+        );
+        assert_eq!(sounding.played_at, Some(48_000));
+        assert_eq!(tuned.rates, [44_100, 48_000, 88_200, 96_000]);
+        assert_eq!(tuned.jacks[0].title, "Speakers");
+        assert!(is_called(
+            "org.example.Music",
+            &player().programs["org.example.Music"],
+            &sounding.called
+        ));
+    }
+
+    #[test]
+    fn a_program_is_known_by_its_entry_and_by_what_it_is_heard_as() {
+        let program = ProgramSound {
+            heard_as: vec!["spotify".to_owned()],
+            ..ProgramSound::default()
+        };
+        let called = |name: &str| [name.to_owned()];
+
+        for name in ["com.spotify.Client", "client", "Spotify"] {
+            assert!(
+                is_called("com.spotify.Client", &program, &called(name)),
+                "{name}"
+            );
+        }
+
+        assert!(!is_called("com.spotify.Client", &program, &called("mpv")));
+        assert!(!is_called("com.spotify.Client", &program, &[]));
+    }
+
+    #[test]
+    fn a_program_that_is_gone_is_no_longer_waited_for() {
+        let mut graph = server();
+        let start = Instant::now();
+
+        graph.take(state(50, State::Running));
+        graph.mark_who_plays(start);
+        graph.take(Event::Gone { id: 50 });
+
+        assert_eq!(graph.mark_who_plays(start + Duration::from_secs(1)), None);
+        assert!(graph.playing.is_empty());
+    }
+}

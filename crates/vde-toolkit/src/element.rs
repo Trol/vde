@@ -434,6 +434,9 @@ pub enum Setting<M> {
         options: Vec<(Icon, M)>,
         chosen: Option<usize>,
     },
+    Several {
+        options: Vec<(String, bool, M)>,
+    },
     Colours {
         options: Vec<(Rgb, M)>,
         chosen: Option<usize>,

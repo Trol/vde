@@ -44,7 +44,7 @@ use vde_programs::{Dress, Entry as Program, Used};
 use vde_search::{Ending, Typed};
 use vde_status::{
     Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
-    Tallies, Tally, Told,
+    Tallies, Tally, Told, Tuner,
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
@@ -107,6 +107,7 @@ struct Panel {
     memory: Memory,
     told: Tallies,
     status: Status,
+    tuner: Option<Arc<Tuner>>,
     start: Start,
     air: Air,
     teeth: Teeth,
@@ -328,6 +329,10 @@ impl App for Panel {
 
         if settings.panel.pinned != self.settings.panel.pinned {
             self.order.clear();
+        }
+
+        if let Some(tuner) = &self.tuner {
+            tuner.wants(settings.sound.clone());
         }
 
         self.settings = settings.clone();
@@ -580,6 +585,7 @@ impl Panel {
             settings,
             sources,
             status: Status::default(),
+            tuner: None,
             start: Start::default(),
             air: Air::default(),
             teeth: Teeth::default(),
@@ -1707,6 +1713,11 @@ fn done() -> Result<()> {
     let crew = Crew::default();
     let memory = Memory::default();
 
+    let tuner = Tuner::keeping(ready.settings().sound.clone())
+        .inspect_err(|error| eprintln!("vde-panel: sound is not tuned: {error}"))
+        .ok()
+        .map(Arc::new);
+
     let of_emblems = crew.clone();
     let emblems = Emblems::watched(move |of| of_emblems.tell_all(&of.into()));
 
@@ -1722,6 +1733,7 @@ fn done() -> Result<()> {
         if settings.panel.is_everywhere {
             let (crew, emblems) = (crew.clone(), emblems.clone());
             let (memory, told) = (memory.clone(), told.clone());
+            let tuner = tuner.clone();
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
@@ -1731,6 +1743,7 @@ fn done() -> Result<()> {
                 Panel {
                     memory: memory.clone(),
                     told: told.clone(),
+                    tuner: tuner.clone(),
                     ..Panel::new(
                         settings.clone(),
                         crew.clone(),
@@ -1752,6 +1765,7 @@ fn done() -> Result<()> {
                 missing,
                 memory: memory.clone(),
                 told: told.clone(),
+                tuner: tuner.clone(),
                 ..Panel::new(
                     settings,
                     crew.clone(),

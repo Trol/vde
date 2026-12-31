@@ -27,6 +27,7 @@ mod signals;
 mod sound;
 mod tallies;
 mod timedate;
+mod tuning;
 mod uevent;
 mod wireguard;
 mod words;
@@ -60,5 +61,6 @@ pub use crate::{
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
     timedate::{ClockDeed, TimeAndDate, timedate},
+    tuning::{Jack, Shape, Sounding, Tuned, Tuner, is_called},
     wireguard::{Key as WireGuardKey, NotRead, Peer as WireGuardPeer, Routes, WireGuard, endpoint},
 };

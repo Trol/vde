@@ -513,6 +513,39 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
+    pub(super) fn draw_several(&mut self, options: &[(String, bool, M)], rect: Rect, who: u64) {
+        const BETWEEN: f32 = 2.0;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let between = self.on.of(BETWEEN);
+
+        self.on.fill(rect, wear.lifted, radius);
+
+        for (place, ((name, is_chosen, means), part)) in options
+            .iter()
+            .zip(options_in(options.len(), rect))
+            .enumerate()
+        {
+            let who = named((who, place));
+            let is_pointed = self.is_pointed(part);
+            let (behind, ink) = match (is_chosen, is_pointed) {
+                (true, _) => (wear.accent, wear.on_accent),
+                (false, true) => (wear.lifted, wear.text),
+                (false, false) => (wear.lifted, wear.faint),
+            };
+
+            if *is_chosen {
+                self.on
+                    .fill(part.inset(between / 2.0), behind, radius - between / 2.0);
+            }
+
+            self.on.middle(part, name, Ink::of(ink, behind).small());
+            self.ring(who, part);
+            self.target(who, part, Deed::Say(means.clone()), None);
+        }
+    }
+
     pub(super) fn draw_colours(
         &mut self,
         options: &[(Rgb, M)],

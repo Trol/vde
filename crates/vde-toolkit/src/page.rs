@@ -2266,14 +2266,34 @@ impl<M: Clone> Pen<'_, '_, M> {
         rect: Rect,
         who: u64,
     ) {
-        let at = self.room_of_the_control(control, (name, about), undo.is_some(), rect);
+        let is_below = is_below_its_name((name, about), control, rect.width, self.on.measure);
+        let (told, at, ends) = if is_below {
+            let (wide, tall) = size_of(control, self.on.measure);
+            let top = rect.bottom() - tall - self.on.of(BEFORE_THE_TEXT);
+            let told = Rect {
+                height: top - rect.y,
+                ..rect
+            };
+            let at = Rect::new(rect.x, top.round(), wide.min(rect.width), tall);
+
+            (told, at, rect.right())
+        } else {
+            let at = self.room_of_the_control(control, (name, about), undo.is_some(), rect);
+
+            (rect, at, at.x)
+        };
 
         let undo_at = undo.map(|undo| {
             let side = self.on.of(UNDO);
+            let before = if is_below {
+                0.0
+            } else {
+                self.on.of(BEFORE_THE_TEXT)
+            };
             let undone = Rect {
-                x: at.x - side - self.on.of(BEFORE_THE_TEXT),
+                x: ends - side - before,
                 width: side,
-                ..rect
+                ..told
             }
             .centered(side, side);
 
@@ -2282,8 +2302,8 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.draw_told(
             (name, about),
-            rect,
-            undo_at.map_or(at.x, |(_, undone)| undone.x),
+            told,
+            undo_at.map_or(ends, |(_, undone)| undone.x),
         );
         self.draw_the_control(control, at, rect, who);
 
@@ -2333,6 +2353,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let taken = self.on.measure.width_of(name).ceil() + self.on.of(ASIDE);
 
                 (rect.width - taken).max(0.0)
+            }
+
+            Setting::Drops { .. } if !name.is_empty() => {
+                let beside = self.on.of(ASIDE + UNDO + BEFORE_THE_TEXT);
+                let taken = self.on.measure.width_of(name).ceil() + beside;
+
+                (rect.width - taken).max(self.on.of(NARROWEST_DROP).min(rect.width))
             }
 
             _ => rect.width,
@@ -2469,6 +2496,11 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Setting::Said(said) => {
                 self.draw_what_is_said(said, at, who);
+                return;
+            }
+
+            Setting::Several { options } => {
+                self.draw_several(options, at, who);
                 return;
             }
 
@@ -2850,6 +2882,36 @@ fn parts_of_a_choice(names: &[&str], within: Rect, measure: &Measure) -> Vec<Rec
         .collect()
 }
 
+fn as_wide_as_the_widest<'a>(
+    names: impl ExactSizeIterator<Item = &'a str>,
+    measure: &Measure,
+) -> f32 {
+    let count = names.len() as f32;
+    let widest = widths_of_options(names, measure)
+        .into_iter()
+        .fold(0.0, f32::max);
+
+    widest * count
+}
+
+fn is_below_its_name<M>(
+    (name, about): (&str, &str),
+    control: &Setting<M>,
+    width: f32,
+    measure: &Measure,
+) -> bool {
+    if !matches!(control, Setting::Several { .. }) || name.is_empty() {
+        return false;
+    }
+
+    let told = measure
+        .width_of(name)
+        .max(measure.width_in(Size::Small, about));
+    let beside = told.ceil() + measure.of(ASIDE + UNDO + BEFORE_THE_TEXT);
+
+    size_of(control, measure).0 + beside > width
+}
+
 fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
     let tall = measure.of(CONTROL).max(measure.plain.height);
 
@@ -2859,11 +2921,14 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 
         Setting::Choice { options, .. } => {
             let names = options.iter().map(|(name, _)| name.as_str());
-            let widest = widths_of_options(names, measure)
-                .into_iter()
-                .fold(0.0, f32::max);
 
-            (widest * options.len() as f32, tall)
+            (as_wide_as_the_widest(names, measure), tall)
+        }
+
+        Setting::Several { options } => {
+            let names = options.iter().map(|(name, ..)| name.as_str());
+
+            (as_wide_as_the_widest(names, measure), tall)
         }
 
         Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
@@ -3172,6 +3237,15 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Entry(_) => row(ENTRY),
         Element::Line(_) => row(LINE),
         Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),
+
+        Element::Setting {
+            name,
+            about,
+            control,
+            ..
+        } if is_below_its_name((name, about), control, width, measure) => {
+            row(TOLD_ROW) + size_of(control, measure).1 + measure.of(BEFORE_THE_TEXT)
+        }
 
         Element::Setting { about, control, .. }
             if about.is_empty() && !matches!(control, Setting::Offers(_)) =>

@@ -22,6 +22,7 @@ mod rest;
 pub mod screens;
 mod security;
 pub mod shortcuts;
+pub mod sound_quality;
 mod start;
 mod windows;
 
@@ -103,14 +104,21 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
 
         Page::Network => networks::fill(&mut sheet, app),
 
-        Page::Sound | Page::Bluetooth => {
-            let view = connection_of(page).and_then(|connection| app.connections.view(connection));
-
-            if let Some(view) = view {
-                sheet.free("", view);
-            }
+        Page::Sound => {
+            connected(&mut sheet, app, page);
+            sound_quality::fill(&mut sheet, app);
         }
+
+        Page::Bluetooth => connected(&mut sheet, app, page),
     }
 
     sheet
+}
+
+fn connected(sheet: &mut Sheet, app: &SettingsApp, page: Page) {
+    let view = connection_of(page).and_then(|connection| app.connections.view(connection));
+
+    if let Some(view) = view {
+        sheet.free("", view);
+    }
 }

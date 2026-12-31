@@ -1,0 +1,607 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    os::fd::{AsFd, BorrowedFd},
+};
+
+use crate::{
+    error::{Error, Result},
+    pod::{Pod, Reader},
+    said::{CLIENT, CORE, calls, events},
+    wire::{Connection, Heard},
+};
+
+pub const PROPS: u32 = 2;
+pub const ENUM_FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
+
+const REGISTRY: u32 = 2;
+const LISTED: i32 = 1;
+const TOLD: i32 = 2;
+
+pub type Dictionary = BTreeMap<String, String>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Node,
+    Client,
+    Link,
+    Metadata,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Suspended,
+    Idle,
+    Running,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    Came {
+        id: u32,
+        kind: Kind,
+        props: Dictionary,
+    },
+    Gone {
+        id: u32,
+    },
+    Node {
+        id: u32,
+        state: Option<State>,
+        props: Option<Dictionary>,
+        unset: Vec<u32>,
+    },
+    Client {
+        id: u32,
+        props: Dictionary,
+    },
+    Param {
+        id: u32,
+        of: u32,
+        at: u32,
+        param: Pod,
+    },
+    Property {
+        subject: u32,
+        key: Option<String>,
+        value: Option<String>,
+    },
+    Ready,
+    Refused {
+        why: String,
+    },
+}
+
+#[derive(Debug)]
+pub struct Server {
+    connection: Connection,
+    numbered: u32,
+    bound: HashMap<u32, (u32, Kind)>,
+    settings: Option<u32>,
+}
+
+impl Kind {
+    const fn interface(self) -> &'static str {
+        match self {
+            Self::Node => "PipeWire:Interface:Node",
+            Self::Client => "PipeWire:Interface:Client",
+            Self::Link => "PipeWire:Interface:Link",
+            Self::Metadata => "PipeWire:Interface:Metadata",
+        }
+    }
+
+    fn of(interface: &str) -> Option<Self> {
+        [Self::Node, Self::Client, Self::Link, Self::Metadata]
+            .into_iter()
+            .find(|kind| kind.interface() == interface)
+    }
+
+    fn is_wanted(self, props: &Dictionary) -> bool {
+        match self {
+            Self::Node => props
+                .get("media.class")
+                .is_some_and(|class| class.split('/').any(|part| part == "Audio")),
+            Self::Metadata => props
+                .get("metadata.name")
+                .is_some_and(|name| name == "settings"),
+            Self::Client => true,
+            Self::Link => false,
+        }
+    }
+}
+
+impl AsFd for Server {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.connection.as_fd()
+    }
+}
+
+impl Server {
+    pub fn reached() -> Result<Self> {
+        Self::greeted(Connection::reached()?)
+    }
+
+    fn greeted(connection: Connection) -> Result<Self> {
+        const OF_THE_PROTOCOL: i32 = 4;
+        const OF_THE_REGISTRY: i32 = 3;
+
+        let mut server = Self {
+            connection,
+            numbered: REGISTRY,
+            bound: HashMap::new(),
+            settings: None,
+        };
+        let ourselves = Pod::dictionary(&[("application.name", "VDE")]);
+
+        server.say(CORE, calls::HELLO, vec![Pod::Int(OF_THE_PROTOCOL)])?;
+        server.say(
+            CLIENT,
+            calls::UPDATE_OURSELVES,
+            vec![Pod::Struct(ourselves)],
+        )?;
+        server.say(
+            CORE,
+            calls::GET_REGISTRY,
+            vec![Pod::Int(OF_THE_REGISTRY), Pod::Int(REGISTRY.cast_signed())],
+        )?;
+        server.sync(LISTED)?;
+        Ok(server)
+    }
+
+    pub fn hear(&mut self) -> Result<Vec<Event>> {
+        let mut all = Vec::new();
+
+        for heard in self.connection.hear()? {
+            self.take(heard, &mut all)?;
+        }
+
+        Ok(all)
+    }
+
+    pub fn set_param(&mut self, node: u32, of: u32, param: Pod) -> Result<()> {
+        let Some(proxy) = self.proxy_of(node) else {
+            return Ok(());
+        };
+
+        self.say(
+            proxy,
+            calls::SET_PARAM,
+            vec![Pod::Id(of), Pod::Int(0), param],
+        )
+    }
+
+    pub fn set_property(&mut self, subject: u32, key: &str, value: Option<&str>) -> Result<()> {
+        let Some(settings) = self.settings else {
+            return Ok(());
+        };
+        let value = value.map_or(Pod::None, Pod::text);
+
+        self.say(
+            settings,
+            calls::SET_PROPERTY,
+            vec![
+                Pod::Int(subject.cast_signed()),
+                Pod::text(key),
+                Pod::None,
+                value,
+            ],
+        )
+    }
+
+    fn say(&mut self, to: u32, what: u8, said: Vec<Pod>) -> Result<()> {
+        self.connection.say(to, what, said, &[])
+    }
+
+    fn sync(&mut self, number: i32) -> Result<()> {
+        self.say(
+            CORE,
+            calls::SYNC,
+            vec![Pod::Int(CORE.cast_signed()), Pod::Int(number)],
+        )
+    }
+
+    fn proxy_of(&self, global: u32) -> Option<u32> {
+        self.bound
+            .iter()
+            .find(|(_, (bound, _))| *bound == global)
+            .map(|(proxy, _)| *proxy)
+    }
+
+    fn take(&mut self, heard: Heard, all: &mut Vec<Event>) -> Result<()> {
+        let Heard { by, what, said, .. } = heard;
+        let mut said = said.into_reader().ok_or(Error::NotUnderstood)?;
+
+        let understood = match by {
+            CORE => self.take_from_the_core(what, &mut said, all)?,
+            CLIENT => Some(()),
+            REGISTRY => self.take_from_the_registry(what, &mut said, all)?,
+            proxy => self.take_from_an_object(proxy, what, &mut said, all),
+        };
+
+        understood.ok_or(Error::NotUnderstood)
+    }
+
+    fn take_from_the_core(
+        &mut self,
+        what: u8,
+        said: &mut Reader,
+        all: &mut Vec<Event>,
+    ) -> Result<Option<()>> {
+        match what {
+            events::PING => {
+                let (Some(id), Some(number)) = (said.pod(), said.pod()) else {
+                    return Ok(None);
+                };
+
+                self.say(CORE, calls::PONG, vec![id, number])?;
+            }
+
+            events::DONE => {
+                let (_, number) = (said.number(), said.number());
+
+                match number.map(u32::cast_signed) {
+                    Some(LISTED) => self.sync(TOLD)?,
+                    Some(TOLD) => all.push(Event::Ready),
+                    _ => {}
+                }
+            }
+
+            events::ERROR => {
+                const OF_A_PARAM_THAT_IS_NOT_SET: &str = "enum params";
+
+                let (_, _, _) = (said.number(), said.number(), said.number());
+                let why = said.text().unwrap_or_default();
+
+                if !why.starts_with(OF_A_PARAM_THAT_IS_NOT_SET) {
+                    all.push(Event::Refused { why });
+                }
+            }
+
+            events::REMOVED => {
+                if let Some(proxy) = said.number() {
+                    self.bound.remove(&proxy);
+                }
+            }
+
+            _ => {}
+        }
+
+        Ok(Some(()))
+    }
+
+    fn take_from_the_registry(
+        &mut self,
+        what: u8,
+        said: &mut Reader,
+        all: &mut Vec<Event>,
+    ) -> Result<Option<()>> {
+        const APPEARED: u8 = 0;
+        const DISAPPEARED: u8 = 1;
+        const OF_AN_OBJECT: i32 = 3;
+
+        match what {
+            APPEARED => {
+                let (Some(id), Some(_), Some(interface), Some(_)) =
+                    (said.number(), said.number(), said.text(), said.number())
+                else {
+                    return Ok(None);
+                };
+
+                let Some(kind) = Kind::of(&interface) else {
+                    return Ok(Some(()));
+                };
+                let props = dictionary(said).unwrap_or_default();
+
+                if kind.is_wanted(&props) {
+                    self.numbered += 1;
+
+                    let proxy = self.numbered;
+
+                    self.say(
+                        REGISTRY,
+                        calls::BIND,
+                        vec![
+                            Pod::Int(id.cast_signed()),
+                            Pod::text(&interface),
+                            Pod::Int(OF_AN_OBJECT),
+                            Pod::Int(proxy.cast_signed()),
+                        ],
+                    )?;
+                    self.bound.insert(proxy, (id, kind));
+
+                    match kind {
+                        Kind::Node => self.subscribe(proxy)?,
+                        Kind::Metadata => self.settings = Some(proxy),
+                        Kind::Client | Kind::Link => {}
+                    }
+                }
+
+                all.push(Event::Came { id, kind, props });
+            }
+
+            DISAPPEARED => {
+                let Some(id) = said.number() else {
+                    return Ok(None);
+                };
+
+                all.push(Event::Gone { id });
+            }
+
+            _ => {}
+        }
+
+        Ok(Some(()))
+    }
+
+    fn subscribe(&mut self, proxy: u32) -> Result<()> {
+        const ARRAY: u32 = 13;
+        const ID: u32 = 3;
+
+        let kinds = [PROPS, ENUM_FORMAT, FORMAT];
+        let body = [size_of::<u32>() as u32, ID]
+            .into_iter()
+            .chain(kinds)
+            .flat_map(u32::to_ne_bytes)
+            .collect();
+
+        self.say(
+            proxy,
+            calls::SUBSCRIBE_PARAMS,
+            vec![Pod::Other(ARRAY, body)],
+        )
+    }
+
+    fn take_from_an_object(
+        &self,
+        proxy: u32,
+        what: u8,
+        said: &mut Reader,
+        all: &mut Vec<Event>,
+    ) -> Option<()> {
+        const INFO: u8 = 0;
+        const PARAM: u8 = 1;
+        const PROPERTY: u8 = 0;
+
+        let Some((id, kind)) = self.bound.get(&proxy).copied() else {
+            return Some(());
+        };
+
+        match (kind, what) {
+            (Kind::Node, INFO) => all.push(node(id, said)?),
+
+            (Kind::Node, PARAM) => {
+                let _ = said.number()?;
+
+                let (of, at) = (said.number()?, said.number()?);
+                let _ = said.number()?;
+
+                all.push(Event::Param {
+                    id,
+                    of,
+                    at,
+                    param: said.pod()?,
+                });
+            }
+
+            (Kind::Client, INFO) => {
+                let (_, _) = (said.number()?, said.pod()?);
+
+                all.push(Event::Client {
+                    id,
+                    props: dictionary(said)?,
+                });
+            }
+
+            (Kind::Metadata, PROPERTY) => {
+                let subject = said.number()?;
+                let key = said.text();
+                let _ = said.pod()?;
+
+                all.push(Event::Property {
+                    subject,
+                    key,
+                    value: said.text(),
+                });
+            }
+
+            _ => {}
+        }
+
+        Some(())
+    }
+}
+
+fn dictionary(said: &mut Reader) -> Option<Dictionary> {
+    Some(said.dictionary()?.into_iter().collect())
+}
+
+fn node(id: u32, said: &mut Reader) -> Option<Event> {
+    const STATE_CHANGED: i64 = 4;
+    const PROPS_CHANGED: i64 = 8;
+    const PARAMS_CHANGED: i64 = 16;
+    const CAN_BE_READ: u32 = 2;
+
+    let (_, _, _) = (said.number()?, said.number()?, said.number()?);
+    let Pod::Long(changed) = said.pod()? else {
+        return None;
+    };
+    let (_, _) = (said.number()?, said.number()?);
+    let state = said.number()?.cast_signed();
+    let _ = said.pod()?;
+    let props = dictionary(said)?;
+    let mut params = said.pod()?.into_reader()?;
+
+    let unset = (0..params.number()?)
+        .map(|_| params.number().zip(params.number()))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .filter(|(_, flags)| changed & PARAMS_CHANGED != 0 && flags & CAN_BE_READ == 0)
+        .map(|(of, _)| of)
+        .collect();
+    let state = (changed & STATE_CHANGED != 0).then_some(match state {
+        3 => State::Running,
+        2 => State::Idle,
+        _ => State::Suspended,
+    });
+
+    Some(Event::Node {
+        id,
+        state,
+        props: (changed & PROPS_CHANGED != 0).then_some(props),
+        unset,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use super::{Dictionary, Event, Kind, PROPS, Server, State};
+    use crate::{pod::Pod, wire::Connection};
+
+    fn said(of: &[(&str, &str)]) -> Dictionary {
+        of.iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    fn appeared(id: i32, interface: &str, props: &[(&str, &str)]) -> Vec<Pod> {
+        vec![
+            Pod::Int(id),
+            Pod::Int(0),
+            Pod::text(interface),
+            Pod::Int(3),
+            Pod::Struct(Pod::dictionary(props)),
+        ]
+    }
+
+    fn asked(peer: &mut Connection) -> Vec<(u32, u8, Pod)> {
+        peer.hear()
+            .unwrap()
+            .into_iter()
+            .map(|heard| (heard.by, heard.what, heard.said))
+            .collect()
+    }
+
+    #[test]
+    fn what_has_to_do_with_sound_is_bound_and_told_of_and_the_rest_is_left_alone() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let mut peer = Connection::over(theirs);
+        let mut server = Server::greeted(Connection::over(ours)).unwrap();
+
+        let greeting: Vec<(u32, u8)> = asked(&mut peer)
+            .iter()
+            .map(|(to, what, _)| (*to, *what))
+            .collect();
+
+        assert_eq!(greeting, [(0, 1), (1, 2), (0, 5), (0, 2)]);
+
+        let speakers = [("media.class", "Audio/Sink"), ("node.name", "speakers")];
+        let camera = [("media.class", "Video/Source")];
+
+        for said in [
+            appeared(40, "PipeWire:Interface:Node", &speakers),
+            appeared(41, "PipeWire:Interface:Node", &camera),
+            appeared(
+                42,
+                "PipeWire:Interface:Metadata",
+                &[("metadata.name", "settings")],
+            ),
+        ] {
+            peer.say(2, 0, said, &[]).unwrap();
+        }
+
+        peer.say(0, 1, vec![Pod::Int(0), Pod::Int(1)], &[]).unwrap();
+
+        let came = server.hear().unwrap();
+
+        assert_eq!(came.len(), 3);
+        assert_eq!(
+            came[0],
+            Event::Came {
+                id: 40,
+                kind: Kind::Node,
+                props: said(&speakers),
+            }
+        );
+
+        let bound: Vec<(u32, u8)> = asked(&mut peer)
+            .iter()
+            .map(|(to, what, _)| (*to, *what))
+            .collect();
+
+        assert_eq!(bound, [(2, 1), (3, 1), (2, 1), (0, 2)]);
+
+        let info = vec![
+            Pod::Int(40),
+            Pod::Int(1),
+            Pod::Int(1),
+            Pod::Long(31),
+            Pod::Int(1),
+            Pod::Int(1),
+            Pod::Id(3),
+            Pod::None,
+            Pod::Struct(Pod::dictionary(&speakers)),
+            Pod::Struct(vec![
+                Pod::Int(2),
+                Pod::Id(PROPS),
+                Pod::Int(6),
+                Pod::Id(4),
+                Pod::Int(4),
+            ]),
+        ];
+        let param = vec![
+            Pod::Int(0),
+            Pod::Id(PROPS),
+            Pod::Int(0),
+            Pod::Int(1),
+            Pod::Bool(true),
+        ];
+        let property = vec![
+            Pod::Int(0),
+            Pod::text("clock.rate"),
+            Pod::None,
+            Pod::text("48000"),
+        ];
+
+        peer.say(3, 0, info, &[]).unwrap();
+        peer.say(3, 1, param, &[]).unwrap();
+        peer.say(4, 0, property, &[]).unwrap();
+        peer.say(0, 1, vec![Pod::Int(0), Pod::Int(2)], &[]).unwrap();
+
+        assert_eq!(
+            server.hear().unwrap(),
+            [
+                Event::Node {
+                    id: 40,
+                    state: Some(State::Running),
+                    props: Some(said(&speakers)),
+                    unset: vec![4],
+                },
+                Event::Param {
+                    id: 40,
+                    of: PROPS,
+                    at: 0,
+                    param: Pod::Bool(true),
+                },
+                Event::Property {
+                    subject: 0,
+                    key: Some("clock.rate".to_owned()),
+                    value: Some("48000".to_owned()),
+                },
+                Event::Ready,
+            ]
+        );
+
+        server.set_property(0, "clock.force-rate", None).unwrap();
+        server.set_param(40, PROPS, Pod::Int(1)).unwrap();
+        server.set_param(41, PROPS, Pod::Int(1)).unwrap();
+
+        let set: Vec<(u32, u8)> = asked(&mut peer)
+            .iter()
+            .map(|(to, what, _)| (*to, *what))
+            .collect();
+
+        assert_eq!(set, [(4, 1), (3, 3)]);
+    }
+}

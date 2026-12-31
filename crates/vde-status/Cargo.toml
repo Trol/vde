@@ -17,8 +17,10 @@ pulseaudio.workspace = true
 rustix.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+vde-config.workspace = true
 vde-core.workspace = true
 vde-dates.workspace = true
+vde-stream.workspace = true
 vde-words.workspace = true
 zbus = { workspace = true, features = ["service"] }
 zeroize.workspace = true

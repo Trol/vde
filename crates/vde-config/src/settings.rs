@@ -21,6 +21,7 @@ use crate::{
     powers::Powers,
     protocols::Offered,
     screens::Screen,
+    sound::Sound,
 };
 
 pub const VERSION: u32 = 1;
@@ -538,6 +539,7 @@ pub struct Settings {
     pub editor: Editor,
     pub pictures: Pictures,
     pub films: Films,
+    pub sound: Sound,
     pub ease: Ease,
     #[serde(rename = "settings")]
     pub preferences: Preferences,
@@ -1114,6 +1116,7 @@ impl Default for Settings {
             editor: Editor::default(),
             pictures: Pictures::default(),
             films: Films::default(),
+            sound: Sound::default(),
             ease: Ease::default(),
             preferences: Preferences::default(),
         }

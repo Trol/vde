@@ -20,6 +20,7 @@ mod protocols;
 mod screens;
 mod seen;
 mod settings;
+mod sound;
 mod trial;
 mod watch;
 mod words;
@@ -54,6 +55,7 @@ pub use crate::{
         Shows, Sorted, Start, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Typing,
         VERSION, Wall, Wallpaper, WhenEmpty, Windows, X11Scale, speak,
     },
+    sound::{Depth, DeviceSound, ProgramSound, Resampling, Sound},
     trial::Trial,
     watch::Watch,
     written::{replaced, state_file},

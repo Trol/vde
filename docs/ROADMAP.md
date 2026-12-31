@@ -181,9 +181,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
 - [M] What the compositor draws itself, its title bars and menus among it, laid out from right to left where the language is.
-- [M] Settings: sound for those who care how it is played: the rates PipeWire may switch between, chosen several at once so that music is not resampled, how
-  well it resamples where it must, the length of its buffer, and the format of each device. Each of these for one program alone too, which is
-  known by its desktop entry, and what a program really plays at shown beside it.
+- [S] Settings → Sound: resampling chosen for a program that only records. A program's own settings reach what it plays, and only that.
+- [S] Settings → Sound: the codec of a Bluetooth device, which decides the bits and the rate it is played at.
 - [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and
   adaptive modes, music that pauses when a bud is taken out, what a press does, their name, and going over from another device. It
   lies in quick settings and on the page of Bluetooth, not in a program of its own, and what a model cannot do is not shown. Their protocol

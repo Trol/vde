@@ -38,7 +38,13 @@ const LEFT_OPEN: u32 = 16;
 
 pub mod calls {
     pub const HELLO: u8 = 1;
+    pub const SYNC: u8 = 2;
     pub const PONG: u8 = 3;
+    pub const GET_REGISTRY: u8 = 5;
+    pub const BIND: u8 = 1;
+    pub const SUBSCRIBE_PARAMS: u8 = 1;
+    pub const SET_PARAM: u8 = 3;
+    pub const SET_PROPERTY: u8 = 1;
     pub const CREATE: u8 = 6;
     pub const UPDATE_OURSELVES: u8 = 2;
     pub const UPDATE: u8 = 2;
@@ -48,8 +54,10 @@ pub mod calls {
 }
 
 pub mod events {
+    pub const DONE: u8 = 1;
     pub const PING: u8 = 2;
     pub const ERROR: u8 = 3;
+    pub const REMOVED: u8 = 4;
     pub const MEMORY: u8 = 6;
     pub const MEMORY_GONE: u8 = 7;
     pub const NAMED: u8 = 8;

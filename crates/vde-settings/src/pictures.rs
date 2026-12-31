@@ -3,16 +3,20 @@ use std::{
     path::Path,
 };
 
-use vde_config::{Page, SeenIcon, Settings, Shows};
+use vde_config::{
+    Depth, DeviceSound, Page, ProgramSound, Resampling, SeenIcon, Settings, Shows,
+    Sound as SoundSettings,
+};
 use vde_connections::{
     joining::{Field, Told},
     network::Asked,
 };
 use vde_core::{Picture, Pixels, Secret, Size};
 use vde_picture::write_a_png;
+use vde_programs::{Entry, Group, Kind};
 use vde_status::{
-    Address, Around, Family, Link, Lock, Medium, Method, Nearby, Network, Profile, Proxy, Radios,
-    Saved, Tunnel, Values, WireGuard,
+    Address, Around, Device, Family, Jack, Link, Lock, Medium, Method, Nearby, Network, Player,
+    Profile, Proxy, Radios, Saved, Shape, Sound, Sounding, Tuned, Tunnel, Values, WireGuard,
 };
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{App, Desk, Dialog, Element, Offscreen, render::Renderer};
@@ -24,6 +28,7 @@ use crate::{
         connections::Heard,
         networks::{self, Networks, VpnLine},
         panel::Remembered,
+        sound_quality::Quality,
     },
 };
 
@@ -202,6 +207,163 @@ impl App for Drawing {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         self.0.update(message, desk);
+    }
+}
+
+fn heard_sound() -> Sound {
+    Sound {
+        outputs: vec![Device {
+            index: 1,
+            name: "USB DAC Analog Stereo".to_owned(),
+            share: 0.6,
+            is_chosen: true,
+            ..Device::default()
+        }],
+        players: vec![Player {
+            index: 9,
+            program: "Jukebox".to_owned(),
+            share: 0.8,
+            ..Player::default()
+        }],
+        ..Sound::default()
+    }
+}
+
+fn tuned() -> Tuned {
+    let shape = |depth, rate| {
+        Some(Shape {
+            depth: Some(depth),
+            rate,
+        })
+    };
+    let jack = |name: &str, title: &str, is_input, rate| Jack {
+        name: name.to_owned(),
+        title: title.to_owned(),
+        is_input,
+        depths: vec![Depth::Sixteen, Depth::TwentyFour, Depth::ThirtyTwo],
+        rates: vec![44_100, 48_000, 88_200, 96_000],
+        now: shape(Depth::ThirtyTwo, rate),
+    };
+    let sounding = |id, program: &str, now, played_at| Sounding {
+        id,
+        program: program.to_owned(),
+        called: vec![program.to_owned()],
+        now,
+        played_at: Some(played_at),
+    };
+
+    Tuned {
+        rate: 48_000,
+        usual_rates: vec![48_000],
+        rates: SoundSettings::RATES.into(),
+        jacks: vec![
+            jack("usb", "USB DAC Analog Stereo", false, 48_000),
+            jack(
+                "microphone",
+                "Microphone with a rather long name",
+                true,
+                48_000,
+            ),
+        ],
+        sounding: vec![
+            sounding(1, "jukebox", shape(Depth::Sixteen, 44_100), 48_000),
+            sounding(2, "Films", shape(Depth::Float, 48_000), 48_000),
+        ],
+    }
+}
+
+fn set_apart(settings: &mut Settings) {
+    settings.sound.rates = vec![44_100, 48_000, 96_000];
+    settings.sound.buffer = Some(128);
+    settings.sound.resampling = Some(Resampling::Best);
+    settings.sound.devices.insert(
+        "usb".to_owned(),
+        DeviceSound {
+            bits: Some(Depth::TwentyFour),
+            rate: None,
+        },
+    );
+    settings.sound.programs.insert(
+        "org.example.Jukebox".to_owned(),
+        ProgramSound {
+            heard_as: vec!["jukebox".to_owned()],
+            rate: Some(88_200),
+            resampling: None,
+            buffer: Some(1024),
+        },
+    );
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_quality_of_sound_is_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+    let jukebox = Entry {
+        id: "org.example.Jukebox".to_owned(),
+        name: "Jukebox".to_owned(),
+        about: String::new(),
+        kind: Kind::Other,
+        group: Group::default(),
+        icon: None,
+        window: None,
+        command: "jukebox".to_owned(),
+        folder: None,
+        needs: None,
+        is_in_a_terminal: false,
+        opens: Vec::new(),
+        actions: Vec::new(),
+    };
+
+    for (look, appearance, language, width, text) in [
+        ("dark", Appearance::Dark, Language::English, 1060, 1.0),
+        ("light", Appearance::Light, Language::English, 1060, 1.0),
+        ("german", Appearance::Dark, Language::German, 1060, 1.0),
+        ("arabic", Appearance::Dark, Language::Arabic, 1060, 1.0),
+        ("polish", Appearance::Light, Language::Polish, 1060, 1.0),
+        ("narrow", Appearance::Dark, Language::German, 620, 1.0),
+        ("large", Appearance::Dark, Language::German, 1060, 1.5),
+    ] {
+        let mut settings = Settings {
+            appearance,
+            language: Some(language),
+            ..Settings::default()
+        };
+
+        settings.text.size = text;
+        set_apart(&mut settings);
+        vde_words::settle(settings.language);
+
+        for (scene, quality) in [
+            ("folded", Quality::default()),
+            ("open", Quality::showing(tuned(), None)),
+            (
+                "program",
+                Quality::showing(tuned(), Some("org.example.Jukebox")),
+            ),
+        ] {
+            let mut app = SettingsApp {
+                page: Page::Sound,
+                settings: settings.clone(),
+                quality,
+                ..SettingsApp::default()
+            };
+
+            app.shortcuts.programs = vec![jukebox.clone()];
+            app.connections.hear(Heard::Sound(Some(heard_sound())));
+
+            let measure = Offscreen::<Drawing>::measure_of(&renderer, &settings);
+            let mut window = Offscreen::of(Drawing(app), &settings, measure);
+
+            window.is_sized(width, if scene == "folded" { 700 } else { 1900 });
+            window.waits(std::time::Duration::from_secs(2));
+
+            let pixels = window.pictured(&renderer).unwrap();
+            let path = Path::new(INTO).join(format!("{look}-sound-{scene}.png"));
+
+            write_a_png(&pixels, File::create(path).unwrap()).unwrap();
+        }
     }
 }
 
