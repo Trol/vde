@@ -1,7 +1,7 @@
 use crate::{
     matrix::Matrix,
     primaries::Primaries,
-    transfer::{Transfer, pq_decoded, pq_encoded},
+    transfer::{GAMMA_OF_A_REFERENCE_DISPLAY, Transfer, pq_decoded, pq_encoded},
 };
 
 pub(crate) const PQ_PEAK_NITS: f64 = 10_000.0;
@@ -72,6 +72,8 @@ pub struct RollOff {
 }
 
 impl Signal {
+    pub const REFERENCE: Self = Self::Gamma(GAMMA_OF_A_REFERENCE_DISPLAY);
+
     pub const fn usual_nits(self) -> Nits {
         let (least, most, white) = match self {
             Self::Srgb | Self::Gamma(_) | Self::Linear | Self::Parametric(_) | Self::Table(_) => {
@@ -121,8 +123,8 @@ impl Signal {
 impl Described {
     pub const SRGB: Self = Self {
         primaries: Primaries::BT709,
-        signal: Signal::Srgb,
-        nits: Signal::Srgb.usual_nits(),
+        signal: Signal::REFERENCE,
+        nits: Signal::REFERENCE.usual_nits(),
         brightest: None,
         target: None,
     };

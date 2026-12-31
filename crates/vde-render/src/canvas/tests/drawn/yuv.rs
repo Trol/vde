@@ -211,7 +211,7 @@ fn signals_of(renderer: &Renderer, image: Image) -> Vec<[f64; 3]> {
             Transfer::Pq { white_nits: 203.0 },
         )
     } else {
-        (Display::linear(Primaries::BT709), Transfer::Srgb)
+        (Display::linear(Primaries::BT709), Transfer::REFERENCE)
     };
     let onto = Onto {
         depth: Depth::Half,
@@ -494,7 +494,7 @@ fn a_film_shrunk_far_is_the_mean_of_the_light_of_all_it_covers() {
     for (x, y) in [(1, 1), (4, 3), (6, 4)] {
         let found = unpack_eight(bytes, SHOWN.width as usize, x, y);
         let wanted = mean_light_of(&film, Rect::new(8 * x as i32, 8 * y as i32, 8, 8), stored)
-            .map(|light| (Transfer::Srgb.encoded(light) * 255.0).round() as u8);
+            .map(|light| (Transfer::REFERENCE.encoded(light) * 255.0).round() as u8);
 
         assert!(
             found
@@ -518,7 +518,7 @@ fn mean_light_of(film: &Film, covered: Rect, stored: Stored) -> [f64; 3] {
             let middle = [f64::from(x) + 1.0, f64::from(y) + 1.0];
 
             film.signal_at(middle, whole(film.size), stored)
-                .map(|signal| Transfer::Srgb.decoded(signal.clamp(0.0, 1.0)))
+                .map(|signal| Transfer::REFERENCE.decoded(signal.clamp(0.0, 1.0)))
         })
         .collect();
 

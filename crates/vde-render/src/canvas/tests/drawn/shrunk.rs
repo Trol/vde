@@ -273,7 +273,7 @@ fn a_checkerboard_shown_texel_for_texel_or_enlarged_is_mixed_in_its_signal() {
             .all(|light| light[1] < 0.001 || light[1] > 0.999)
     );
 
-    let between = Transfer::Srgb.decoded(0.625);
+    let between = Transfer::REFERENCE.decoded(0.625);
     let found = enlarged[2 * BOARD.width as usize + 1][1];
 
     assert!((found - between).abs() < 0.01, "{found} is not {between}");

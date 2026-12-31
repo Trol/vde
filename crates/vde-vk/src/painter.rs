@@ -698,7 +698,10 @@ impl Painter {
         };
 
         let prints = Print::all_of(strokes, whole);
-        let known = self.known.take().filter(|known| known.cut == *cut);
+        let known = self
+            .known
+            .take()
+            .filter(|known| known.cut == *cut && known.correction.light == correction.light);
         let is_whole = known.is_none();
         let is_corrected_anew = known
             .as_ref()
@@ -1526,8 +1529,8 @@ mod tests {
 
     use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Paper, Stroke};
     use crate::{
-        Correction, Curve, Cut, Depth, Device, Error, Instance, Kind, Pipelines, Priority, Quad,
-        Texture,
+        Correction, Curve, Cut, Depth, Device, Error, Instance, Kind, LightKept, Pipelines,
+        Priority, Quad, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1535,6 +1538,7 @@ mod tests {
         height: 32,
     };
     const AS_IT_IS: Correction = Correction {
+        light: LightKept::InTheWorkingSpace,
         rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         curve: Curve::Gamma(1.0),
         glass: None,
@@ -2918,6 +2922,7 @@ mod tests {
             assert!((share - 0.5).abs() < 0.05, "{share}");
 
             let linear = Correction {
+                light: crate::LightKept::InTheWorkingSpace,
                 rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
                 curve: crate::Curve::Linear,
                 glass: None,

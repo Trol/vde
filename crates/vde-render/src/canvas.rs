@@ -5,8 +5,8 @@ use vde_color::{
 };
 use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
-    Colours, Correction, Curve, Cut, Glass, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke,
-    Texture,
+    Colours, Correction, Curve, Cut, Glass, Half, LightKept, Onto, Paint, Painter, Paper,
+    Pipelines, Stroke, Texture,
 };
 use vde_widgets::Shape;
 
@@ -23,7 +23,7 @@ pub struct Canvas {
     painter: Painter,
     correction: Correction,
     room: f64,
-    into_light: Matrix,
+    kept: Kept,
     borrowed: Vec<Rc<dyn Any>>,
     letters: Rc<Letters>,
     pictures: Rc<Pictures>,
@@ -83,15 +83,13 @@ impl Canvas {
         pictures: &Rc<Pictures>,
         display: &Display,
     ) -> Result<Self> {
-        let into_light = Primaries::BT709
-            .conversion_to(&Primaries::WORKING)
-            .ok_or(Error::NoCorrection)?;
+        let kept = Kept::for_a(display).ok_or(Error::NoCorrection)?;
 
         Ok(Self {
             painter,
-            correction: correction_for(display, Filter::default())?,
+            correction: correction_for(display, Filter::default(), &kept)?,
             room: display.room(),
-            into_light,
+            kept,
             borrowed: Vec::new(),
             letters: Rc::clone(letters),
             pictures: Rc::clone(pictures),
@@ -104,10 +102,13 @@ impl Canvas {
     }
 
     pub fn corrects_for(&mut self, display: &Display, filter: Filter) -> Result<()> {
+        let kept = Kept::for_a(display).ok_or(Error::NoCorrection)?;
+
         self.correction = Correction {
             glass: self.correction.glass,
-            ..correction_for(display, filter)?
+            ..correction_for(display, filter, &kept)?
         };
+        self.kept = kept;
         self.room = display.room();
         Ok(())
     }
@@ -264,7 +265,7 @@ impl Canvas {
                 Item::Sketched(sketched) => Drawing {
                     steps: &mut steps,
                     fonts: &mut self.letters.fonts().lock(),
-                    into_light: &self.into_light,
+                    into_light: &self.kept.from_plain,
                     pictures,
                     coloured,
                 }
@@ -320,7 +321,7 @@ impl Canvas {
         let rolls_off = RollOff::between(described.most_light(), self.room);
 
         Some(Colours {
-            rows: narrowed(&described.into_light()?),
+            rows: narrowed(&(self.kept.from_working * described.into_light()?)),
             signal: match described.signal {
                 Signal::Srgb => vde_vk::Signal::Srgb,
                 Signal::Gamma(gamma) => vde_vk::Signal::Gamma(gamma as f32),
@@ -352,7 +353,7 @@ impl Canvas {
             colour,
             corner,
         } = quad;
-        let [red, green, blue] = light_of(&self.into_light, *colour);
+        let [red, green, blue] = light_of(&self.kept.from_plain, *colour);
 
         vde_vk::Quad {
             area: sides_of(area),
@@ -363,13 +364,38 @@ impl Canvas {
     }
 }
 
-fn correction_for(display: &Display, filter: Filter) -> Result<Correction> {
+struct Kept {
+    light: LightKept,
+    from_plain: Matrix,
+    from_working: Matrix,
+    into_working: Matrix,
+}
+
+impl Kept {
+    fn for_a(display: &Display) -> Option<Self> {
+        let (light, corners) = if display.primaries.are_near(&Primaries::BT709) {
+            (LightKept::InThePlainCorners, Primaries::BT709)
+        } else {
+            (LightKept::InTheWorkingSpace, Primaries::WORKING)
+        };
+
+        Some(Self {
+            light,
+            from_plain: Primaries::BT709.conversion_to(&corners)?,
+            from_working: Primaries::WORKING.conversion_to(&corners)?,
+            into_working: corners.conversion_to(&Primaries::WORKING)?,
+        })
+    }
+}
+
+fn correction_for(display: &Display, filter: Filter, kept: &Kept) -> Result<Correction> {
     let correction = display
         .correction_filtered(filter)
         .ok_or(Error::NoCorrection)?;
 
     Ok(Correction {
-        rows: narrowed(&correction),
+        light: kept.light,
+        rows: narrowed(&(correction * kept.into_working)),
         curve: match &display.transfer {
             Transfer::Srgb => Curve::Srgb,
             Transfer::Gamma(gamma) => Curve::Gamma(*gamma as f32),
@@ -531,11 +557,15 @@ pub(crate) fn sides_of(area: &Rect) -> [f32; 4] {
     .map(|side| side as f32)
 }
 
-pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
-    let shown = [colour.red, colour.green, colour.blue]
-        .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0));
+pub(crate) fn plain_light_of(colour: Rgba) -> [f64; 3] {
+    [colour.red, colour.green, colour.blue]
+        .map(|value| Transfer::REFERENCE.decoded(f64::from(value) / 255.0))
+}
 
-    into_light.applied_to(shown).map(|value| value as f32)
+pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
+    into_light
+        .applied_to(plain_light_of(colour))
+        .map(|value| value as f32)
 }
 
 #[cfg(test)]
@@ -1241,41 +1271,144 @@ mod tests {
                     4278255360, 4278255360, 4278256131, 4278256131, 4294967295, 4294967295,
                 ],
                 [
-                    3314648181, 3313598581, 3734645727, 3734645727, 4293919744, 4292870144,
-                    3222273024, 3222273025, 3225427980, 3225427980, 4294967295, 4294967295,
+                    3314648181, 3313598581, 3735694303, 3734645727, 4293918720, 4293918720,
+                    3222273024, 3222273024, 3225427980, 3225427980, 4294967295, 4294967295,
                 ],
             ],
             [
                 [
-                    4279638045, 4279638045, 4286359281, 4286359025, 4293992735, 4293992735,
-                    4285004105, 4285069897, 4278256131, 4278256131, 4294967295, 4294967295,
+                    4279638045, 4279638045, 4286424561, 4286359025, 4293994020, 4293994020,
+                    4285004106, 4285004107, 4278256131, 4278256131, 4294967295, 4294967295,
                 ],
                 [
-                    3314648179, 3314648179, 3745145800, 3745145800, 4236384381, 4236384381,
-                    3656360229, 3657408805, 3226476556, 3226476556, 4294967295, 4294967295,
-                ],
-            ],
-            [
-                [
-                    4280493097, 4280427561, 4286819058, 4286819058, 4294061355, 4294061355,
-                    4285528402, 4285594195, 4278782990, 4278782990, 4294967295, 4294967295,
-                ],
-                [
-                    3366077602, 3366077602, 3773475787, 3773475787, 4239577260, 4239577260,
-                    3689915723, 3689916748, 3260070967, 3260070967, 4294967295, 4294967295,
+                    3314648179, 3314648179, 3745144776, 3745144776, 4234307730, 4234307730,
+                    3655310635, 3656360235, 3226476556, 3226476556, 4294967295, 4294967295,
                 ],
             ],
             [
                 [
-                    4281216819, 4281216819, 4285823376, 4285823376, 4287124280, 4287124280,
-                    4286026328, 4286091865, 4279177492, 4279177492, 4287927444, 4287927444,
+                    4279967267, 4279967267, 4286884850, 4286884850, 4294061355, 4294061355,
+                    4285528402, 4285594195, 4278321924, 4278321924, 4294967295, 4294967295,
                 ],
                 [
-                    3414356173, 3414356173, 3707215427, 3707215427, 3793041633, 3793041633,
-                    3724092771, 3724092772, 3284210769, 3284210769, 3844688466, 3844688466,
+                    3335641226, 3335641226, 3777676236, 3777676236, 4239577260, 4239577260,
+                    3689915723, 3689916748, 3228577809, 3228577809, 4294967295, 4294967295,
+                ],
+            ],
+            [
+                [
+                    4280756269, 4280756269, 4285823633, 4285823632, 4287124280, 4287124280,
+                    4286026328, 4286091865, 4278387718, 4278387718, 4287927444, 4287927444,
+                ],
+                [
+                    3383917749, 3383917749, 3709314627, 3709314627, 3793041633, 3793041633,
+                    3724092771, 3724092772, 3232775191, 3232775191, 3844688466, 3844688466,
                 ],
             ],
         ];
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_dark_grey_is_drawn_as_the_same_light_on_every_screen() {
+            const WHITE_NITS: f64 = 203.0;
+
+            let renderer = Renderer::open_to_draw().unwrap();
+            let onto = Onto {
+                depth: Depth::Ten,
+                ..Onto::plain(SIZE)
+            };
+            let screens = [
+                Display::SRGB,
+                Display::srgb(Primaries::DISPLAY_P3),
+                Display::hdr(Primaries::DISPLAY_P3, WHITE_NITS, 0.0, 600.0),
+            ];
+
+            for grey in [5, 20, 128] {
+                let light = (f64::from(grey) / 255.0).powf(2.2);
+                let mut scene = Scene::default();
+
+                scene.quad(Quad {
+                    area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                    colour: Rgba::opaque(grey, grey, grey),
+                    corner: 0,
+                });
+
+                for screen in &screens {
+                    let shown_as = if screen.is_hdr() {
+                        Transfer::Pq {
+                            white_nits: WHITE_NITS,
+                        }
+                        .encoded(light)
+                    } else {
+                        light.powf(1.0 / 2.2)
+                    };
+                    let wanted = (shown_as * 1023.0).round() as u32;
+
+                    let mut canvas = renderer.canvas_to_read(onto, screen).unwrap();
+
+                    canvas.draw_to_read(&scene).unwrap();
+
+                    let found =
+                        unpack_ten(canvas.read().unwrap().unwrap(), SIZE.width as usize, 4, 4);
+
+                    assert!(
+                        found.into_iter().all(|found| found.abs_diff(wanted) <= 1),
+                        "{grey} on {screen:?}: {found:?} is not {wanted}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_dark_channel_beside_a_bright_one_comes_out_of_a_plain_screen_as_it_was() {
+            for colour in [
+                Rgba::opaque(255, 1, 0),
+                Rgba::opaque(200, 2, 90),
+                Rgba::opaque(0, 255, 3),
+                Rgba::opaque(4, 0, 255),
+                Rgba::opaque(0, 255, 255),
+            ] {
+                assert_eq!(
+                    shown(&Display::SRGB, colour),
+                    [colour.red, colour.green, colour.blue]
+                );
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_canvas_that_goes_to_other_corners_and_back_draws_all_of_its_light_anew() {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let colour = COLOURS[1];
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let mut scene = Scene::default();
+
+            scene.quad(Quad {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                colour,
+                corner: 0,
+            });
+
+            for display in [
+                Display::SRGB,
+                Display::srgb(Primaries::DISPLAY_P3),
+                Display::SRGB,
+            ] {
+                canvas.corrects_for(&display, Filter::default()).unwrap();
+                canvas.draw_to_read(&scene).unwrap();
+
+                let pixels = canvas.read().unwrap().unwrap();
+
+                assert_eq!(
+                    [pixels[2], pixels[1], pixels[0]],
+                    shown(&display, colour),
+                    "{display:?}"
+                );
+            }
+        }
 
         fn golden_displays() -> [(&'static str, Display); 4] {
             let panel = Primaries {
@@ -1353,10 +1486,11 @@ mod tests {
                 let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
 
                 for colour in COLOURS {
-                    let light = conversion.applied_to(
-                        [colour.red, colour.green, colour.blue]
-                            .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
-                    );
+                    let light =
+                        conversion
+                            .applied_to([colour.red, colour.green, colour.blue].map(|value| {
+                                Transfer::REFERENCE.decoded(f64::from(value) / 255.0)
+                            }));
                     let wanted = light.map(|light| (transfer.encoded(light) * 255.0).round() as u8);
 
                     for (found, wanted) in shown(&display, colour).into_iter().zip(wanted) {
@@ -1475,10 +1609,11 @@ mod tests {
                         Depth::Ten => unpack_ten(pixels, SIZE.width as usize, x, y),
                         _ => unpack_eight(pixels, SIZE.width as usize, x, y).map(u32::from),
                     };
-                    let working = onto_working.applied_to(
-                        [colour.red, colour.green, colour.blue]
-                            .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
-                    );
+                    let working =
+                        onto_working
+                            .applied_to([colour.red, colour.green, colour.blue].map(|value| {
+                                Transfer::REFERENCE.decoded(f64::from(value) / 255.0)
+                            }));
                     let light = correction.applied_to(working);
 
                     for channel in 0..3 {
@@ -1595,8 +1730,9 @@ mod tests {
             for (described, optical) in [
                 (
                     Described::SRGB,
-                    (|value, covers| Transfer::Srgb.encoded(Transfer::Srgb.decoded(value) * covers))
-                        as fn(f64, f64) -> f64,
+                    (|value, covers| {
+                        Transfer::REFERENCE.encoded(Transfer::REFERENCE.decoded(value) * covers)
+                    }) as fn(f64, f64) -> f64,
                 ),
                 (gamma, |value, covers: f64| value * covers.powf(1.0 / 2.2)),
             ] {
@@ -2072,7 +2208,7 @@ mod tests {
                 });
 
                 let linear = [colour.red, colour.green, colour.blue]
-                    .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0));
+                    .map(|value| Transfer::REFERENCE.decoded(f64::from(value) / 255.0));
 
                 expected.push((None, to_working.applied_to(linear)));
             }

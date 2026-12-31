@@ -437,7 +437,7 @@ fn a_picture_that_says_its_light_is_drawn_by_what_it_says_and_nothing_else() {
         for x in (0..BOARD.width).step_by(7) {
             let light = Signal::Pq.decoded([(signal_of(nits(x, 0)) * 1023.0).round() / 1023.0; 3]);
             let rolled = rolls.rolled(light[0] * 10_000.0 / WHITE);
-            let wanted = Transfer::Srgb.encoded(rolled.min(1.0)) * 255.0;
+            let wanted = Transfer::REFERENCE.encoded(rolled.min(1.0)) * 255.0;
             let found = f64::from(shown_as(&shown, x as usize));
 
             assert!((found - wanted).abs() <= 1.0, "{x}: {found} {wanted}");

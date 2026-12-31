@@ -337,7 +337,7 @@
       <entry name="nits" value="3" summary="the nits are out of bounds"/>
     </enum>
     <enum name="curve">
-      <entry name="srgb" value="0" summary="sRGB"/>
+      <entry name="srgb" value="0" summary="sRGB as its reference display shows it, gamma 2.2"/>
       <entry name="pq" value="1" summary="SMPTE ST 2084 PQ"/>
       <entry name="linear" value="2" summary="linear light with white at 1.0"/>
     </enum>
