@@ -89,6 +89,12 @@ impl Error {
         )
     }
 
+    pub fn is_for_want_of_memory(&self) -> bool {
+        std::error::Error::source(self)
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .is_some_and(|source| source.kind() == io::ErrorKind::OutOfMemory)
+    }
+
     pub fn is_for_want_of_the_screen(&self) -> bool {
         matches!(
             self,

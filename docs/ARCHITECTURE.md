@@ -93,9 +93,12 @@ with it, unless they were moved meanwhile, and the panel goes to the first scree
 as many do when they are switched off, everything stays where it was until one comes.
 
 **A screen shows its own size as fast as it goes**, unless the settings name another mode, and one that a card refuses is
-not asked for again. Screens stand in a row or where the settings put them, `stood` works it out, and the main one has
-the panel. The last pass turns the picture for a screen that was turned. A screen that is off is lit all the same where
-no other is there. `wlr-output-management-v1` tells programs of all this and lets them change it until the settings do.
+not asked for again. So is a mode in which a screen cannot be set up: another is tried, a few at most, and a screen for
+which none is left is listed with the dark ones, where the settings still know it. Where no memory is left or the
+graphics card was reset, the mode is not to blame and none is given up. A mode without a clock is never taken. Screens
+stand in a row or where the settings put them, `stood` works it out, and the main one has the panel. The last pass
+turns the picture for a screen that was turned. A screen that is off is lit all the same where no other is there.
+`wlr-output-management-v1` tells programs of all this and lets them change it until the settings do.
 
 **A dialog belongs to its window**, that of another program too, over `xdg-foreign-v2`. It opens over it, stays above it,
 goes with it when it is put away, and the panel shows one button for both. Which window is used last and which lies above

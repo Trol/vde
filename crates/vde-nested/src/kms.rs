@@ -100,6 +100,10 @@ impl Error {
         false
     }
 
+    pub const fn is_for_want_of_memory(&self) -> bool {
+        false
+    }
+
     pub const fn is_for_want_of_the_screen(&self) -> bool {
         false
     }

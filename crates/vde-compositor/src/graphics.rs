@@ -104,6 +104,12 @@ pub struct Graphics {
     failed_with: Option<Error>,
 }
 
+struct Unset {
+    connector: Connector,
+    mode: Mode,
+    error: Error,
+}
+
 impl PictureKind {
     fn of(buffer: &Buffer) -> Self {
         match buffer {
@@ -695,13 +701,12 @@ impl Graphics {
                         .are_too_many(now);
 
                     if !monitor.was_ever_lit() || fails_all_the_time {
-                        let refused = self.refused.entry(monitor.name().to_owned()).or_default();
-
-                        refused.push(mode);
-
-                        if refused.len() >= MOST_TRIES || !error.is_for_want_of_another_mode() {
-                            refused.clone_from(&monitor.output().connector.modes);
-                        }
+                        refuse(
+                            self.refused.entry(monitor.name().to_owned()).or_default(),
+                            mode,
+                            &monitor.output().connector.modes,
+                            error.is_for_want_of_another_mode(),
+                        );
                     }
 
                     self.looks_again = true;
@@ -1322,6 +1327,7 @@ impl Graphics {
     pub fn take_up(&mut self, Found { outputs, dark }: Found, wishes: &Wishes) -> bool {
         let mut before = std::mem::take(&mut self.monitors);
         let mut has_changed = false;
+        let mut unset = Vec::new();
 
         for output in outputs {
             let known = before.iter().position(|monitor| {
@@ -1332,8 +1338,11 @@ impl Graphics {
                 self.monitors.push(before.remove(at));
             } else {
                 has_changed = true;
-                self.monitors
-                    .extend(monitor_on(output, &self.renderer, wishes));
+
+                match monitor_on(output, &self.renderer, wishes) {
+                    Ok(monitor) => self.monitors.push(monitor),
+                    Err(screen) => unset.push(*screen),
+                }
             }
         }
 
@@ -1343,7 +1352,8 @@ impl Graphics {
 
         has_changed |= !before.is_empty() || self.dark != dark;
         self.dark = dark;
-        self.forget_the_refused_of_those_unplugged();
+        self.forget_the_refused_of_those_unplugged(&unset);
+        self.tries_other_modes(unset);
         drop(before);
 
         if has_changed {
@@ -1358,12 +1368,34 @@ impl Graphics {
         has_changed
     }
 
-    fn forget_the_refused_of_those_unplugged(&mut self) {
+    fn tries_other_modes(&mut self, unset: Vec<Unset>) {
+        for Unset {
+            connector,
+            mode,
+            error,
+        } in unset
+        {
+            if !error.may_be_of_the_mode() {
+                continue;
+            }
+
+            refuse(
+                self.refused.entry(connector.name).or_default(),
+                mode,
+                &connector.modes,
+                true,
+            );
+            self.looks_again = true;
+        }
+    }
+
+    fn forget_the_refused_of_those_unplugged(&mut self, unset: &[Unset]) {
         let here: HashSet<&str> = self
             .monitors
             .iter()
             .map(Monitor::name)
             .chain(self.dark.iter().map(|dark| dark.name.as_str()))
+            .chain(unset.iter().map(|screen| screen.connector.name.as_str()))
             .collect();
 
         self.refused.retain(|name, _| here.contains(name.as_str()));
@@ -1436,6 +1468,7 @@ impl Graphics {
         let Found { outputs, dark } = found_on(&card, wishes, &HashMap::new())?;
         let renderer = Renderer::open_at(Some(card.number()?), SCREENS_ARE_DRAWN_AT)?;
         let mut monitors = Vec::new();
+        let mut unset = Vec::new();
 
         tracing::info!(
             card = %path.display(),
@@ -1445,7 +1478,10 @@ impl Graphics {
         );
 
         for output in outputs {
-            monitors.extend(monitor_on(output, &renderer, wishes));
+            match monitor_on(output, &renderer, wishes) {
+                Ok(monitor) => monitors.push(monitor),
+                Err(screen) => unset.push(*screen),
+            }
         }
 
         let mut graphics = Self {
@@ -1475,6 +1511,8 @@ impl Graphics {
             missed: HashMap::new(),
             failed_with: None,
         };
+
+        graphics.tries_other_modes(unset);
 
         if taken.is_active {
             graphics.came_back();
@@ -1575,23 +1613,43 @@ fn head_of(connector: &Connector, shown: Option<HeadShown>) -> Head {
     }
 }
 
-fn monitor_on(output: Output, renderer: &Renderer, wishes: &Wishes) -> Option<Monitor> {
-    let name = output.connector.name.clone();
+fn monitor_on(
+    output: Output,
+    renderer: &Renderer,
+    wishes: &Wishes,
+) -> std::result::Result<Monitor, Box<Unset>> {
+    let connector = output.connector.clone();
+    let mode = output.mode();
 
     match Monitor::on(output, renderer, wishes) {
         Ok(monitor) => {
-            tracing::info!(screen = name, "a screen is found");
-            Some(monitor)
+            tracing::info!(screen = connector.name, "a screen is found");
+            Ok(monitor)
         }
 
         Err(error) => {
             tracing::warn!(
-                screen = name,
+                screen = connector.name,
+                ?mode,
                 error = &error as &dyn std::error::Error,
-                "a screen stays dark"
+                "a screen is not set up"
             );
-            None
+
+            Err(Box::new(Unset {
+                connector,
+                mode,
+                error,
+            }))
         }
+    }
+}
+
+fn refuse(refused: &mut Vec<Mode>, mode: Mode, modes: &[Mode], may_another_do: bool) {
+    refused.push(mode);
+
+    if refused.len() >= MOST_TRIES || !may_another_do {
+        refused.clear();
+        refused.extend_from_slice(modes);
     }
 }
 
@@ -1680,9 +1738,9 @@ fn blur_behind(
 mod tests {
     use std::{io, path::PathBuf, time::Duration};
 
-    use vde_kms::Error;
+    use vde_kms::{Error, Mode};
 
-    use super::{AfterClear, Failures, Fate, MOST_TRIES, after_clear};
+    use super::{AfterClear, Failures, Fate, MOST_TRIES, after_clear, refuse};
     use crate::error::Error as Failed;
 
     #[test]
@@ -1709,6 +1767,51 @@ mod tests {
             path: PathBuf::from("/dev/dri/card0"),
             source: io::Error::from(kind),
         })
+    }
+
+    fn mode(width: u16) -> Mode {
+        Mode {
+            width,
+            height: 1080,
+            is_interlaced: false,
+            hertz: 60,
+            period: Duration::from_secs(1) / 60,
+            blank: Duration::ZERO,
+        }
+    }
+
+    #[test]
+    fn a_refused_mode_leaves_the_others_to_be_tried_a_bounded_number_of_times() {
+        let modes: Vec<Mode> = (0..8).map(mode).collect();
+        let mut refused = Vec::new();
+
+        for (tried, mode) in modes.iter().take(MOST_TRIES - 1).enumerate() {
+            refuse(&mut refused, *mode, &modes, true);
+
+            assert_eq!(refused, modes[..=tried]);
+        }
+
+        refuse(&mut refused, modes[MOST_TRIES - 1], &modes, true);
+
+        assert_eq!(refused, modes);
+
+        let mut at_once = Vec::new();
+
+        refuse(&mut at_once, modes[0], &modes, false);
+
+        assert_eq!(at_once, modes);
+    }
+
+    #[test]
+    fn a_screen_is_not_tried_in_another_mode_for_what_no_mode_could_help() {
+        let kms = |kind| Failed::Kms(refused(kind).unwrap_err());
+
+        assert!(Failed::NoRefresh.may_be_of_the_mode());
+        assert!(kms(io::ErrorKind::InvalidInput).may_be_of_the_mode());
+        assert!(!kms(io::ErrorKind::PermissionDenied).may_be_of_the_mode());
+        assert!(!kms(io::ErrorKind::OutOfMemory).may_be_of_the_mode());
+        assert!(Failed::Render(vde_render::Error::NoCorrection).may_be_of_the_mode());
+        assert!(!Failed::NoCard.may_be_of_the_mode());
     }
 
     #[test]
