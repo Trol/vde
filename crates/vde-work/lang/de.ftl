@@ -40,6 +40,7 @@ renaming = Umbenennen: { $name }
 making = Anlegen: { $name }
 changing-allowed = Berechtigungen ändern: { $name }
 undoing = Rückgängig machen: { $name }
+doing-again = Wiederholen: { $name }
 title-bin = Papierkorb
 title-this-computer = Dieser Computer
 title-home = Persönlicher Ordner

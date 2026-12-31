@@ -141,10 +141,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
-- [S] `vde-clipboard`: what is copied while the list is open shows in it at once, not only when it is opened next.
 - [S] `vde-clipboard`: what is edited is written in the letters of the interface rather than in those of one width of the editor.
-- [S] The start menu: what an icon of its rail is called shown where the pointer rests, the arrows left and right through its icons, and a
-  corner it is resized by.
+- [S] The start menu: the arrows left and right through the icons of its rail, and a corner it is resized by.
 - [S] Urgent notifications make way while the notification centre is open, and the programs in Settings → Notifications appear as they send one.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
 - [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
@@ -271,8 +269,6 @@ the settings say so. For one in a sandbox it is a wall.
   is typed is reckoned by `vde-sums`, which knows units and no currencies.
 - [S] `vde-sums`: an answer is grouped as its language groups numbers, with a space in Polish, and not always by the mark that
   does not mark the decimals.
-- [S] `vde-files`: what was undone done again.
-- [S] `vde-files`: a terminal opened in a folder.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.
 - [S] `vde-files`: checksums among what is told of a file.
 - [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.

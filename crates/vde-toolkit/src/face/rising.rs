@@ -45,6 +45,13 @@ pub struct Hint {
     beside: Rect,
     since: Instant,
     is_shown: bool,
+    is_within_a_leaf: bool,
+}
+
+impl Hint {
+    const fn rises(&self) -> bool {
+        self.is_shown && !self.is_within_a_leaf
+    }
 }
 
 impl<M> Open<M> {
@@ -102,7 +109,7 @@ impl<A: App> Face<A> {
                 None,
                 open.takes_the_keys,
             )),
-            (None, Some(hint)) if hint.is_shown => Some(Rise {
+            (None, Some(hint)) if hint.rises() => Some(Rise {
                 along: Along::Middle,
                 ..rise(
                     self.card_of_a_hint(&hint.text),
@@ -368,15 +375,23 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn hint_at(&mut self, now: Instant) {
+        let is_within_a_leaf = self.has_a_leaf();
+        let can_be_told = match &self.over {
+            Some(Over::Leaf(open)) => !open.is_of_windows(),
+            over => over.is_none(),
+        };
         let under = self
             .pointed
-            .filter(|_| self.over.is_none() && self.holding.is_none())
+            .filter(|_| can_be_told && self.holding.is_none())
             .and_then(|(x, y)| {
                 let target = self.page.at(x, y).filter(|target| target.peek.is_none())?;
 
                 Some((target.who, target.told.clone()?, target.rect))
             });
-        let was_shown = self.hint.as_ref().is_some_and(|hint| hint.is_shown);
+        let was_shown = self
+            .hint
+            .as_ref()
+            .is_some_and(|hint| hint.is_shown && hint.is_within_a_leaf == is_within_a_leaf);
 
         match under {
             Some((who, text, _))
@@ -387,9 +402,12 @@ impl<A: App> Face<A> {
 
             Some((who, text, beside)) if !text.is_empty() => {
                 if was_shown {
+                    self.is_stale = true;
+                }
+
+                if was_shown && !is_within_a_leaf {
                     self.menus += 1;
                     self.clear_risen_scale();
-                    self.is_stale = true;
                 }
 
                 self.hint = Some(Hint {
@@ -398,14 +416,16 @@ impl<A: App> Face<A> {
                     beside,
                     since: now,
                     is_shown: was_shown,
+                    is_within_a_leaf,
                 });
             }
 
             _ => {
-                if was_shown {
+                if was_shown && !is_within_a_leaf {
                     self.clear_risen_scale();
                 }
 
+                self.is_stale |= was_shown && is_within_a_leaf;
                 self.hint = None;
             }
         }
@@ -420,13 +440,16 @@ impl<A: App> Face<A> {
 
     pub(super) fn show_the_hint(&mut self, now: Instant) {
         if self.hint_due().is_some_and(|due| due <= now) {
-            self.menus += 1;
-            self.clear_risen_scale();
-            self.menu_beside = None;
             self.is_stale = true;
 
             if let Some(hint) = &mut self.hint {
                 hint.is_shown = true;
+            }
+
+            if self.hint.as_ref().is_some_and(Hint::rises) {
+                self.menus += 1;
+                self.clear_risen_scale();
+                self.menu_beside = None;
             }
         }
     }
@@ -610,6 +633,22 @@ impl<A: App> Face<A> {
                     on,
                 );
 
+                if let Some(hint) = self
+                    .hint
+                    .as_ref()
+                    .filter(|hint| hint.is_shown && hint.is_within_a_leaf)
+                {
+                    let hinted = within_a_leaf(
+                        hint.beside,
+                        self.card_of_a_hint(&hint.text),
+                        card,
+                        on.of(6.0),
+                    );
+
+                    on.shade(hinted, on.of(10.0), 0.3);
+                    draw_a_hint(&hint.text, hinted, on);
+                }
+
                 on.entered();
                 self.scrolled = page.scrolled;
                 self.page = page;
@@ -621,30 +660,10 @@ impl<A: App> Face<A> {
             }
 
             None => {
-                if let Some(hint) = self.hint.as_ref().filter(|hint| hint.is_shown) {
+                if let Some(hint) = self.hint.as_ref().filter(|hint| hint.rises()) {
                     let card = put.unwrap_or_else(|| self.card_of_a_hint(&hint.text));
-                    let radius = on.of(7.0);
-                    let thin = on.thin();
-                    let ink = Ink::of(wear.text, wear.raised).small();
 
-                    on.fill(card, wear.raised, radius);
-                    on.border(card, wear.line, radius, thin);
-
-                    match told_and_chord(&hint.text) {
-                        (text, None) => on.middle(card, text, ink),
-
-                        (text, Some(chord)) => {
-                            let within = card.inset(on.of(9.0));
-                            let row = Rect {
-                                y: card.y,
-                                height: card.height,
-                                ..within
-                            };
-
-                            on.left(row, text, ink);
-                            draw_chords(&[chord], row, wear.lifted, on.of(4.0), on);
-                        }
-                    }
+                    draw_a_hint(&hint.text, card, on);
                 }
             }
 
@@ -653,7 +672,89 @@ impl<A: App> Face<A> {
     }
 }
 
+fn draw_a_hint(hint: &str, card: Rect, on: &mut Sketch<'_>) {
+    let wear = *on.wear;
+    let radius = on.of(7.0);
+    let thin = on.thin();
+    let ink = Ink::of(wear.text, wear.raised).small();
+
+    on.fill(card, wear.raised, radius);
+    on.border(card, wear.line, radius, thin);
+
+    match told_and_chord(hint) {
+        (text, None) => on.middle(card, text, ink),
+
+        (text, Some(chord)) => {
+            let within = card.inset(on.of(9.0));
+            let row = Rect {
+                y: card.y,
+                height: card.height,
+                ..within
+            };
+
+            on.left(row, text, ink);
+            draw_chords(&[chord], row, wear.lifted, on.of(4.0), on);
+        }
+    }
+}
+
+fn within_a_leaf(told_of: Rect, hint: Rect, leaf: Rect, gap: f32) -> Rect {
+    const NARROW: f32 = 0.25;
+
+    let inside = leaf.inset(gap);
+    let is_of_a_rail = told_of.x - leaf.x < told_of.width
+        && told_of.width < leaf.width * NARROW
+        && told_of.right() + gap + hint.width <= inside.right();
+    let (x, y) = if is_of_a_rail {
+        (
+            told_of.right() + gap,
+            told_of.y + (told_of.height - hint.height) / 2.0,
+        )
+    } else {
+        let above = told_of.y - gap - hint.height;
+        let y = if above >= inside.y {
+            above
+        } else {
+            told_of.bottom() + gap
+        };
+
+        (told_of.x + (told_of.width - hint.width) / 2.0, y)
+    };
+
+    Rect {
+        x: x.min(inside.right() - hint.width).max(inside.x).round(),
+        y: y.min(inside.bottom() - hint.height).max(inside.y).round(),
+        ..hint
+    }
+}
+
 fn told_and_chord(hint: &str) -> (&str, Option<&str>) {
     hint.split_once('\t')
         .map_or((hint, None), |(text, chord)| (text, Some(chord)))
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_widgets::Rect;
+
+    use super::within_a_leaf;
+
+    #[test]
+    fn a_hint_stays_within_its_leaf_and_off_what_it_tells_of() {
+        let leaf = Rect::new(100.0, 50.0, 400.0, 300.0);
+        let hint = Rect::new(0.0, 0.0, 120.0, 24.0);
+        let on_the_rail = Rect::new(108.0, 200.0, 32.0, 32.0);
+        let hinted = within_a_leaf(on_the_rail, hint, leaf, 6.0);
+
+        assert_eq!((hinted.x, hinted.y), (146.0, 204.0));
+
+        for (x, y) in [(250.0, 200.0), (460.0, 60.0), (460.0, 310.0), (250.0, 55.0)] {
+            let told_of = Rect::new(x, y, 32.0, 32.0);
+            let hinted = within_a_leaf(told_of, hint, leaf, 6.0);
+            let shared = hinted.shared_with(&told_of);
+
+            assert_eq!(hinted.shared_with(&leaf), hinted);
+            assert!(shared.width == 0.0 || shared.height == 0.0);
+        }
+    }
 }

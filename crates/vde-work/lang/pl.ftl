@@ -40,6 +40,7 @@ renaming = Zmiana nazwy: { $name }
 making = Tworzenie: { $name }
 changing-allowed = Zmiana uprawnień: { $name }
 undoing = Cofanie: { $name }
+doing-again = Ponawianie: { $name }
 title-bin = Kosz
 title-this-computer = Ten komputer
 title-home = Folder domowy

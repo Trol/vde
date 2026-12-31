@@ -40,6 +40,7 @@ renaming = إعادة تسمية { $name }
 making = إنشاء { $name }
 changing-allowed = تغيير الأذونات: { $name }
 undoing = تراجع: { $name }
+doing-again = إعادة: { $name }
 title-bin = سلة المهملات
 title-this-computer = هذا الحاسوب
 title-home = المجلد الشخصي

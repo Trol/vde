@@ -215,6 +215,7 @@ delete-many =
     }
 delete-about = Tego nie można cofnąć.
 undo-nothing = Nie ma czego cofnąć
+redo-nothing = Nie ma czego ponowić
 gone-now = Tego już nie ma
 
 leave-title = Zatrzymać trwającą pracę i zamknąć?

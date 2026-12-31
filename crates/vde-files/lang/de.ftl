@@ -199,6 +199,7 @@ delete-one = { $name } endgültig löschen?
 delete-many = { $count } Einträge endgültig löschen?
 delete-about = Dies kann nicht rückgängig gemacht werden.
 undo-nothing = Es gibt nichts rückgängig zu machen
+redo-nothing = Es gibt nichts zu wiederholen
 gone-now = Das ist nicht mehr da
 
 leave-title = Laufende Arbeit anhalten und schließen?

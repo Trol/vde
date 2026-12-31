@@ -58,6 +58,7 @@ pub enum Work {
         goes_inside: bool,
     },
     Undo(Vec<Done>),
+    DoAgain(Vec<Done>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -70,6 +71,11 @@ pub enum Done {
         to: PathBuf,
     },
     Emptied {
+        #[serde(with = "said::path")]
+        path: PathBuf,
+        mode: u32,
+    },
+    MadeAgain {
         #[serde(with = "said::path")]
         path: PathBuf,
         mode: u32,
@@ -112,6 +118,7 @@ impl Work {
             Self::MakeAFolder(_) | Self::MakeAFile(_) => words::making(name),
             Self::Allow { .. } => words::changing_allowed(name),
             Self::Undo(_) => words::undoing(name),
+            Self::DoAgain(_) => words::doing_again(name),
         }
     }
 
@@ -146,7 +153,7 @@ impl Work {
             Self::Bin(paths) => worker.each(&paths, Worker::throw_away),
             Self::PutBack(paths) => worker.each(&paths, Worker::put_back),
             Self::Delete(paths) => worker.each(&paths, Worker::delete),
-            Self::Undo(done) => worker.undo(done),
+            Self::Undo(done) | Self::DoAgain(done) => worker.undo(done),
 
             Self::Allow {
                 paths,
@@ -566,9 +573,10 @@ impl Worker<'_> {
 
         for done in done.into_iter().rev() {
             let undone = match done {
-                Done::Made(path) => self.bin.take(&path).map(|_| ()),
+                Done::Made(path) => self.throw_away(&path),
                 Done::Binned(binned) => self.bin.put_back(&binned).map(|to| {
-                    self.outcome.shows.push(to);
+                    self.outcome.shows.push(to.clone());
+                    self.outcome.done.push(Done::Made(to));
                 }),
                 Done::Allowed {
                     path,
@@ -578,7 +586,11 @@ impl Worker<'_> {
                 } => self.allow_as(&path, mode, (owner, group)),
                 Done::Emptied { path, mode } => fs::create_dir(&path)
                     .and_then(|()| fs::set_permissions(&path, fs::Permissions::from_mode(mode)))
-                    .map_err(|source| Error::written(&path, source)),
+                    .map_err(|source| Error::written(&path, source))
+                    .map(|()| self.outcome.done.push(Done::MadeAgain { path, mode })),
+                Done::MadeAgain { path, mode } => fs::remove_dir(&path)
+                    .map_err(|source| Error::written(&path, source))
+                    .map(|()| self.outcome.done.push(Done::Emptied { path, mode })),
                 Done::Moved { from, to } => self.move_there(&to, &from, false).map(|()| {
                     self.outcome.shows.push(from);
                 }),
@@ -587,8 +599,6 @@ impl Worker<'_> {
             self.note(undone);
             self.going.advance(1);
         }
-
-        self.outcome.done.clear();
     }
 }
 
@@ -621,6 +631,7 @@ fn is_within(folder: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeMap,
         ffi::OsString,
         fs,
         os::unix::{
@@ -681,10 +692,28 @@ mod tests {
             })
         }
 
-        fn undoes(&self, outcome: Outcome) {
+        fn undoes(&self, outcome: Outcome) -> Outcome {
             let undone = self.does(Work::Undo(outcome.done));
 
             assert!(undone.failed.is_empty(), "{:?}", undone.failed);
+            undone
+        }
+
+        fn everything(&self) -> BTreeMap<PathBuf, Option<String>> {
+            let mut found = BTreeMap::new();
+            let mut ahead = vec![self.scratch.at("from"), self.scratch.at("into")];
+
+            while let Some(path) = ahead.pop() {
+                if let Ok(within) = fs::read_dir(&path) {
+                    ahead.extend(within.map(|entry| entry.unwrap().path()));
+                }
+
+                let said = fs::read_to_string(&path).ok();
+
+                found.insert(path, said);
+            }
+
+            found
         }
 
         fn said(&self, file: &str) -> Option<String> {
@@ -725,6 +754,35 @@ mod tests {
         assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("from/b/d.txt").as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn what_was_undone_is_done_again_and_undone_again_whatever_it_was() {
+        for (way, clash) in [
+            (Way::Copy, Clash::KeepBoth),
+            (Way::Copy, Clash::Replace),
+            (Way::Move, Clash::KeepBoth),
+            (Way::Move, Clash::Replace),
+            (Way::Link, Clash::KeepBoth),
+        ] {
+            let desk = Desk::new("again");
+            let before = desk.everything();
+            let mut outcome = desk.brings(way, clash);
+            let after = desk.everything();
+
+            assert_ne!(before, after);
+
+            for _ in 0..2 {
+                outcome = desk.undoes(outcome);
+
+                assert_eq!(desk.everything(), before, "{way:?} {clash:?}");
+
+                outcome = desk.does(Work::DoAgain(outcome.done));
+
+                assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+                assert_eq!(desk.everything(), after, "{way:?} {clash:?}");
+            }
+        }
     }
 
     #[test]

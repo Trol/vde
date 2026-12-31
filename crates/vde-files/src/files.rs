@@ -857,6 +857,10 @@ impl Files {
             ),
             does(Icon::Paste, common::paste(), Deed::Paste).on(control(Key::Letter('v'))),
             does(Icon::Undo, common::undo(), Deed::Undo).on(control(Key::Letter('z'))),
+            does(Icon::Redo, common::redo(), Deed::Redo).on(Chord::new(
+                Modifiers::CONTROL | Modifiers::SHIFT,
+                Key::Letter('z'),
+            )),
         ];
 
         commands.push(if self.admin.helper().is_some() {

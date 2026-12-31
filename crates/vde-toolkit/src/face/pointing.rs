@@ -572,7 +572,11 @@ impl<A: App> Face<A> {
                 self.is_stale |= palette.point(x, y, &room, &self.measure);
             }
 
-            (Some(Over::Leaf(_)), _) => self.is_stale |= self.under() != before,
+            (Some(Over::Leaf(_)), _) => {
+                self.is_stale |= self.under() != before;
+                self.hint_at(now);
+            }
+
             (Some(_), _) => {}
 
             (None, at) => {

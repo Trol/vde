@@ -2361,7 +2361,7 @@ impl App for Garden {
                 view: Element::column(vec![
                     Element::Typing(field),
                     Element::button("Drop here", GardenNews::Clicked).takes(GardenNews::Dropped),
-                    Element::link("Visit", GardenNews::Clicked),
+                    Element::link("Visit", GardenNews::Clicked).told("Far away"),
                     slider,
                 ]),
                 wide: 220.0,
@@ -2608,6 +2608,60 @@ fn the_pointer_shape_over_a_leaf_or_menu_ignores_the_window_below_and_returns_af
     face.settle(now);
 
     assert_eq!(face.shape(), PointerShape::Text);
+}
+
+#[test]
+fn what_is_told_within_a_leaf_is_drawn_there_and_never_rises_on_its_own() {
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Raise("leaf")))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(owner, margins), now);
+    face.settle(now);
+
+    let leaf = face.to_raise().unwrap();
+    let drawn = |face: &mut Face<Garden>| {
+        let (wear, measure) = (
+            Wear::of(Theme::of(Appearance::Dark)),
+            Measure::like(1.0, 8.0, 17.0),
+        );
+        let mut on = vde_widgets::Sketch::new(&wear, &measure);
+
+        face.draw_what_is_raised(&mut on);
+        on.shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text { text, .. } if text == "Far away"))
+    };
+
+    assert!(!drawn(&mut face));
+
+    let link = face
+        .page
+        .targets
+        .iter()
+        .find(|target| target.told.is_some())
+        .unwrap()
+        .rect;
+
+    face.pointed = Some((link.x + 2.0, link.y + 2.0));
+    face.hint_at(now);
+
+    let due = face.hint_due().unwrap();
+
+    face.show_the_hint(due);
+
+    assert!(drawn(&mut face));
+    assert_eq!(face.to_raise().unwrap().number, leaf.number);
+
+    face.over = None;
+
+    assert_eq!(face.to_raise(), None);
 }
 
 #[test]

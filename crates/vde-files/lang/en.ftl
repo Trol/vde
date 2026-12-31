@@ -199,6 +199,7 @@ delete-one = Delete { $name } for good?
 delete-many = Delete { $count } things for good?
 delete-about = This cannot be undone.
 undo-nothing = There is nothing to undo
+redo-nothing = There is nothing to do again
 gone-now = That is not there any more
 
 leave-title = Stop what is going on and close?

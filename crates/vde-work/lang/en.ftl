@@ -40,6 +40,7 @@ renaming = Renaming { $name }
 making = Making { $name }
 changing-allowed = Changing what is allowed { $name }
 undoing = Undoing { $name }
+doing-again = Doing { $name } again
 title-bin = Bin
 title-this-computer = This computer
 title-home = Home

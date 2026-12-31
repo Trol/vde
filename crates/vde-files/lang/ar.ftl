@@ -223,6 +223,7 @@ delete-many =
     }
 delete-about = لا يمكن التراجع عن ذلك.
 undo-nothing = لا يوجد ما يمكن التراجع عنه
+redo-nothing = لا يوجد شيء لإعادته
 gone-now = لم يعد هذا موجودًا
 
 leave-title = إيقاف العمل الجاري والإغلاق؟

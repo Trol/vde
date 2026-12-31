@@ -51,6 +51,7 @@ pub enum Deed {
     Delete,
     EmptyTheBin,
     Undo,
+    Redo,
     TellAbout(Vec<PathBuf>),
     Weighs(u64, Weight, bool),
     Allow(Allowed),
@@ -114,6 +115,7 @@ pub struct Doing {
     pub properties: Option<Properties>,
     cut_number: u64,
     counting: Option<Arc<Going>>,
+    done: Vec<Vec<Done>>,
     undone: Vec<Vec<Done>>,
     last: u64,
     leaves: bool,
@@ -238,6 +240,7 @@ impl Files {
             Deed::ThrowAway => self.throw_away(desk),
             Deed::Delete => self.ask_to_delete(self.shown().listing.chosen_paths(), desk),
             Deed::Undo => self.undo(desk),
+            Deed::Redo => self.redo(desk),
 
             Deed::TellAbout(paths) => self.tell_about(&paths, desk),
             Deed::Properties(asked) => self.show_in_the_properties(asked, desk),
@@ -690,7 +693,7 @@ impl Files {
             Some(running) => (Some(running.work), running.cut),
             None => (None, None),
         };
-        let bringing = work.clone();
+        let finished = work.clone();
         let is_denied = outcome.done.is_empty()
             && !outcome.failed.is_empty()
             && outcome
@@ -730,10 +733,23 @@ impl Files {
         }
 
         if !outcome.done.is_empty() {
-            self.doing.undone.push(outcome.done.clone());
+            let is_undone = matches!(finished, Some(Work::Undo(_)));
+            let is_anew = !is_undone && !matches!(finished, Some(Work::DoAgain(_)));
 
-            if self.doing.undone.len() > REMEMBERED {
-                self.doing.undone.remove(0);
+            if is_anew {
+                self.doing.undone.clear();
+            }
+
+            let remembered = if is_undone {
+                &mut self.doing.undone
+            } else {
+                &mut self.doing.done
+            };
+
+            remembered.push(outcome.done.clone());
+
+            if remembered.len() > REMEMBERED {
+                remembered.remove(0);
             }
         }
 
@@ -741,7 +757,7 @@ impl Files {
         self.show_what_came(outcome, desk);
         self.tell_what_failed(&outcome.failed, desk);
 
-        if let Some(Work::Bring { way, .. }) = bringing {
+        if let Some(Work::Bring { way, .. }) = finished {
             ask_whether_to_replace_for_good(way, &outcome.failed, desk);
         }
 
@@ -1013,9 +1029,16 @@ impl Files {
     }
 
     fn undo(&mut self, desk: &mut Desk<Message>) {
-        match self.doing.undone.pop() {
+        match self.doing.done.pop() {
             Some(done) => self.start_now(Work::Undo(done), desk),
             None => desk.say(words::undo_nothing()),
+        }
+    }
+
+    fn redo(&mut self, desk: &mut Desk<Message>) {
+        match self.doing.undone.pop() {
+            Some(undone) => self.start_now(Work::DoAgain(undone), desk),
+            None => desk.say(words::redo_nothing()),
         }
     }
 }
@@ -1097,7 +1120,7 @@ mod tests {
         ffi::{OsStr, OsString},
         fs,
         os::unix::ffi::{OsStrExt, OsStringExt},
-        path::PathBuf,
+        path::{Path, PathBuf},
         process,
         rc::Rc,
         sync::{
@@ -1398,6 +1421,43 @@ mod tests {
         assert!(files.doing.cut.contains(&b));
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
         assert!(desk.wishes().contains(&Wish::LeaveCut(vec![b])));
+    }
+
+    #[test]
+    fn what_was_undone_is_done_again_until_something_else_is_done() {
+        let folder = Temp::new("again");
+        let (was, is) = (folder.0.join("was.txt"), folder.0.join("is.txt"));
+
+        fs::write(&was, "a").unwrap();
+
+        let mut files = Files::new(folder.0.clone());
+        let mut desk = Desk::default();
+        let mut goes = |deed| {
+            files.does(deed, &mut desk);
+
+            while !files.doing.running.is_empty() {
+                let said = desk.next_posted(Duration::from_secs(10)).expect("an end");
+
+                files.update(said, &mut desk);
+            }
+
+            (is.exists(), was.exists())
+        };
+        let rename = |path: &Path, name: &str| {
+            Deed::Start(Work::Rename {
+                path: path.to_path_buf(),
+                name: name.into(),
+            })
+        };
+
+        assert_eq!(goes(Deed::Redo), (false, true));
+        assert_eq!(goes(rename(&was, "is.txt")), (true, false));
+        assert_eq!(goes(Deed::Undo), (false, true));
+        assert_eq!(goes(Deed::Redo), (true, false));
+        assert_eq!(goes(Deed::Undo), (false, true));
+        assert_eq!(goes(rename(&was, "else.txt")), (false, false));
+        assert_eq!(goes(Deed::Redo), (false, false));
+        assert_eq!(goes(Deed::Undo), (false, true));
     }
 
     #[test]

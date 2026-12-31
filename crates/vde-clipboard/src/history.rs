@@ -64,6 +64,7 @@ pub enum Message {
     Seen(Arc<Copied>, Picture),
     UndoIsOver(u64),
     Saved(bool),
+    ThereIsMore,
 }
 
 #[derive(Debug, Default)]
@@ -992,6 +993,10 @@ impl App for History {
         }])
     }
 
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        self.keeper.is_looked_at(desk.post());
+    }
+
     fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
         self.draw(whole, on);
     }
@@ -1059,6 +1064,17 @@ impl App for History {
             Message::Seen(copied, picture) => {
                 if let Some(look) = &mut self.look {
                     look.large = Some((copied, picture));
+                }
+            }
+
+            Message::ThereIsMore => {
+                let chosen = self.chosen_copy().filter(|_| self.chosen > 0);
+
+                self.signs = self.keeper.signs.lock().clone();
+                self.reload();
+
+                if let Some(row) = chosen.and_then(|chosen| self.row_of(&chosen)) {
+                    self.chosen = row;
                 }
             }
 
@@ -1130,7 +1146,7 @@ pub fn digit_of(event: &KeyEvent) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{sync::Arc, time::Duration};
 
     use parking_lot::Mutex;
     use vde_core::{Key, KeyEvent, Modifiers};
@@ -1458,6 +1474,37 @@ mod tests {
 
         assert_eq!(clipboard.shown(), ["two"]);
         assert_eq!(clipboard.given(), [None]);
+    }
+
+    #[test]
+    fn what_is_copied_while_it_is_looked_at_comes_first_and_what_was_chosen_stays_chosen() {
+        let mut clipboard = Clipboard::words(&["one", "two"]);
+        let comes = |clipboard: &mut Clipboard, said: &str| {
+            let news = News::Copied(text(said));
+
+            clipboard
+                .keeper
+                .shelf
+                .lock()
+                .hears(Heard::of(news, None), 25);
+            clipboard.keeper.tells_who_looks();
+
+            let told = clipboard.desk.next_posted(Duration::ZERO).unwrap();
+
+            clipboard.history.update(told, &mut clipboard.desk);
+        };
+
+        clipboard.history.begin(&mut clipboard.desk);
+        comes(&mut clipboard, "three");
+
+        assert_eq!(clipboard.shown(), ["three", "one", "two"]);
+        assert_eq!(clipboard.history.chosen, 0);
+
+        clipboard.strikes(Key::Down, Modifiers::NONE);
+        comes(&mut clipboard, "four");
+
+        assert_eq!(clipboard.shown(), ["four", "three", "one", "two"]);
+        assert_eq!(clipboard.history.chosen, 2);
     }
 
     #[test]

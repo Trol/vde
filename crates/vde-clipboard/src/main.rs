@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 use vde_emoji::Book;
 use vde_programs::Kind;
 use vde_toolkit::{
-    Ready,
+    Post, Ready,
     config::Settings,
     reached,
     wayland::{Choosing, Copied, Copies, Giver, Pasting, Summons},
@@ -24,7 +24,7 @@ use vde_toolkit::{
 
 use crate::{
     error::Result,
-    history::History,
+    history::{History, Message},
     kept::{Heard, Shelf},
     picker::{OpensAt, Picker, Remembered},
     signs::{Finder, Signs},
@@ -46,6 +46,7 @@ pub struct Keeper {
     pub signs: Mutex<Signs>,
     finder: Mutex<Finder>,
     giver: Mutex<Option<Box<dyn Gives>>>,
+    shown: Mutex<Option<Post<Message>>>,
 }
 
 impl Gives for Giver {
@@ -91,6 +92,16 @@ impl Keeper {
         }
     }
 
+    pub fn is_looked_at(&self, by: Post<Message>) {
+        *self.shown.lock() = Some(by);
+    }
+
+    fn tells_who_looks(&self) {
+        self.shown
+            .lock()
+            .take_if(|shown| !shown.send(Message::ThereIsMore));
+    }
+
     fn finds_the_signs(&self) {
         let kept = self.shelf.lock().all();
         let known = self.signs.lock().clone();
@@ -113,6 +124,7 @@ impl Keeper {
             }
 
             keeper.finds_the_signs();
+            keeper.tells_who_looks();
         })?;
 
         *self.giver.lock() = Some(Box::new(copies.giver()));
