@@ -457,12 +457,7 @@ share-remember = تذكّر كلمة المرور
 share-kept-wrong = كلمة المرور المحفوظة لم تعد صالحة
 share-not-kept = لم تُحفظ كلمة المرور. { $why }
 
-checksum-heading = المجموع الاختباري
-checksum-about = يبيّن ما إذا كان الملف هو المطلوب تمامًا
+checksum-heading = المجاميع الاختبارية
 checksum-work-out = حساب
 checksum-working = جارٍ الحساب
-checksum-given = ألصق المجموع الاختباري الذي حصلت عليه
-checksum-compare = قارنه بمجموع SHA-256 الموجود في الصفحة التي جاء منها الملف.
-checksum-same = إنهما متطابقان. الملف هو المطلوب.
-checksum-other = إنهما غير متطابقين. الملف مختلف أو تالف.
-checksum-none = هذا ليس مجموعًا اختباريًا من نوع SHA-256.
+checksum-kinds = MD5 وSHA-256 وغيرها

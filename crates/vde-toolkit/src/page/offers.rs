@@ -226,7 +226,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     .measure
                     .fitted_at_both_ends(text, view.width, ink.is_bold);
 
-                pen.on.left(view, &fitted, ink);
+                pen.on.right(view, &fitted, ink);
             }
         });
     }

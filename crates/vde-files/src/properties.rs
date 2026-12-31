@@ -17,7 +17,7 @@ use vde_words::{common, mid_sentence, sized};
 use vde_work::{Allowed, May, One, Space, UNKNOWN, Whose, can_be_run, spelled, title_of};
 
 use crate::{
-    checksum::{self, Checked, Sum},
+    checksum::{self, Sum, Sums},
     doing::Deed,
     facts::Facts,
     files::{Files, Message},
@@ -55,7 +55,7 @@ pub struct Properties {
     pub is_advanced: bool,
     pub kinds: Vec<String>,
     pub facts: Facts,
-    pub checked: Checked,
+    pub sums: Sums,
 }
 
 struct Told<'a> {
@@ -130,7 +130,7 @@ impl Files {
                 .or(common::not_now()),
             ),
 
-            Asked::Sum(sum) => self.check_the_sum(sum, desk),
+            Asked::Sum(sum) => self.work_with_the_sums(sum, desk),
             Asked::OpenAlways(kind, program) => self.make_usual(&kind, &program, desk),
         }
     }
@@ -144,7 +144,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     const FILM_OR_MUSIC: f32 = 360.0;
     const ANYTHING: f32 = 256.0;
     const UNFOLDED: f32 = 298.0;
-    const CHECKED: f32 = 344.0;
+    const CHECKED: f32 = 440.0;
 
     let shown = files.doing.properties.as_ref()?;
     let told = Told {
@@ -164,7 +164,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     } else {
         body
     };
-    let body = if shown.checked.is_known() {
+    let body = if shown.sums.are_known() {
         body.max(CHECKED)
     } else {
         body
@@ -823,8 +823,7 @@ impl Told<'_> {
 
         if self.only().is_some_and(|one| !one.is_folder) {
             parts.push(Element::gap(6.0));
-            parts.push(headed(words::checksum_heading()));
-            parts.extend(checksum::rows(&self.shown.checked));
+            parts.push(checksum::rows(&self.shown.sums));
         }
 
         parts
@@ -1112,8 +1111,8 @@ mod tests {
 
     use rustix::process::{getgid, getgroups, getuid};
     use vde_programs::{Entry, Group, Kind, Openers};
-    use vde_toolkit::{App, Desk, Element, Offers, Setting};
-    use vde_work::{About, Allowed, Folder, Weight};
+    use vde_toolkit::{App, Desk, Element, Offers, Setting, Wish};
+    use vde_work::{About, Algorithm, Allowed, Folder, Weight};
 
     use super::{Asked, Facts, Tab};
     use crate::{
@@ -1233,8 +1232,8 @@ mod tests {
                 all.iter().for_each(|element| words(element, into));
             }
 
-            Element::Scrolled(_, inner) | Element::Around(_, inner) => words(inner, into),
-            Element::Text(text) | Element::Prose(text) => into.push(text.text.clone()),
+            Element::Scrolled(_, inner) => words(inner, into),
+            Element::Text(text) => into.push(text.text.clone()),
 
             Element::Setting {
                 name,
@@ -1415,51 +1414,46 @@ mod tests {
     }
 
     #[test]
-    fn a_checksum_is_worked_out_when_asked_and_compared_with_the_one_given() {
-        const OF_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-
+    fn checksums_are_worked_out_only_once_they_are_asked_for() {
         let scratch = Scratch::new("checksum");
         let file = scratch.file("abc.iso", "abc", 0o644);
 
         let mut files = told_about(&scratch.0, &[file], &["application/x-iso9660-image"]);
         let mut desk = Desk::default();
 
-        assert!(row(&tab(&mut files, Tab::Details), "SHA-256 (").is_some());
+        let details = tab(&mut files, Tab::Details);
+
+        assert_eq!(
+            row(&details, "Checksums"),
+            Some("Checksums (MD5, SHA-256 and more): Work them out")
+        );
+        assert!(files.doing.summing.is_none());
 
         files.update(
             Message::Do(Deed::Properties(Asked::Sum(Sum::Work))),
             &mut desk,
         );
 
-        assert!(row(&shown(&files), "SHA-256: ◌").is_some());
+        assert!(row(&shown(&files), "Checksums").unwrap().contains('◌'));
 
-        while let Some(posted) = desk.next_posted(Duration::from_secs(10)) {
-            let is_the_last = matches!(
-                posted,
-                Message::Do(Deed::Properties(Asked::Sum(Sum::Is(..))))
-            );
+        while row(&shown(&files), "MD5").is_none() {
+            let posted = desk.next_posted(Duration::from_secs(10)).unwrap();
 
             files.update(posted, &mut desk);
-
-            if is_the_last {
-                break;
-            }
         }
 
-        let known = shown(&files);
+        assert_eq!(
+            row(&shown(&files), "MD5"),
+            Some("MD5: 900150983cd24fb0d6963f7d28e17f72 ⧉")
+        );
+        assert_eq!(row(&shown(&files), "Checksums"), None);
 
-        assert!(known.iter().any(|said| said == &OF_ABC[..32]));
-        assert!(known.iter().any(|said| said == &OF_ABC[32..]));
+        files.update(
+            Message::Do(Deed::Properties(Asked::Sum(Sum::Copy(Algorithm::Crc32)))),
+            &mut desk,
+        );
 
-        for (given, answer) in [
-            (OF_ABC.to_uppercase(), "They are the same."),
-            (OF_ABC.replace("ba", "ab"), "They are not the same."),
-            ("ba78".to_owned(), "This is no SHA-256 checksum."),
-        ] {
-            ask(&mut files, Asked::Sum(Sum::Given(given)));
-
-            assert!(shown(&files).iter().any(|said| said.starts_with(answer)));
-        }
+        assert!(desk.wishes().contains(&Wish::Copy("352441c2".to_owned())));
     }
 
     #[test]

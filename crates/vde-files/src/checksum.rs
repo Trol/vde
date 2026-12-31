@@ -1,7 +1,7 @@
-use std::{path::PathBuf, rc::Rc, sync::Arc, thread};
+use std::{path::PathBuf, sync::Arc, thread};
 
-use vde_toolkit::{Desk, Element, Said, Setting, Tone, Typing, widgets::Icon};
-use vde_work::{Checksum, Error, Going};
+use vde_toolkit::{Desk, Element, Said, Setting, widgets::Icon};
+use vde_work::{Algorithm, Checksum, Error, Going, checksums_of};
 
 use crate::{
     doing::Deed,
@@ -14,72 +14,71 @@ use crate::{
 pub enum Sum {
     Work,
     IsAt(u64, f32),
-    Is(u64, Option<Checksum>),
+    Are(u64, Vec<Checksum>),
     Failed(u64, String),
-    Given(String),
-    Copy,
+    Copy(Algorithm),
 }
 
 #[derive(Debug, Default)]
-pub enum Known {
+pub enum Sums {
     #[default]
     NotYet,
     Working(f32),
-    Is(Checksum),
+    Known(Vec<Checksum>),
 }
 
-#[derive(Debug, Default)]
-pub struct Checked {
-    pub known: Known,
-    pub given: String,
-}
+impl Sums {
+    pub const fn are_known(&self) -> bool {
+        matches!(self, Self::Known(_))
+    }
 
-impl Checked {
-    pub const fn is_known(&self) -> bool {
-        matches!(self.known, Known::Is(_))
+    fn of(&self, algorithm: Algorithm) -> Option<&str> {
+        let Self::Known(sums) = self else {
+            return None;
+        };
+
+        sums.iter()
+            .find(|sum| sum.algorithm == algorithm)
+            .map(|sum| sum.said.as_str())
     }
 }
 
 impl Files {
-    pub fn check_the_sum(&mut self, asked: Sum, desk: &mut Desk<Message>) {
+    pub fn work_with_the_sums(&mut self, asked: Sum, desk: &mut Desk<Message>) {
         let number = self.doing.about.number;
-        let Some(Properties { checked, .. }) = &mut self.doing.properties else {
+        let Some(Properties { sums, .. }) = &mut self.doing.properties else {
             return;
         };
 
         match asked {
             Sum::Work => {
                 if let [one] = self.doing.about.all.as_slice() {
-                    checked.known = Known::Working(0.0);
+                    *sums = Sums::Working(0.0);
                     self.doing.summing = Some(worked_out(one.path.clone(), number, desk));
                 }
             }
 
             Sum::IsAt(of, share) if of == number => {
-                if matches!(checked.known, Known::Working(_)) {
-                    checked.known = Known::Working(share);
+                if matches!(sums, Sums::Working(_)) {
+                    *sums = Sums::Working(share);
                 }
             }
 
-            Sum::Is(of, sum) if of == number => {
-                checked.known = sum.map_or(Known::NotYet, Known::Is);
-            }
+            Sum::Are(of, known) if of == number => *sums = Sums::Known(known),
 
             Sum::Failed(of, why) if of == number => {
-                checked.known = Known::NotYet;
+                *sums = Sums::NotYet;
                 desk.say(why);
             }
 
-            Sum::Given(given) => checked.given = given,
-
-            Sum::Copy => {
-                if let Known::Is(sum) = &checked.known {
-                    desk.copy(sum.to_string());
+            Sum::Copy(algorithm) => {
+                if let Some(said) = sums.of(algorithm) {
+                    desk.copy(said);
                     self.doing.note_copied();
                 }
             }
 
-            Sum::IsAt(..) | Sum::Is(..) | Sum::Failed(..) => {}
+            Sum::IsAt(..) | Sum::Are(..) | Sum::Failed(..) => {}
         }
     }
 }
@@ -93,12 +92,10 @@ fn worked_out(path: PathBuf, number: u64, desk: &Desk<Message>) -> Arc<Going> {
     }));
     let goes = Arc::clone(&going);
 
-    thread::spawn(move || {
-        ends.send(means(match Checksum::of(&path, &goes) {
-            Ok(sum) => Sum::Is(number, Some(sum)),
-            Err(Error::Stopped) => Sum::Is(number, None),
-            Err(error) => Sum::Failed(number, error.told()),
-        }))
+    thread::spawn(move || match checksums_of(&path, &goes) {
+        Ok(sums) => ends.send(means(Sum::Are(number, sums))),
+        Err(Error::Stopped) => true,
+        Err(error) => ends.send(means(Sum::Failed(number, error.told()))),
     });
     going
 }
@@ -107,25 +104,22 @@ const fn means(sum: Sum) -> Message {
     Message::Do(Deed::Properties(Asked::Sum(sum)))
 }
 
-pub fn rows(checked: &Checked) -> Vec<Element<Message>> {
-    const NAME: &str = "SHA-256";
-    const AROUND: f32 = 6.0;
-
-    match &checked.known {
-        Known::NotYet => vec![Element::Snug(vec![Element::setting(
-            NAME,
-            words::checksum_about(),
+pub fn rows(sums: &Sums) -> Element<Message> {
+    Element::Snug(match sums {
+        Sums::NotYet => vec![Element::setting(
+            words::checksum_heading(),
+            words::checksum_kinds(),
             Setting::Press {
                 text: words::checksum_work_out().to_owned(),
                 means: Some(means(Sum::Work)),
             },
             None,
-        )])],
+        )],
 
-        Known::Working(share) => vec![Element::Snug(vec![Element::close(vec![
+        Sums::Working(share) => vec![Element::close(vec![
             Element::setting(
-                NAME,
-                "",
+                words::checksum_heading(),
+                words::checksum_kinds(),
                 Setting::Said(Said {
                     is_working: true,
                     ..Said::of(words::checksum_working())
@@ -133,47 +127,22 @@ pub fn rows(checked: &Checked) -> Vec<Element<Message>> {
                 None,
             ),
             Element::Progress(*share),
-        ])])],
+        ])],
 
-        Known::Is(sum) => {
-            let said = sum.to_string();
-            let (first, second) = said.split_at(said.len() / 2);
-
-            vec![
-                Element::Snug(vec![Element::around(
-                    0.0,
-                    AROUND,
-                    Element::row(vec![
-                        Element::close(vec![Element::text(first), Element::text(second)]),
-                        Element::Spread,
-                        Element::icon(Icon::Copy, Some(means(Sum::Copy))),
-                    ]),
-                )]),
-                Element::gap(6.0),
-                Element::Typing(Typing {
-                    key: "checksum".to_owned(),
-                    text: checked.given.clone(),
-                    unless_typed: words::checksum_given().to_owned(),
-                    icon: None,
-                    takes_the_keys: false,
-                    is_wide: true,
-                    selects: None,
-                    typed: Rc::new(|given| means(Sum::Given(given))),
-                    entered: None,
-                }),
-                compared(sum, &checked.given),
-            ]
-        }
-    }
-}
-
-fn compared(sum: &Checksum, given: &str) -> Element<Message> {
-    let (text, tone) = match given.parse::<Checksum>() {
-        _ if given.trim().is_empty() => (words::checksum_compare(), Tone::Faint),
-        Ok(given) if given == *sum => (words::checksum_same(), Tone::Success),
-        Ok(_) => (words::checksum_other(), Tone::Danger),
-        Err(_) => (words::checksum_none(), Tone::Faint),
-    };
-
-    Element::prose(text, tone)
+        Sums::Known(sums) => sums
+            .iter()
+            .map(|sum| {
+                Element::setting(
+                    sum.algorithm.name(),
+                    "",
+                    Setting::Said(Said {
+                        is_code: true,
+                        beside: Some((Icon::Copy, means(Sum::Copy(sum.algorithm)))),
+                        ..Said::of(sum.said.clone())
+                    }),
+                    None,
+                )
+            })
+            .collect(),
+    })
 }

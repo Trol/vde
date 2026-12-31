@@ -389,12 +389,7 @@ share-remember = Passwort merken
 share-kept-wrong = Das gespeicherte Passwort gilt nicht mehr
 share-not-kept = Das Passwort wurde nicht gespeichert. { $why }
 
-checksum-heading = Prüfsumme
-checksum-about = Zeigt, ob eine Datei genau die richtige ist
+checksum-heading = Prüfsummen
 checksum-work-out = Berechnen
-checksum-working = Wird berechnet
-checksum-given = Erhaltene Prüfsumme einfügen
-checksum-compare = Vergleiche sie mit der SHA-256 auf der Seite, von der die Datei stammt.
-checksum-same = Sie stimmen überein. Die Datei ist die richtige.
-checksum-other = Sie stimmen nicht überein. Die Datei ist eine andere oder beschädigt.
-checksum-none = Das ist keine SHA-256-Prüfsumme.
+checksum-working = Werden berechnet
+checksum-kinds = MD5, SHA-256 und weitere

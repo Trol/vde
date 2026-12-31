@@ -23,7 +23,7 @@ use vde_work::{
 
 use crate::{
     admin::Pending,
-    checksum::Checked,
+    checksum::Sums,
     files::{Files, Message},
     properties::{Asked, Properties},
     renaming::{Renames, Renaming},
@@ -245,7 +245,7 @@ impl Files {
                     if self.doing.about.all.iter().zip(&all).any(is_other)
                         && let Some(shown) = &mut self.doing.properties
                     {
-                        shown.checked = Checked::default();
+                        shown.sums = Sums::default();
                     }
 
                     self.doing.about.all = all;
