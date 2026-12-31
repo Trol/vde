@@ -234,6 +234,10 @@ impl Files {
         self.typed = None;
         self.asked += 1;
 
+        if self.named_in_place().is_some() {
+            self.doing.naming = None;
+        }
+
         let number = self.asked;
 
         self.shown_mut().ask(path, Step::Onward, number);
@@ -506,6 +510,8 @@ impl Files {
     }
 
     fn pick(&mut self, pick: Pick, desk: &mut Desk<Message>) {
+        self.end_the_naming_in_place(desk);
+
         let several = self.shown().listing.chosen.count() > 1;
 
         match pick {
@@ -1000,7 +1006,7 @@ impl Files {
     }
 
     fn is_typing(&self) -> bool {
-        self.typed.is_some() || self.shown().sought.is_some()
+        self.typed.is_some() || self.shown().sought.is_some() || self.named_in_place().is_some()
     }
 }
 
@@ -1337,6 +1343,10 @@ impl App for Files {
                 } else {
                     format!("{path}/")
                 });
+            }
+
+            Message::StopTyping if self.named_in_place().is_some() => {
+                self.doing.naming = None;
             }
 
             Message::StopTyping => {

@@ -107,6 +107,7 @@ impl Gallery {
                 menu: None,
                 gives: None,
             }),
+            naming: None,
         })
     }
 

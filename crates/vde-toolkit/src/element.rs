@@ -100,6 +100,7 @@ pub struct Many<M> {
     pub is_a_table: bool,
     pub made: Rc<dyn Fn(usize) -> Element<M>>,
     pub picks: Option<Picks<M>>,
+    pub naming: Option<(usize, Typing<M>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1337,6 +1338,12 @@ impl<M> Element<M> {
             } => done(ShownField::Plain(typing)),
 
             Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
+
+            Self::Many(many) => {
+                if let Some((_, typing)) = &many.naming {
+                    done(ShownField::Plain(typing));
+                }
+            }
 
             Self::News(news) => {
                 if let Some(reply) = &news.reply {

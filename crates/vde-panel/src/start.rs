@@ -527,6 +527,7 @@ impl Start {
                 tall: SIDE + AROUND + TWO_LINES * share,
                 made: Rc::new(move |at| cell(&programs[places[at]], SIDE, &settings)),
                 picks: None,
+                naming: None,
             },
             Arranged::List => Many {
                 is_a_table: false,
@@ -535,6 +536,7 @@ impl Start {
                 tall: ROW * share.max(1.0),
                 made: Rc::new(move |at| item(&programs[places[at]], &settings)),
                 picks: None,
+                naming: None,
             },
         })
     }
@@ -558,6 +560,7 @@ impl Start {
                 Element::row(vec![margin, item(&programs[places[at]], &settings)])
             }),
             picks: None,
+            naming: None,
         })
     }
 

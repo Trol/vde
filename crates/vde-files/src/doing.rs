@@ -111,6 +111,7 @@ pub struct Doing {
     pub clashing: Option<Clashing>,
     pub naming: Option<Naming>,
     pub renaming: Option<Renaming>,
+    pub is_named_in_place: bool,
     pub selects: usize,
     pub typed: String,
     pub troubles: Vec<String>,
@@ -281,8 +282,15 @@ impl Files {
 
                 self.doing.typed = naming.at_first();
                 self.doing.selects = naming.selects(is_a_folder);
+                self.doing.is_named_in_place = matches!(
+                    &naming,
+                    Naming::Anew(path) if self.shown().listing.place_of(path).is_some()
+                );
                 self.doing.naming = Some(naming);
-                desk.raise(view::NAMING);
+
+                if !self.doing.is_named_in_place {
+                    desk.raise(view::NAMING);
+                }
             }
 
             Deed::EmptyTheBin => {
@@ -899,6 +907,19 @@ impl Files {
         }
     }
 
+    pub(crate) fn named_in_place(&self) -> Option<&Path> {
+        match &self.doing.naming {
+            Some(Naming::Anew(path)) if self.doing.is_named_in_place => Some(path),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn end_the_naming_in_place(&mut self, desk: &mut Desk<Message>) {
+        if self.named_in_place().is_some() {
+            self.take_the_name(desk);
+        }
+    }
+
     fn take_the_name(&mut self, desk: &mut Desk<Message>) {
         let Some(naming) = self.doing.naming.take() else {
             return;
@@ -1030,7 +1051,7 @@ impl Files {
             ways.reverse();
         }
 
-        ways.push(entry(Icon::Together, words::drop_link(), Way::Link));
+        ways.push(entry(Icon::Link, words::drop_link(), Way::Link));
 
         let nothing = Entry {
             means: Message::Do(Deed::NotNow),
@@ -1187,8 +1208,8 @@ mod tests {
         time::Duration,
     };
 
-    use vde_toolkit::{App, Desk, Wish, wayland};
-    use vde_work::{Clash, Done, Outcome, Told, Trouble, Why, Work};
+    use vde_toolkit::{App, Desk, Pick, Wish, wayland};
+    use vde_work::{Clash, Done, Folder, Outcome, Told, Trouble, Why, Work};
 
     use super::{Deed, Doing, Naming, Running, typed_name};
     use crate::{
@@ -1324,6 +1345,50 @@ mod tests {
         }
 
         assert_eq!(files.doing.running.len(), 1);
+    }
+
+    #[test]
+    fn a_name_is_typed_where_it_stands_and_kept_once_something_else_is_clicked() {
+        let folder = Temp::new("named-in-place");
+        let (first, second) = (folder.0.join("a.txt"), folder.0.join("b.txt"));
+
+        for path in [&first, &second] {
+            fs::write(path, "hi").unwrap();
+        }
+
+        let mut files = Files::new(folder.0.clone());
+        let mut desk = Desk::default();
+
+        files.go(folder.0.clone(), &desk);
+
+        let (tab, seen) = files.seen.iter().next().unwrap();
+        let (tab, number) = (*tab, seen.asked.clone().unwrap().number);
+        let read = Arc::new(Folder::read(folder.0.clone(), &files.mimes).map_err(Trouble::from));
+
+        files.update(Message::Read(tab, number, read, None), &mut desk);
+        files.does(Deed::Name(Naming::Anew(first.clone())), &mut desk);
+
+        assert_eq!(files.named_in_place(), Some(&*first));
+
+        files.update(Message::StopTyping, &mut desk);
+
+        assert_eq!(files.named_in_place(), None);
+        assert!(files.doing.running.is_empty());
+
+        files.does(Deed::Name(Naming::Anew(first)), &mut desk);
+        files.does(Deed::Named("c.txt".to_owned()), &mut desk);
+        files.update(Message::Picked(Pick::Only(1)), &mut desk);
+
+        assert_eq!(files.named_in_place(), None);
+        assert!(matches!(
+            &files.doing.running[0].work,
+            Work::Rename { name, .. } if name == "c.txt"
+        ));
+
+        files.does(Deed::Name(Naming::AFolder), &mut desk);
+
+        assert_eq!(files.named_in_place(), None);
+        assert!(files.doing.naming.is_some());
     }
 
     fn cut_files(paths: Vec<PathBuf>) -> wayland::Files {

@@ -94,6 +94,15 @@ impl Listing {
         self.folder.entries.get(*self.order.get(place)?)
     }
 
+    pub fn place_of(&self, path: &Path) -> Option<usize> {
+        let name = path.strip_prefix(&self.folder.path).ok()?;
+
+        (0..self.order.len()).find(|place| {
+            self.entry(*place)
+                .is_some_and(|entry| Path::new(&entry.name) == name)
+        })
+    }
+
     pub fn chosen_entries(&self) -> impl Iterator<Item = &Entry> {
         self.chosen.items().filter_map(|place| self.entry(place))
     }

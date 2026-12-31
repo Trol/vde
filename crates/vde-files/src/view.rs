@@ -78,6 +78,7 @@ struct Shown {
     counts: Option<Rc<Counts>>,
     columns: Vec<(Detail, f32)>,
     is_found: bool,
+    named: Option<usize>,
 }
 
 pub fn of(files: &Files) -> Element<Message> {
@@ -825,6 +826,7 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
                         menu: Some(menu_from(files, side, menus::of_the_folder)),
                         gives: None,
                     }),
+                    naming: None,
                 })
                 .takes(drops),
                 Element::around(
@@ -837,6 +839,10 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
     }
 
     let large = sizes::shown(&files.by);
+    let named = files
+        .named_in_place()
+        .filter(|_| side.is_in_use)
+        .and_then(|path| seen.listing.place_of(path));
     let menu = menu_from(files, side, menus::of_what_is_chosen);
     let shown = Rc::new(Shown {
         side,
@@ -851,6 +857,7 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
         counts: (!seen.listing.folder.is_far_away).then(|| Rc::clone(&files.counts)),
         columns: columns_shown(&files.by),
         is_found: seen.search.is_some(),
+        named,
     });
     let carried = Rc::clone(&shown);
     let text = files.text.max(1.0);
@@ -876,6 +883,7 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
             menu: Some(menu_from(files, side, menus::of_the_folder)),
             gives: Some(Rc::new(move || carried.carried())),
         }),
+        naming: named.map(|place| (place, naming_in_place(files))),
     })
     .takes(drops);
 
@@ -936,10 +944,15 @@ impl Shown {
             Icon::File
         };
         let side = sizes::shown(&self.by);
+        let written = if self.named == Some(place) {
+            String::new()
+        } else {
+            entry.shown.clone()
+        };
 
         let shown = match self.by.arranged {
             Arranged::Grid => Element::Cell(Cell {
-                name: entry.shown.clone(),
+                name: written,
                 icon: bare,
                 picture: self.picture_of(entry, side),
                 side: side as f32,
@@ -953,7 +966,7 @@ impl Shown {
                 icon: bare,
                 picture: self.picture_of(entry, side),
                 side: side as f32,
-                text: entry.shown.clone(),
+                text: written,
                 tone,
                 columns: self.columns_of(entry),
                 is_chosen,
@@ -1178,6 +1191,20 @@ fn going(running: &Running) -> Option<Element<Message>> {
         Element::icon(Icon::Close, Some(Message::Do(Deed::Stop(running.number))))
             .told(common::stop()),
     ]))
+}
+
+fn naming_in_place(files: &Files) -> Typing<Message> {
+    Typing {
+        key: "naming in place".to_owned(),
+        text: files.doing.typed.clone(),
+        unless_typed: String::new(),
+        icon: None,
+        takes_the_keys: true,
+        is_wide: true,
+        selects: Some(files.doing.selects),
+        typed: Rc::new(|name| Message::Do(Deed::Named(name))),
+        entered: Some(Message::Do(Deed::TakeTheName)),
+    }
 }
 
 pub fn naming(files: &Files) -> Option<Leaf<Message>> {

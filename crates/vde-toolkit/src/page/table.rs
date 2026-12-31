@@ -49,9 +49,30 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.border(rect.inset(inside), ink, radius, inside);
     }
 
-    pub(super) fn draw_line(&mut self, line: &Line<M>, rect: Rect, who: u64) {
+    fn columns_of_a_line(&self, line: &Line<M>, rect: Rect) -> Vec<Rect> {
+        let wides: Vec<f32> = line.columns.iter().map(|column| column.wide).collect();
+
+        columns_in(&self.wides(&wides), rect, self.on.of(NAME_LEAST))
+    }
+
+    pub(super) fn name_of_a_line(&self, line: &Line<M>, rect: Rect) -> Rect {
         const AFTER_THE_PICTURE: f32 = 0.7;
 
+        let aside = self.on.of(ASIDE);
+        let left = rect.x + aside + self.on.of(line.side) + aside * AFTER_THE_PICTURE;
+        let end = self
+            .columns_of_a_line(line, rect)
+            .first()
+            .map_or(rect.right() - aside, |cell| cell.x);
+
+        Rect {
+            x: left,
+            width: (end - left).max(0.0),
+            ..rect
+        }
+    }
+
+    pub(super) fn draw_line(&mut self, line: &Line<M>, rect: Rect, who: u64) {
         let deed = self.deed_of(line.means.as_ref(), line.menu.as_ref());
         let aside = self.on.of(ASIDE);
         let side = self.on.of(line.side);
@@ -102,8 +123,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 .icon_within(picture, ICON.max(line.side * 0.7), line.icon, ink, behind);
         }
 
-        let wides: Vec<f32> = line.columns.iter().map(|column| column.wide).collect();
-        let cells = columns_in(&self.wides(&wides), rect, self.on.of(NAME_LEAST));
+        let cells = self.columns_of_a_line(line, rect);
 
         for (column, cell) in line.columns.iter().zip(&cells) {
             let room = Rect {
@@ -120,14 +140,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
         }
 
-        let left = picture.right() + aside * AFTER_THE_PICTURE;
-        let end = cells.first().map_or(rect.right() - aside, |cell| cell.x);
-
-        let name = Rect {
-            x: left,
-            width: (end - left).max(0.0),
-            ..rect
-        };
+        let name = self.name_of_a_line(line, rect);
         let ink = mixed(behind, self.colour_of(line.tone), strength);
 
         let written = self.on.left(name, &line.text, Ink::of(ink, behind));
@@ -137,7 +150,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let grabbed = Rect {
-            width: (left + written + aside * 0.5 - rect.x).min(rect.width),
+            width: (name.x + written + aside * 0.5 - rect.x).min(rect.width),
             ..rect
         };
         let deed = match deed {

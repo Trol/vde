@@ -1694,13 +1694,17 @@ impl<M: Clone> Pen<'_, '_, M> {
         let outer = self.picks;
         let was_in_a_table = std::mem::replace(&mut self.is_in_a_table, many.is_a_table);
 
-        for place in shown {
-            let cell = Rect::new(
+        let cell_at = |place: usize| {
+            Rect::new(
                 (rect.x + (place % columns) as f32 * (wide + between)).round(),
                 (rect.y + (place / columns) as f32 * step).round(),
                 wide.floor(),
                 tall,
-            );
+            )
+        };
+
+        for place in shown.clone() {
+            let cell = cell_at(place);
 
             self.picks = many.picks.as_ref().map(|_| (who, place)).or(outer);
             self.draw(&(many.made)(place), cell, named((who, place)));
@@ -1711,12 +1715,60 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         self.picks = outer;
+
+        if let Some((place, typing)) = &many.naming
+            && shown.contains(place)
+            && let Some(name) =
+                self.name_in(&(many.made)(*place), &typing.text, cell_at(*place), rect)
+        {
+            self.draw_typing(typing, name);
+        }
+
         self.is_in_a_table = was_in_a_table;
 
         if let Some(band) = stretched {
             let thin = self.on.thin();
 
             self.on.border(band, accent, rounded, thin);
+        }
+    }
+
+    fn name_in(&self, element: &Element<M>, name: &str, cell: Rect, within: Rect) -> Option<Rect> {
+        const FROM_THE_PICTURE: f32 = 6.0;
+        const WIDEST_BELOW: f32 = 220.0;
+        const WIDEST_BESIDE: f32 = 460.0;
+
+        let measure = self.on.measure;
+        let tall = measure.of(CONTROL).max(measure.plain.height);
+
+        match element.bare() {
+            Element::Cell(drawn) => {
+                let wide = (measure.width_of(name) + measure.of(3.0 * ASIDE))
+                    .clamp(cell.width, measure.of(WIDEST_BELOW).max(cell.width))
+                    .min(within.width);
+                let left = cell.x + (cell.width - wide) / 2.0;
+
+                Some(Rect::new(
+                    left.clamp(within.x, within.right() - wide).round(),
+                    (cell.y + measure.of(BETWEEN + drawn.side)).round(),
+                    wide.round(),
+                    tall,
+                ))
+            }
+
+            Element::Line(line) => {
+                let name = self.name_of_a_line(line, cell);
+                let aside = measure.of(FROM_THE_PICTURE);
+
+                Some(Rect::new(
+                    (name.x - aside).round(),
+                    (cell.y + (cell.height - tall) / 2.0).round(),
+                    (name.width + aside).min(measure.of(WIDEST_BESIDE)).round(),
+                    tall,
+                ))
+            }
+
+            _ => None,
         }
     }
 
