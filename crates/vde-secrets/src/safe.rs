@@ -53,6 +53,12 @@ pub enum Refusal {
     #[error("the keyring cannot be read, and is left as it is")]
     Unreadable,
 
+    #[error("an entry of {length} bytes is more than the {most} the keyring takes")]
+    TooLong { length: usize, most: usize },
+
+    #[error("the keyring is full")]
+    Full,
+
     #[error(transparent)]
     Vault(VaultError),
 }
@@ -445,6 +451,9 @@ impl Safe {
             self.may(known, asker)?;
         }
 
+        is_short_enough(&item)?;
+        self.has_room_for(ring, &item)?;
+
         let id = self.content_mut(ring)?.keeps(ring, item, replaces, now())?;
         let place = placed(ring, id);
 
@@ -465,9 +474,12 @@ impl Safe {
         self.item(place)?;
 
         let item = self.content_mut(&place.ring)?.item_mut(place.item)?;
+        let mut changed = item.clone();
 
-        change(item);
-        item.changed = now();
+        change(&mut changed);
+        is_short_enough(&changed)?;
+        changed.changed = now();
+        *item = changed;
         self.has_changed(&place.ring)?;
         self.tells(News::Changed(place.clone()));
         Ok(())
@@ -496,7 +508,16 @@ impl Safe {
     }
 
     pub fn adds_a_ring(&mut self, label: &str, is_usual: bool) -> Result<String, Refusal> {
+        const MOST: usize = 200;
+
+        is_a_short_name(label)?;
+
         let content = self.vault_mut()?;
+
+        if content.rings.len() >= MOST {
+            return Err(Refusal::Full);
+        }
+
         let id = content.adds_a_ring(label.to_owned(), now()).id.clone();
 
         if is_usual {
@@ -509,6 +530,7 @@ impl Safe {
     }
 
     pub fn names_the_ring(&mut self, ring: &str, label: &str) -> Result<(), Refusal> {
+        is_a_short_name(label)?;
         label.clone_into(&mut self.content_mut(ring)?.ring_mut(ring)?.label);
         self.has_changed(ring)?;
         self.tells(News::RingChanged(ring.to_owned()));
@@ -711,6 +733,26 @@ impl Safe {
         }
     }
 
+    fn has_room_for(&self, ring: &str, item: &Item) -> Result<(), Refusal> {
+        const MOST_ENTRIES: usize = 10_000;
+        const MOST_BYTES: usize = 16 << 20;
+
+        let (entries, bytes) = self
+            .content_with(ring)?
+            .rings
+            .iter()
+            .flat_map(|ring| &ring.items)
+            .fold((1, item.length()), |(entries, bytes), item| {
+                (entries + 1, bytes + item.length())
+            });
+
+        if entries > MOST_ENTRIES || bytes > MOST_BYTES {
+            return Err(Refusal::Full);
+        }
+
+        Ok(())
+    }
+
     fn has_changed(&mut self, ring: &str) -> Result<(), Refusal> {
         self.is_unsaved |= ring != PASSING;
         self.saves()
@@ -732,6 +774,26 @@ impl Safe {
             );
         }
     }
+}
+
+fn is_short_enough(item: &Item) -> Result<(), Refusal> {
+    const MOST: usize = 1 << 20;
+
+    is_no_longer_than(MOST, item.length())
+}
+
+fn is_a_short_name(name: &str) -> Result<(), Refusal> {
+    const MOST: usize = 1024;
+
+    is_no_longer_than(MOST, name.len())
+}
+
+const fn is_no_longer_than(most: usize, length: usize) -> Result<(), Refusal> {
+    if length > most {
+        return Err(Refusal::TooLong { length, most });
+    }
+
+    Ok(())
 }
 
 fn placed(ring: &str, item: Id) -> Place {
@@ -823,6 +885,46 @@ mod tests {
         assert_eq!(opens(&mut safe, "shut", false).unwrap(), Opened::WrongKey);
         assert_eq!(opens(&mut safe, "open", true).unwrap(), Opened::Open);
         assert_eq!(safe.reads(&place, &git).unwrap().0.reveal(), b"hunter2");
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn nobody_fills_the_keyring_with_more_than_it_takes() {
+        let path = at("full");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let git = asker("git");
+        let heavy = |length: usize| Item {
+            value: Bytes::owned(vec![7; length]),
+            ..item("ada", "git")
+        };
+
+        opens(&mut safe, "open", true).unwrap();
+
+        assert!(matches!(
+            safe.keeps(PASSING, heavy(2 << 20), false, &git),
+            Err(Refusal::TooLong { .. })
+        ));
+
+        let place = safe.keeps(PASSING, item("ada", "git"), true, &git).unwrap();
+        let grown = safe.changes(&place, |item| item.label = "a".repeat(2 << 20));
+
+        assert!(matches!(grown, Err(Refusal::TooLong { .. })));
+        assert_eq!(safe.item(&place).unwrap().label, "ada");
+
+        let many = (0..40)
+            .take_while(|_| safe.keeps(PASSING, heavy(1 << 19), false, &git).is_ok())
+            .count();
+
+        assert_eq!(many, 31);
+        assert!(matches!(
+            safe.keeps(PASSING, heavy(1 << 19), false, &git),
+            Err(Refusal::Full)
+        ));
+        assert!(matches!(
+            safe.adds_a_ring(&"a".repeat(5000), false),
+            Err(Refusal::TooLong { .. })
+        ));
 
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

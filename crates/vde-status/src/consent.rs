@@ -19,8 +19,11 @@ use parking_lot::Mutex;
 use rustix::process::getuid;
 use vde_core::Secret;
 use zbus::{
-    Connection, DBusError, MatchRule, OwnedVariant, Variant, block_on, connection::Builder,
-    interface, message::Type,
+    Connection, DBusError, MatchRule, OwnedVariant, Variant, block_on,
+    connection::Builder,
+    fdo::DBusProxy,
+    interface,
+    message::{Header, Type},
 };
 use zeroize::Zeroizing;
 
@@ -175,6 +178,7 @@ impl End {
 
 #[interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
 impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
+    #[allow(clippy::too_many_arguments)]
     async fn begin_authentication(
         &self,
         action_id: String,
@@ -183,7 +187,13 @@ impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
         details: HashMap<String, String>,
         cookie: String,
         identities: Vec<(String, HashMap<String, OwnedVariant>)>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
     ) -> Result<(), Refused> {
+        if !is_of_polkit(&header, bus).await {
+            return Err(Refused::Failed("only polkit asks here".to_owned()));
+        }
+
         let people = people_in(&identities);
         let Some(first) = people.first().cloned() else {
             return Err(Refused::Failed("nobody may allow it".to_owned()));
@@ -227,7 +237,16 @@ impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
         }
     }
 
-    fn cancel_authentication(&self, cookie: String) {
+    async fn cancel_authentication(
+        &self,
+        cookie: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) {
+        if !is_of_polkit(&header, bus).await {
+            return;
+        }
+
         if let Some((end, tells)) = self.open.lock().get(&cookie) {
             let _ = tells.send(Heard::Over);
 
@@ -456,6 +475,21 @@ async fn serve(asks: impl Fn(Consent) -> bool + Send + Sync + 'static) -> zbus::
         *changes == 1
     })
     .await
+}
+
+async fn is_of_polkit(header: &Header<'_>, bus: &Connection) -> bool {
+    let owner = async {
+        DBusProxy::new(bus)
+            .await
+            .ok()?
+            .get_name_owner(POLKIT.try_into().ok()?)
+            .await
+            .ok()
+    };
+
+    owner
+        .await
+        .is_some_and(|owner| header.sender().is_some_and(|sender| owner == *sender))
 }
 
 async fn register(

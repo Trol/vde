@@ -48,6 +48,10 @@ impl From<Refusal> for Refused {
             Refusal::Closed | Refusal::MustAsk | Refusal::Never => Self::IsLocked(said),
             Refusal::NotThere => Self::NoSuchObject(said),
 
+            Refusal::TooLong { .. } | Refusal::Full => Self::ZBus(zbus::Error::FDO(Box::new(
+                zbus::fdo::Error::LimitsExceeded(said),
+            ))),
+
             Refusal::Unreadable | Refusal::Vault(_) => {
                 Self::ZBus(zbus::Error::FDO(Box::new(zbus::fdo::Error::Failed(said))))
             }

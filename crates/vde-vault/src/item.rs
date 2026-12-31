@@ -29,6 +29,20 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn length(&self) -> usize {
+        let attributes: usize = self
+            .attributes
+            .iter()
+            .map(|(name, value)| name.len() + value.len())
+            .sum();
+
+        self.label.len()
+            + self.schema.len()
+            + self.content.len()
+            + self.value.reveal().len()
+            + attributes
+    }
+
     pub fn has_all(&self, wanted: &Attributes) -> bool {
         wanted
             .iter()

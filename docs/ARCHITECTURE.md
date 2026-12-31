@@ -192,7 +192,8 @@ again and programs of the toolkit live on, but those that cannot connect anew ar
 
 **Nothing that draws or listens runs as root.** What needs more than the person may do is asked of services that
 ask polkit, and `vde-consent` is where polkit asks the person: it shows what is wanted over every window, and hands the
-password to polkit's own helper. It is a process of its own that opens nothing until it is asked.
+password to polkit's own helper. It is a process of its own that opens nothing until it is asked. A question that does not come from polkit
+itself is turned away unseen.
 Files of the machine itself are read and changed by `vde-helper`, which `pkexec` starts once the person agreed and which
 ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else. A path is
 settled once and then opened without following a link anywhere on it, so that nobody whose folder is worked in leads the
@@ -1211,6 +1212,8 @@ those in a sandbox. No keyring of another desktop is started or asked.
   passwords under a key everybody has. They are known by the files that lie beside them (`chromium.rs` in `vde-programs`), and what the person set instead stays.
 - **This holds back the curious and not the wicked.** A program is known by the file the kernel says it runs from, or by its sandbox. Outside a sandbox,
   one that runs as the person can start another's program and borrow its name. Only a sandbox is a wall.
+- **No program fills the keyring**: an entry takes at most 1 MiB, all of them 10,000 and 16 MiB, and of the sessions and questions of one program the oldest
+  go once there are too many.
 - **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring,
   `vde-notifications` and `vde-dm` alike. Only they may change
   who reads what, or see everything.

@@ -24,6 +24,10 @@ pub struct Wants {
     pub items: Vec<Item>,
 }
 
+trait OfSomebody {
+    fn is_of(&self, name: &str) -> bool;
+}
+
 pub trait Asks: Send + Sync {
     fn to_open(&self, program: &str, asked: &Asked) -> Result<(), NotAsked>;
 
@@ -135,9 +139,13 @@ impl Host {
     }
 
     pub fn begins_a_session(&self, of: &Asker, line: Sealing) -> OwnedObjectPath {
-        let number = self.numbered();
+        const MOST: usize = 256;
 
-        self.sessions.lock().insert(
+        let number = self.numbered();
+        let mut sessions = self.sessions.lock();
+
+        makes_way(&mut sessions, &of.name, MOST);
+        sessions.insert(
             number,
             Session {
                 of: of.name.clone(),
@@ -168,10 +176,17 @@ impl Host {
     }
 
     pub fn puts_off(&self, asker: &Asker, wish: Wish) -> OwnedObjectPath {
+        const MOST: usize = 64;
+
         let number = self.numbered();
         let (ends, ended) = bounded(1);
+        let mut prompts = self.prompts.lock();
 
-        self.prompts.lock().insert(
+        if let Some(former) = makes_way(&mut prompts, &asker.name, MOST) {
+            former.stops();
+        }
+
+        prompts.insert(
             number,
             Waits {
                 asker: asker.clone(),
@@ -515,10 +530,61 @@ impl Host {
     }
 }
 
+impl OfSomebody for Session {
+    fn is_of(&self, name: &str) -> bool {
+        self.of == name
+    }
+}
+
+impl OfSomebody for Waits {
+    fn is_of(&self, name: &str) -> bool {
+        self.asker.name == name
+    }
+}
+
 impl Waits {
     fn stops(&self) {
         self.asked.stop();
 
         let _ = self.ends.try_send(());
+    }
+}
+
+fn makes_way<T: OfSomebody>(all: &mut HashMap<u64, T>, name: &str, most: usize) -> Option<T> {
+    let of_theirs: Vec<u64> = all
+        .iter()
+        .filter(|(_, one)| one.is_of(name))
+        .map(|(number, _)| *number)
+        .collect();
+    let first = of_theirs.iter().min().filter(|_| of_theirs.len() >= most)?;
+
+    all.remove(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use vde_vault::Sealing;
+
+    use super::{Session, makes_way};
+
+    #[test]
+    fn a_program_that_begins_session_after_session_loses_its_first_and_nobody_else_does() {
+        let begun = |of: &str| Session {
+            of: of.to_owned(),
+            line: Sealing::Plain,
+        };
+        let mut sessions = HashMap::from([(1, begun("quiet")), (2, begun("loud"))]);
+
+        for number in 3..20 {
+            makes_way(&mut sessions, "loud", 4);
+            sessions.insert(number, begun("loud"));
+        }
+
+        let mut left: Vec<u64> = sessions.keys().copied().collect();
+
+        left.sort_unstable();
+        assert_eq!(left, [1, 16, 17, 18, 19]);
     }
 }
