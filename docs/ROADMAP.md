@@ -110,9 +110,8 @@ the settings say so. For one in a sandbox it is a wall.
   have to be measured.
 - [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
   loses none by it.
-- [L] Films ready for the encoder: P010 (PQ in BT.2020) and NV12 (BT.709) drawn by the GPU, where who looks takes
-  them, so that a stream needs no other conversion. One compute pass serves this and `vde-film`, whose `film.slang`
-  does it for BT.709 in eight bits.
+- [S] Films in NV12 and P010 for encoders seen on real cards, both planes and their modifiers, and taken by a real encoder. OBS, GStreamer and
+  WebRTC name no matrix or range in what they ask for, so they get RGB until they do: ask them to, rather than let them misread the colours.
 - [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
   tried, and written down what each of them takes.
 
