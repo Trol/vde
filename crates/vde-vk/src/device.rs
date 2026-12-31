@@ -115,6 +115,7 @@ pub(crate) struct Opened {
     pub films: Option<Films>,
     pub sharing: Option<Sharing>,
     pub writes_planes: bool,
+    pub computes: bool,
     semaphore_fd: Option<khr::external_semaphore_fd::Device>,
     pub physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
@@ -374,8 +375,8 @@ impl Device {
         let has_semaphore_fd =
             is_offered(Extension::ExternalSemaphore.name()) && can_export_sync_fd(loaded, physical);
 
-        let (family, _) = (0..)
-            .zip(&families_of(loaded, physical))
+        let (family, told) = (0..)
+            .zip(families_of(loaded, physical))
             .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::GRAPHICS))
             .ok_or_else(|| Error::NoQueue {
                 name: adapter.name.clone(),
@@ -444,6 +445,7 @@ impl Device {
                     drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
                 }),
                 writes_planes,
+                computes: told.queue_flags.contains(vk::QueueFlags::COMPUTE),
                 semaphore_fd: has_semaphore_fd
                     .then(|| khr::external_semaphore_fd::Device::new(&loaded.raw, &raw)),
                 physical,

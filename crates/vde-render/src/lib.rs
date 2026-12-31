@@ -2,6 +2,7 @@ mod canvas;
 mod error;
 mod lender;
 mod letters;
+mod meter;
 mod picture;
 mod pictures;
 mod renderer;
@@ -17,6 +18,7 @@ pub use crate::{
     error::{Error, Result},
     lender::Lender,
     letters::Letters,
+    meter::{Measuring, Meter},
     picture::Picture,
     renderer::Renderer,
     scene::{Blurred, Framed, Image, Item, Quad, Round, Scene, Sketched},

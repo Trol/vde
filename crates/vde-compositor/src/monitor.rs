@@ -518,6 +518,10 @@ impl Monitor {
         self.colouring.display.described()
     }
 
+    pub fn room(&self) -> f64 {
+        self.drawn_display().room()
+    }
+
     pub fn takes_pictures_as_they_are(&self) -> bool {
         let has_table = self.table_length().is_some();
 

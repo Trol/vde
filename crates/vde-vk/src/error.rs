@@ -55,6 +55,10 @@ pub enum Error {
     Planes { found: usize },
     #[error("the Vulkan device does not write the planes of a film")]
     PartsNothing,
+    #[error("the Vulkan device does not measure the light of pictures")]
+    MeasuresNothing,
+    #[error("the light of a picture is still being measured")]
+    StillMeasuring,
     #[error("a picture is not drawn from the planes it has")]
     OtherPlanes,
     #[error("a picture needs {needed} bytes, and its memory has {found}")]
@@ -122,6 +126,8 @@ pub enum Op {
     AskingWhatIsFilmed,
     BeginningAFilm,
     Filming,
+    BeginningToMeasure,
+    Measuring,
 }
 
 impl Op {
@@ -152,6 +158,8 @@ impl fmt::Display for Op {
             Self::AskingWhatIsFilmed => "asking what is filmed",
             Self::BeginningAFilm => "beginning a film",
             Self::Filming => "filming",
+            Self::BeginningToMeasure => "beginning to measure light",
+            Self::Measuring => "measuring light",
         })
     }
 }

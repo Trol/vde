@@ -8,6 +8,7 @@ use crate::{
     canvas::Canvas,
     error::{Error, Result},
     letters::Letters,
+    meter::Meter,
     picture::Picture,
     pictures::Pictures,
 };
@@ -128,6 +129,10 @@ impl Renderer {
 
     pub fn paper(&self, memory: &DmaBuf) -> Result<Rc<Paper>> {
         Ok(Paper::over(&self.pipelines, memory)?)
+    }
+
+    pub fn meter(&self) -> Result<Meter> {
+        Meter::new(&self.pipelines)
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {

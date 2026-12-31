@@ -934,6 +934,16 @@ impl Shell {
         Some(self.surfaces.get(&surface)?.colours)
     }
 
+    pub fn leaves_light_unsaid(&self) -> bool {
+        const ROOM_OF_THE_DIMMEST_SCREEN: f64 = 1.0;
+
+        self.surfaces.values().any(|surface| {
+            surface
+                .colours
+                .has_to_be_measured_for(ROOM_OF_THE_DIMMEST_SCREEN)
+        })
+    }
+
     pub fn stored_of(&self, surface: SurfaceId) -> Option<Stored> {
         Some(self.surfaces.get(&surface)?.stored())
     }

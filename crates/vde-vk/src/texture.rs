@@ -430,11 +430,15 @@ impl Texture {
     }
 
     pub(crate) fn of_a_program(&self) -> impl Iterator<Item = vk::Image> {
+        self.planes()
+            .filter_map(|(image, is_of_a_program)| is_of_a_program.then_some(image))
+    }
+
+    pub(crate) fn planes(&self) -> impl Iterator<Item = (vk::Image, bool)> {
         [Some(&self.first), self.of_colour.as_ref()]
             .into_iter()
             .flatten()
-            .filter(|plane| plane.sender.is_none())
-            .map(|plane| plane.image.raw)
+            .map(|plane| (plane.image.raw, plane.sender.is_none()))
     }
 
     pub(crate) fn is_kept_by(&self, opened: &Rc<Opened>) -> bool {

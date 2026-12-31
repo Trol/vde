@@ -3,6 +3,7 @@ mod colours;
 mod described;
 mod display;
 pub mod icc;
+mod light;
 mod matrix;
 mod measured;
 mod primaries;
@@ -17,6 +18,7 @@ pub use crate::{
     colours::{Colours, is_past_srgb},
     described::{Described, Nits, Parametric, RollOff, Signal, TABLE_POINTS},
     display::Display,
+    light::{FollowedLight, LIGHT_STEPS, LightCounts, looks_otherwise},
     matrix::Matrix,
     measured::Measured,
     primaries::{Chromaticity, Primaries},

@@ -447,13 +447,14 @@ impl Pipelines {
     fn build(&mut self) -> ash::prelude::VkResult<()> {
         const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/screen.spv"));
 
-        let binding = |binding, kind| {
+        let seen_by = |stages, binding, kind| {
             vk::DescriptorSetLayoutBinding::default()
                 .binding(binding)
                 .descriptor_type(kind)
                 .descriptor_count(1)
-                .stage_flags(SEEN_BY_BOTH)
+                .stage_flags(stages)
         };
+        let binding = |at, kind| seen_by(SEEN_BY_BOTH, at, kind);
         let bindings = [
             binding(0, vk::DescriptorType::STORAGE_BUFFER),
             binding(1, vk::DescriptorType::SAMPLED_IMAGE),
@@ -463,7 +464,13 @@ impl Pipelines {
 
         self.set_layout = unsafe { raw.create_descriptor_set_layout(&set, None) }?;
 
-        let pictures = [0, 1].map(|at| binding(at, vk::DescriptorType::COMBINED_IMAGE_SAMPLER));
+        let pictures = [0, 1].map(|at| {
+            seen_by(
+                SEEN_BY_BOTH | vk::ShaderStageFlags::COMPUTE,
+                at,
+                vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            )
+        });
         let picture = vk::DescriptorSetLayoutCreateInfo::default().bindings(&pictures);
 
         self.picture_layout = unsafe { raw.create_descriptor_set_layout(&picture, None) }?;

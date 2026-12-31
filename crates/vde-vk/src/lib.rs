@@ -5,6 +5,7 @@ mod device;
 mod error;
 mod filming;
 mod instance;
+mod measuring;
 mod memory;
 mod pages;
 mod painter;
@@ -19,6 +20,7 @@ pub use crate::{
     error::{Error, Op, Result},
     filming::{Filmer, Parted, Parting, Sheet},
     instance::Instance,
+    measuring::{Gauge, Gauging, LIGHT_STEPS, Written},
     pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{

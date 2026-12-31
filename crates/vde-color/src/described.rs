@@ -4,8 +4,8 @@ use crate::{
     transfer::{Transfer, pq_decoded, pq_encoded},
 };
 
-const PQ_PEAK_NITS: f64 = 10_000.0;
-const NITS_OF_A_WHITE: f64 = 203.0;
+pub(crate) const PQ_PEAK_NITS: f64 = 10_000.0;
+pub(crate) const NITS_OF_A_WHITE: f64 = 203.0;
 pub const TABLE_POINTS: usize = 33;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +146,20 @@ impl Described {
         });
 
         brightest / self.nits.white
+    }
+
+    #[must_use]
+    pub fn reaching(self, light: f64) -> Self {
+        Self {
+            brightest: Some(light * self.nits.white),
+            ..self
+        }
+    }
+
+    pub fn has_to_be_measured_for(&self, room: f64) -> bool {
+        self.signal == Signal::Pq
+            && self.brightest.is_none()
+            && PQ_PEAK_NITS / self.nits.white > room
     }
 
     pub fn is_said_to_be_brighter_than(&self, screen: &Self) -> bool {

@@ -623,6 +623,7 @@ pub(crate) fn described(extent: vk::Extent2D) -> vk::ImageCreateInfo<'static> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum For {
     Quads,
+    Counting,
     Sending,
     ReadingBack,
 }
@@ -640,6 +641,12 @@ impl Mapped {
         let (usage, wanted) = match purpose {
             For::Quads => (
                 vk::BufferUsageFlags::STORAGE_BUFFER,
+                [CLOSE_TO_THE_GPU, WRITTEN_BY_US],
+            ),
+            For::Counting => (
+                vk::BufferUsageFlags::STORAGE_BUFFER
+                    | vk::BufferUsageFlags::TRANSFER_SRC
+                    | vk::BufferUsageFlags::TRANSFER_DST,
                 [CLOSE_TO_THE_GPU, WRITTEN_BY_US],
             ),
             For::Sending => (vk::BufferUsageFlags::TRANSFER_SRC, [WRITTEN_BY_US; 2]),

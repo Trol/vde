@@ -1454,11 +1454,27 @@ keys from the keyboard.
   included, is the protocol's `pixel_format` error at the commit. A film is always drawn, never put on a plane as it is.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
-  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets (1000
-  nits where PQ says nothing, as more would turn its white grey), and what is darker
+  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and what is darker
   is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
   linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
   that refuses the signal goes on without it.
+- **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
+  in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
+  there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
+  the very number `rolled_off` is given, into 512 even steps of PQ, from what is seen of the picture. It takes at most 512 by 288 looks, each at one
+  texel, so a lamp smaller than 8 pixels of a 4K picture may be missed or counted for more than it is.
+  - The brightest light is what all but one look in 5000 stay under. The greatest value would let one bright speck dim the whole picture, and a
+    lower share would cut off lamps and the sun. Light less than a twentieth past white counts as white, so that white stays white.
+  - It goes up at once, as light past it is cut off. It goes down only once the picture has been darker for a second, and then slowly, by a tenth of
+    the PQ signal a second, so that flicker does not pump. A cut is followed at once both ways, but not within a second of another. A cut is told from a fade
+    by how far the light of the whole picture moved within 40 ms. All of it goes by time, never by frames.
+  - The answer is kept for the surface, not the buffer, and goes with it, or once the program describes it otherwise or its picture is shown past the
+    shader. No frame waits: the loop hears of the answer by a fence as of a capture's, and the frames after are drawn by it.
+    It hears of it while another console is shown too, as a fence that nobody answers would keep it awake.
+  - A picture is measured once. The answer has it drawn again only if a screen that shows it would look otherwise, by more than a twentieth.
+    A still picture darker than the one before it settles on its own light after a second, with one frame. Then all is at rest.
+  - Pictures taken of the screen use the answer there is, and none is measured for them, so what no screen draws is taken at 1000 nits.
+  - A card that cannot do the pass, or fails at it once, goes on at 1000 nits.
 - **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.

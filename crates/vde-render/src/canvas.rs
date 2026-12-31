@@ -383,7 +383,7 @@ fn correction_for(display: &Display, filter: Filter) -> Result<Correction> {
     })
 }
 
-fn narrowed(matrix: &Matrix) -> [[f32; 3]; 3] {
+pub(crate) fn narrowed(matrix: &Matrix) -> [[f32; 3]; 3] {
     matrix.0.map(|row| row.map(|value| value as f32))
 }
 
@@ -451,7 +451,7 @@ fn picture_of<'a>(image: &'a Image, colours: Option<&'a Colours>) -> Stroke<'a> 
     }
 }
 
-fn yuv_in(texture: &Texture, stored: Stored) -> vde_vk::Yuv {
+pub(crate) fn yuv_in(texture: &Texture, stored: Stored) -> vde_vk::Yuv {
     let usual = Stored::usual_for_yuv(texture.height().cast_signed());
     let (written, range) = match stored.yuv {
         Some(written) => (written, stored.range),
@@ -467,7 +467,7 @@ fn yuv_in(texture: &Texture, stored: Stored) -> vde_vk::Yuv {
     }
 }
 
-fn stored_in(texture: &Texture, Stored { alpha, range, yuv }: Stored) -> vde_vk::Stored {
+pub(crate) fn stored_in(texture: &Texture, Stored { alpha, range, yuv }: Stored) -> vde_vk::Stored {
     let range = if yuv.is_some() { Range::Full } else { range };
     let (black, stretch) = texture
         .bits_of_a_code()
@@ -765,6 +765,7 @@ mod tests {
     }
 
     mod drawn {
+        mod measured;
         mod yuv;
 
         use std::{any::Any, rc::Rc, sync::Arc};

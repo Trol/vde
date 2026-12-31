@@ -8,10 +8,10 @@ use std::{
 };
 
 use rustix::fs::makedev;
-use vde_color::Filter;
+use vde_color::{Filter, looks_otherwise};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Rgba, Scale, Seen, Size};
 use vde_edid::Edid;
-use vde_render::{Content, Framed, Image, Picture, Quad, Renderer, Scene};
+use vde_render::{Content, Framed, Image, Meter, Picture, Quad, Renderer, Scene};
 use vde_widgets::Measure;
 
 use crate::{
@@ -19,6 +19,7 @@ use crate::{
     captures::Captures,
     error::{Error, Result},
     lens::Looked,
+    lights::{self, Lights},
     measures::Measures,
     monitor::{AsItIs, Course, Monitor, Whole, Wishes},
     outside::{
@@ -72,6 +73,7 @@ pub struct Graphics {
     to_raise: HashMap<u64, Option<Rc<Shown>>>,
     paces: HashMap<SurfaceId, Pace>,
     captures: Captures,
+    lights: Lights<Meter>,
     dark: Vec<Connector>,
     refused: HashMap<String, Vec<Mode>>,
     failures: HashMap<String, Failures>,
@@ -189,6 +191,8 @@ impl Graphics {
             return None;
         }
 
+        let settles = self.lights.settles_at();
+
         self.monitors
             .iter_mut()
             .filter(|monitor| !self.darkened.contains(monitor.name()))
@@ -201,6 +205,7 @@ impl Graphics {
 
                 monitor.rhythm.starts(now).into_iter().chain(turns).min()
             })
+            .chain(settles)
             .min()
     }
 
@@ -446,6 +451,7 @@ impl Graphics {
         self.as_they_are.clear();
         self.to_raise.clear();
         self.titles = self.titles.written_with(renderer.letters());
+        self.lights = lights_of(&renderer);
 
         for monitor in &mut self.monitors {
             monitor.is_drawn_by(&renderer)?;
@@ -524,7 +530,7 @@ impl Graphics {
     }
 
     pub fn taking(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
-        self.captures.drawing()
+        self.captures.drawing().chain(self.lights.measuring())
     }
 
     pub fn hand_over_pictures(&mut self) {
@@ -555,6 +561,7 @@ impl Graphics {
         self.missed.remove(&surface);
         self.paces.remove(&surface);
         self.titles.forget(surface);
+        self.lights.forget(surface);
     }
 
     pub fn measure(&self) -> Measure {
@@ -562,6 +569,8 @@ impl Graphics {
     }
 
     pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
+        self.hear_of_the_light(shell, now);
+
         if !self.is_ours {
             return Ok(());
         }
@@ -656,6 +665,68 @@ impl Graphics {
         Ok(())
     }
 
+    fn hear_of_the_light(&mut self, shell: &Shell, now: Duration) {
+        let turns = self.lights.hear(now);
+
+        if turns.is_empty() {
+            return;
+        }
+
+        let laid = shell.laid(Subject::AllAsItMoves);
+
+        for monitor in &mut self.monitors {
+            let (room, screen) = (monitor.room(), shell.area_of(&monitor.stage.of));
+            let is_drawn = |surface| {
+                monitor.raising().surface() != Some(surface)
+                    && laid.iter().any(|laid| {
+                        shows_a_picture(laid, screen)
+                            .is_some_and(|placed| placed.surface == surface)
+                    })
+            };
+
+            let is_seen = turns.iter().any(|turn| {
+                looks_otherwise(turn.before, turn.after, room) && is_drawn(turn.surface)
+            });
+
+            if is_seen {
+                monitor.has_changed();
+            }
+        }
+    }
+
+    fn measure_the_light(&mut self, monitor: &Monitor, shell: &Shell, now: Duration) {
+        if self.lights.knows_nothing() && !shell.leaves_light_unsaid() {
+            return;
+        }
+
+        let (room, screen) = (monitor.room(), shell.area_of(&monitor.stage.of));
+
+        for laid in shell.laid(Subject::AllAsItMoves) {
+            let Some(placed) = shows_a_picture(&laid, screen) else {
+                continue;
+            };
+            let surface = placed.surface;
+
+            if monitor.raising().surface() == Some(surface) {
+                continue;
+            }
+
+            let (Some(kept), Some(seen)) = (self.kept.get(&surface), shell.seen_of(surface)) else {
+                continue;
+            };
+
+            let shown = lights::Shown {
+                surface,
+                number: kept.number,
+                picture: &kept.picture,
+                seen,
+                written: written_in(placed),
+            };
+
+            self.lights.show(&shown, room, now);
+        }
+    }
+
     fn draw_on(
         &mut self,
         monitor: &mut Monitor,
@@ -680,9 +751,13 @@ impl Graphics {
             && let Some(theirs) = self.shown_as_it_is(monitor, shell)
         {
             let drawn = theirs.lender.drawn().map(|drawn| drawn.number);
+            let surface = theirs.surface;
 
             match monitor.draw(Some(Whole::AsItIs(theirs)), Raise::Nothing, pointed, now)? {
-                Course::Taken => return Ok(()),
+                Course::Taken => {
+                    self.lights.forget(surface);
+                    return Ok(());
+                }
 
                 Course::Refused => {
                     if let Some(drawn) = drawn {
@@ -701,11 +776,24 @@ impl Graphics {
                 (up, is_drawn_beneath)
             });
 
+        let mut was_drawn = false;
+
         drawn_in_order(raised, |is_drawn, raise| {
             let scene = is_drawn.then(|| self.scene_on(monitor, shell, drawn_in));
 
+            was_drawn |= is_drawn;
             monitor.draw(scene.as_ref().map(Whole::Drawn), raise, pointed, now)
-        })
+        })?;
+
+        if let Some(surface) = monitor.raising().surface() {
+            self.lights.forget(surface);
+        }
+
+        if was_drawn {
+            self.measure_the_light(monitor, shell, now);
+        }
+
+        Ok(())
     }
 
     fn raised_on(
@@ -970,7 +1058,6 @@ impl Graphics {
                 area,
                 seen,
                 opacity,
-                colours,
                 stored,
                 piece,
                 round,
@@ -1048,7 +1135,7 @@ impl Graphics {
                     seen,
                     picture: former.unwrap_or(&kept.picture).clone(),
                     opacity,
-                    colours,
+                    colours: self.lights.colours_of(surface, written_in(&placed)),
                     stored,
                 });
             }
@@ -1287,6 +1374,7 @@ impl Graphics {
             card,
             monitors,
             titles: Titles::of(wishes.head.clone(), renderer.letters()),
+            lights: lights_of(&renderer),
             renderer,
             kept: HashMap::new(),
             former: HashMap::new(),
@@ -1313,6 +1401,35 @@ impl Graphics {
         }
 
         Ok(graphics)
+    }
+}
+
+fn lights_of(renderer: &Renderer) -> Lights<Meter> {
+    let meter = renderer.meter().inspect_err(|error| {
+        tracing::warn!(
+            error = error as &dyn std::error::Error,
+            "the light of pictures that do not say it is not measured"
+        );
+    });
+
+    Lights::measured_by(meter.ok())
+}
+
+const fn written_in(placed: &Placed) -> lights::Written {
+    lights::Written {
+        colours: placed.colours,
+        stored: placed.stored,
+    }
+}
+
+fn shows_a_picture(laid: &Laid, screen: Option<Rect>) -> Option<&Placed> {
+    match laid {
+        Laid::Picture(placed) => Some(&**placed).filter(|placed| {
+            placed.piece == Piece::Picture
+                && !placed.is_former
+                && screen.is_some_and(|screen| placed.area.meets(&screen))
+        }),
+        Laid::Plate(_) => None,
     }
 }
 
