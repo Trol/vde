@@ -306,6 +306,11 @@ the button is let go over nothing the compositor says that a drop was performed 
 it; a window that is attached only then opens where the pointer was. A window that is carried is put back by Esc, and is seen
 through while another window takes what it holds. A window that anything is dragged over for 0.7 s comes to the front.
 
+**The windows of a program with tabs are one process** (`house.rs` of `vde-toolkit`), each on a thread with a loop of its own. A
+tab that goes to another window, or to one of its own, is handed over as a value in memory (`Parcel`). The drag carries only a
+type of data named after the process and nothing to read, so no other program can take a tab or push one in, and a second
+launch can only ask for what its command line says. It costs that a panic ends every window of the program.
+
 **A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
 and history it had before the first one opened, and the toolkit turns back to the tab.

@@ -2,11 +2,14 @@ use std::{fs::File, io::Write, os::fd::AsFd, process};
 
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Pixels, Size};
-use wayland_client::protocol::{
-    wl_buffer::WlBuffer,
-    wl_data_source::WlDataSource,
-    wl_shm::{Format, WlShm},
-    wl_surface::WlSurface,
+use wayland_client::{
+    Proxy,
+    protocol::{
+        wl_buffer::WlBuffer,
+        wl_data_source::WlDataSource,
+        wl_shm::{Format, WlShm},
+        wl_surface::{self, WlSurface},
+    },
 };
 use wayland_protocols::xdg::{
     shell::client::xdg_toplevel::XdgToplevel,
@@ -101,10 +104,21 @@ impl Seen {
     }
 
     pub fn show(&self) {
+        self.show_from((0, 0));
+    }
+
+    pub fn show_from(&self, (x, y): (i32, i32)) {
         const FINER: i32 = 2;
 
         self.surface.set_buffer_scale(FINER);
-        self.surface.attach(Some(&self.buffer), 0, 0);
+
+        if self.surface.version() >= wl_surface::REQ_OFFSET_SINCE {
+            self.surface.offset(x, y);
+            self.surface.attach(Some(&self.buffer), 0, 0);
+        } else {
+            self.surface.attach(Some(&self.buffer), x, y);
+        }
+
         self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
         self.surface.commit();
     }

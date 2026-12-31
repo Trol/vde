@@ -378,9 +378,14 @@ impl Clerk {
         None
     }
 
-    pub fn start_a_drag(&self, source: &WlDataSource, from: &WlSurface, serial: u32) {
+    pub fn start_a_drag(
+        &self,
+        source: &WlDataSource,
+        (from, icon): (&WlSurface, Option<&WlSurface>),
+        serial: u32,
+    ) {
         if let Some(data) = &self.office.lock().desk.data {
-            data.start_drag(Some(source), from, None, serial);
+            data.start_drag(Some(source), from, icon, serial);
         }
     }
 

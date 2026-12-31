@@ -6,6 +6,7 @@ mod picking;
 mod pointing;
 mod rising;
 mod stretching;
+mod tearing;
 mod titlebar;
 mod typing;
 
@@ -26,6 +27,7 @@ use vde_widgets::{
     Thickness, Tiles,
 };
 
+pub(crate) use self::tearing::Departure;
 use self::{
     afloat::Afloat,
     dialog::Front,
@@ -34,8 +36,13 @@ use self::{
     picking::Laid,
     rising::{Hint, Open},
     stretching::Stretching,
+    tearing::{Gap, Loose},
 };
-pub use self::{picking::Band, rising::Rise};
+pub use self::{
+    picking::Band,
+    rising::Rise,
+    tearing::{Lifted, Views},
+};
 use crate::{
     about::{About, Shown},
     app::{App, Asking, Command, Heeded, Input, Place, SettingsTab, TabAsked, TitleButton},
@@ -43,6 +50,7 @@ use crate::{
     editor::Viewports,
     element::{Element, ShownField, Shuffle, Turned},
     extent::Extent,
+    house::{Lodger, RoomKey},
     news::Lies,
     page::{
         AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened,
@@ -56,6 +64,9 @@ enum Meant<M> {
     ByTheApp(M),
     AllTheCommands,
     TheAbout,
+    MoveOut(TabId),
+    ChooseAWindow(TabId),
+    MoveTo(TabId, RoomKey),
 }
 
 #[derive(Clone, Debug)]
@@ -239,6 +250,12 @@ pub struct Face<A: App> {
     hung: Option<u64>,
     held_over: Option<(HeldOver, Option<Instant>)>,
     tab_before_carrying: Option<TabId>,
+    pub(crate) lodger: Option<Lodger>,
+    pub(crate) carries_windows: bool,
+    loose: Option<Loose>,
+    gap: Option<Gap>,
+    lands: Option<(TabId, f32)>,
+    departing: Vec<Departure>,
     striking: Option<u64>,
     pressed: Option<Press>,
     pub(crate) scrolled: f32,
@@ -369,6 +386,12 @@ impl<A: App> Face<A> {
             hung: None,
             held_over: None,
             tab_before_carrying: None,
+            lodger: None,
+            carries_windows: false,
+            loose: None,
+            gap: None,
+            lands: None,
+            departing: Vec::new(),
             striking: None,
             pressed: None,
             scrolled: 0.0,
@@ -491,6 +514,10 @@ impl<A: App> Face<A> {
 
     pub const fn is_seen(&mut self) {
         self.is_unseen = false;
+
+        if self.lands.take().is_some() {
+            self.is_stale = true;
+        }
     }
 
     pub fn settle(&mut self, now: Instant) {
@@ -779,10 +806,12 @@ impl<A: App> Face<A> {
 
         self.raise_what_is_wished();
 
-        if let Some(Over::Palette(palette)) = &mut self.over
-            && std::mem::take(&mut self.desk.has_new_pictures)
-        {
-            palette.picture(entries_of(self.app.commands(), self.app.about()).1);
+        if std::mem::take(&mut self.desk.has_new_pictures) {
+            let pictures = self.commanded().1;
+
+            if let Some(Over::Palette(palette)) = &mut self.over {
+                palette.picture(pictures);
+            }
         }
 
         if std::mem::take(&mut self.desk.has_other_commands) {
@@ -881,6 +910,10 @@ impl<A: App> Face<A> {
         self.app.title()
     }
 
+    pub(crate) fn wears(&self) -> Wear {
+        self.wear
+    }
+
     pub fn wishes(&mut self) -> Vec<Wish> {
         std::mem::take(&mut self.desk.wishes)
     }
@@ -912,12 +945,30 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn commanded(&self) -> Commanded<A::Message> {
+        let mut all = entries_of(self.app.commands(), self.app.about());
+        let tabs = self
+            .app
+            .tabs()
+            .map(|tabs| self.tab_entries(tabs.focused().id))
+            .unwrap_or_default();
+
+        for entry in tabs {
+            all.0.push(entry);
+            all.1.push(None);
+            all.2.push(Vec::new());
+            all.3.push(Standing::AsSought);
+        }
+
+        all
+    }
+
     fn renew_the_commands(&mut self) {
+        let commanded = self.commanded();
         let Some(Over::Palette(palette)) = &mut self.over else {
             return;
         };
-        let (entries, pictures, beside, standings) =
-            entries_of(self.app.commands(), self.app.about());
+        let (entries, pictures, beside, standings) = commanded;
 
         palette.picture(pictures);
         palette.put_beside(beside);
@@ -948,8 +999,7 @@ impl<A: App> Face<A> {
     }
 
     fn show_the_commands(&mut self) {
-        let (entries, pictures, beside, standings) =
-            entries_of(self.app.commands(), self.app.about());
+        let (entries, pictures, beside, standings) = self.commanded();
 
         let asking = self.app.asks_for_a_command_by();
 
@@ -1044,9 +1094,9 @@ impl<A: App> Face<A> {
         let window = Rect::new(0.0, 0.0, width, height);
         let look = self.look();
 
-        self.chrome = match self.app.tabs() {
+        let mut chrome = match self.strip_tabs() {
             Some(tabs) if !self.extent.states.is_full_screen || tabs.open().len() > 1 => {
-                let chrome = Chrome::laid_out(tabs, window, &self.measure, look);
+                let chrome = Chrome::laid_out(&tabs, window, &self.measure, look);
 
                 Some(if self.app.has_settings() {
                     chrome
@@ -1061,6 +1111,12 @@ impl<A: App> Face<A> {
 
             _ => None,
         };
+
+        if let Some(chrome) = &mut chrome {
+            self.mark_the_gap(chrome);
+        }
+
+        self.chrome = chrome;
 
         if let (
             Some(chrome),
@@ -1384,8 +1440,8 @@ impl<A: App> Face<A> {
         }
 
         if let Some(chrome) = &self.chrome {
-            match self.app.tabs() {
-                Some(tabs) => chrome.draw(tabs, part, look, &mut on),
+            match self.strip_tabs() {
+                Some(tabs) => chrome.draw(&tabs, part, look, &mut on),
                 None => chrome.draw_titled(&self.app.title(), part, look, &mut on),
             }
 

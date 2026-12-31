@@ -46,6 +46,7 @@ impl Chrome {
             parts,
             settings: None,
             held: None,
+            awaited: None,
             divider,
         }
     }

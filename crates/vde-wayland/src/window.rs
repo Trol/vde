@@ -779,6 +779,18 @@ impl Window {
     }
 
     pub fn carry_a_tab(&mut self, hangs_itself_at: Option<(i32, i32)>) -> Carrier {
+        self.carry_a_tab_seen(hangs_itself_at, None)
+    }
+
+    pub fn carry_a_tab_seen(
+        &mut self,
+        hangs_itself_at: Option<(i32, i32)>,
+        seen: Option<(&Pixels, (i32, i32))>,
+    ) -> Carrier {
+        if let Some(spent) = self.state.spent.take() {
+            spent.let_go();
+        }
+
         let handle = self.queue.handle();
         let source = self.data_manager.create_data_source(&handle, OfATab);
 
@@ -798,14 +810,39 @@ impl Window {
         }
 
         if let Some(serial) = self.state.pressed.pointed() {
-            self.state
-                .clerk
-                .start_a_drag(&carrier.source, self.surface(), serial);
+            let picture = seen
+                .zip(self.shm.as_ref())
+                .and_then(|((pixels, from), shm)| {
+                    Some((Seen::of(pixels, shm, &self.canvas)?, from))
+                });
+
+            self.state.clerk.start_a_drag(
+                &carrier.source,
+                (
+                    self.surface(),
+                    picture.as_ref().map(|(seen, _)| &seen.surface),
+                ),
+                serial,
+            );
+
+            if let Some((seen, from)) = picture {
+                seen.show_from(from);
+                self.carried = Some(seen);
+            }
         }
 
         self.state.has_dropped = false;
+        self.state.is_wanted = false;
         self.state.carrier = Some(carrier.clone());
         carrier
+    }
+
+    pub fn can_start_a_drag(&self) -> bool {
+        self.state.pressed.pointed().is_some()
+    }
+
+    pub const fn was_let_go(&self) -> bool {
+        self.state.has_dropped && !self.state.is_wanted
     }
 
     pub fn accept_the_drag(&mut self, accepts: bool) {
@@ -1042,6 +1079,10 @@ impl Drop for Window {
             && self.state.has_dropped
         {
             carrier.let_go();
+        }
+
+        if let Some(spent) = self.state.spent.take() {
+            spent.let_go();
         }
 
         if let Some(viewport) = &self.canvas.viewport {

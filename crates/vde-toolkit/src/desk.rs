@@ -8,7 +8,7 @@ use vde_core::Secret;
 use vde_wayland::{Files, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
-use crate::picking::Carried;
+use crate::{face::Lifted, house::RoomKey, picking::Carried};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
@@ -30,6 +30,8 @@ pub enum Wish {
     Maximize,
     ShowTheMenu,
     ComeForward(String),
+    CarryATab(Lifted),
+    RaiseAnother(RoomKey),
     FillTheScreen(bool),
     TakeTheKeys(bool),
     Stay(bool),

@@ -732,6 +732,10 @@ impl<A: App> Face<A> {
                 aside,
                 has_moved,
             } => {
+                if self.pulls_a_tab(tab, (x, y), aside, now) {
+                    return;
+                }
+
                 let has_moved = has_moved || (x - from).abs() > self.measure.of(MOVES_A_TAB);
 
                 self.holding = Some(Holding::Tab {
@@ -1073,6 +1077,7 @@ impl<A: App> Face<A> {
     }
 
     pub fn press(&mut self, button: PointerButton, at: u32, now: Instant) {
+        self.gets_back_what_never_left(now);
         self.settle(now);
         self.rests();
         self.hint = None;
@@ -1219,6 +1224,24 @@ impl<A: App> Face<A> {
                 self.take_back(now);
             }
 
+            Picked::Taken(Meant::MoveOut(tab)) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.moves_out(tab);
+            }
+
+            Picked::Taken(Meant::ChooseAWindow(tab)) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.offer_the_windows(tab);
+            }
+
+            Picked::Taken(Meant::MoveTo(tab, window)) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.moves_to(tab, window, now);
+            }
+
             Picked::Left => {
                 let was_what_is_shown = matches!(self.over, Some(Over::Palette(_)));
 
@@ -1292,6 +1315,12 @@ impl<A: App> Face<A> {
                     has_moved: false,
                 });
                 self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
+            (Part::Tab(tab) | Part::CloseTab(tab), PointerButton::Right) => {
+                let at = self.pointed.unwrap_or((x, 0.0));
+
+                self.offer_about_a_tab(tab, at);
             }
 
             (Part::Tab(tab) | Part::CloseTab(tab), PointerButton::Middle) => {

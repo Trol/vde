@@ -86,6 +86,7 @@ pub struct Chrome {
     parts: Vec<(Part, Rect)>,
     settings: Option<SettingsPlaced>,
     held: Option<TabId>,
+    awaited: Option<TabId>,
     divider: Option<Rect>,
 }
 
@@ -265,6 +266,20 @@ impl Chrome {
         self.held = Some(tab);
     }
 
+    pub fn awaits(&mut self, tab: TabId) {
+        self.awaited = Some(tab);
+    }
+
+    fn draw_the_gap(placed: &Placed, on: &mut Sketch<'_>) {
+        let slot = placed.rect.inset(on.of(2.0));
+        let corner = on.of(7.0);
+        let thin = on.thin();
+        let ground = mixed(on.wear.bar, on.wear.accent, 0.18);
+
+        on.fill(slot, ground, corner);
+        on.border(slot, on.wear.accent_ink, corner, thin);
+    }
+
     fn is_held(&self, placed: &Placed) -> bool {
         self.held == Some(placed.id)
     }
@@ -285,7 +300,11 @@ impl Chrome {
         let lay_the_grounds = |on: &mut Sketch<'_>| {
             for (place, (tab, placed)) in self.placed(seen.tabs).enumerate() {
                 self.carry(Entrance::GroundOfATab(placed.id), placed, on);
-                lay_the_ground(place, tab, placed, on);
+
+                if self.awaited != Some(placed.id) {
+                    lay_the_ground(place, tab, placed, on);
+                }
+
                 on.entered();
             }
         };
@@ -293,7 +312,13 @@ impl Chrome {
             for (tab, placed) in self.placed(seen.tabs) {
                 if self.is_held(placed) == is_held {
                     self.carry(Entrance::Tab(placed.id), placed, on);
-                    draw(tab, placed, on);
+
+                    if self.awaited == Some(placed.id) {
+                        Self::draw_the_gap(placed, on);
+                    } else {
+                        draw(tab, placed, on);
+                    }
+
                     on.entered();
                 }
             }

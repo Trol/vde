@@ -188,8 +188,9 @@ pub struct State {
     touched: Touch,
     pub(crate) pressed: Pressed,
     pub(crate) carrier: Option<Carrier>,
+    pub(crate) spent: Option<Carrier>,
     pub(crate) has_dropped: bool,
-    is_wanted: bool,
+    pub(crate) is_wanted: bool,
     pub(crate) is_pointed_at: bool,
     pub(crate) has_the_keys: bool,
 }
@@ -231,6 +232,7 @@ impl State {
             touched: Touch::default(),
             pressed,
             carrier: None,
+            spent: None,
             has_dropped: false,
             is_wanted: false,
             is_pointed_at: false,
@@ -998,7 +1000,11 @@ impl Dispatch<WlDataSource, OfATab> for State {
 
             wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled => {
                 if let Some(carrier) = state.carrier.take() {
-                    carrier.let_go();
+                    if state.has_dropped && !state.is_wanted {
+                        state.spent = Some(carrier);
+                    } else {
+                        carrier.let_go();
+                    }
                 }
 
                 state.events.push(Event::Carried(Carried::Over));

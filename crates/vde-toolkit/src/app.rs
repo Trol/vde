@@ -4,7 +4,7 @@ use vde_config::Settings;
 use vde_core::{Chord, DeviceNumber, Edge, KeyEvent, Modifiers, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
-use vde_wayland::{Bearing, Files, Opening, PointerButton, Screen, Station, Wire};
+use vde_wayland::{Bearing, Files, Hung, Opening, PointerButton, Screen, Station, Wire};
 use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
 
 use crate::{
@@ -13,6 +13,8 @@ use crate::{
     desktop::Desktop,
     element::{Dialog, Element, Leaf, Menus, Stretches, Tone},
     error::{Error, Result},
+    face::Views,
+    house::{House, Parcel},
     window::{Ended, Window},
 };
 
@@ -287,6 +289,20 @@ pub trait App {
 
     fn tab_asked(&mut self, _asked: TabAsked, _desk: &mut Desk<Self::Message>) {}
 
+    fn can_give_away(&self, _tab: TabId) -> bool {
+        false
+    }
+
+    fn tab_leaves(&mut self, _tab: TabId, _desk: &mut Desk<Self::Message>) -> Option<Parcel> {
+        None
+    }
+
+    fn tab_arrives(&mut self, _parcel: Parcel, _place: usize, _desk: &mut Desk<Self::Message>) {}
+
+    fn glimpse_of(&self, _tab: TabId) -> Vec<String> {
+        Vec::new()
+    }
+
     fn book(&self) -> Option<&dyn Book> {
         None
     }
@@ -523,7 +539,7 @@ impl Ready {
         self.wire.screen_named(name).is_some()
     }
 
-    fn over(wire: Wire, settings: Settings) -> Result<Self> {
+    pub(crate) fn over(wire: Wire, settings: Settings) -> Result<Self> {
         let desktop = Desktop::heard(settings);
         let card = wire.main_device()?.map(DeviceNumber::of);
         let renderer = Renderer::open(card)?;
@@ -541,6 +557,35 @@ impl Ready {
         let (mut screens, _enough) = self.wire.screens_to_come()?;
 
         screens.next().map(|_| ()).ok_or(Error::NoScreen)
+    }
+
+    pub(crate) fn show_lodged<A: App>(
+        &self,
+        app: A,
+        house: &House,
+        (token, hung): (Option<String>, Option<Hung>),
+        (size, views): (Option<(u32, u32)>, Option<Views>),
+    ) -> Result<()> {
+        let name = own_name();
+        let title = app.title();
+        let opening = Opening {
+            app_id: &name,
+            title: &title,
+            token,
+            hung,
+        };
+        let window = vde_wayland::Window::open(&self.wire, opening)?;
+
+        Window::new(
+            app,
+            window,
+            Rc::clone(&self.renderer),
+            Rc::clone(&self.desktop),
+        )?
+        .lodged(house, size, views)
+        .run()?;
+
+        Ok(())
     }
 
     fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {

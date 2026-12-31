@@ -9,8 +9,8 @@ use vde_config::Settings;
 use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
-    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, Shown, Source,
-    States, Touched,
+    Carried, Carrier, Clipboard, Configured, Dragged, Event, Files, Hung, Margins, Opening,
+    Pointed, PointerButton, Shown, Source, States, Touched, token_to_come_to_the_front,
 };
 use vde_widgets::Stand;
 
@@ -20,9 +20,10 @@ use crate::{
     desktop::Desktop,
     error::{Error, Result},
     extent::Extent,
-    face::Face,
+    face::{Departure, Face, Lifted, Views},
+    house::{House, Knock, Newcomer, RoomKey},
     mirror::{self, Mirror},
-    picking::Carried,
+    picking,
     raised::Raised,
     sheets::Sheets,
     stage::{Picture, Stage},
@@ -53,6 +54,7 @@ pub struct Window<A: App> {
     desktop: Rc<Desktop>,
     wire: vde_wayland::Window,
     renderer: Rc<Renderer>,
+    carrier: Option<Carrier>,
 }
 
 impl<A: App> Window<A> {
@@ -119,11 +121,40 @@ impl<A: App> Window<A> {
             desktop,
             wire,
             renderer,
+            carrier: None,
         };
 
         window.desktop.hear_all(LONGEST);
         window.do_as_the_desktop();
         Ok(window)
+    }
+
+    pub(crate) fn lodged(
+        mut self,
+        house: &House,
+        size: Option<(u32, u32)>,
+        views: Option<Views>,
+    ) -> Self {
+        self.face.lodger = Some(house.lodges(&self.title, Some(self.wire.waker())));
+        self.face.carries_windows = self.wire.can_carry_windows();
+
+        if let Some((width, height)) = size {
+            self.floating = (width, height);
+            self.face.fits(
+                Extent {
+                    width,
+                    height,
+                    ..self.face.extent
+                },
+                None,
+            );
+        }
+
+        if let Some(views) = views {
+            self.face.takes_the_views(views);
+        }
+
+        self
     }
 
     fn do_as_the_desktop(&mut self) {
@@ -263,7 +294,9 @@ impl<A: App> Window<A> {
         }
 
         self.face.take_what_is_posted(now);
+        self.face.hears_the_house(now);
         self.do_what_is_wished();
+        self.open_what_departs();
         Ok(())
     }
 
@@ -316,7 +349,9 @@ impl<A: App> Window<A> {
         self.face.point(Pointed::Left, now);
         self.face.holds(Modifiers::NONE);
         self.stage = Stage::on(wire.canvas(), self.format);
+        self.carrier = None;
         self.wire = wire;
+        self.face.carries_windows = self.wire.can_carry_windows();
         self.wire
             .set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
 
@@ -803,10 +838,25 @@ impl<A: App> Window<A> {
 
             Event::Focused(false) => self.face.left_the_keys(now),
 
-            Event::Presented { .. }
-            | Event::Focused(true)
-            | Event::Carried(_)
-            | Event::Dragged(_) => {}
+            Event::Dragged(Dragged::Over { x, y }) => {
+                let at = self.to_face_surface(x, y);
+                let takes = self.face.tab_hangs(Some(at), now);
+
+                self.wire.accept_the_drag(takes);
+            }
+
+            Event::Dragged(Dragged::Left) => {
+                self.face.tab_hangs(None, now);
+            }
+
+            Event::Dragged(Dragged::Dropped) => self.face.tab_dropped(now),
+            Event::Carried(Carried::Taken) => self.face.tab_was_taken(),
+
+            Event::Carried(Carried::Over) => {
+                self.face.tab_carried_over(self.wire.was_let_go(), now);
+            }
+
+            Event::Presented { .. } | Event::Focused(true) => {}
         }
 
         self.do_what_is_wished();
@@ -918,6 +968,8 @@ impl<A: App> Window<A> {
                 }),
                 Wish::Minimize => self.wire.minimize(),
                 Wish::ComeForward(token) => self.wire.come_forward(token),
+                Wish::CarryATab(lifted) => self.carry_a_tab(lifted),
+                Wish::RaiseAnother(window) => self.raise_another(window),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
                 Wish::TakeTheKeys(wanted) => self.wire.asks_for_the_keys(wanted),
@@ -927,7 +979,7 @@ impl<A: App> Window<A> {
                 Wish::ForgetTheCut => self.wire.forget_the_cut(),
                 Wish::LeaveCut(paths) => self.wire.leave_cut(paths),
 
-                Wish::Carry(Carried { paths, seen }) => {
+                Wish::Carry(picking::Carried { paths, seen }) => {
                     let files = Files {
                         paths,
                         are_cut: false,
@@ -985,6 +1037,102 @@ impl<A: App> Window<A> {
         if title != self.title {
             self.wire.set_title(&title);
             self.title = title;
+
+            if let Some(lodger) = &self.face.lodger {
+                lodger.is_titled(&self.title);
+            }
+        }
+    }
+
+    fn carry_a_tab(&mut self, lifted: Lifted) {
+        if !self.wire.can_start_a_drag() {
+            self.face.tab_carried_over(false, Instant::now());
+            return;
+        }
+
+        let carrier = match lifted {
+            Lifted::Window { at } => {
+                let at = self.as_it_lies(at);
+
+                self.wire.carry_a_tab_seen(Some(at), None)
+            }
+
+            Lifted::Card(card) => {
+                let pictured = card
+                    .pictured(&self.renderer, &self.face.wears(), self.mirror.is_leftward)
+                    .inspect_err(|error| {
+                        eprintln!("{}: the tab is carried unseen: {error}", own_name());
+                    })
+                    .ok();
+
+                self.wire.carry_a_tab_seen(
+                    None,
+                    pictured.as_ref().map(|(pixels, from)| (pixels, *from)),
+                )
+            }
+        };
+
+        self.carrier = Some(carrier);
+    }
+
+    fn as_it_lies(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        if self.mirror.is_leftward {
+            (self.face.extent.width as i32 - x, y)
+        } else {
+            (x, y)
+        }
+    }
+
+    fn raise_another(&self, window: RoomKey) {
+        let Some(house) = self
+            .face
+            .lodger
+            .as_ref()
+            .map(|lodger| lodger.house().clone())
+        else {
+            return;
+        };
+
+        thread::spawn(move || {
+            if let Some(token) = token_to_come_to_the_front()
+                && house.knocks_on(window, Knock::ComeForward(token)).is_err()
+            {
+                eprintln!("{}: the other window was closed", own_name());
+            }
+        });
+    }
+
+    fn open_what_departs(&mut self) {
+        let departures = self.face.departures();
+        let Some((house, from)) = self
+            .face
+            .lodger
+            .as_ref()
+            .map(|lodger| (lodger.house().clone(), lodger.key()))
+        else {
+            return;
+        };
+
+        for Departure {
+            travelling,
+            hangs_at,
+        } in departures
+        {
+            let hung = hangs_at.and_then(|at| {
+                Some(Hung {
+                    from: self.carrier.clone()?,
+                    at: self.as_it_lies(at),
+                })
+            });
+
+            house.open(Newcomer {
+                travelling: Some(travelling),
+                hung,
+                size: Some(self.floating),
+                wire: Some(self.wire.wire()),
+                from: Some(from),
+                ..Newcomer::default()
+            });
         }
     }
 }

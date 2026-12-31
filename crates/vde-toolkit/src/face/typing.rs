@@ -177,6 +177,10 @@ impl<A: App> Face<A> {
             return false;
         }
 
+        if self.moves_out_by_a_key(event) {
+            return true;
+        }
+
         let struck = self
             .app
             .commands()

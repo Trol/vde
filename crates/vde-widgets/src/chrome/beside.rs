@@ -100,6 +100,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
             parts,
             settings: None,
             held: None,
+            awaited: None,
             divider,
         };
     }
@@ -154,6 +155,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
         body,
         settings,
         held: None,
+        awaited: None,
         strip: Rect::new(left, 0.0, shown, height),
         tabs: placed,
         parts,

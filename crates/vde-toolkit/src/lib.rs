@@ -1,6 +1,7 @@
 mod about;
 mod alone;
 mod app;
+mod card;
 mod crew;
 mod desk;
 mod desktop;
@@ -11,6 +12,7 @@ mod error;
 mod extent;
 mod face;
 mod greeting;
+mod house;
 pub mod machine;
 mod mirror;
 mod news;
@@ -59,6 +61,7 @@ pub use crate::{
     error::{Error, Result},
     extent::Extent,
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
+    house::{Arrival, Parcel, run_in_a_house},
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
     offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen},
     own::{Neighbour, OwnAsked, OwnSettings, Rows},

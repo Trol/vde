@@ -135,6 +135,7 @@ impl<A: App> Offscreen<A> {
             &self.face.tiles(),
             (0.0, 0.0),
             (window.width as i32, window.height as i32),
+            1.0,
         )
     }
 
@@ -166,17 +167,19 @@ impl<A: App> Offscreen<A> {
                 card.width.ceil() as i32 + 2 * around,
                 card.height.ceil() as i32 + 2 * around,
             ),
+            1.0,
         )
         .map(Some)
     }
 }
 
-fn drawn(
+pub(crate) fn drawn(
     renderer: &Renderer,
     shapes: &[Shape],
     tiles: &Tiles,
     from: (f32, f32),
     (width, height): (i32, i32),
+    scale: f32,
 ) -> Result<Pixels> {
     let size = Size { width, height };
     let moment = Moment {
@@ -184,7 +187,7 @@ fn drawn(
         is_still: false,
         stand: Stand {
             size: (width.unsigned_abs(), height.unsigned_abs()),
-            scale: 1.0,
+            scale,
         },
     };
     let mut mover = Mover::default();
@@ -201,7 +204,7 @@ fn drawn(
     scene.sketched(Sketched {
         shapes: mover.placed().to_vec(),
         from,
-        scale: 1.0,
+        scale,
         stretched: (1.0, 1.0),
     });
     canvas.draw(&scene, Half::First)?;
