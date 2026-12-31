@@ -12,6 +12,7 @@ mod marks;
 mod outline;
 mod part;
 mod placing;
+mod signs;
 mod straight;
 mod taker;
 mod things;
@@ -20,6 +21,7 @@ mod waiting;
 mod words;
 
 use std::{
+    collections::BTreeSet,
     env,
     ffi::{OsStr, OsString},
     io::{self, Read},
@@ -45,8 +47,9 @@ use crate::{
     cover::Cover,
     error::{Error, Result},
     kept::Offer,
-    part::{Share, windows_on},
-    taker::{Answer, How, Others, Take, Taker},
+    part::{Lit, Share, windows_on},
+    signs::Signs,
+    taker::{Answer, How, Message, Others, Take, Taker},
     tools::{remember, remember_the_part},
     waiting::{UNTIL_THE_COVER_IS_GONE, waits},
 };
@@ -74,12 +77,13 @@ struct Asked {
     is_told: bool,
     window: Option<String>,
     seen: Vec<SeenWindow>,
+    can_ask: bool,
 }
 
 struct Shown {
     taken: Taken,
     picture: Picture,
-    windows: Vec<(Share, bool)>,
+    windows: Vec<Lit>,
 }
 
 impl Asked {
@@ -90,6 +94,7 @@ impl Asked {
             is_told: false,
             window: None,
             seen: Vec::new(),
+            can_ask: false,
         };
 
         while let Some(said) = arguments.next() {
@@ -101,6 +106,7 @@ impl Asked {
                 "film" => asked.wish = Wish::AFilm,
                 "of" => asked.window = Some(arguments.next().ok_or(Error::NothingChosen)?),
                 TELL => asked.is_told = true,
+                SeenWindow::CAN_BE_ASKED_FOR => asked.can_ask = true,
                 SEES => asked
                     .seen
                     .extend(arguments.next().and_then(|seen| seen.parse().ok())),
@@ -208,9 +214,13 @@ fn done() -> Result<()> {
                     Some(Answer::Again { delay, films }) => {
                         is_a_film = films;
                         pictures_to_take.delay = delay;
-                        seen.clear();
 
                         if waits(delay) {
+                            seen = if asked.can_ask {
+                                seen_now()
+                            } else {
+                                Vec::new()
+                            };
                             continue;
                         }
 
@@ -254,6 +264,12 @@ fn done() -> Result<()> {
     };
 
     keep(&pixels, take.how, &pictures, asked.is_told)
+}
+
+fn seen_now() -> Vec<SeenWindow> {
+    println!("{}", SeenWindow::ARE_ASKED_FOR);
+
+    SeenWindow::heard(io::stdin().lock())
 }
 
 fn is_a_file(said: &OsStr) -> bool {
@@ -347,8 +363,8 @@ fn at_once(shown: &[Shown], wish: Wish) -> Take {
         shown
             .windows
             .iter()
-            .find(|(_, is_active)| *is_active)
-            .map(|(share, _)| (screen, *share))
+            .find(|window| window.is_active)
+            .map(|window| (screen, window.share))
     });
     let (screen, share) = match (active, wish) {
         (Some(active), Wish::TheWindow) => active,
@@ -373,17 +389,34 @@ fn part_chosen(
     let covers: Vec<_> = shown
         .iter()
         .map(|shown| {
-            let windows: Vec<Share> = shown.windows.iter().map(|(share, _)| *share).collect();
-
             let last = pictures
                 .last_part
                 .as_ref()
                 .filter(|last| last.screen == shown.taken.name)
                 .map(LastPart::area);
 
-            (shown.taken.screen, shown.picture.clone(), windows, last)
+            (
+                shown.taken.screen,
+                shown.picture.clone(),
+                shown.windows.clone(),
+                last,
+            )
         })
         .collect();
+
+    let signs = Signs::default();
+    let programs: BTreeSet<String> = covers
+        .iter()
+        .flat_map(|(_, _, windows, _)| windows.iter().map(|window| window.program.clone()))
+        .filter(|program| !program.is_empty())
+        .collect();
+    let told = Arc::clone(&others);
+
+    signs.look_for(programs.into_iter().collect(), move || {
+        for (_, cover) in told.lock().iter() {
+            cover.send(Message::Paint);
+        }
+    });
 
     let (answer, covering) = answered(move |says| {
         run_on_each_screen(move |screen| {
@@ -397,6 +430,7 @@ fn part_chosen(
                 says.clone(),
                 Arc::clone(&others),
             )
+            .naming(signs.clone())
             .filming(is_a_film, films)
             .offering_again(*last)
             .kept_by(remember)
@@ -496,6 +530,7 @@ mod tests {
             screen: "DP 1".to_owned(),
             area: Rect::new(1, 2, 3, 4),
             is_active: true,
+            program: "org.example.Paint".to_owned(),
         };
         let asked = |said: &[&str]| Asked::by(said.iter().map(|said| (*said).to_owned()));
 
@@ -504,6 +539,8 @@ mod tests {
         let told = asked(&["window", TELL, SEES, &window.to_string()]).unwrap();
 
         assert!(told.is_told);
+        assert!(!told.can_ask);
+        assert!(asked(&[SeenWindow::CAN_BE_ASKED_FOR]).unwrap().can_ask);
         assert_eq!(told.wish, Wish::TheWindow);
         assert_eq!(told.seen, [window]);
         assert!(matches!(asked(&["moon"]), Err(Error::UnknownWish { .. })));

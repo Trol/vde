@@ -1,6 +1,7 @@
 use std::{
     env,
-    process::Command,
+    io::{self, BufRead, BufReader},
+    process::{ChildStdin, ChildStdout, Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
     thread,
     time::{Duration, Instant},
@@ -10,7 +11,7 @@ use vde_status::{Brightness, Device, Said};
 use vde_toolkit::{
     Crew,
     config::Settings,
-    wayland::{Knob, Knobs, OpenWindow, Struck, windows_seen},
+    wayland::{Knob, Knobs, OpenWindow, SeenWindow, Struck, windows_seen},
 };
 
 use crate::{Message, words};
@@ -99,20 +100,50 @@ fn shoot_what_is_seen(what: &str) {
     let seen = seen
         .iter()
         .flat_map(|window| ["--sees".to_owned(), window.to_string()]);
+    let arguments = [what, SeenWindow::CAN_BE_ASKED_FOR]
+        .map(str::to_owned)
+        .into_iter()
+        .chain(seen);
 
-    shoot([what.to_owned()].into_iter().chain(seen));
+    let begun = shot(arguments)
+        .and_then(|mut shot| shot.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
+    let Ok(mut child) = begun else {
+        return;
+    };
+
+    if let Some((told, asks)) = child.stdin.take().zip(child.stdout.take()) {
+        thread::spawn(move || tell_the_windows_when_asked(asks, told));
+    }
+
+    let _ = child.wait();
+}
+
+fn tell_the_windows_when_asked(asks: ChildStdout, mut told: ChildStdin) {
+    let asked = BufReader::new(asks)
+        .lines()
+        .map_while(io::Result::ok)
+        .filter(|line| line == SeenWindow::ARE_ASKED_FOR);
+
+    for _ in asked {
+        if SeenWindow::told(&windows_seen().unwrap_or_default(), &mut told).is_err() {
+            return;
+        }
+    }
 }
 
 fn shoot(arguments: impl IntoIterator<Item = String>) -> bool {
+    shot(arguments)
+        .and_then(|mut shot| shot.spawn()?.wait())
+        .is_ok_and(|ended| ended.success())
+}
+
+fn shot(arguments: impl IntoIterator<Item = String>) -> io::Result<Command> {
     const SHOT: &str = "vde-shot";
 
-    let begun = env::current_exe()
-        .map(|program| program.with_file_name(SHOT))
-        .and_then(|program| Command::new(program).args(arguments).spawn());
+    let mut shot = Command::new(env::current_exe()?.with_file_name(SHOT));
 
-    begun
-        .and_then(|mut child| child.wait())
-        .is_ok_and(|ended| ended.success())
+    shot.args(arguments);
+    Ok(shot)
 }
 
 pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {

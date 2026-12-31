@@ -194,9 +194,10 @@ impl Dispatch<VdeWindowsSeenV1, ()> for Heard {
                 width,
                 height,
                 is_active,
+                program,
             } => heard
                 .seen
-                .push((screen, [x, y, width, height], is_active == 1)),
+                .push((screen, [x, y, width, height], is_active == 1, program)),
             vde_windows_seen_v1::Event::Done => heard.news += 1,
             _ => {}
         }
@@ -398,6 +399,7 @@ fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
                 "DP-1".to_owned(),
                 [origin.x, origin.y, size.width, size.height],
                 is_active,
+                "program".to_owned(),
             )
         })
         .collect();

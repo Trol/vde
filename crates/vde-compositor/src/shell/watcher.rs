@@ -416,6 +416,9 @@ impl Shell {
                 on_the_screen.size.width,
                 on_the_screen.size.height,
                 (focused == Some(window.id)).into(),
+                self.toplevels
+                    .get(&self.desktop.head_of(window.id))
+                    .map_or_else(String::new, |toplevel| toplevel.app_id.clone()),
             );
         }
 

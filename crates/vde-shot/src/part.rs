@@ -9,6 +9,13 @@ pub struct Share {
     pub bottom: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lit {
+    pub share: Share,
+    pub program: String,
+    pub is_active: bool,
+}
+
 impl Share {
     pub const WHOLE: Self = Self {
         left: 0.0,
@@ -34,7 +41,7 @@ impl Share {
     }
 }
 
-pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<(Share, bool)> {
+pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<Lit> {
     let size = taken.pixels.size;
     let share = |at: i32, length: i32| (at as f32 / length.max(1) as f32).clamp(0.0, 1.0);
 
@@ -43,17 +50,18 @@ pub fn windows_on(taken: &Taken, seen: &[SeenWindow]) -> Vec<(Share, bool)> {
         .map(|window| {
             let area = window.area;
 
-            (
-                Share {
+            Lit {
+                share: Share {
                     left: share(area.origin.x, size.width),
                     top: share(area.origin.y, size.height),
                     right: share(area.right(), size.width),
                     bottom: share(area.bottom(), size.height),
                 },
-                window.is_active,
-            )
+                program: window.program.clone(),
+                is_active: window.is_active,
+            }
         })
-        .filter(|(share, _)| share.right > share.left && share.bottom > share.top)
+        .filter(|Lit { share, .. }| share.right > share.left && share.bottom > share.top)
         .collect()
 }
 

@@ -514,6 +514,7 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
       <arg name="is_active" type="uint" summary="1 for the one that is typed into"/>
+      <arg name="program" type="string" summary="its app id, empty if it told none"/>
     </event>
     <event name="done">
       <description summary="says that all were told"/>

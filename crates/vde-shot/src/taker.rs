@@ -26,8 +26,9 @@ use crate::{
     loupe,
     marks::{At, Tool, between},
     outline::{self, Scene},
-    part::Share,
+    part::Lit,
     placing,
+    signs::{Sign, Signs},
     straight::square,
     tools::{self, Keeps, Rack, Turn},
     words,
@@ -99,7 +100,8 @@ enum Held {
 pub struct Taker {
     screen: usize,
     picture: Picture,
-    windows: Vec<Rect>,
+    windows: Vec<(Rect, String)>,
+    signs: Signs,
     last: Option<Rect>,
     is_adjusted: bool,
     is_chosen_elsewhere: bool,
@@ -142,20 +144,21 @@ impl From<Act> for Message {
 impl Taker {
     pub fn over(
         (screen, picture): (usize, Picture),
-        windows: &[Share],
+        windows: &[Lit],
         pictures: &Pictures,
         says: Sender<Option<Answer>>,
         others: Others,
     ) -> Self {
         let windows = windows
             .iter()
-            .map(|window| window.of(picture.size))
+            .map(|window| (window.share.of(picture.size), window.program.clone()))
             .collect();
 
         Self {
             screen,
             picture,
             windows,
+            signs: Signs::default(),
             last: None,
             is_adjusted: pictures.is_adjusted,
             is_chosen_elsewhere: false,
@@ -194,6 +197,11 @@ impl Taker {
     }
 
     #[must_use]
+    pub fn naming(self, signs: Signs) -> Self {
+        Self { signs, ..self }
+    }
+
+    #[must_use]
     pub fn kept_by(self, keeps: Keeps) -> Self {
         Self { keeps, ..self }
     }
@@ -210,21 +218,22 @@ impl Taker {
         At::new(across * width as f32, down * height as f32)
     }
 
-    fn under_the_pointer(&self) -> Option<Rect> {
+    fn window_under_the_pointer(&self) -> Option<&(Rect, String)> {
         let at = self.over?;
-        let holds = |window: &&Rect| {
-            window.holds(vde_core::Point {
-                x: at.x as i32,
-                y: at.y as i32,
-            })
+        let at = vde_core::Point {
+            x: at.x as i32,
+            y: at.y as i32,
         };
 
+        self.windows.iter().find(|(area, _)| area.holds(at))
+    }
+
+    fn under_the_pointer(&self) -> Option<Rect> {
+        self.over?;
+
         Some(
-            self.windows
-                .iter()
-                .find(holds)
-                .copied()
-                .unwrap_or(self.whole()),
+            self.window_under_the_pointer()
+                .map_or(self.whole(), |(area, _)| *area),
         )
     }
 
@@ -801,6 +810,10 @@ impl Taker {
         let size = picture.size;
         let frame = self.frame;
         let pointed_at = self.under_the_pointer().filter(|_| frame.is_none());
+        let sign = self
+            .window_under_the_pointer()
+            .and_then(|(_, program)| self.signs.of(program))
+            .cloned();
         let has_handles = self.is_adjusted;
         let marked = self
             .drawing
@@ -849,7 +862,7 @@ impl Taker {
                         let told = format!("{} × {}", window.size.width, window.size.height);
 
                         draw_what_is_left_out(screen, part, on);
-                        draw_a_lit_window(part, on, &told);
+                        draw_a_lit_window(part, on, sign.as_ref(), &told);
                     }
 
                     (None, _) => dim(screen, on),
@@ -1216,12 +1229,14 @@ fn draw_the_frame(part: widgets::Rect, on: &mut Sketch<'_>) {
     on.border(part.inset(-width), accent, 0.0, width);
 }
 
-fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, told: &str) {
+fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, sign: Option<&Sign>, told: &str) {
     const ROUND: f32 = 10.0;
-    const LIT: f32 = 0.1;
+    const LIT: f32 = 0.03;
     const TALL: f32 = 32.0;
     const ASIDE: f32 = 12.0;
     const AWAY: f32 = 16.0;
+    const ICON: f32 = 18.0;
+    const APART: f32 = 8.0;
 
     let wear = *on.wear;
     let radius = on.of(ROUND);
@@ -1230,8 +1245,19 @@ fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, told: &str) {
     on.faded(part, wear.accent, LIT, radius);
     on.border(part, wear.accent, radius, width);
 
+    let apart = on.of(APART);
+    let icon = sign.and_then(|sign| sign.icon.as_ref());
+    let name = sign.map_or("", |sign| sign.name.as_str());
+
+    let icon_wide = icon.map_or(0.0, |_| on.of(ICON) + apart);
+    let name_wide = if name.is_empty() {
+        0.0
+    } else {
+        on.measure.width_as(widgets::Size::Plain, true, name) + apart
+    };
+
     let (wide, tall) = (
-        (on.measure.width_of(told) + on.of(2.0 * ASIDE)).ceil(),
+        (icon_wide + name_wide + on.measure.width_of(told) + on.of(2.0 * ASIDE)).ceil(),
         on.of(TALL).round(),
     );
     let away = on.of(AWAY);
@@ -1243,7 +1269,43 @@ fn draw_a_lit_window(part: widgets::Rect, on: &mut Sketch<'_>, told: &str) {
     let at = widgets::Rect::new(part.x + away, part.bottom() - away - tall, wide, tall);
 
     on.card(at, wear.ground, on.of(9.0));
-    on.middle(at, told, Ink::of(wear.text, wear.ground));
+
+    let within = widgets::Rect {
+        x: at.x + on.of(ASIDE),
+        width: wide - on.of(2.0 * ASIDE),
+        ..at
+    };
+    let named = widgets::Rect {
+        x: within.x + icon_wide,
+        width: name_wide,
+        ..within
+    };
+    let sized = widgets::Rect {
+        x: named.right(),
+        width: within.right() - named.right(),
+        ..within
+    };
+    let quiet = if name.is_empty() {
+        wear.text
+    } else {
+        wear.faint
+    };
+
+    if let Some(icon) = icon {
+        let side = on.of(ICON);
+
+        on.picture_amid(
+            widgets::Rect {
+                width: side,
+                ..within
+            },
+            side,
+            icon,
+        );
+    }
+
+    on.left(named, name, Ink::of(wear.text, wear.ground).bold_if(true));
+    on.left(sized, told, Ink::of(quiet, wear.ground));
 }
 
 fn draw_the_handles(part: widgets::Rect, on: &mut Sketch<'_>) {
@@ -1326,7 +1388,7 @@ mod tests {
         board::tests::striped,
         drawing::Opened,
         marks::{At, Tool},
-        part::Share,
+        part::{Lit, Share},
     };
 
     const SIZE: Size = Size {
@@ -1343,10 +1405,15 @@ mod tests {
             right: 0.75,
             bottom: 0.75,
         };
+        let lit = Lit {
+            share: window,
+            program: String::new(),
+            is_active: true,
+        };
         let picture = striped(SIZE).into();
 
         (
-            Taker::over((1, picture), &[window], pictures, says, Others::default()),
+            Taker::over((1, picture), &[lit], pictures, says, Others::default()),
             said,
         )
     }

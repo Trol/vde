@@ -197,7 +197,7 @@ struct Heard {
     pages: Vec<desks::Page>,
     switched: Vec<String>,
     pings: Vec<(XdgWmBase, u32)>,
-    seen: Vec<(String, [i32; 4], bool)>,
+    seen: Vec<(String, [i32; 4], bool, String)>,
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
     power: Vec<idle::PowerEvent>,

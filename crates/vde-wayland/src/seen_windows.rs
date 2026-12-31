@@ -1,4 +1,8 @@
-use std::{fmt, str::FromStr};
+use std::{
+    fmt,
+    io::{self, BufRead, Write},
+    str::FromStr,
+};
 
 use vde_core::Rect;
 use vde_protocol::client::{
@@ -17,6 +21,7 @@ pub struct SeenWindow {
     pub screen: String,
     pub area: Rect,
     pub is_active: bool,
+    pub program: String,
 }
 
 #[derive(Debug, Default)]
@@ -31,8 +36,14 @@ impl fmt::Display for SeenWindow {
 
         write!(
             formatter,
-            "{} {} {} {} {} {}",
-            origin.x, origin.y, size.width, size.height, self.is_active, self.screen
+            "{} {} {} {} {} {}\t{}",
+            origin.x,
+            origin.y,
+            size.width,
+            size.height,
+            self.is_active,
+            self.screen.replace(char::is_control, " "),
+            self.program.replace(char::is_control, " ")
         )
     }
 }
@@ -50,11 +61,40 @@ impl FromStr for SeenWindow {
             return Err(());
         };
 
+        let is_active = parts.next() == Some("true");
+        let (screen, program) = parts
+            .next()
+            .and_then(|said| said.split_once('\t'))
+            .ok_or(())?;
+
         Ok(Self {
             area: Rect::new(x, y, width, height),
-            is_active: parts.next() == Some("true"),
-            screen: parts.next().ok_or(())?.to_owned(),
+            is_active,
+            screen: screen.to_owned(),
+            program: program.to_owned(),
         })
+    }
+}
+
+impl SeenWindow {
+    pub const ARE_ASKED_FOR: &str = "windows";
+    pub const CAN_BE_ASKED_FOR: &str = "--asks-for-windows";
+
+    pub fn told(all: &[Self], to: &mut impl Write) -> io::Result<()> {
+        for window in all {
+            writeln!(to, "{window}")?;
+        }
+
+        writeln!(to)?;
+        to.flush()
+    }
+
+    pub fn heard(from: impl BufRead) -> Vec<Self> {
+        from.lines()
+            .map_while(io::Result::ok)
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.parse().ok())
+            .collect()
     }
 }
 
@@ -110,10 +150,12 @@ impl Dispatch<VdeWindowsSeenV1, ()> for Told {
                 width,
                 height,
                 is_active,
+                program,
             } => told.windows.push(SeenWindow {
                 screen,
                 area: Rect::new(x, y, width, height),
                 is_active: is_active != 0,
+                program,
             }),
 
             vde_windows_seen_v1::Event::Done => told.is_all = true,
@@ -134,9 +176,29 @@ mod tests {
             screen: "A screen".to_owned(),
             area: Rect::new(-10, 20, 300, 200),
             is_active: true,
+            program: "org.example.Paint".to_owned(),
         };
 
         assert_eq!(window.to_string().parse(), Ok(window));
         assert!("1 2 3".parse::<SeenWindow>().is_err());
+    }
+
+    #[test]
+    fn windows_that_are_seen_are_told_to_another_program_whatever_they_are_named() {
+        let window = |program: &str| SeenWindow {
+            screen: "DP-1".to_owned(),
+            area: Rect::new(1, 2, 3, 4),
+            is_active: false,
+            program: program.to_owned(),
+        };
+        let mut told = Vec::new();
+
+        SeenWindow::told(&[window("one"), window("two\n\nlines\0")], &mut told).unwrap();
+        told.extend_from_slice(b"1 2 3 4 true DP-1\tlater\n");
+
+        assert_eq!(
+            SeenWindow::heard(told.as_slice()),
+            [window("one"), window("two  lines ")]
+        );
     }
 }
