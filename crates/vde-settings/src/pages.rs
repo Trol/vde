@@ -25,6 +25,7 @@ pub mod shortcuts;
 pub mod sound_quality;
 mod start;
 pub mod times;
+pub mod window_rules;
 mod windows;
 
 use vde_config::Page;
@@ -38,6 +39,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Panel => Icon::Window,
         Page::Start => Icon::Start,
         Page::Windows => Icon::Windows,
+        Page::WindowRules => Icon::Rows,
         Page::Animations => Icon::Play,
         Page::Notifications => Icon::Bell,
         Page::Pictures => Icon::Crop,
@@ -77,6 +79,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Panel => panel::fill(&mut sheet, app),
         Page::Start => start::fill(&mut sheet),
         Page::Windows => windows::fill(&mut sheet, app),
+        Page::WindowRules => {}
         Page::Animations => animations::fill(&mut sheet),
         Page::Notifications => notifications::fill(&mut sheet, app),
         Page::Pictures => pictures::fill(&mut sheet, app),

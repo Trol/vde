@@ -195,6 +195,8 @@ pub enum Icon {
     Ball,
     Bulb,
     Flag,
+    Crosshair,
+    Grip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

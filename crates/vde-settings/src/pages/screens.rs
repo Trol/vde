@@ -62,6 +62,33 @@ impl Known {
         self.here.name.starts_with("HDMI-")
     }
 
+    #[cfg(test)]
+    pub fn made_up(name: &str, model: &str) -> Self {
+        let mode = vde_toolkit::wayland::ModeHere {
+            width: 2560,
+            height: 1440,
+            ..Default::default()
+        };
+
+        Self {
+            here: ScreenHere {
+                name: name.to_owned(),
+                model: model.to_owned(),
+                modes: vec![mode],
+                current: Some(mode),
+                is_on: true,
+                at: Point::default(),
+                scale: 1.0,
+                turned: vde_core::Turn::Upright,
+            },
+            takes_hdr: false,
+        }
+    }
+
+    pub const fn scale(&self) -> f64 {
+        self.here.scale
+    }
+
     pub fn label(&self) -> String {
         let ScreenHere { name, model, .. } = &self.here;
 

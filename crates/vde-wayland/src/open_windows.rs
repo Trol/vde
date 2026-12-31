@@ -7,6 +7,7 @@ use std::{
 
 use vde_core::{Picture, Pixels, Rect, Size};
 use vde_protocol::client::{
+    vde_lookout_v1::VdeLookoutV1,
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_v1::{self, VdeWindowsV1},
@@ -19,6 +20,7 @@ use wayland_client::{
 use crate::{
     Error, Result,
     hearing::{Offers, Queue},
+    lookout::Looking,
     summons::{Bell, Reached},
 };
 
@@ -260,18 +262,28 @@ impl OpenWindows {
 }
 
 pub fn open_windows_now() -> Result<Vec<OpenWindow>> {
-    let mut watched = OpenWindows::watched()?;
+    let Looking {
+        connection,
+        mut queue,
+        lookout,
+    } = Looking::out()?;
+    let mut heard = Heard {
+        connection,
+        open: Open::default(),
+        is_all_said: false,
+    };
 
-    while !watched.heard.is_all_said {
-        watched
-            .queue
-            .hear(&mut watched.heard)
+    lookout.get_windows(&queue.handle());
+
+    while !heard.is_all_said {
+        queue
+            .hear(&mut heard)
             .map_err(|source| Error::NotUnderstood {
                 source: Box::new(source),
             })?;
     }
 
-    Ok(watched.heard.open.windows)
+    Ok(heard.open.windows)
 }
 
 impl Dispatch<WlRegistry, Offers> for Heard {
@@ -287,6 +299,7 @@ impl Dispatch<WlRegistry, Offers> for Heard {
 }
 
 delegate_noop!(Heard: VdeShellV1);
+delegate_noop!(Heard: VdeLookoutV1);
 
 impl Dispatch<VdeWindowsV1, ()> for Heard {
     fn event(

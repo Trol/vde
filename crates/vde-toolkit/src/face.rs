@@ -830,7 +830,7 @@ impl<A: App> Face<A> {
             > 0
     }
 
-    fn brings_to(&mut self, who: u64) -> bool {
+    pub(super) fn brings_to(&mut self, who: u64) -> bool {
         const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
 
         let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);

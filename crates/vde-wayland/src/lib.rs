@@ -19,6 +19,7 @@ mod idle;
 mod keeping;
 mod keyboard;
 mod knobs;
+mod lookout;
 mod main_device;
 mod miniatures;
 mod nameplate;

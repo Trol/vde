@@ -211,6 +211,23 @@
       <description summary="says that a window was taken, or none"/>
     </event>
   </interface>
+  <interface name="vde_lookout_v1" version="1">
+    <description summary="tells which windows there are, to what the parts of the shell start">
+      For a program of VDE that is no part of the shell itself, such as the settings. It tells what a part is told
+      of the windows, which may then be acted on as a part may, and gives no other right over the shell.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="asks no more"/>
+    </request>
+    <request name="get_windows">
+      <description summary="lists the windows that are open"/>
+      <arg name="id" type="new_id" interface="vde_windows_v1"/>
+    </request>
+    <request name="get_windows_seen">
+      <description summary="says once where the windows are that are seen"/>
+      <arg name="id" type="new_id" interface="vde_windows_seen_v1"/>
+    </request>
+  </interface>
   <interface name="vde_icons_v1" version="1">
     <description summary="finds the icons that are drawn on the title bars of programs"/>
     <request name="destroy" type="destructor">

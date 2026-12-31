@@ -203,6 +203,10 @@ pub trait App {
         false
     }
 
+    fn leaf_opens_above(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn keys_left(&mut self, _desk: &mut Desk<Self::Message>) {}
 
     fn is_fitted(&mut self, _width: f32, _height: f32) -> bool {

@@ -102,7 +102,9 @@ fn is_offered<I: Proxy>(program: &Program) -> bool {
 fn is_meant_for(interface: &str, kind: Kind, said: Option<Offered>, guest: Guest) -> bool {
     match (interface, kind, guest) {
         ("vde_shell_v1" | "vde_x11_v1", ..) => guest == Guest::Part,
-        ("vde_film_frames_v1", ..) => matches!(guest, Guest::Part | Guest::Helper),
+        ("vde_film_frames_v1" | "vde_lookout_v1", ..) => {
+            matches!(guest, Guest::Part | Guest::Helper)
+        }
         ("xwayland_shell_v1", ..) => guest == Guest::X11,
         ("wp_security_context_manager_v1", ..) => guest != Guest::Sandboxed,
         (_, Kind::Needed, _) | (_, _, Guest::Part | Guest::Helper) => true,

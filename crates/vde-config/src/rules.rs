@@ -209,6 +209,10 @@ impl Ruled {
 }
 
 impl Rule {
+    pub fn is_of_program(&self, program: &str) -> bool {
+        is_the_same(&self.program, program)
+    }
+
     pub fn is_for(&self, window: Meets<'_>) -> bool {
         let is_of_the_kind = match self.windows {
             Kinds::All => true,
@@ -218,7 +222,7 @@ impl Rule {
 
         self.is_on
             && is_of_the_kind
-            && is_the_same(&self.program, window.program)
+            && self.is_of_program(window.program)
             && self.is_for_the_title(window.title)
     }
 

@@ -5,6 +5,7 @@ use vde_input::Input;
 use vde_protocol::client::{
     vde_film_frame_v1::VdeFilmFrameV1,
     vde_film_frames_v1::VdeFilmFramesV1,
+    vde_lookout_v1::VdeLookoutV1,
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
     vde_shell_v1::{Edge, VdeShellV1},
 };
@@ -51,6 +52,7 @@ impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
 delegate_noop!(Heard: VdeFilmFrameV1);
 delegate_noop!(Heard: VdeFilmFramesV1);
 delegate_noop!(Heard: VdeShellV1);
+delegate_noop!(Heard: VdeLookoutV1);
 
 pub fn panel(
     shell: &VdeShellV1,

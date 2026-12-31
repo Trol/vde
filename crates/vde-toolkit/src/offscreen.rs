@@ -76,6 +76,30 @@ impl<A: App> Offscreen<A> {
             .map(|target| target.rect)
     }
 
+    pub fn on_the_surface(&self, (x, y): (f32, f32)) -> (f64, f64) {
+        let margins = self.face.extent.margins();
+
+        (
+            f64::from(x) + f64::from(margins.left),
+            f64::from(y) + f64::from(margins.top),
+        )
+    }
+
+    pub fn lies_where(&self, area: &str) -> Option<Rect> {
+        let page = &self.face.page;
+        let (who, _) = page.areas.iter().find(|(_, key)| key == area)?;
+
+        page.targets
+            .iter()
+            .find(|target| target.who == *who)
+            .map(|target| target.rect)
+    }
+
+    pub fn hears_what_is_posted(&mut self) {
+        self.face.take_what_is_posted(Instant::now());
+        self.face.settle(Instant::now());
+    }
+
     pub fn waits(&mut self, time: Duration) {
         self.face.go_on(Instant::now() + time);
         self.face.settle(Instant::now());
@@ -106,6 +130,12 @@ impl<A: App> Offscreen<A> {
 
     pub fn offers(&mut self, menu: Vec<Vec<Entry<A::Message>>>) {
         self.face.desk.offer(menu);
+        self.face.take_back(Instant::now());
+        self.face.settle(Instant::now());
+    }
+
+    pub fn raises(&mut self, leaf: &'static str) {
+        self.face.desk.raise(leaf);
         self.face.take_back(Instant::now());
         self.face.settle(Instant::now());
     }

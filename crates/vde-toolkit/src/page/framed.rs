@@ -30,6 +30,12 @@ pub struct Spacing {
     above: f32,
 }
 
+pub enum Lead<'a> {
+    Nothing,
+    Dot(Rgb),
+    Drawn(&'a crate::element::Pen),
+}
+
 pub const ROOMY: Spacing = Spacing {
     least: 54.0,
     above: 8.0,
@@ -562,12 +568,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    pub(super) fn draw_what_drops(
-        &mut self,
-        (dot, text): (Option<Rgb>, &str),
-        rect: Rect,
-        who: u64,
-    ) {
+    pub(super) fn draw_what_drops(&mut self, (lead, text): (Lead<'_>, &str), rect: Rect, who: u64) {
         const CHEVRON: f32 = 12.0;
         const DOT: f32 = 10.0;
         const AFTER_THE_DOT: f32 = 8.0;
@@ -595,16 +596,28 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let mut left = rect.x + aside;
 
-        if let Some(colour) = dot {
-            let side = self.on.of(DOT);
-            let within = Rect {
-                x: left,
-                width: side,
-                ..rect
-            };
+        match lead {
+            Lead::Nothing => {}
 
-            self.on.dot(within, DOT, colour);
-            left += side + self.on.of(AFTER_THE_DOT);
+            Lead::Dot(colour) => {
+                let side = self.on.of(DOT);
+                let within = Rect {
+                    x: left,
+                    width: side,
+                    ..rect
+                };
+
+                self.on.dot(within, DOT, colour);
+                left += side + self.on.of(AFTER_THE_DOT);
+            }
+
+            Lead::Drawn(pen) => {
+                let side = self.on.of(super::LEAD);
+                let top = (rect.y + (rect.height - side) / 2.0).round();
+
+                pen(Rect::new(left, top, side, side), self.on);
+                left += side + self.on.of(super::AFTER_THE_LEAD);
+            }
         }
 
         self.on.left(

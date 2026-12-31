@@ -57,6 +57,7 @@ as-it-was = Jak wcześniej
 stays-on-top = Zostaje na wierzchu
 stay-on-top = Trzymaj na wierzchu
 take-a-picture = Zrób zrzut okna
+rules-menu = Reguły dla tego programu…
 place-it = Umieść
 to-another-screen = Na inny ekran
 to-another-desktop = Na inny pulpit

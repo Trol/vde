@@ -808,3 +808,201 @@ quality-set-apart = Set apart
 quality-add-a-program = Settings for one program
 quality-choose-a-program = Choose
 quality-remove = Remove
+
+rules-new = New rule
+rules-pick = Pick a window
+rules-pick-about = Then click it on the screen
+rules-pick-here = A click makes a rule for { $program } · Esc stops
+rules-pick-point = Click a window · Esc stops
+rules-pick-failed = The window could not be picked: { $error }
+rules-which = Which program?
+rules-open-now = Open now
+rules-all-programs = All programs
+rules-none = No window rules yet
+rules-none-about = A rule gives the windows of a program their own desktop, size or behaviour, every time.
+rules-program = Program
+rules-which-windows = Which windows
+rules-title = Title
+rules-title-reads = How the title is compared
+rules-title-contains = Contains
+rules-title-exactly = Is exactly
+rules-title-any = Any title
+rules-title-is = “{ $title }”
+rules-title-has = Title has “{ $title }”
+rules-windows-all = All windows
+rules-windows-main = Main windows
+rules-windows-dialogs = Dialogs
+rules-gets = What they get
+rules-now = As it is now
+rules-now-desktop = Desktop { $number }
+rules-now-size = Size { $width } × { $height }
+rules-now-place = Place { $x }, { $y }
+rules-now-screen = Screen { $screen }
+rules-more = More…
+rules-find = Find a setting
+rules-find-none = No setting is called that
+rules-group-opens = When it opens
+rules-group-always = Always
+rules-group-games = Games and films
+rules-take-out = Take it out of the rule
+rules-delete = Delete rule
+rules-deleted = Rule for { $program } deleted
+rules-undo = Undo
+rules-order = Where two rules set the same thing, the lower one wins.
+rules-nothing = Nothing is set yet
+rules-gone = Not installed any more
+rules-screen-away = { $screen }, not connected
+rules-use = Use the rule for { $program }
+rules-opens-as = Opens as
+rules-opens-as-about = The shape it starts in.
+rules-opens-normal = Normal
+rules-opens-maximized = Maximized
+rules-opens-full-screen = Full screen
+rules-opens-minimized = Minimized
+rules-opens-left-half = Left half
+rules-opens-right-half = Right half
+rules-opens-upper-left = Upper left quarter
+rules-opens-upper-right = Upper right quarter
+rules-opens-lower-left = Lower left quarter
+rules-opens-lower-right = Lower right quarter
+rules-size = Size
+rules-size-about = How wide and high it starts.
+rules-width = Width
+rules-height = Height
+rules-place = Place
+rules-place-about = Where on the screen it starts.
+rules-place-middle = In the middle
+rules-place-last = Where it was last
+rules-place-pointer = Below the pointer
+rules-place-at = At
+rules-across = Across
+rules-down = Down
+rules-screen = Screen
+rules-screen-about = The screen it opens on.
+rules-desktop = Desktop
+rules-desktop-about = The desktop it opens on, or all of them.
+rules-desktop-all = All
+rules-keyboard = Takes the keyboard
+rules-keyboard-about = Whether you type into it as soon as it opens.
+rules-keyboard-yes = Yes
+rules-keyboard-no = Stays in the background
+rules-on-top = Stays on top
+rules-on-top-about = Other windows stay behind it.
+rules-no-taskbar = Left out of the taskbar
+rules-no-taskbar-about = It has no button on the taskbar.
+rules-no-switcher = Left out of Alt+Tab
+rules-no-switcher-about = Alt+Tab passes it by.
+rules-title-bar = Title bar
+rules-title-bar-about = The program's own, none, or always VDE's.
+rules-title-bar-none = None
+rules-title-bar-vde = Always VDE’s
+rules-see-through = See-through
+rules-see-through-about = What is behind it shows through.
+rules-see-through-unused = See-through while unused
+rules-see-through-unused-about = While you work in another window.
+rules-animations = Animations
+rules-animations-about = Whether it moves as it opens and closes.
+rules-animations-none = None
+rules-front = Brings itself to the front
+rules-front-about = Whether it may come forward unasked.
+rules-as-usual = As usual
+rules-never = Never
+rules-always = Always
+rules-all-keys = Gets all keys
+rules-all-keys-about = Super and Alt+Tab go to it too. Super+Esc takes them back.
+rules-all-keys-short = Super+Esc takes them back
+rules-awake = Keeps the screen awake
+rules-awake-about = The screen stays lit while the window is seen.
+rules-black = Black in screenshots
+rules-black-about = Black in screenshots, films and shared screens. For password managers and private chats.
+rules-refresh = Variable refresh
+rules-refresh-about = The screen keeps pace with the window. Without this, only games have it.
+rules-tearing = Tearing
+rules-tearing-about = Quicker answers in games, with a seam in the picture now and then.
+rules-tearing-allowed = Allowed
+rules-see-through-search = opacity transparent
+rules-all-keys-search = game virtual machine remote desktop shortcuts
+rules-awake-search = sleep film video
+rules-black-search = password private record share
+rules-refresh-search = game film flicker VRR
+rules-tearing-search = game delay
+rules-says-on-top = Stays on top
+rules-says-not-on-top = Not kept on top
+rules-says-desktop =
+    { $first ->
+        [yes] Opens on desktop { $number }
+       *[no] Desktop { $number }
+    }
+rules-says-all-desktops = On all desktops
+rules-says-screen =
+    { $first ->
+        [yes] Opens on { $screen }
+       *[no] On { $screen }
+    }
+rules-says-normal =
+    { $first ->
+        [yes] Opens in a plain window
+       *[no] Plain window
+    }
+rules-says-maximized =
+    { $first ->
+        [yes] Opens maximized
+       *[no] Maximized
+    }
+rules-says-full-screen =
+    { $first ->
+        [yes] Opens full screen
+       *[no] Full screen
+    }
+rules-says-minimized =
+    { $first ->
+        [yes] Opens minimized
+       *[no] Minimized
+    }
+rules-says-left-half = Left half
+rules-says-right-half = Right half
+rules-says-upper-left = Upper left quarter
+rules-says-upper-right = Upper right quarter
+rules-says-lower-left = Lower left quarter
+rules-says-lower-right = Lower right quarter
+rules-says-middle =
+    { $first ->
+        [yes] Opens in the middle
+       *[no] In the middle
+    }
+rules-says-pointer =
+    { $first ->
+        [yes] Opens below the pointer
+       *[no] Below the pointer
+    }
+rules-says-last =
+    { $first ->
+        [yes] Opens where it was last
+       *[no] Where it was last
+    }
+rules-says-at = At { $x }, { $y }
+rules-says-size = { $width } × { $height }
+rules-says-background = In the background
+rules-says-takes-keyboard = Takes the keyboard
+rules-says-no-taskbar = Not in the taskbar
+rules-says-taskbar = In the taskbar
+rules-says-no-switcher = Not in Alt+Tab
+rules-says-switcher = In Alt+Tab
+rules-says-no-title-bar = No title bar
+rules-says-vde-title-bar = VDE’s title bar
+rules-says-see-through = See-through { $percent } %
+rules-says-see-through-unused = { $percent } % while unused
+rules-says-no-animations = No animations
+rules-says-animations = Animated
+rules-says-never-front = Never comes forward by itself
+rules-says-front = May come forward
+rules-says-all-keys = Gets all keys
+rules-says-not-all-keys = Shortcuts stay with VDE
+rules-says-awake = Keeps the screen awake
+rules-says-sleeps = Lets the screen sleep
+rules-says-black = Black in screenshots
+rules-says-seen = Seen in screenshots
+rules-says-refresh-always = Variable refresh always
+rules-says-refresh-never = No variable refresh
+rules-says-tearing = Tearing allowed
+rules-says-no-tearing = No tearing

@@ -171,6 +171,7 @@ enum Message {
     Fill(OpenWindow),
     StayOnTop(OpenWindow),
     TakeAPicture(OpenWindow),
+    RulesFor(String),
     Put(OpenWindow, &'static str),
     MoveTo(OpenWindow, String),
     More(OpenWindow),
@@ -1256,6 +1257,14 @@ impl Panel {
             Message::Fill(window) => window.fill(),
             Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
             Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
+
+            Message::RulesFor(identifier) => {
+                let page = config::Page::WindowRules.id();
+
+                if let Some(settings) = vde_search::settings_of_a_window(page, &identifier) {
+                    begin_the(settings, desk);
+                }
+            }
             Message::Put(window, tile) => window.put(tile),
             Message::MoveTo(window, screen) => window.move_to(&screen),
             Message::Offer(menu) => desk.offer(menu),

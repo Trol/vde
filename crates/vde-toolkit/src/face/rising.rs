@@ -4,7 +4,7 @@ use vde_core::Edge;
 use vde_wayland::Along;
 use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch, draw_chords, width_of_chords};
 
-use super::{Face, Meant, Over};
+use super::{Face, Meant, Over, typing::MARGIN};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
@@ -110,7 +110,15 @@ impl<A: App> Face<A> {
             )),
             (Some(Over::Leaf(open)), _) => Some(rise(
                 self.card_of(open),
-                open.beside.map(|beside| (beside, away)),
+                open.beside.map(|beside| {
+                    let edge = if self.app.leaf_opens_above(open.name) {
+                        Edge::Top
+                    } else {
+                        away
+                    };
+
+                    (beside, edge)
+                }),
                 None,
                 open.takes_the_keys,
             )),
@@ -329,13 +337,37 @@ impl<A: App> Face<A> {
             .map(|target| (target.who, target.rect));
 
         match from {
-            Some((who, rect)) => self.raise_a_leaf(leaf, who, Some(self.beside(rect))),
+            Some((who, rect)) => {
+                let rect = self.scrolled_into_sight(who, rect);
+
+                self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
+            }
             None if self.app.leaves_below_live(leaf) => {
                 self.raise_a_leaf(leaf, 0, Some(self.beside(self.room.window)));
             }
             None if self.app.place() == Place::Window => self.raise_a_leaf(leaf, 0, None),
             None => {}
         }
+    }
+
+    fn scrolled_into_sight(&mut self, who: u64, rect: Rect) -> Rect {
+        if self.page.visible_of(who).is_some() {
+            return rect;
+        }
+
+        let before = self
+            .page
+            .region_of(who)
+            .map_or(self.scrolled, |region| region.scrolled);
+        let margin = self.measure_for_the_page().of(MARGIN);
+        let wanted = self.page.scrolled_to(who, rect, margin);
+
+        if !self.brings_to(who) {
+            return rect;
+        }
+
+        self.is_stale = true;
+        rect.moved(0.0, before - wanted)
     }
 
     pub(super) fn turn_the_leaf_over(&mut self) {

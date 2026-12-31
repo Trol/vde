@@ -247,7 +247,14 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
     } else {
         (Icon::Pin, words::stay_on_top())
     };
-    let does = vec![
+    let rules = (!window.app_id.is_empty()).then(|| {
+        entry(
+            Icon::Rows,
+            words::rules_menu().to_owned(),
+            Message::RulesFor(window.identifier.clone()),
+        )
+    });
+    let mut does = vec![
         with_a_key(
             Does::StayOnTop,
             entry(
@@ -262,6 +269,8 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
             Message::TakeAPicture(window.clone()),
         ),
     ];
+
+    does.extend(rules);
     let places = [
         (Icon::Halves, words::place_it(), tiles(window)),
         (Icon::Screen, words::to_another_screen(), screens(window)),

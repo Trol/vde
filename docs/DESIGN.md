@@ -101,6 +101,7 @@ Lengths are in logical pixels at a scale of 1.
 | A floating panel and the edge of the screen | 8 |
 | Corner of the panel at 36, 48 and 60; its tiles have 4 less | 10, 12, 14 |
 | A row with one line, with two | 34, 46 to 50 |
+| A row that folds open, a part below it | 52, 42 |
 | A field or drop-down | 30 to 34 |
 | A button | 28 |
 | A title bar | 34 |
@@ -134,6 +135,8 @@ thin rails, and lie flat.
 ## Parts and when to use them
 
 - **A row** is the usual part: an icon, a name, a quiet second line, and one thing at its end (a tick, a number, a switch, a chevron). The whole of it is pressed.
+- **Things that are changed where they lie** (`Element::Folding`) are rows of one card. The one that is opened parts from the others into a card of its
+  own, outlined towards the accent, and what it holds lies in named rows below it.
 - **A press is seen.** What is held down is lighter than what is pointed at, its sign dips by 2, and it fades back when it is let go. What was copied is answered on the button itself: its sign
   turns into a tick for 1.4 s.
 - **What lies beside a row goes with it.** One card for all of them: it glides to the next row, and grows into a larger one instead of being put in its place. What turns to the other side at

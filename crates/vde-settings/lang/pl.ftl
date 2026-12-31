@@ -811,3 +811,201 @@ quality-set-apart = Ustaw osobno
 quality-add-a-program = Dla jednego programu
 quality-choose-a-program = Wybierz
 quality-remove = Usuń
+
+rules-new = Nowa reguła
+rules-pick = Wybierz okno
+rules-pick-about = Potem kliknij je na ekranie
+rules-pick-here = Kliknięcie tworzy regułę dla programu { $program } · Esc przerywa
+rules-pick-point = Kliknij okno · Esc przerywa
+rules-pick-failed = Nie udało się wybrać okna: { $error }
+rules-which = Który program?
+rules-open-now = Teraz otwarte
+rules-all-programs = Wszystkie programy
+rules-none = Nie ma jeszcze reguł okien
+rules-none-about = Reguła za każdym razem daje oknom programu własny pulpit, rozmiar lub zachowanie.
+rules-program = Program
+rules-which-windows = Które okna
+rules-title = Tytuł
+rules-title-reads = Jak porównywać tytuł
+rules-title-contains = Zawiera
+rules-title-exactly = Jest dokładnie
+rules-title-any = Dowolny tytuł
+rules-title-is = „{ $title }”
+rules-title-has = Tytuł zawiera „{ $title }”
+rules-windows-all = Wszystkie okna
+rules-windows-main = Okna główne
+rules-windows-dialogs = Okna dialogowe
+rules-gets = Co dostają
+rules-now = Tak jak teraz
+rules-now-desktop = Pulpit { $number }
+rules-now-size = Rozmiar { $width } × { $height }
+rules-now-place = Położenie { $x }, { $y }
+rules-now-screen = Ekran { $screen }
+rules-more = Więcej…
+rules-find = Znajdź ustawienie
+rules-find-none = Nie ma ustawienia o takiej nazwie
+rules-group-opens = Przy otwieraniu
+rules-group-always = Zawsze
+rules-group-games = Gry i filmy
+rules-take-out = Usuń z reguły
+rules-delete = Usuń regułę
+rules-deleted = Usunięto regułę dla programu { $program }
+rules-undo = Cofnij
+rules-order = Gdy dwie reguły ustawiają to samo, wygrywa niższa.
+rules-nothing = Nic jeszcze nie ustawiono
+rules-gone = Nie jest już zainstalowany
+rules-screen-away = { $screen }, niepodłączony
+rules-use = Stosuj regułę dla programu { $program }
+rules-opens-as = Otwiera się jako
+rules-opens-as-about = Kształt, w jakim się uruchamia.
+rules-opens-normal = Zwykłe okno
+rules-opens-maximized = Zmaksymalizowane
+rules-opens-full-screen = Pełny ekran
+rules-opens-minimized = Zminimalizowane
+rules-opens-left-half = Lewa połowa
+rules-opens-right-half = Prawa połowa
+rules-opens-upper-left = Lewa górna ćwiartka
+rules-opens-upper-right = Prawa górna ćwiartka
+rules-opens-lower-left = Lewa dolna ćwiartka
+rules-opens-lower-right = Prawa dolna ćwiartka
+rules-size = Rozmiar
+rules-size-about = Jak szerokie i wysokie się uruchamia.
+rules-width = Szerokość
+rules-height = Wysokość
+rules-place = Położenie
+rules-place-about = W którym miejscu ekranu się uruchamia.
+rules-place-middle = Na środku
+rules-place-last = Tam, gdzie było ostatnio
+rules-place-pointer = Pod wskaźnikiem
+rules-place-at = W punkcie
+rules-across = Od lewej
+rules-down = Od góry
+rules-screen = Ekran
+rules-screen-about = Ekran, na którym się otwiera.
+rules-desktop = Pulpit
+rules-desktop-about = Pulpit, na którym się otwiera, albo wszystkie.
+rules-desktop-all = Wszystkie
+rules-keyboard = Przejmuje klawiaturę
+rules-keyboard-about = Czy można w nim pisać zaraz po otwarciu.
+rules-keyboard-yes = Tak
+rules-keyboard-no = Zostaje w tle
+rules-on-top = Zawsze na wierzchu
+rules-on-top-about = Inne okna zostają za nim.
+rules-no-taskbar = Pomijane na panelu
+rules-no-taskbar-about = Nie ma przycisku na panelu.
+rules-no-switcher = Pomijane przez Alt+Tab
+rules-no-switcher-about = Alt+Tab je omija.
+rules-title-bar = Pasek tytułu
+rules-title-bar-about = Własny programu, żaden albo zawsze pasek VDE.
+rules-title-bar-none = Brak
+rules-title-bar-vde = Zawsze VDE
+rules-see-through = Przezroczystość
+rules-see-through-about = To, co za oknem, prześwituje.
+rules-see-through-unused = Przezroczystość w tle
+rules-see-through-unused-about = Gdy pracujesz w innym oknie.
+rules-animations = Animacje
+rules-animations-about = Czy porusza się przy otwieraniu i zamykaniu.
+rules-animations-none = Brak
+rules-front = Samo wychodzi na wierzch
+rules-front-about = Czy może wyjść na wierzch bez pytania.
+rules-as-usual = Jak zwykle
+rules-never = Nigdy
+rules-always = Zawsze
+rules-all-keys = Dostaje wszystkie klawisze
+rules-all-keys-about = Super i Alt+Tab też trafiają do niego. Super+Esc je odbiera.
+rules-all-keys-short = Super+Esc je odbiera
+rules-awake = Nie wygasza ekranu
+rules-awake-about = Ekran świeci, dopóki widać okno.
+rules-black = Czarne na zrzutach ekranu
+rules-black-about = Czarne na zrzutach ekranu, nagraniach i udostępnianych ekranach. Dla menedżerów haseł i prywatnych czatów.
+rules-refresh = Zmienne odświeżanie
+rules-refresh-about = Ekran dotrzymuje kroku oknu. Bez tego mają je tylko gry.
+rules-tearing = Rozrywanie obrazu
+rules-tearing-about = Szybsza reakcja w grach, czasem kosztem szwu w obrazie.
+rules-tearing-allowed = Dozwolone
+rules-see-through-search = przezroczyste krycie
+rules-all-keys-search = gra maszyna wirtualna pulpit zdalny skróty
+rules-awake-search = uśpienie film wideo
+rules-black-search = hasło prywatne nagranie udostępnianie
+rules-refresh-search = gra film migotanie VRR
+rules-tearing-search = gra opóźnienie
+rules-says-on-top = Zawsze na wierzchu
+rules-says-not-on-top = Nie trzymane na wierzchu
+rules-says-desktop =
+    { $first ->
+        [yes] Otwiera się na pulpicie { $number }
+       *[no] Pulpit { $number }
+    }
+rules-says-all-desktops = Na wszystkich pulpitach
+rules-says-screen =
+    { $first ->
+        [yes] Otwiera się na { $screen }
+       *[no] Na { $screen }
+    }
+rules-says-normal =
+    { $first ->
+        [yes] Otwiera się w zwykłym oknie
+       *[no] Zwykłe okno
+    }
+rules-says-maximized =
+    { $first ->
+        [yes] Otwiera się zmaksymalizowane
+       *[no] Zmaksymalizowane
+    }
+rules-says-full-screen =
+    { $first ->
+        [yes] Otwiera się na pełnym ekranie
+       *[no] Pełny ekran
+    }
+rules-says-minimized =
+    { $first ->
+        [yes] Otwiera się zminimalizowane
+       *[no] Zminimalizowane
+    }
+rules-says-left-half = Lewa połowa
+rules-says-right-half = Prawa połowa
+rules-says-upper-left = Lewa górna ćwiartka
+rules-says-upper-right = Prawa górna ćwiartka
+rules-says-lower-left = Lewa dolna ćwiartka
+rules-says-lower-right = Prawa dolna ćwiartka
+rules-says-middle =
+    { $first ->
+        [yes] Otwiera się na środku
+       *[no] Na środku
+    }
+rules-says-pointer =
+    { $first ->
+        [yes] Otwiera się pod wskaźnikiem
+       *[no] Pod wskaźnikiem
+    }
+rules-says-last =
+    { $first ->
+        [yes] Otwiera się tam, gdzie było
+       *[no] Tam, gdzie było
+    }
+rules-says-at = W punkcie { $x }, { $y }
+rules-says-size = { $width } × { $height }
+rules-says-background = W tle
+rules-says-takes-keyboard = Przejmuje klawiaturę
+rules-says-no-taskbar = Poza panelem
+rules-says-taskbar = Na panelu
+rules-says-no-switcher = Poza Alt+Tab
+rules-says-switcher = W Alt+Tab
+rules-says-no-title-bar = Bez paska tytułu
+rules-says-vde-title-bar = Pasek tytułu VDE
+rules-says-see-through = Krycie { $percent }%
+rules-says-see-through-unused = { $percent }% w tle
+rules-says-no-animations = Bez animacji
+rules-says-animations = Z animacjami
+rules-says-never-front = Nigdy samo nie wychodzi na wierzch
+rules-says-front = Może wyjść na wierzch
+rules-says-all-keys = Dostaje wszystkie klawisze
+rules-says-not-all-keys = Skróty zostają przy VDE
+rules-says-awake = Nie wygasza ekranu
+rules-says-sleeps = Pozwala wygasić ekran
+rules-says-black = Czarne na zrzutach ekranu
+rules-says-seen = Widoczne na zrzutach ekranu
+rules-says-refresh-always = Zawsze zmienne odświeżanie
+rules-says-refresh-never = Bez zmiennego odświeżania
+rules-says-tearing = Rozrywanie obrazu dozwolone
+rules-says-no-tearing = Bez rozrywania obrazu

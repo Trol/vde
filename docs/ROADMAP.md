@@ -142,8 +142,9 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
-- [M] Settings → Window rules: the page on which rules are made, in the design that is chosen, and "Rules for this program…" in the menu of a title bar. They are
-  heeded already where they are written into the settings by hand.
+- [S] Settings → Window rules: the list scrolls along while a rule is dragged beyond what is seen of it. Alt with Up and Down moves it there already.
+- [S] Settings → Window rules: when the settings are started by hand from a terminal and by no part of the shell, they are not told which windows are open,
+  and the page says nothing about it: "Open now" is missing and "Pick a window" picks nothing.
 - [S] Movement, Depth: windows that are not used a little darker, for who turns that on.
 - [S] Movement, Flow and Hinge: the rows of menus and leaves after one another, the icon in the taskbar that answers a window put away, and the lock's clock
   that rises.

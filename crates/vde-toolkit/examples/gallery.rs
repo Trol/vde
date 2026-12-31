@@ -4,9 +4,9 @@ use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Rgb, Secret, Size};
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Button, Canvas, Cell, Choice, Chosen, Column, Command, Crumb, Desk, Dialog, Drawn,
-    Element, Face, Footed, Greeting, Guest, Head, Item, Line, Many, Offer, Offers, PasswordPill,
-    Pick, Picks, Piece, Said, SecretTyping, Setting, Stepper, Stroke, Swatch, Tag, Tone, Tried,
-    Word,
+    Element, Face, Fold, Folded, Footed, Greeting, Guest, Head, Item, Line, Many, Offer, Offers,
+    PasswordPill, Pick, Picks, Piece, Said, SecretTyping, Setting, Stepper, Stroke, Swatch, Tag,
+    Tone, Tried, Word,
     document::{Action, Document},
     widgets::{Icon, Number, Question},
 };
@@ -33,6 +33,8 @@ struct Gallery {
     tab: usize,
     quarters: i32,
     colour: usize,
+    unfolded_row: Option<usize>,
+    rows_off: [bool; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +59,8 @@ enum Message {
     Tab(usize),
     Earlier(i32),
     Colour(usize),
+    UnfoldRow(usize),
+    TurnRow(usize),
 }
 
 impl Gallery {
@@ -126,6 +130,60 @@ impl Gallery {
         };
 
         Element::Segmented(vec![choice(0, "Look"), choice(1, "Words")], Some(self.tab))
+    }
+
+    fn folding(&self) -> Element<Message> {
+        let below = || {
+            vec![
+                Folded::Band("What is below".to_owned()),
+                Folded::Row {
+                    name: "A switch".to_owned(),
+                    control: Box::new(Element::Setting {
+                        name: String::new(),
+                        about: String::new(),
+                        control: Setting::Switch {
+                            is_on: self.is_on,
+                            turned: Message::Turn,
+                        },
+                        undo: None,
+                    }),
+                    end: Some(Box::new(Element::icon(Icon::Close, Some(Message::Greet)))),
+                },
+                Folded::Whole(Element::Flowing(
+                    6.0,
+                    vec![
+                        Element::button("One more", Message::Greet),
+                        Element::button("And another", Message::Greet),
+                        Element::Spread,
+                        Element::icon(Icon::Trash, Some(Message::Greet)),
+                    ],
+                )),
+            ]
+        };
+
+        Element::Folding(
+            ["A row that opens", "Another one"]
+                .into_iter()
+                .zip(self.rows_off)
+                .enumerate()
+                .map(|(place, (name, is_off))| Fold {
+                    key: name.to_owned(),
+                    icon: Icon::Window,
+                    picture: None,
+                    name: name.to_owned(),
+                    aside: String::new(),
+                    warning: String::new(),
+                    about: "What it holds, in a sentence".to_owned(),
+                    switch: name.to_owned(),
+                    is_on: !is_off,
+                    means: Message::UnfoldRow(place),
+                    turned: Message::TurnRow(place),
+                    carried: Rc::new(|_| Message::Greet),
+                    menu: None,
+                    shows: (self.unfolded_row == Some(place)).then(below),
+                })
+                .collect(),
+        )
     }
 
     fn time(&self) -> Setting<Message> {
@@ -414,6 +472,8 @@ impl App for Gallery {
                     .collect(),
             ),
             Element::button("A dialog", Message::AskAbout(true)),
+            Element::heading("Rows that open into cards"),
+            self.folding(),
             Element::heading("A list"),
             item(Icon::Folder, "A folder", "today", false),
             item(Icon::File, "A file", "yesterday", true),
@@ -539,6 +599,11 @@ impl App for Gallery {
             Message::Tab(tab) => self.tab = tab,
             Message::Earlier(notches) => self.quarters -= notches,
             Message::Colour(colour) => self.colour = colour,
+            Message::TurnRow(row) => self.rows_off[row] = !self.rows_off[row],
+
+            Message::UnfoldRow(row) => {
+                self.unfolded_row = (self.unfolded_row != Some(row)).then_some(row);
+            }
 
             Message::Greet => {
                 self.presses += 1;
@@ -589,6 +654,8 @@ fn main() -> ExitCode {
             tab: 0,
             quarters: 0,
             colour: 0,
+            unfolded_row: Some(0),
+            rows_off: [false, true],
         }),
     )
 }

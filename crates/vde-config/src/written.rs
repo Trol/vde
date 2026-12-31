@@ -877,22 +877,36 @@ impl Settings {
     fn write_the_rules(&self, file: &mut Table) {
         const RULES: &str = "rules";
 
-        let before: Vec<Rule> = file
-            .get(RULES)
-            .and_then(Item::as_array_of_tables)
-            .into_iter()
-            .flat_map(ArrayOfTables::iter)
-            .filter_map(|rule| toml::from_str(&rule.to_string()).ok())
-            .collect();
+        let mut written = rules_written_in(file.get(RULES));
 
-        if before == self.rules {
+        if written
+            .iter()
+            .map(|(_, rule)| Some(rule))
+            .eq(self.rules.iter().map(Some))
+        {
             return;
         }
 
-        let rules: ArrayOfTables = self
-            .rules
+        let position = written
             .iter()
-            .filter_map(|rule| Some(to_document(rule).ok()?.as_table().clone()))
+            .filter_map(|(table, _)| table.position())
+            .min();
+
+        let rules: ArrayOfTables = tables_of_each(&self.rules, &mut written)
+            .into_iter()
+            .zip(&self.rules)
+            .filter_map(|(found, rule)| {
+                let mut table = match found {
+                    Some((mut table, before)) => {
+                        rewrite(&mut table, &before, rule);
+                        table
+                    }
+                    None => as_a_table(rule)?,
+                };
+
+                move_to(&mut table, position);
+                Some(table)
+            })
             .collect();
 
         if rules.is_empty() {
@@ -1210,6 +1224,100 @@ fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'
     }
 
     item.as_table_mut()
+}
+
+fn rules_written_in(item: Option<&Item>) -> Vec<(Table, Rule)> {
+    let tables: Vec<Table> = match item {
+        Some(Item::ArrayOfTables(tables)) => tables.iter().cloned().collect(),
+
+        Some(Item::Value(Value::Array(array))) => array
+            .iter()
+            .filter_map(Value::as_inline_table)
+            .map(|inline| inline.clone().into_table())
+            .collect(),
+
+        _ => Vec::new(),
+    };
+
+    tables
+        .into_iter()
+        .filter_map(|table| {
+            let rule = toml::from_str(&DocumentMut::from(table.clone()).to_string()).ok()?;
+
+            Some((table, rule))
+        })
+        .collect()
+}
+
+fn tables_of_each(rules: &[Rule], written: &mut Vec<(Table, Rule)>) -> Vec<Option<(Table, Rule)>> {
+    const ALIKE: [fn(&Rule, &Rule) -> bool; 3] = [
+        |before, rule| before == rule,
+        |before, rule| {
+            (&before.program, &before.title, before.windows)
+                == (&rule.program, &rule.title, rule.windows)
+        },
+        |before, rule| before.program == rule.program,
+    ];
+
+    let is_as_long = written.len() == rules.len();
+    let mut unclaimed: Vec<Option<(Table, Rule)>> = written.drain(..).map(Some).collect();
+    let mut found: Vec<Option<(Table, Rule)>> = rules.iter().map(|_| None).collect();
+
+    for is_alike in ALIKE {
+        for (found, rule) in found.iter_mut().zip(rules) {
+            if found.is_none() {
+                *found = unclaimed
+                    .iter_mut()
+                    .find(|one| {
+                        one.as_ref()
+                            .is_some_and(|(_, before)| is_alike(before, rule))
+                    })
+                    .and_then(Option::take);
+            }
+        }
+    }
+
+    if is_as_long {
+        for (found, one) in found.iter_mut().zip(&mut unclaimed) {
+            if found.is_none() {
+                *found = one.take();
+            }
+        }
+    }
+
+    found
+}
+
+fn as_a_table(rule: &Rule) -> Option<Table> {
+    Some(to_document(rule).ok()?.as_table().clone())
+}
+
+fn rewrite(table: &mut Table, before: &Rule, rule: &Rule) {
+    let Some((before, now)) = as_a_table(before).zip(as_a_table(rule)) else {
+        return;
+    };
+
+    for (key, _) in &before {
+        if !now.contains_key(key) {
+            table.remove(key);
+        }
+    }
+
+    for (key, item) in now {
+        if before.get(&key).map(ToString::to_string) != Some(item.to_string()) {
+            put(table, &key, item.into_value().ok());
+        }
+    }
+}
+
+fn move_to(table: &mut Table, position: Option<isize>) {
+    table.set_position(position);
+
+    for (_, item) in table.iter_mut() {
+        if let Item::Table(within) = item {
+            move_to(within, None);
+        }
+    }
 }
 
 fn number(number: u32) -> Value {
@@ -1825,6 +1933,91 @@ mod tests {
 
         assert!(matches!(everything().write(&path), Err(Error::Edit { .. })));
         assert_eq!(fs::read_to_string(&path).unwrap(), "appearance = ");
+    }
+
+    #[test]
+    fn a_changed_rule_keeps_what_was_written_by_hand_and_the_others_stay_as_they_were() {
+        let folder = Folder::new("rules-by-hand");
+        let path = folder.0.join("settings.toml");
+        let first = "# the terminal\n[[rules]]\nprogram = \"terminal\" # mine\nof-the-future = 3\nopacity = 90\n";
+        let second = "\n[[rules]]\nprogram = \"editor\"\ndesktop = 2\n\n[rules.size]\nwidth = 800 # wide\nheight = 600\n";
+
+        fs::write(&path, format!("{first}{second}")).unwrap();
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules[0].ruled.opacity = Some(80);
+            settings.rules[0].ruled.stays_on_top = Some(true);
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert_eq!(
+            text,
+            format!(
+                "{}{second}",
+                first.replace("90\n", "80\nstays-on-top = true\n")
+            )
+        );
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+    }
+
+    #[test]
+    fn rules_that_change_places_or_go_take_what_was_written_about_them() {
+        let folder = Folder::new("rules-order");
+        let path = folder.0.join("settings.toml");
+        let before = "version = 1\n\n# first\n[[rules]]\nprogram = \"one\"\nextra = 1\n\n[rules.size]\nwidth = 800\nheight = 600\n\n# second\n[[rules]]\nprogram = \"two\"\nextra = 2\n\n[desktops]\ncount = 3\n";
+
+        fs::write(&path, before).unwrap();
+
+        let changed = Settings::change_at(&path, |settings| settings.rules.swap(0, 1)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let at = |said: &str| {
+            text.find(said)
+                .unwrap_or_else(|| panic!("{said} in {text}"))
+        };
+
+        assert!(at("# second") < at("extra = 2"), "{text}");
+        assert!(at("extra = 2") < at("# first"), "{text}");
+        assert!(at("# first") < at("width = 800"), "{text}");
+        assert!(at("width = 800") < at("[desktops]"), "{text}");
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules.remove(0);
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(!text.contains("two") && !text.contains("second"), "{text}");
+        assert!(
+            text.contains("# first\n[[rules]]\nprogram = \"one\"\nextra = 1\n"),
+            "{text}"
+        );
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+    }
+
+    #[test]
+    fn a_rule_given_another_program_keeps_its_table_and_one_switched_on_loses_the_word() {
+        let folder = Folder::new("rules-renamed");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(
+            &path,
+            "rules = [{ program = \"one\", on = false, extra = 1 }]\n",
+        )
+        .unwrap();
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings.rules[0].is_on = true;
+            settings.rules[0].program = "two".to_owned();
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(text.contains("extra = 1"), "{text}");
+        assert!(text.contains("\"two\""), "{text}");
+        assert!(!text.contains("on = "), "{text}");
+        assert_eq!(Settings::read(&path).unwrap(), changed);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::{
     page::{Deed, Field, Typed},
 };
 
-const MARGIN: f32 = 16.0;
+pub(super) const MARGIN: f32 = 16.0;
 
 impl<A: App> Face<A> {
     pub fn typed(&mut self, event: &KeyEvent, now: Instant) {
@@ -539,7 +539,7 @@ impl<A: App> Face<A> {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused
-            && self.is_live_below()
+            && (self.is_live_below() || self.has_a_leaf())
             && let Some(looked_at) = self.page.looked_at_of(who)
         {
             self.say(looked_at(true), now);

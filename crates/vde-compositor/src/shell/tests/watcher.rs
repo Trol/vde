@@ -3,6 +3,7 @@ use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 use vde_core::{Pixels, Rect, Size};
 use vde_input::Input;
 use vde_protocol::client::{
+    vde_lookout_v1::VdeLookoutV1,
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
@@ -10,7 +11,7 @@ use vde_protocol::client::{
 };
 use vde_wm::{Placement, Tile};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum, delegate_noop, event_created_child,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
 use wayland_protocols::xdg::{
     activation::v1::client::xdg_activation_v1::XdgActivationV1,
@@ -18,7 +19,7 @@ use wayland_protocols::xdg::{
 };
 
 use super::{
-    Desk, Heard, LEFT, LETTER, Pane, Program, Typed,
+    Desk, Guest, Heard, LEFT, LETTER, Pane, Program, Typed,
     parts::{PART, bottom_panel, wallpaper},
     screen,
 };
@@ -408,6 +409,43 @@ fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
     assert_eq!(areas.len(), 2);
     assert_eq!(panel.heard.seen, seen);
     assert_eq!(panel.heard.news, 1);
+}
+
+#[test]
+fn what_the_shell_starts_is_told_of_the_windows_without_being_a_part_of_it() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut helper = desk.let_in(Guest::Helper);
+
+    let _window = program.named(&mut desk, "First");
+    let _other = program.named(&mut desk, "Second");
+    let lookout = helper.global::<VdeLookoutV1>();
+
+    lookout.get_windows(&helper.handle, ());
+    lookout.get_windows_seen(&helper.handle, ());
+    desk.talk(&mut helper);
+
+    let titles: Vec<_> = helper.told().into_iter().map(|(title, _)| title).collect();
+    let is_offered = |who: &Program, interface: &str| {
+        who.heard
+            .globals
+            .iter()
+            .any(|(_, offered, _)| offered == interface)
+    };
+
+    assert_eq!(titles, ["First", "Second"]);
+    assert_eq!(helper.heard.seen.len(), 2);
+    assert!(!is_offered(&helper, VdeShellV1::interface().name));
+    assert!(!is_offered(&program, VdeLookoutV1::interface().name));
+
+    helper.heard.windows[0].raw.activate();
+    desk.talk(&mut helper);
+
+    assert_eq!(
+        helper.told(),
+        [("First", State::Active), ("Second", State::Behind)]
+    );
 }
 
 #[test]

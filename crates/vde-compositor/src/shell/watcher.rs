@@ -7,17 +7,20 @@ use std::{
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Picture, Point, Rect, Size};
 use vde_protocol::server::{
+    vde_lookout_v1::{self, VdeLookoutV1},
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
 use vde_wm::{Placement, WindowId};
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId,
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
     protocol::wl_surface::WlSurface,
 };
 
-use super::{Shell, screens::Screen, surface::SurfaceId, toplevels::identifier_of};
+use super::{
+    Shell, offering::Audience, screens::Screen, surface::SurfaceId, toplevels::identifier_of,
+};
 use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -480,6 +483,51 @@ impl Shell {
 
         open.sort_by_key(|(window, _)| window.0);
         open
+    }
+}
+
+impl GlobalDispatch<VdeLookoutV1, Audience> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<VdeLookoutV1>,
+        _: &Audience,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
+    }
+}
+
+impl Dispatch<VdeLookoutV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &VdeLookoutV1,
+        request: vde_lookout_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            vde_lookout_v1::Request::GetWindows { id } => {
+                let made = data.init(id, ());
+
+                shell.let_watch(made);
+            }
+
+            vde_lookout_v1::Request::GetWindowsSeen { id } => {
+                let made = data.init(id, ());
+
+                shell.tell_what_is_seen(&made);
+            }
+
+            _ => {}
+        }
     }
 }
 

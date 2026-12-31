@@ -6,6 +6,7 @@ use std::{
 
 use vde_core::Rect;
 use vde_protocol::client::{
+    vde_lookout_v1::VdeLookoutV1,
     vde_shell_v1::VdeShellV1,
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
 };
@@ -14,7 +15,7 @@ use wayland_client::{
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result, hearing::Offers, summons::Reached};
+use crate::{Error, Result, hearing::Offers, lookout::Looking};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeenWindow {
@@ -103,12 +104,12 @@ impl SeenWindow {
 }
 
 pub fn windows_seen() -> Result<Vec<SeenWindow>> {
-    let Reached {
-        mut queue, shell, ..
-    } = Reached::new()?;
+    let Looking {
+        mut queue, lookout, ..
+    } = Looking::out()?;
     let mut told = Told::default();
 
-    let seen = shell.get_windows_seen(&queue.handle(), ());
+    let seen = lookout.get_windows_seen(&queue.handle());
 
     while !told.is_all {
         queue
@@ -119,7 +120,7 @@ pub fn windows_seen() -> Result<Vec<SeenWindow>> {
     }
 
     seen.destroy();
-    shell.destroy();
+    lookout.destroy();
     Ok(told.windows)
 }
 
@@ -136,6 +137,7 @@ impl Dispatch<WlRegistry, Offers> for Told {
 }
 
 delegate_noop!(Told: VdeShellV1);
+delegate_noop!(Told: VdeLookoutV1);
 
 impl Dispatch<VdeWindowsSeenV1, ()> for Told {
     fn event(

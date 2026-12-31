@@ -663,6 +663,11 @@ it is called something else, belongs to another or the rules change, never while
 its first picture is right. A window kept from captures is black in every picture and film that leaves the compositor, with its title, its menus and the
 small pictures of it. A window that gets all keys gives them back by the keys that always do that.
 
+The page of the settings changes the rules where they are written: each rule keeps its own table, so that what a person wrote beside it, and keys the page
+does not know, stay with it. The settings are a helper and no part of the shell, so they learn of the open windows through `vde_lookout_v1`. "Pick a window" is a
+second run of them (`vde-settings --pick-window`) that lies over every screen and prints the identifier of the window that is clicked; the settings step aside
+for it and come back however it ends. It ends by itself after two minutes, or once the settings are gone.
+
 **What moves is only drawn as if it moved** (`moving.rs`). Whenever something changes, who was on the screen is
 held against who is now, and the difference takes a short way: from where it was seen last to where it lies. Where
 it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. The way is a `Course` (`springs.rs`): each edge, the

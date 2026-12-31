@@ -57,6 +57,7 @@ as-it-was = كما كانت
 stays-on-top = تبقى في المقدمة
 stay-on-top = إبقاء في المقدمة
 take-a-picture = التقاط صورة لها
+rules-menu = قواعد هذا البرنامج…
 place-it = وضعها
 to-another-screen = إلى شاشة أخرى
 to-another-desktop = إلى سطح مكتب آخر

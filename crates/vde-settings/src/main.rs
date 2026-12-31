@@ -12,6 +12,7 @@ mod pictures;
 mod places;
 mod second_screen;
 mod sheet;
+mod window_picker;
 mod words;
 mod writing;
 
@@ -36,8 +37,8 @@ use vde_programs::{Dress, SoundTheme, own_icons};
 use vde_status::{Battery, Leaving, Light, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Heeded, Input, Item, Leaf,
-    Resting, Spot, Started, Stroke, Text, Tone,
+    Alone, App, Aside, AskedAgain, Command, Desk, Dialog, Element, Frame, Heeded, Input, Item,
+    Leaf, Resting, Spot, Started, Stroke, Text, Tone,
     render::Fonts,
     widgets::{self, Measure, Rect},
 };
@@ -67,6 +68,7 @@ use crate::{
         shortcuts::{self, Shortcuts, Struck, Wanted},
         sound_quality::{self, Quality},
         times::Moment,
+        window_rules::{self, WindowRules},
     },
     sheet::{Body, Change, Group, Sheet},
     writing::{Write, end, writing},
@@ -130,6 +132,7 @@ pub struct SettingsApp {
     pub faces: Faces,
     alone: Option<Alone>,
     numbers: Option<Child>,
+    window_rules: WindowRules,
 }
 
 #[derive(Clone, Debug)]
@@ -185,6 +188,7 @@ pub enum Message {
     Faces(Painted),
     Ruled(Arc<Administrator>),
     AskedAgain(AskedAgain),
+    WindowRules(window_rules::Asked),
     FirstStart(first_start::Asked),
     ShowTheFirstStart,
 }
@@ -273,6 +277,8 @@ impl SettingsApp {
         let screens_are_others = self.settings.screens != settings.screens;
 
         self.settings = settings.clone();
+        self.window_rules.reapply(&mut self.settings);
+        self.window_rules.follow(&self.settings.rules);
 
         if looks_else {
             self.look_for_the_icons(desk);
@@ -402,6 +408,10 @@ impl SettingsApp {
             self.quality.close();
         }
 
+        if self.page == Page::WindowRules && page != Page::WindowRules {
+            self.leave_the_window_rules(desk);
+        }
+
         self.page = page;
         self.turned_from = 0.0;
         self.marked = None;
@@ -413,6 +423,7 @@ impl SettingsApp {
             Page::Language => self.regions.look(&desk.post()),
             Page::People => self.people.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
+            Page::WindowRules => self.look_at_the_windows(desk),
             Page::Screens if self.is_kept => self.screens.look_at_the_lights(&desk.post()),
             _ => {}
         }
@@ -423,9 +434,10 @@ impl SettingsApp {
     }
 
     fn show(&mut self, said: &str, desk: &mut Desk<Message>) {
-        let (page, marked) = said
-            .split_once('\n')
-            .map_or((said, None), |(page, marked)| (page, Some(marked)));
+        let mut said = said.split('\n');
+        let page = said.next().unwrap_or_default();
+        let marked = said.next().filter(|marked| !marked.is_empty());
+        let window = said.next().filter(|window| !window.is_empty());
 
         if let Some(page) = Page::named(page) {
             self.turn_to(page, desk);
@@ -435,6 +447,12 @@ impl SettingsApp {
             self.marked = Some(marked.to_owned());
             self.turn_to_the_part_of(marked);
             desk.bring_into_view(sheet::MARKED);
+        }
+
+        if let Some(window) = window
+            && self.page == Page::WindowRules
+        {
+            self.want_the_rules_of(window, desk);
         }
     }
 
@@ -528,6 +546,10 @@ impl SettingsApp {
     }
 
     fn body(&self) -> Element<Message> {
+        if self.page == Page::WindowRules {
+            return window_rules::page(self);
+        }
+
         let is_in_parts = self.page == Page::Appearance;
         let sheet = if is_in_parts {
             let mut sheet = Sheet::of(&self.settings);
@@ -702,10 +724,21 @@ impl App for SettingsApp {
         }
     }
 
-    fn hears(&mut self, input: Input<'_>, _: Rect, _: &Measure, _: &mut Desk<Message>) -> Heeded {
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        _: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
         let Input::Key(event) = input else {
             return Heeded::Not;
         };
+
+        if self.page == Page::WindowRules && self.sought.trim().is_empty() {
+            return self.window_rules_hear(event, desk);
+        }
+
         let by = match event.key {
             Key::PageUp => -1,
             Key::PageDown => 1,
@@ -781,6 +814,28 @@ impl App for SettingsApp {
         self.wear(settings, desk);
     }
 
+    fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
+        self.commit_the_rule(desk);
+        desk.close();
+    }
+
+    fn is_fitted(&mut self, width: f32, height: f32) -> bool {
+        self.window_rules.room = (width, height);
+        false
+    }
+
+    fn leaf_opens_above(&self, leaf: &str) -> bool {
+        window_rules::opens_above(leaf)
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        if self.page == Page::WindowRules {
+            self.window_rules_commands()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn view(&self) -> Element<Message> {
         const ROOM: (f32, f32) = (36.0, 24.0);
 
@@ -803,7 +858,8 @@ impl App for SettingsApp {
             }),
             head: None,
             body: Element::scrolled(key, Element::around(ROOM.0, ROOM.1, inner)),
-            foot: None,
+            foot: window_rules::foot(self)
+                .filter(|_| self.page == Page::WindowRules && sought.is_empty()),
         })
     }
 
@@ -834,6 +890,10 @@ impl App for SettingsApp {
 
         if let Some(written) = Written::of_the_leaf(name) {
             return Some(self.regions.leaf(written, &self.sought_in_the_leaf));
+        }
+
+        if let Some(leaf) = window_rules::leaf(self, name) {
+            return Some(leaf);
         }
 
         let sought = &self.sought_in_the_leaf;
@@ -877,6 +937,8 @@ impl App for SettingsApp {
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
         self.sought_in_the_leaf.clear();
+        self.window_rules
+            .leaf_turned(name, is_open, &self.settings.rules);
 
         if is_open && name == accent::OWN {
             self.own_colour.open(&self.settings);
@@ -886,6 +948,7 @@ impl App for SettingsApp {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Turn(page) => self.turn_to(page, desk),
+            Message::WindowRules(asked) => self.window_rules_asked(asked, desk),
             Message::Part(part) => self.turn_the_part(part),
 
             Message::FoundIn(part) => {
@@ -1217,6 +1280,7 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     const PAGE: &str = "--page";
     const SETTING: &str = "--setting";
+    const WINDOW: &str = "--window";
 
     let mut said = env::args().skip(1);
 
@@ -1226,19 +1290,27 @@ fn done() -> Result<()> {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
         Some(second_screen::ASKED_BY) => return second_screen::choose(),
+        Some(window_picker::ASKED_BY) => return window_picker::pick(),
         Some(first_start::ASKED_BY) => return first_start::show(),
         Some(OneSetting::LISTED_BY) => return list(),
         _ => {}
     }
 
     let page = said.next().filter(|_| first.as_deref() == Some(PAGE));
-    let marked = said
-        .next()
-        .filter(|word| word == SETTING)
-        .and_then(|_| said.next());
+    let mut marked = None;
+    let mut window = None;
+
+    while let Some(word) = said.next() {
+        match word.as_str() {
+            SETTING => marked = said.next(),
+            WINDOW => window = said.next(),
+            _ => {}
+        }
+    }
+
     let shown_first = [page.unwrap_or_default()]
         .into_iter()
-        .chain(marked)
+        .chain([marked, window].map(Option::unwrap_or_default))
         .collect::<Vec<_>>()
         .join("\n");
     let alone = match Started::as_the_only("vde-settings", &shown_first) {
