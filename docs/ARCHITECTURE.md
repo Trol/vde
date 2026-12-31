@@ -1474,6 +1474,8 @@ keys from the keyboard.
   is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
   linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
   that refuses the signal goes on without it.
+  A screen is told its brightest light as the brightest of a picture (MaxCLL), and as the brightest frame on average (MaxFALL)
+  what its EDID says it holds on average, or 0, not known, where it says nothing of that.
   A screen is lit anew for HDR only when what it is told over the cable changes: how bright the person wants white changes the
   pictures alone.
 - **A light of 0 is a light not said.** CTA-861, and the HDR metadata of Vulkan after it, write 0 where the brightest light

@@ -35,6 +35,7 @@ impl Refreshes {
 pub struct HdrLight {
     pub takes_pq: bool,
     pub most_nits: Option<f64>,
+    pub average_nits: Option<f64>,
     pub least_nits: Option<f64>,
 }
 
@@ -370,6 +371,7 @@ mod tests {
             Some(HdrLight {
                 takes_pq: true,
                 most_nits: Some(400.0),
+                average_nits: Some(200.0),
                 least_nits: None,
             })
         );
@@ -378,6 +380,26 @@ mod tests {
             assert!((found.0 - wanted.0).abs() < 1e-3, "{found:?}");
             assert!((found.1 - wanted.1).abs() < 1e-3, "{found:?}");
         }
+    }
+
+    #[test]
+    fn the_light_a_display_holds_on_average_is_read_apart_from_its_brightest() {
+        let light = |data_block: &[u8]| {
+            let edid =
+                Edid::parsed(&[base_without_range(), cta_block(&[data_block])].concat()).unwrap();
+
+            edid.hdr.map(|hdr| (hdr.most_nits, hdr.average_nits))
+        };
+
+        assert_eq!(
+            light(&[0xe6, 6, 0b101, 1, 128, 96, 0]),
+            Some((Some(800.0), Some(400.0)))
+        );
+        assert_eq!(
+            light(&[0xe6, 6, 0b101, 1, 128, 0, 0]),
+            Some((Some(800.0), None))
+        );
+        assert_eq!(light(&[0xe4, 6, 0b101, 1, 128]), Some((Some(800.0), None)));
     }
 
     #[test]

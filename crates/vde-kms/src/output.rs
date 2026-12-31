@@ -816,6 +816,7 @@ mod tests {
             red_green_blue_white: [(0.68, 0.32), (0.265, 0.69), (0.15, 0.06), (0.3127, 0.329)],
             most_nits: 600.0,
             least_nits: 0.05,
+            average_nits: None,
         };
         let brighter = Glow {
             most_nits: 800.0,

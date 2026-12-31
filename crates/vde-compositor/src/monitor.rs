@@ -322,7 +322,7 @@ impl Monitor {
         let colouring = wishes.colouring_on(&output.connector.name, &colours, hdr);
         let without_hdr = wishes.colouring_on(&output.connector.name, &colours, None);
 
-        output.glows(glow_of(&colouring.display).as_ref())?;
+        output.glows(glow_of(&colouring.display, hdr).as_ref())?;
         output.ranges(Some(range_of(wished.range)));
 
         let turn = wished.turned;
@@ -1324,7 +1324,9 @@ impl Recoloured for Recolouring<'_> {
     }
 
     fn glows(&mut self, display: &Display) -> Result<()> {
-        Ok(self.monitor.output.glows(glow_of(display).as_ref())?)
+        let glow = glow_of(display, self.monitor.hdr);
+
+        Ok(self.monitor.output.glows(glow.as_ref())?)
     }
 
     fn takes(&mut self, easel: Easel) {
@@ -1341,7 +1343,7 @@ const fn range_of(range: ColourRange) -> kms::ColourRange {
     }
 }
 
-fn glow_of(display: &Display) -> Option<Glow> {
+fn glow_of(display: &Display, hdr: Option<HdrLight>) -> Option<Glow> {
     let Primaries {
         red,
         green,
@@ -1353,6 +1355,7 @@ fn glow_of(display: &Display) -> Option<Glow> {
         red_green_blue_white: [red, green, blue, white].map(|corner| (corner.x, corner.y)),
         most_nits: display.most_nits,
         least_nits: display.least_nits,
+        average_nits: hdr.and_then(|light| light.average_nits),
     })
 }
 
@@ -1384,7 +1387,7 @@ mod tests {
 
     use super::{
         Blamed, Colouring, Letterhead, Monitor, Patience, Pointers, Recoloured, Then, Tried,
-        Wishes, recoloured,
+        Wishes, glow_of, recoloured,
     };
     use crate::{
         error::{Error, Result},
@@ -1400,6 +1403,7 @@ mod tests {
     const HDR: Option<HdrLight> = Some(HdrLight {
         takes_pq: true,
         most_nits: Some(600.0),
+        average_nits: Some(300.0),
         least_nits: Some(0.01),
     });
 
@@ -1505,6 +1509,26 @@ mod tests {
         assert!(!gave_in.display.is_hdr());
         assert!(gave_in.calibration.is_some());
         assert_eq!(gave_in.display.white, hdr.display.white);
+    }
+
+    #[test]
+    fn a_screen_is_told_the_average_its_edid_says_and_not_its_brightest() {
+        let folder = Folder::new("average");
+        let wished = Wished {
+            is_hdr: true,
+            ..Wished::default()
+        };
+
+        let display = colouring_of(&folder, wished, HDR).display;
+        let average = |hdr| glow_of(&display, hdr).and_then(|glow| glow.average_nits);
+
+        assert_eq!(average(HDR), Some(300.0));
+        assert_eq!(average(None), None);
+        assert_eq!(
+            glow_of(&display, HDR).map(|glow| glow.most_nits),
+            Some(600.0)
+        );
+        assert_eq!(glow_of(&TOLD, HDR), None);
     }
 
     #[test]

@@ -63,7 +63,9 @@ fn light_in(data: &[u8]) -> Option<HdrLight> {
     const PQ: u8 = 0b100;
 
     let stored = |index: usize| data.get(index).copied().filter(|stored| *stored != 0);
-    let most_nits = stored(2).map(|stored| 50.0 * 2_f64.powf(f64::from(stored) / 32.0));
+    let nits_at = |index| stored(index).map(|stored| 50.0 * 2_f64.powf(f64::from(stored) / 32.0));
+    let most_nits = nits_at(2);
+    let average_nits = nits_at(3);
     let least_nits = most_nits
         .zip(stored(4))
         .map(|(most, stored)| most * (f64::from(stored) / 255.0).powi(2) / 100.0);
@@ -71,6 +73,7 @@ fn light_in(data: &[u8]) -> Option<HdrLight> {
     Some(HdrLight {
         takes_pq: data.first()? & PQ != 0,
         most_nits,
+        average_nits,
         least_nits,
     })
 }
