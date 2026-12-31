@@ -89,9 +89,13 @@ impl Said {
     }
 
     fn is_sound(&self, is_first_version: bool) -> bool {
-        let is_ordered = self
-            .brightest_on_average
-            .zip(self.brightest)
+        let (brightest, on_average) = (
+            known_light(self.brightest),
+            known_light(self.brightest_on_average),
+        );
+
+        let is_ordered = on_average
+            .zip(brightest)
             .is_none_or(|(average, most)| average <= most);
         let is_mastered = |light: f64| {
             self.mastered_at
@@ -100,7 +104,7 @@ impl Said {
 
         is_ordered
             && (!is_first_version
-                || [self.brightest, self.brightest_on_average]
+                || [brightest, on_average]
                     .into_iter()
                     .flatten()
                     .all(is_mastered))
@@ -113,7 +117,7 @@ impl Said {
             .filter(Primaries::are_plausible)
             .filter(|_| self.mastered_in.is_none_or(|within| within.are_plausible()))?;
         let mastered = self.mastered_at.map(|(_, most)| most);
-        let brightest = [mastered, self.brightest]
+        let brightest = [mastered, known_light(self.brightest)]
             .into_iter()
             .flatten()
             .reduce(f64::min);
@@ -126,6 +130,10 @@ impl Said {
             target: self.mastered_in,
         })
     }
+}
+
+fn known_light(said: Option<f64>) -> Option<f64> {
+    said.filter(|light| *light > 0.0)
 }
 
 impl Shell {

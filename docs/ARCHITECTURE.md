@@ -1476,6 +1476,9 @@ keys from the keyboard.
   that refuses the signal goes on without it.
   A screen is lit anew for HDR only when what it is told over the cable changes: how bright the person wants white changes the
   pictures alone.
+- **A light of 0 is a light not said.** CTA-861, and the HDR metadata of Vulkan after it, write 0 where the brightest light
+  of a picture or of a frame on average is not known. Said over `color-management-v1` it is taken as left out, so the light
+  of the mastering display or the measurement decides.
 - **PQ that does not say how bright it gets is measured** (`light.rs` in `vde-color` holds the rule, `measuring.rs` and `measure.slang`
   in `vde-vk` the pass, `lights.rs` in the compositor what is known). Only what is drawn on a screen it could be too bright for is measured. Until
   there is an answer 1000 nits holds, as 10,000 would turn its white grey. A compute pass counts the greatest channel in working light,
