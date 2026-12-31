@@ -53,6 +53,7 @@ use crate::{
         date_and_time::{self, DateAndTime},
         defaults::{self, Defaults},
         icon_of, keyboard,
+        networks::{self, Networks},
         panel::{self, Remembered},
         people::{self, People},
         picker::{self, Own},
@@ -93,6 +94,7 @@ pub struct SettingsApp {
     notifiers: Notifiers,
     remembered: Vec<Remembered>,
     connections: Connections,
+    networks: Networks,
     settings: Settings,
     administrator: Arc<Administrator>,
     choices: Choices,
@@ -148,6 +150,7 @@ pub enum Message {
     Kept(usize, std::result::Result<Box<Settings>, String>),
     Pack(String, Vec<Picture>),
     Network(network::Asked),
+    Networks(networks::Asked),
     Bluetooth(bluetooth::Asked),
     Sound(sound::Asked),
     Heard(Heard),
@@ -373,6 +376,7 @@ impl SettingsApp {
 
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
         self.people.leave();
+        self.networks.leave();
         self.page = page;
         self.marked = None;
         self.sought.clear();
@@ -562,7 +566,7 @@ impl SettingsApp {
     fn choose(
         desk: &Desk<Message>,
         failed: fn(std::io::Error) -> String,
-        means: fn(PathBuf) -> Message,
+        means: impl FnOnce(PathBuf) -> Message + Send + 'static,
         chosen: impl FnOnce() -> std::io::Result<Option<PathBuf>> + Send + 'static,
     ) {
         let post = desk.post();
@@ -708,7 +712,7 @@ impl App for SettingsApp {
     }
 
     fn dialog(&self) -> Option<Dialog<Message>> {
-        self.people.dialog()
+        self.people.dialog().or_else(|| self.networks.dialog())
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
@@ -964,7 +968,17 @@ impl App for SettingsApp {
             }
 
             Message::CanHibernate(can) => self.can_hibernate = can,
+            Message::Network(network::Asked::Choose(field)) => {
+                Self::choose(
+                    desk,
+                    words::no_file_chosen,
+                    move |path| Message::Network(network::Asked::Chosen(field, path)),
+                    a_certificate_chosen,
+                );
+            }
+
             Message::Network(asked) => self.connections.of_the_network(asked, &desk.post()),
+            Message::Networks(asked) => self.networks.take(asked, desk),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),
             Message::Heard(heard) => self.connections.hear(heard),
@@ -1001,6 +1015,23 @@ fn a_picture_chosen(title: &str) -> std::io::Result<Option<PathBuf>> {
         sorts: vec![Sort {
             name: words::pictures_filter().to_owned(),
             rules: vec![Rule::OfAKind("image/*".to_owned())],
+        }],
+        ..Choosing::default()
+    })
+}
+
+fn a_certificate_chosen() -> std::io::Result<Option<PathBuf>> {
+    chosen_by(&Choosing {
+        title: words::choose_a_certificate().to_owned(),
+        accept: Some(words::use_it().to_owned()),
+        folder: env::home_dir(),
+        sorts: vec![Sort {
+            name: words::certificate_files().to_owned(),
+            rules: [
+                "*.pem", "*.crt", "*.cer", "*.der", "*.p12", "*.pfx", "*.key",
+            ]
+            .map(|pattern| Rule::Named(pattern.to_owned()))
+            .into(),
         }],
         ..Choosing::default()
     })

@@ -154,9 +154,8 @@ mod tests {
 
     #[test]
     fn the_domain_after_the_at_of_a_name_is_proposed() {
-        let proposed = |identity| {
-            Domain::of_the_account(identity).map(|domain| domain.name().to_owned())
-        };
+        let proposed =
+            |identity| Domain::of_the_account(identity).map(|domain| domain.name().to_owned());
 
         assert_eq!(
             proposed("person@example.edu").as_deref(),

@@ -6,8 +6,7 @@ use std::{
 use vde_core::Secret;
 use vde_status::{Domain, EapWay, Joining, Login, Nearby, Protection, Server};
 use vde_toolkit::{
-    Button, Choice, Element, Password, Quick, SecretTyping, Setting, Tone, Typing,
-    widgets::Icon,
+    Button, Choice, Element, Password, Quick, SecretTyping, Setting, Tone, Typing, widgets::Icon,
 };
 use vde_words::common;
 
@@ -251,14 +250,16 @@ impl Form {
                 (words::account(), Kind::Account),
             ];
 
-            self.field(&mut parts, words::network_name(), Field::Name, true);
-            parts.push(Element::label(words::protection()));
-            parts.push(switcher(&protections, self.kind, Told::Kind));
+            parts.push(self.field(words::network_name(), Field::Name, true));
+            parts.push(labelled(
+                words::protection(),
+                switcher(&protections, self.kind, Told::Kind),
+            ));
         }
 
         match self.kind {
             Kind::Open => {}
-            Kind::Password => self.secret(&mut parts, words::password(), is_full, true),
+            Kind::Password => parts.push(self.secret(words::password(), is_full, true)),
             Kind::Account => self.account(&mut parts, is_full),
         }
 
@@ -282,7 +283,11 @@ impl Form {
             connect,
         ]));
 
-        Element::close(parts)
+        if is_full {
+            Element::column(parts)
+        } else {
+            Element::close(parts)
+        }
     }
 
     fn can_join(&self) -> bool {
@@ -296,38 +301,34 @@ impl Form {
     ) {
         let takes_a_certificate = self.way == WayIn::Certificate;
 
-        self.field(
-            parts,
-            words::account_name(),
-            Field::Identity,
-            self.seen.is_some(),
-        );
+        parts.push(self.field(words::account_name(), Field::Identity, self.seen.is_some()));
 
         if takes_a_certificate {
-            self.path(parts, words::certificate_of_yours(), Field::Certificate);
-            self.path(parts, words::key_of_yours(), Field::Key);
-            self.secret(parts, words::key_password(), is_full, false);
+            parts.push(self.path(words::certificate_of_yours(), Field::Certificate));
+            parts.push(self.path(words::key_of_yours(), Field::Key));
+            parts.push(self.secret(words::key_password(), is_full, false));
         } else {
-            self.secret(parts, words::password(), is_full, false);
+            parts.push(self.secret(words::password(), is_full, false));
         }
 
         if !self.is_unchecked {
             if is_full {
-                let by = [
-                    (words::by_the_system(), false),
-                    (words::by_a_file(), true),
-                ];
+                let by = [(words::by_the_system(), false), (words::by_a_file(), true)];
 
-                parts.push(Element::label(words::check_the_server()));
-                parts.push(switcher(&by, self.has_an_own_authority, Told::OwnAuthority));
+                parts.push(labelled(
+                    words::check_the_server(),
+                    switcher(&by, self.has_an_own_authority, Told::OwnAuthority),
+                ));
 
                 if self.has_an_own_authority {
-                    self.path(parts, words::authority_file(), Field::Authority);
+                    parts.push(self.path(words::authority_file(), Field::Authority));
                 }
             }
 
-            self.field(parts, words::server_domain(), Field::Domain, false);
-            parts.push(Element::prose(words::server_domain_hint(), Tone::Faint));
+            parts.push(Element::close(vec![
+                self.field(words::server_domain(), Field::Domain, false),
+                Element::prose(words::server_domain_hint(), Tone::Faint),
+            ]));
         }
 
         if !is_full {
@@ -348,7 +349,7 @@ impl Form {
             self.more(parts);
         }
 
-        if self.is_unchecked {
+        if self.is_unchecked && !self.shows_more {
             parts.push(Element::prose(words::unchecked_warning(), Tone::Danger));
         }
     }
@@ -361,9 +362,11 @@ impl Form {
             ("TLS", WayIn::Certificate),
         ];
 
-        parts.push(Element::label(words::way_in()));
-        parts.push(switcher(&ways, self.way, Told::WayIn));
-        self.field(parts, words::anonymous_name(), Field::Anonymous, false);
+        parts.push(labelled(
+            words::way_in(),
+            switcher(&ways, self.way, Told::WayIn),
+        ));
+        parts.push(self.field(words::anonymous_name(), Field::Anonymous, false));
         parts.push(Element::Rows(vec![Element::setting(
             words::do_not_check(),
             words::unchecked_warning(),
@@ -405,48 +408,29 @@ impl Form {
 
     fn field<M: Clone + From<Asked> + 'static>(
         &self,
-        parts: &mut Vec<Element<M>>,
         name: &str,
         field: Field,
         takes_the_keys: bool,
-    ) {
-        parts.push(Element::label(name));
-        parts.push(Element::Typing(self.typing(field, takes_the_keys)));
+    ) -> Element<M> {
+        let typing = Element::Typing(self.typing(field, takes_the_keys));
 
-        if let Some(trouble) = self.trouble(field) {
-            parts.push(Element::prose(trouble, Tone::Danger));
-        }
+        with_trouble(labelled(name, typing), self.trouble(field))
     }
 
-    fn path<M: Clone + From<Asked> + 'static>(
-        &self,
-        parts: &mut Vec<Element<M>>,
-        name: &str,
-        field: Field,
-    ) {
-        let choose = Element::button(
-            words::choose_a_file(),
-            M::from(Asked::Choose(field)),
-        );
+    fn path<M: Clone + From<Asked> + 'static>(&self, name: &str, field: Field) -> Element<M> {
+        let choose = Element::button(words::choose_a_file(), M::from(Asked::Choose(field)));
 
-        parts.push(Element::label(name));
-        parts.push(Element::row(vec![
-            Element::Typing(self.typing(field, false)),
-            choose,
-        ]));
+        let typed = Element::row(vec![Element::Typing(self.typing(field, false)), choose]);
 
-        if let Some(trouble) = self.trouble(field) {
-            parts.push(Element::prose(trouble, Tone::Danger));
-        }
+        with_trouble(labelled(name, typed), self.trouble(field))
     }
 
     fn secret<M: Clone + From<Asked> + 'static>(
         &self,
-        parts: &mut Vec<Element<M>>,
         name: &str,
         is_full: bool,
         takes_the_keys: bool,
-    ) {
+    ) -> Element<M> {
         let is_of_the_key = self.kind == Kind::Account && self.way == WayIn::Certificate;
         let (key, text, typed): (_, _, fn(Secret) -> Told) = if is_of_the_key {
             ("join key password", &self.key_password, Told::KeyPassword)
@@ -465,24 +449,19 @@ impl Form {
             entered: self.can_join().then(|| M::from(Asked::Submit)),
         };
 
-        parts.push(Element::label(name));
-
-        if is_full {
-            parts.push(Element::Secret(typing));
+        let typed = if is_full {
+            Element::Secret(typing)
         } else {
-            parts.push(
-                Quick::Password(Password {
-                    typing,
-                    is_wrong: self.failed.is_some(),
-                    show: told(Told::ShowThePassword),
-                })
-                .into(),
-            );
-        }
+            Quick::Password(Password {
+                typing,
+                is_wrong: self.failed.is_some(),
+                show: told(Told::ShowThePassword),
+            })
+            .into()
+        };
+        let trouble = self.password_trouble().filter(|_| !is_of_the_key);
 
-        if !is_of_the_key && let Some(trouble) = self.password_trouble() {
-            parts.push(Element::prose(trouble, Tone::Danger));
-        }
+        with_trouble(labelled(name, typed), trouble)
     }
 }
 
@@ -506,6 +485,17 @@ fn switcher<M: Clone + From<Asked> + 'static, T: Copy + PartialEq>(
     let chosen = options.iter().position(|(_, value)| *value == chosen);
 
     Element::Switcher(choices, chosen)
+}
+
+fn labelled<M>(name: &str, control: Element<M>) -> Element<M> {
+    Element::close(vec![Element::label(name), control])
+}
+
+fn with_trouble<M>(control: Element<M>, trouble: Option<&'static str>) -> Element<M> {
+    match trouble {
+        Some(trouble) => Element::close(vec![control, Element::prose(trouble, Tone::Danger)]),
+        None => control,
+    }
 }
 
 fn a_whole_path(typed: &str) -> Option<PathBuf> {

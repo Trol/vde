@@ -101,10 +101,6 @@ impl Saved {
         }
     }
 
-    pub fn is_the_same_as(&self, other: &Self) -> bool {
-        self.kept == other.kept && self.name == other.name
-    }
-
     pub fn read(self, told: impl FnOnce(Result<Profile, NotDone>) + Send + 'static) {
         thread::spawn(move || {
             told(block_on(async {
@@ -180,11 +176,7 @@ impl Saved {
 }
 
 impl Profile {
-    pub fn save(
-        self,
-        values: Values,
-        told: impl FnOnce(Result<Self, NotDone>) + Send + 'static,
-    ) {
+    pub fn save(self, values: Values, told: impl FnOnce(Result<Self, NotDone>) + Send + 'static) {
         thread::spawn(move || {
             told(block_on(async {
                 let connection = Connection::system().await?;
@@ -253,6 +245,8 @@ impl Values {
     }
 
     pub(crate) fn change(&self, settings: &mut Settings, after: &Self) -> zbus::Result<()> {
+        let groups_before: Vec<String> = settings.keys().cloned().collect();
+
         if self.joins_by_itself != after.joins_by_itself {
             let about = settings.entry(CONNECTION.to_owned()).or_default();
 
@@ -298,9 +292,10 @@ impl Values {
             }
         }
 
-        for (name, is_v4, before, family) in
-            [(IPV4, true, &self.v4, &after.v4), (IPV6, false, &self.v6, &after.v6)]
-        {
+        for (name, is_v4, before, family) in [
+            (IPV4, true, &self.v4, &after.v4),
+            (IPV6, false, &self.v6, &after.v6),
+        ] {
             let group = settings.entry(name.to_owned()).or_default();
 
             before.change(group, family, is_v4)?;
@@ -334,6 +329,8 @@ impl Values {
                 }
             }
         }
+
+        settings.retain(|name, group| !group.is_empty() || groups_before.contains(name));
 
         Ok(())
     }
@@ -531,10 +528,7 @@ fn addresses_of(group: &Said, is_v4: bool) -> Addresses {
             .filter_map(|row| {
                 let (address, prefix) = (*row.first()?, *row.get(1)?);
 
-                Some((
-                    Ipv4Addr::from(address.to_ne_bytes()).to_string(),
-                    prefix,
-                ))
+                Some((Ipv4Addr::from(address.to_ne_bytes()).to_string(), prefix))
             })
             .collect()
     } else {
@@ -721,7 +715,10 @@ mod tests {
         assert_eq!(sent["802-1x"]["identity"], value("desk"));
         assert_eq!(sent["ipv4"]["method"], value("manual"));
         assert_eq!(sent["ipv4"]["gateway"], value("192.168.1.1"));
-        assert_eq!(sent["ipv4"]["dns"], value(vec![u32::from_ne_bytes([9, 9, 9, 9])]));
+        assert_eq!(
+            sent["ipv4"]["dns"],
+            value(vec![u32::from_ne_bytes([9, 9, 9, 9])])
+        );
         assert_eq!(sent["connection"]["autoconnect"], value(false));
     }
 
@@ -781,9 +778,24 @@ mod tests {
     }
 
     #[test]
+    fn a_change_adds_no_group_that_it_has_nothing_to_say_in() {
+        let settings = settings_of(vec![("method", value("auto"))]);
+        let made = changed(&settings, |values| values.metered = Metered::Yes);
+        let mut groups: Vec<_> = made.keys().map(String::as_str).collect();
+
+        groups.sort_unstable();
+
+        assert_eq!(groups, ["connection", "ipv4"]);
+    }
+
+    #[test]
     fn addresses_of_the_old_form_are_read_and_kept_when_the_first_is_changed() {
         let rows: Vec<Vec<u32>> = vec![
-            vec![u32::from_ne_bytes([10, 0, 0, 2]), 24, u32::from_ne_bytes([10, 0, 0, 1])],
+            vec![
+                u32::from_ne_bytes([10, 0, 0, 2]),
+                24,
+                u32::from_ne_bytes([10, 0, 0, 1]),
+            ],
             vec![u32::from_ne_bytes([10, 0, 0, 3]), 24, 0],
         ];
         let settings = settings_of(vec![
@@ -796,7 +808,9 @@ mod tests {
         assert_eq!(values.v4.gateway, ip("10.0.0.1"));
         assert_eq!(values.v4.more_addresses, 1);
 
-        let made = changed(&settings, |values| values.v4.address = address("10.0.0.9/16"));
+        let made = changed(&settings, |values| {
+            values.v4.address = address("10.0.0.9/16")
+        });
         let read = Values::of(&made);
 
         assert_eq!(read.v4.address, address("10.0.0.9/16"));

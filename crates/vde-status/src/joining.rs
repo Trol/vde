@@ -89,13 +89,7 @@ impl Joining {
             }
         };
 
-        joined_anew(
-            connection,
-            &self.settings()?,
-            (&device, &point),
-            &self.name,
-        )
-        .await
+        joined_anew(connection, &self.settings()?, (&device, &point), &self.name).await
     }
 
     fn settings(&self) -> Result<Made<'_>, NotJoined> {
@@ -154,10 +148,7 @@ impl Login {
         login.insert("eap", Variant::from(vec![method]));
 
         if !self.anonymous.is_empty() {
-            login.insert(
-                "anonymous-identity",
-                Variant::from(self.anonymous.as_str()),
-            );
+            login.insert("anonymous-identity", Variant::from(self.anonymous.as_str()));
         }
 
         if let Some((inner, password)) = inner {
@@ -177,10 +168,7 @@ impl Login {
             if key_password.is_empty() {
                 login.insert("private-key-password-flags", Variant::from(NOT_NEEDED));
             } else {
-                login.insert(
-                    "private-key-password",
-                    Variant::from(key_password.reveal()),
-                );
+                login.insert("private-key-password", Variant::from(key_password.reveal()));
             }
         }
 
@@ -361,7 +349,11 @@ mod tests {
         let checks = ["system-ca-certs", "ca-cert", "domain-suffix-match"];
         let unchecked = sent(peap(Server::Unchecked));
 
-        assert!(checks.iter().all(|key| !unchecked["802-1x"].contains_key(*key)));
+        assert!(
+            checks
+                .iter()
+                .all(|key| !unchecked["802-1x"].contains_key(*key))
+        );
 
         for server in [
             Server::System(domain()),

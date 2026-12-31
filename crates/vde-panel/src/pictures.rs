@@ -4,9 +4,16 @@ use std::{
     time::Duration,
 };
 
-use vde_core::{Edge, Picture, Pixels, Size};
+use vde_connections::{
+    joining::{Field, Told},
+    network::{self, Air},
+};
+use vde_core::{Edge, Picture, Pixels, Secret, Size};
 use vde_picture::write_a_png;
-use vde_status::{Battery, Device, Emblem, Image, Link, Missed, Network, Power, Radios, Sound};
+use vde_status::{
+    Around, Battery, Device, Emblem, Image, Link, Lock, Missed, Nearby, Network, Power, Radios,
+    Sound,
+};
 use vde_toolkit::{
     App, BESIDE_WHAT_IS_RAISED, Crew, Desk, Dock, Docked, Element, Leaf, Offscreen, Peek, Place,
     Preview, Previews, Tile,
@@ -724,5 +731,116 @@ fn the_windows_of_a_button_are_drawn_in_every_look() {
         stage.takes_the_windows("three", &titles);
         stage.takes_the_windows("many", &many);
         stage.takes_the_windows("very-many", &very_many);
+    }
+}
+
+struct Card {
+    air: Air,
+    network: Network,
+}
+
+impl App for Card {
+    type Message = network::Asked;
+
+    fn title(&self) -> String {
+        String::new()
+    }
+
+    fn view(&self) -> Element<network::Asked> {
+        self.air.page(
+            Some(&self.network),
+            network::Asked::NotNow,
+            network::Asked::NotNow,
+        )
+    }
+
+    fn update(&mut self, asked: network::Asked, desk: &mut Desk<network::Asked>) {
+        self.air.take(asked, &desk.post());
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_card_of_the_network_is_drawn_in_every_look() {
+    const WIDE: u32 = 372;
+
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+    let around = Around {
+        has_an_antenna: true,
+        is_on: true,
+        networks: vec![
+            Nearby::unknown("Maple Street", 88, Lock::Password),
+            Nearby::unknown("eduroam", 71, Lock::Account),
+            Nearby::unknown(
+                "Guest of the café on the corner with a long name",
+                44,
+                Lock::Open,
+            ),
+        ],
+        ..Around::default()
+    };
+    let eduroam = Nearby::unknown("eduroam", 71, Lock::Account);
+    let typed = |field, text: &str| network::Asked::Told(Told::Typed(field, text.to_owned()));
+    let password = || network::Asked::Told(Told::Password(Secret::of("a password")));
+
+    for (look, appearance, language) in [
+        ("dark", Appearance::Dark, Language::English),
+        ("light", Appearance::Light, Language::English),
+        ("german", Appearance::Dark, Language::German),
+        ("arabic", Appearance::Dark, Language::Arabic),
+    ] {
+        let settings = Settings {
+            appearance,
+            language: Some(language),
+            ..Settings::default()
+        };
+
+        vde_words::settle(settings.language);
+
+        for (scene, asked) in [
+            ("list", Vec::new()),
+            (
+                "hidden",
+                vec![
+                    network::Asked::JoinHidden,
+                    typed(Field::Name, "Cellar"),
+                    password(),
+                ],
+            ),
+            (
+                "account",
+                vec![
+                    network::Asked::Join(Box::new(eduroam.clone())),
+                    typed(Field::Identity, "a.person@example.edu"),
+                    password(),
+                ],
+            ),
+        ] {
+            let card = Card {
+                air: Air::default(),
+                network: Network {
+                    link: Link::Cut,
+                    ..Network::default()
+                },
+            };
+            let measure = Offscreen::<Card>::measure_of(&renderer, &settings);
+            let mut window = Offscreen::of(card, &settings, measure);
+
+            window.is_sized(WIDE, 560);
+            window.says(network::Asked::Heard(Some(around.clone())));
+
+            for asked in asked {
+                window.says(asked);
+            }
+
+            window.waits(Duration::from_secs(2));
+
+            let pixels = window.pictured(&renderer).unwrap();
+            let path = Path::new(INTO).join(format!("{look}-card-{scene}.png"));
+
+            write_a_png(&pixels, File::create(path).unwrap()).unwrap();
+        }
     }
 }

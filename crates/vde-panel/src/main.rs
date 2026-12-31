@@ -951,9 +951,7 @@ impl Panel {
             None => true,
 
             Some(open) => {
-                open == quick::NAME
-                    && self.quick.page == Page::Home
-                    && !self.air.asks_something()
+                open == quick::NAME && self.quick.page == Page::Home && !self.air.asks_something()
             }
         };
 

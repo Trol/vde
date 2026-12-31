@@ -4,7 +4,7 @@ use std::{
     io::{self, Read},
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    path::Path,
     str::FromStr,
     thread,
 };
@@ -181,13 +181,6 @@ impl WireGuard {
             .unwrap_or_default();
 
         Self::parsed(&name, text)
-    }
-
-    pub fn read_later(
-        path: PathBuf,
-        told: impl FnOnce(Result<Self, NotRead>) + Send + 'static,
-    ) {
-        thread::spawn(move || told(Self::read(&path)));
     }
 
     pub fn parsed(name: &str, text: &str) -> Result<Self, NotRead> {
@@ -451,9 +444,7 @@ impl Reading {
                 self.made.fwmark = match value {
                     "off" => 0,
                     _ => match value.strip_prefix("0x") {
-                        Some(hex) => {
-                            u32::from_str_radix(hex, 16).map_err(|_| Trouble::Number)?
-                        }
+                        Some(hex) => u32::from_str_radix(hex, 16).map_err(|_| Trouble::Number)?,
 
                         None => number(value)?,
                     },
@@ -644,8 +635,7 @@ fn free_interface(name: &str, taken: &[String]) -> String {
 }
 
 fn encoded(bytes: &[u8; x25519::LONG]) -> Secret {
-    const LETTERS: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const LONG: usize = 44;
 
     let mut text = Secret::with_capacity(LONG);
@@ -768,7 +758,10 @@ pub(crate) mod tests {
             read.peers[0].endpoint.as_deref(),
             Some("vpn.example.com:51820")
         );
-        assert_eq!(read.peers[0].preshared_key.as_ref().unwrap().reveal(), SHARED);
+        assert_eq!(
+            read.peers[0].preshared_key.as_ref().unwrap().reveal(),
+            SHARED
+        );
 
         let shown = format!("{read:?}");
 
@@ -781,8 +774,14 @@ pub(crate) mod tests {
         let head = format!("[Interface]\nPrivateKey = {PRIVATE}\n");
 
         assert_eq!(trouble("PrivateKey = x"), (1, Trouble::BeforeASection));
-        assert_eq!(trouble("[Interface]\nPrivateKey = short="), (2, Trouble::Key));
-        assert_eq!(trouble(&format!("{head}Nonsense = 1")), (3, Trouble::Unknown));
+        assert_eq!(
+            trouble("[Interface]\nPrivateKey = short="),
+            (2, Trouble::Key)
+        );
+        assert_eq!(
+            trouble(&format!("{head}Nonsense = 1")),
+            (3, Trouble::Unknown)
+        );
         assert_eq!(trouble(&format!("{head}[Other]")), (3, Trouble::Unknown));
         assert_eq!(
             trouble(&format!("{head}Address = 10.0.0.1/40")),
@@ -1022,7 +1021,10 @@ pub(crate) mod tests {
     #[test]
     fn a_family_without_an_address_is_off_and_its_servers_are_told_as_left_out() {
         let text = a_file()
-            .replace("Address = 10.8.0.2/24, fd00:8::2/64", "Address = fd00:8::2/64")
+            .replace(
+                "Address = 10.8.0.2/24, fd00:8::2/64",
+                "Address = fd00:8::2/64",
+            )
             .replace("DNS = 10.8.0.1, corp.example", "DNS = 10.8.0.1");
         let read = WireGuard::parsed("x", &text).unwrap();
 

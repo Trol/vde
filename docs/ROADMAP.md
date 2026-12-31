@@ -135,7 +135,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
 - [S] In the notification centre an answer typed where one is asked for, and a card dragged aside cleared.
 - [S] The time of a notification that waits behind those shown stands still until it is seen.
-- [S] Hidden wireless networks, and those that ask for an account.
+- [S] A VPN that asks for a password or a code as it is turned on, which needs an agent for the secrets of NetworkManager. It is told now that it could not be
+  turned on.
+- [S] A saved network with an account whose password changed, asked for the new one where it has to be forgotten and joined again now.
+- [S] Networks of WPA3 for accounts with keys of 192 bits, which are told as not supported.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
@@ -173,7 +176,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The first day of the week chosen apart from the region of dates, which Linux has no setting of its own for.
 - [S] An icon of the panel carried by a finger, to put it behind the arrow, and VDE's own signs carried as programs' icons are.
 - [S] A part of the panel taken off by carrying it off the panel, while it is being arranged.
-- [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
+- [M] Settings: an OpenVPN file (`.ovpn`) read. NetworkManager's plugin imports one only as a library inside the program that asks, never over D-Bus,
+  so VDE would read the file itself into what that plugin keeps.
+- [S] Settings → Network: a saved WireGuard tunnel opened and changed, and a second fixed address of a network, which is kept but not shown.
 - [S] Settings → People: logging in by oneself, once `vde-dm` can do it.
 - [S] One's own password changed without AccountsService, which would mean driving `passwd` by the words of whatever PAM asks.
 - [S] Settings → People: those who have never logged in here and are not in `/etc/passwd`, such as people of `systemd-homed` or of a company.

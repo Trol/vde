@@ -3,7 +3,7 @@ use vde_connections::{
     network::{self, Air},
     sound,
 };
-use vde_status::{Link, Mixer, Network, Sound};
+use vde_status::{Around, Link, Mixer, Network, Sound};
 use vde_toolkit::{Element, Post};
 
 use crate::Message;
@@ -100,6 +100,14 @@ impl Connections {
 
             None => {}
         }
+    }
+
+    pub const fn around(&self) -> Option<&Around> {
+        self.air.around()
+    }
+
+    pub fn tunnel_failed(&self) -> Option<&str> {
+        self.air.tunnel_failed()
     }
 
     pub fn is_joined(&self) -> bool {

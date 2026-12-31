@@ -62,6 +62,7 @@ pub struct Air {
     shows_the_password: bool,
     joining: Option<Nearby>,
     failed: Option<String>,
+    tunnel_failed: Option<String>,
     form: Option<Form>,
     attempt: u64,
 }
@@ -98,6 +99,10 @@ impl Air {
         self.form.as_ref()
     }
 
+    pub fn tunnel_failed(&self) -> Option<&str> {
+        self.tunnel_failed.as_deref()
+    }
+
     pub const fn around(&self) -> Option<&Around> {
         self.around.as_ref()
     }
@@ -111,6 +116,8 @@ impl Air {
             Asked::Typed(password) => self.password = password,
             Asked::Turned(tunnel) => {
                 let post = post.clone();
+
+                self.tunnel_failed = None;
 
                 tunnel.open_or_close(move |done| {
                     if let Err(why) = done {
@@ -179,7 +186,7 @@ impl Air {
                 self.failed = Some(why);
             }
 
-            Asked::Ended(Ending::TunnelFailed(why)) => self.failed = Some(why),
+            Asked::Ended(Ending::TunnelFailed(why)) => self.tunnel_failed = Some(why),
         }
     }
 
@@ -343,7 +350,7 @@ impl Air {
         let mut parts = vec![Quick::Title(title).into()];
         let tunnels = self.around.iter().flat_map(|around| &around.tunnels);
 
-        if let Some(why) = &self.failed {
+        if let Some(why) = &self.tunnel_failed {
             parts.push(said(why, Tone::Danger));
         }
 
@@ -387,7 +394,7 @@ impl Air {
             );
         }
 
-        if parts.len() == 1 + usize::from(self.failed.is_some()) {
+        if parts.len() == 1 + usize::from(self.tunnel_failed.is_some()) {
             parts.push(said(words::not_connected(), Tone::Faint));
         }
 
@@ -867,6 +874,17 @@ mod tests {
 
         assert_eq!(air.failed.as_deref(), Some("No"));
         assert_eq!(air.form().unwrap().failed, None);
+    }
+
+    #[test]
+    fn a_tunnel_that_did_not_come_up_is_said_with_the_tunnels_and_not_with_wifi() {
+        let post = Desk::<Asked>::default().post();
+        let mut air = Air::default();
+
+        air.take(Asked::Ended(Ending::TunnelFailed("No".to_owned())), &post);
+
+        assert_eq!(air.tunnel_failed(), Some("No"));
+        assert_eq!(air.failed, None);
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod defaults;
 mod ease;
 pub mod keyboard;
 mod language;
+pub mod networks;
 mod night_light;
 mod notifications;
 pub mod panel;
@@ -100,7 +101,9 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Defaults => defaults::fill(&mut sheet, app),
         Page::Beginning => sheet.free("", app.beginning.view(&app.faces)),
 
-        Page::Sound | Page::Network | Page::Bluetooth => {
+        Page::Network => networks::fill(&mut sheet, app),
+
+        Page::Sound | Page::Bluetooth => {
             let view = connection_of(page).and_then(|connection| app.connections.view(connection));
 
             if let Some(view) = view {

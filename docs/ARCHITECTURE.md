@@ -434,6 +434,13 @@ starts it for nothing: polkit asks the person where the service wants it, and a 
 nothing that cannot work. Another time zone, whoever set it, is
 seen by the link it is said in (`ZoneWatch` in `vde-dates`), so clocks and the night light turn to it at once.
 
+**The network is NetworkManager's**, and `vde-status` only asks it. A saved profile is read whole, only the keys the person
+changed are changed, and it is written back with `Update2`: what VDE does not know stays, and as no secret is sent along,
+NetworkManager keeps those it has. A network with an account is joined with its server checked, by the certificates of the
+system together with the domain the server must have, or by a certificate file, unless the person switched that off with its
+warning beside it. A WireGuard file is read as a file of a stranger: bounded in size and in what it may list, and its `PostUp`
+and like lines are never run. A new key and its public one are made by X25519 on `crypto-bigint` (`x25519.rs`).
+
 **A password that is set leaves the settings only as a hash** of `yescrypt`, made on a thread of its own and handed to
 AccountsService, never on a command line and never to a log. The picture of a person is the one AccountsService keeps,
 which the login screen, the start menu and the settings all read.

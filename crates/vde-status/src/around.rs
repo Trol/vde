@@ -293,10 +293,18 @@ impl Nearby {
             .body()
             .deserialize()
     }
-
 }
 
 impl Tunnel {
+    pub fn unknown(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            is_open: false,
+            kept: OwnedObjectPath::default(),
+            active: None,
+        }
+    }
+
     pub fn open_or_close(self, ended: impl FnOnce(Result<(), NotJoined>) + Send + 'static) {
         thread::spawn(move || {
             ended(block_on(async {
@@ -667,9 +675,7 @@ pub(crate) async fn joined_anew(
     let done = awaited(connection, &active, name).await;
 
     if done.is_err() {
-        let _ = connection
-            .call_method(Some(MANAGER), &new, Some(KEPT), "Delete", &())
-            .await;
+        let _ = called(connection, (MANAGER, new.as_str(), KEPT), "Delete", &()).await;
     }
 
     done
@@ -1464,9 +1470,7 @@ pub(crate) mod tests {
 
         let outcome = block_on(around.tunnels[0].turned_over(&client));
 
-        assert!(
-            matches!(outcome, Err(NotJoined::NotTurnedOn { name }) if name == "Office")
-        );
+        assert!(matches!(outcome, Err(NotJoined::NotTurnedOn { name }) if name == "Office"));
         assert_eq!(*done.events.lock(), [format!("activate:{OFFICE}")]);
     }
 
