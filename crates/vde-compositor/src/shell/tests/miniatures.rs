@@ -472,6 +472,8 @@ fn a_window_put_away_counts_as_seen_while_it_is_drawn_small() {
 
     let mut leaf = a_leaf(&mut desk);
 
+    assert_eq!(told_to_rest(&mut desk, &mut program), [true]);
+
     leaf.shows(&mut desk, &[(&names[0], Rect::new(0, 0, 100, 100))]);
 
     assert_eq!(told_to_rest(&mut desk, &mut program), [false]);
@@ -479,7 +481,7 @@ fn a_window_put_away_counts_as_seen_while_it_is_drawn_small() {
     leaf.part.raw.destroy();
     desk.talk(&mut leaf.shell);
 
-    assert_eq!(told_to_rest(&mut desk, &mut program), [true]);
+    assert_eq!(told_to_rest(&mut desk, &mut program), [true, true]);
 }
 
 #[test]

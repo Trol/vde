@@ -36,6 +36,7 @@ struct Told {
     placement: Placement,
     size: Option<Size>,
     bar: i32,
+    bounds: Option<Size>,
     is_focused: bool,
     is_resized: bool,
     is_suspended: bool,
@@ -159,6 +160,10 @@ impl Toplevel {
             Voice::Wayland { .. } => None,
             Voice::X11(raw) => Some(raw),
         }
+    }
+
+    pub fn hears_its_bounds(&self) -> bool {
+        matches!(&self.voice, Voice::Wayland { raw, .. } if raw.version() >= BOUNDS_SINCE)
     }
 
     pub fn hears_when_unseen(&self) -> bool {
@@ -586,6 +591,7 @@ impl Shell {
             (Some(known), None) => self.screen_below(known.floating),
             (None, None) => self.screen_in_use(),
         };
+        let has_a_screen = screen.is_some();
         let (home, free) = screen.map_or_else(Default::default, |screen| {
             (screen.area, self.free_on(screen))
         });
@@ -604,7 +610,19 @@ impl Shell {
 
         let placement = toplevel.wanted;
         let placed = placement.area(home, free, split).map(|area| area.size);
-        let before = toplevel.told.last();
+        let before = toplevel.told.last().copied();
+        let bar = if toplevel.wants_a_bar && placement != Placement::Fullscreen {
+            height_of_a_bar
+        } else {
+            0
+        };
+        let bounds_before = before.and_then(|before| before.bounds);
+        let bounds = (has_a_screen && toplevel.hears_its_bounds())
+            .then(|| Size {
+                width: free.size.width,
+                height: (free.size.height - bar).max(1),
+            })
+            .or(bounds_before);
 
         let told = Told {
             serial,
@@ -614,11 +632,8 @@ impl Shell {
                     .filter(|_| toplevel.is_of_x11())
                     .map(|known| known.floating.size)
             }),
-            bar: if toplevel.wants_a_bar && placement != Placement::Fullscreen {
-                height_of_a_bar
-            } else {
-                0
-            },
+            bar,
+            bounds,
             is_focused,
             is_resized: toplevel.is_resized,
             is_suspended: toplevel.sight == Sight::Unseen,
@@ -626,7 +641,7 @@ impl Shell {
 
         let is_to_be_told_again = std::mem::take(&mut toplevel.is_to_be_told_again);
 
-        if !is_to_be_told_again && before.is_some_and(|before| Told { serial, ..*before } == told) {
+        if !is_to_be_told_again && before.is_some_and(|before| Told { serial, ..before } == told) {
             return;
         }
 
@@ -641,21 +656,19 @@ impl Shell {
             .or_else(|| known.map(|known| known.floating.size))
             .unwrap_or_default();
 
-        if before.is_none() {
-            if raw.version() >= CAPABILITIES_SINCE {
-                raw.wm_capabilities(packed(
-                    [
-                        WmCapabilities::Maximize,
-                        WmCapabilities::Fullscreen,
-                        WmCapabilities::Minimize,
-                    ]
-                    .map(u32::from),
-                ));
-            }
+        if before.is_none() && raw.version() >= CAPABILITIES_SINCE {
+            raw.wm_capabilities(packed(
+                [
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::Minimize,
+                ]
+                .map(u32::from),
+            ));
+        }
 
-            if raw.version() >= BOUNDS_SINCE {
-                raw.configure_bounds(free.size.width, (free.size.height - told.bar).max(1));
-            }
+        if let Some(bounds) = told.bounds.filter(|_| told.bounds != bounds_before) {
+            raw.configure_bounds(bounds.width, bounds.height);
         }
 
         let touches = |edge| match placement {

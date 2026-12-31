@@ -80,7 +80,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-toolkit`: chosen text dragged out of a field of one line, and what is dropped in one put where the pointer is.
 - [S] The way a wheel is turned told by `wl_seat` 9.
 - [S] Windows told to rest (`suspended`) while the session is on another console too.
-- [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
 - [S] The window below the pointer typed into without a click, as a choice.
 - [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a left click, and text there marked by dragging. Only keys do that
   now.

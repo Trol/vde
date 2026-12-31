@@ -1299,6 +1299,7 @@ impl Shell {
                 let screen = |area| self.screen_below(area).map(|screen| &screen.shown.name);
 
                 if screen(before) != screen(now) {
+                    self.tell(window);
                     self.tell_the_watchers();
                 }
 

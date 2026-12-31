@@ -5,7 +5,7 @@ use vde_input::Input;
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
-use super::{Desk, parts, screen};
+use super::{Desk, LEFT, parts, screen};
 use crate::shell::{Guest, Shown};
 
 const FIRST: Rect = Rect::new(0, 0, 1000, 800);
@@ -199,6 +199,71 @@ fn a_program_that_hears_too_late_of_a_lost_screen_is_not_cut_off() {
     desk.shell.time_is(Duration::from_secs(60));
 
     assert!(desk.is_heard_by(&mut program));
+}
+
+#[test]
+fn a_window_is_told_the_room_there_is_again_once_it_is_moved_to_another_screen() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 2.0)]);
+
+    let mut program = desk.enter();
+
+    let _pointer = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+    let area = desk.areas()[0];
+
+    assert_eq!(program.heard.bounds, [(1000, 800)]);
+
+    desk.point_at(area.origin.x + 100, area.origin.y + 10);
+    desk.press(LEFT);
+    pane.toplevel._move(&program.global(), 0);
+    desk.talk(&mut program);
+    desk.point_at(1200, 100);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds, [(1000, 800), (500, 400)]);
+
+    desk.point_at(1220, 120);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds, [(1000, 800), (500, 400)]);
+}
+
+#[test]
+fn a_window_is_told_the_room_there_is_again_once_a_panel_or_the_scale_changes_it() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(Guest::Part);
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 200, 100);
+
+    let panel = shell.shown_part(&mut desk, parts::panel);
+
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds, [(1000, 800), (1000, 768)]);
+
+    desk.shell.show_on(vec![screen("DP-1", 2.0)]);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds.last(), Some(&(500, 368)));
+
+    let told = program.heard.bounds.len();
+
+    desk.shell.show_on(vec![screen("DP-1", 2.0)]);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds.len(), told);
+
+    panel.raw.destroy();
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.bounds.last(), Some(&(500, 400)));
 }
 
 #[test]

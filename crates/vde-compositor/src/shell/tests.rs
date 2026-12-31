@@ -140,6 +140,7 @@ type Breaks = fn(&Program);
 struct Heard {
     globals: Vec<(u32, String, u32)>,
     configured: Vec<(i32, i32, Vec<State>)>,
+    bounds: Vec<(i32, i32)>,
     serial: Option<u32>,
     released: usize,
     done: Vec<u32>,
@@ -736,22 +737,28 @@ impl Dispatch<XdgToplevel, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let xdg_toplevel::Event::Configure {
-            width,
-            height,
-            states,
-        } = event
-        {
-            let states = states
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .filter_map(|state| State::try_from(u32::from_ne_bytes(*state)).ok())
-                .collect();
+        match event {
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                let states = states
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter_map(|state| State::try_from(u32::from_ne_bytes(*state)).ok())
+                    .collect();
 
-            heard.configured.push((width, height, states));
-        } else if let xdg_toplevel::Event::Close = event {
-            heard.closed += 1;
+                heard.configured.push((width, height, states));
+            }
+
+            xdg_toplevel::Event::ConfigureBounds { width, height } => {
+                heard.bounds.push((width, height));
+            }
+
+            xdg_toplevel::Event::Close => heard.closed += 1,
+            _ => {}
         }
     }
 }

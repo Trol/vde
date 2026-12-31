@@ -220,6 +220,29 @@ fn a_program_that_leaves_its_frame_to_us_gets_a_bar_above_what_it_draws() {
 }
 
 #[test]
+fn a_window_with_a_bar_is_told_the_room_below_it() {
+    let mut titled = titled(300, 200);
+    let slimmer = Bars {
+        measure: Measure::like(1.0, 8.0, 17.0),
+        thickness: Thickness::Small,
+        shows_icons: true,
+    };
+
+    assert_eq!(
+        titled.program.heard.bounds.last(),
+        Some(&(1000, 800 - titled.bar))
+    );
+
+    titled.desk.shell.has_bars(slimmer);
+    titled.desk.talk(&mut titled.program);
+
+    let bar = titled.desk.shell.height_of_a_bar();
+
+    assert_ne!(bar, titled.bar);
+    assert_eq!(titled.program.heard.bounds.last(), Some(&(1000, 800 - bar)));
+}
+
+#[test]
 fn a_program_that_draws_its_own_frame_is_left_alone() {
     let mut titled = titled(300, 200);
 
