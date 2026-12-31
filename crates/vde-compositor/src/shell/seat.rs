@@ -36,6 +36,7 @@ use super::{
     Placed, Shell,
     offering::Audience,
     sharing::Lines,
+    styles::Landed,
     surface::{Role, SurfaceId},
 };
 
@@ -888,7 +889,7 @@ impl Shell {
 
     fn drop_the_grab(&mut self) {
         if self.landing.take().is_some() {
-            self.stop_indicating();
+            self.stop_indicating(Landed::Elsewhere);
         }
 
         match self.seat.grab.take() {

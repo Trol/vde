@@ -1,22 +1,43 @@
 use std::time::Duration;
 
-use vde_config::Motion;
-use vde_core::Rect;
+use vde_config::{Motion, Movement};
+use vde_core::{Rect, Size};
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::Anchor,
 };
 
-use super::{Desk, Guest, LEFT, Stale, locking::Locker, parts};
+use super::{Desk, Guest, LEFT, Menu, Program, Stale, locking::Locker, parts};
 use crate::shell::{Fill, Laid, Subject};
 
 const HALF_WAY: Duration = Duration::from_millis(50);
 const AT_REST: Duration = Duration::from_secs(2);
+const LEAF: Size = Size {
+    width: 300,
+    height: 200,
+};
+const STYLES: [Movement; 4] = [
+    Movement::Flow,
+    Movement::Hinge,
+    Movement::Depth,
+    Movement::Custom,
+];
 
 impl Desk {
     pub fn moving() -> Self {
         let mut desk = Self::new();
 
         desk.shell.moves_as(Motion::default());
+        desk.at(Duration::ZERO);
+        desk
+    }
+
+    fn moving_as(style: Movement) -> Self {
+        let mut desk = Self::new();
+
+        desk.shell.moves_as(Motion {
+            style,
+            ..Motion::default()
+        });
         desk.at(Duration::ZERO);
         desk
     }
@@ -383,4 +404,195 @@ fn a_window_goes_into_the_button_another_panel_says_it_has_and_passes_above_the_
     desk.at(AT_REST * 3);
 
     assert_eq!(desk.pictures().last().unwrap().size.height, 32);
+}
+
+#[test]
+fn in_every_style_a_window_comes_goes_and_comes_to_rest_within_half_a_second() {
+    const SOON: Duration = Duration::from_millis(500);
+
+    for style in STYLES {
+        let mut desk = Desk::moving_as(style);
+
+        let mut program = desk.enter();
+
+        program.opened(&mut desk, 400, 300);
+        desk.at(Duration::ZERO);
+
+        let area = desk.areas()[0];
+
+        desk.at(Duration::from_millis(30));
+
+        let shown = |desk: &Desk| (desk.pictures(), desk.opacities());
+
+        assert_ne!(shown(&desk), (vec![area], vec![1.0]), "{style:?}");
+
+        desk.at(SOON);
+
+        assert_eq!(shown(&desk), (vec![area], vec![1.0]), "{style:?}");
+
+        drop(program);
+
+        let mut other = desk.enter();
+
+        desk.talk(&mut other);
+        desk.at(AT_REST);
+        desk.at(AT_REST + Duration::from_millis(30));
+
+        assert_eq!(desk.pictures().len(), 1, "{style:?}");
+
+        desk.at(AT_REST + SOON);
+
+        assert_eq!(desk.pictures(), [], "{style:?}");
+    }
+}
+
+#[test]
+fn a_hinged_window_unrolls_below_its_title_and_is_never_stretched() {
+    let mut desk = Desk::moving_as(Movement::Hinge);
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 400, 300);
+
+    desk.at(Duration::ZERO);
+
+    let area = desk.areas()[0];
+
+    desk.at(Duration::from_millis(30));
+
+    let unrolling = desk.pictures()[0];
+
+    assert_eq!(unrolling.size.width, area.size.width);
+    assert!(unrolling.size.height < area.size.height * 3 / 4);
+
+    desk.at(AT_REST);
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+    desk.at(AT_REST);
+
+    let covered = desk
+        .shell
+        .laid(Subject::AllAsItMoves)
+        .into_iter()
+        .find_map(|laid| match laid {
+            Laid::Picture(placed) => Some(placed),
+            Laid::Plate(_) => None,
+        })
+        .unwrap();
+    let shown = covered.seen.across[0];
+
+    assert_eq!(covered.seen.origin, [0.0, 0.0]);
+    assert!(shown < 1.0 && covered.seen.down[1] < 1.0);
+    assert!((shown * 1000.0 - covered.area.size.width as f32).abs() < 2.0);
+}
+
+#[test]
+fn in_every_style_a_window_that_turns_back_half_way_goes_on_from_where_it_is() {
+    for style in STYLES {
+        let mut desk = Desk::moving_as(style);
+
+        let mut panel = desk.let_in(Guest::Part);
+        let mut program = desk.enter();
+
+        panel.shown_part(&mut desk, parts::panel);
+        program.opened(&mut desk, 400, 300);
+        desk.at(Duration::ZERO);
+        desk.at(AT_REST);
+
+        let window = desk.shell.desktop.focused().unwrap().id;
+        let turned_at = AT_REST + Duration::from_millis(80);
+        let seen = |desk: &Desk| {
+            *desk
+                .pictures()
+                .iter()
+                .find(|area| area.size.height != 32)
+                .unwrap()
+        };
+
+        desk.shell.minimize_the_focused();
+        desk.at(AT_REST);
+        desk.at(turned_at);
+
+        let half_way = seen(&desk);
+
+        desk.shell.bring(window);
+        desk.at(turned_at);
+
+        assert_eq!(seen(&desk), half_way, "{style:?}");
+    }
+}
+
+fn a_leaf_opens(style: Movement) -> (Desk, Rect, (Program, parts::Part, Menu)) {
+    let mut desk = Desk::moving_as(style);
+
+    let mut shell = desk.let_in(Guest::Part);
+    let part = shell.shown_part(&mut desk, parts::panel);
+
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+
+    let positioner = shell.positioner(Rect::new(100, 0, 40, 32), LEAF);
+    let menu = shell.made_menu(None, &positioner, |popup| part.raw.get_popup(popup));
+
+    desk.talk(&mut shell);
+    menu.shell.ack_configure(shell.heard.serial.unwrap());
+    menu.surface
+        .attach(Some(&shell.buffer(LEAF.width, LEAF.height)), 0, 0);
+    menu.surface.commit();
+    desk.talk(&mut shell);
+    desk.at(AT_REST);
+
+    let rests = *desk.areas().last().unwrap();
+
+    (desk, rests, (shell, part, menu))
+}
+
+#[test]
+fn a_hinged_leaf_slides_out_from_behind_the_panel_and_never_over_it() {
+    let (mut desk, rests, _shell) = a_leaf_opens(Movement::Hinge);
+
+    desk.at(AT_REST + Duration::from_millis(30));
+
+    let sliding = *desk.pictures().last().unwrap();
+
+    assert_eq!(sliding.origin.y, 32);
+    assert!(sliding.size.height < rests.size.height);
+    assert_eq!(sliding.size.width, rests.size.width);
+    assert_eq!(desk.opacities(), [1.0, 1.0]);
+
+    desk.at(AT_REST * 2);
+
+    assert_eq!(*desk.pictures().last().unwrap(), rests);
+}
+
+#[test]
+fn a_leaf_that_flows_is_uncovered_from_its_button_on() {
+    let (mut desk, rests, _shell) = a_leaf_opens(Movement::Flow);
+
+    desk.at(AT_REST + Duration::from_millis(30));
+
+    let opening = *desk.pictures().last().unwrap();
+
+    assert!(opening.size.width < rests.size.width, "{opening:?}");
+    assert!(opening.size.height < rests.size.height, "{opening:?}");
+
+    desk.at(AT_REST * 2);
+
+    assert_eq!(*desk.pictures().last().unwrap(), rests);
+}
+
+#[test]
+fn all_behind_an_open_leaf_is_darker_only_in_the_style_of_depth() {
+    let shades = |style: Movement| {
+        let (mut desk, _, _shell) = a_leaf_opens(style);
+
+        desk.at(AT_REST * 2);
+        desk.plates(|fill| fill == Fill::Shade)
+    };
+
+    assert_eq!(shades(Movement::Depth), [Rect::new(0, 0, 1000, 800)]);
+    assert_eq!(shades(Movement::Flow), []);
+    assert_eq!(shades(Movement::Hinge), []);
 }

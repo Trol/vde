@@ -1970,6 +1970,32 @@ fn what_is_on_a_leaf_is_pressed_where_the_leaf_is_put_and_it_goes_once_it_has_no
 }
 
 #[test]
+fn a_press_on_another_button_of_the_bar_closes_what_is_open_and_opens_its_own_at_once() {
+    let (mut face, now) = shelf();
+    let (stack, knob) = ((25.0, 20.0), (60.0, 20.0));
+
+    press_and_release(&mut face, knob, now);
+
+    let leaf = face.to_raise().unwrap().number;
+
+    press_and_release(&mut face, stack, now);
+
+    let menu = face.to_raise().unwrap().number;
+
+    assert_ne!(menu, leaf);
+
+    press_and_release(&mut face, knob, now);
+
+    let again = face.to_raise().unwrap().number;
+
+    assert_ne!(again, menu);
+
+    press_and_release(&mut face, knob, now);
+
+    assert_eq!(face.to_raise(), None);
+}
+
+#[test]
 fn what_a_tile_is_called_is_told_after_a_while_and_at_once_beside_it() {
     let (mut face, now) = shelf();
 

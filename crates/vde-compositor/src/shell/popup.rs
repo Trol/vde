@@ -14,6 +14,8 @@ use wayland_server::{
 
 use super::{
     Shell,
+    parts::moved_by,
+    styles::Hinge,
     surface::{Role, SurfaceId},
     window::Toplevel,
 };
@@ -305,6 +307,17 @@ impl Shell {
             y: (parent.y + beside.origin.y + beside.size.height / 2)
                 .clamp(origin.y, origin.y + height.max(0)),
         })
+    }
+
+    pub(super) fn hinge_of(&self, popup: &Popup, area: Rect, screen: Rect) -> Option<Hinge> {
+        let beside = popup.rules.beside();
+        let is_a_button = beside.size.width > 1 && beside.size.height > 1;
+
+        if !is_a_button || !self.is_a_panel(popup.of?) {
+            return None;
+        }
+
+        self.hinge_at(area, moved_by(beside, self.origin_of(popup.of?)?), screen)
     }
 
     fn origin_of_a_window(&self, id: SurfaceId) -> Option<Point> {

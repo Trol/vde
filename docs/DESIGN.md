@@ -162,8 +162,17 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
 
 - Inside a window the toolkit moves things by springs (`Mover`): give a thing a lasting name and it glides, comes and goes by itself. There
   are no timers and no curves of one's own.
-- The compositor moves windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220). The person can change or turn off each.
-- Coming is a little slower than going. Nothing takes longer than a quarter of a second, nothing bounces, and nothing can only be done once it rests.
+- What the compositor moves goes by one of three styles, which the person chooses in Settings → Animations. Each is one material and one idea:
+  - **Flow**, the usual one: soft. A thing grows out of what was pressed and goes back into it, and a leaf of the panel is its button opened. Only what
+    arrives may go past its goal, by a hair (windows 1 %, menus 3 %).
+  - **Hinge**: quick and exact. Everything is hinged to an edge and unrolls or slides from there, solid all the way. A new size is uncovered, never stretched.
+  - **Depth**: calm. Things come forward and sink back, nothing crosses the screen, and all behind an open leaf of the panel is 30 % darker.
+- "Custom" is the fourth choice: windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220) by timed curves, each to be changed or
+  turned off.
+- The numbers of a style are springs (`styles.rs`): how quick, how damped, how much of its speed it starts with, and after how long. What turns back half way
+  keeps its place and its speed. A new surface gets a plan in each style, not a movement of its own.
+- Coming is a little slower than going. Nothing takes longer than about a quarter of a second, and nothing can only be done once it rests.
+- With a leaf of the panel open, a press on another button of the panel opens that one at once. It never only closes the first.
 - A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
 - What comes among others waits for the room it needs, and what goes is gone before the others close over it: words never lie on words.
 - The tab that is shown lies over all others while it moves.

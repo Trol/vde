@@ -656,7 +656,11 @@ the panel keeps the order of what is pinned once it is let go.
 
 **What moves is only drawn as if it moved** (`moving.rs`). Whenever something changes, who was on the screen is
 held against who is now, and the difference takes a short way: from where it was seen last to where it lies. Where
-it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. A program that is gone keeps
+it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. The way is a `Course` (`springs.rs`): each edge, the
+opacity and what is cut off at each side is a spring of its own, worked out from the time alone, so that a slow and a quick screen show the same and
+one that turns back starts where it is, as fast as it is. `styles.rs` holds nothing but the numbers: for each style and each case where a thing
+comes from and by which springs. What is cut is measured from outside its shadow, so that a card shows its shadow as soon as its edge is there, and a leaf
+of the panel knows the button it hangs on (`Hinge`) from the rectangle its popup was placed by. A program that is gone keeps
 its last picture until it has faded. Under the hand nothing moves by itself, a screen is not lent to a game while
 something moves on it, and a locked screen shows nothing that was still leaving.
 

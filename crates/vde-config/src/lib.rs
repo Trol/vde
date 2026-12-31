@@ -43,7 +43,7 @@ pub use crate::{
     first_start::FirstStart,
     layouts::Layout,
     lock::Lock,
-    motion::{Comes, Crosses, Motion},
+    motion::{Comes, Crosses, Motion, Movement},
     night_light::{NightLight, When},
     notifiers::Notifiers,
     of_day::{NotATime, OfDay},

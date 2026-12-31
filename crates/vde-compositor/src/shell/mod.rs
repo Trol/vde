@@ -54,6 +54,8 @@ mod sharing;
 mod shm;
 mod sight;
 mod snapping;
+mod springs;
+mod styles;
 mod surface;
 mod switching;
 mod tablets;
@@ -836,6 +838,8 @@ impl Shell {
         let kind = Kind::Menu {
             grows_from,
             shows_windows: self.has_miniatures(popup.surface),
+            card: None,
+            hinge: self.hinge_of(popup, area, screen),
         };
 
         cast.enters(

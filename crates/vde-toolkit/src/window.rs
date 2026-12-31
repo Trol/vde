@@ -184,7 +184,7 @@ impl<A: App> Window<A> {
             .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
         self.face.is_still = self.desktop.is_still() || !self.desktop.settings().motion.is_on;
-        self.face.pace = self.desktop.settings().motion.pace() as f32;
+        self.face.moves_as(&self.desktop.settings().motion);
         self.stand_as_wished();
     }
 

@@ -3,8 +3,9 @@ use vde_wm::{Placement, Step, Tile, WindowId};
 
 use super::{
     Fill, Laid, Plate, Shell,
-    moving::{Course, Curve, Look},
     screens::Screen,
+    springs::{Course, Look, Moves, Start},
+    styles::{self, Landed},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,38 +102,28 @@ impl Shell {
         }))
     }
 
-    fn indicate(&mut self, to: Look) {
-        const LASTS: u32 = 200;
+    fn indicate(&mut self, from: Look, to: Look, moves: &Moves) {
+        let start = self.indicator.map_or_else(
+            || Start::from(from),
+            |indicator| indicator.course.turned(indicator.to, self.now),
+        );
 
-        let from = self
-            .indicator
-            .map_or(Look { opacity: 0.0, ..to }, |indicator| {
-                indicator.course.look(indicator.to, self.now)
-            });
-
-        self.indicate_from(from, to, LASTS);
-    }
-
-    fn indicate_from(&mut self, from: Look, to: Look, lasts: u32) {
         self.indicator = Some(Indicator {
-            course: Course {
-                from,
-                began: self.now,
-                lasts: self.moving.lasts(lasts),
-                curve: Curve::Settles,
-                within: None,
-            },
+            course: Course::begun(start, to, moves, (self.now, self.moving.wished().pace())),
             to,
         });
         self.is_stale = true;
     }
 
-    pub(super) fn stop_indicating(&mut self) {
+    pub(super) fn stop_indicating(&mut self, landed: Landed) {
         if let Some(indicator) = self.indicator {
-            self.indicate(Look {
-                opacity: 0.0,
-                ..indicator.to
-            });
+            let to = indicator.to.unseen();
+
+            self.indicate(
+                to,
+                to,
+                &styles::stops_indicating(&self.moving.wished(), landed),
+            );
         }
     }
 
@@ -159,29 +150,33 @@ impl Shell {
             .map(|known| self.area_of_window(known))
             .unwrap_or_default();
 
-        match &landing {
-            Some(landing) => {
-                const LASTS: u32 = 240;
+        let wished = self.moving.wished();
+        let before = |landing: Rect| {
+            let screen = self
+                .screen_below(landing)
+                .map_or(landing, |screen| screen.area);
 
-                let from = self.indicator.map_or(
-                    Look {
-                        area: lies,
-                        opacity: 0.0,
-                    },
-                    |indicator| indicator.course.look(indicator.to, self.now),
+            styles::before_it_is_indicated(wished.style, lies, landing, screen)
+        };
+
+        match (&landing, &self.landing) {
+            (Some(landing), _) => self.indicate(
+                before(landing.area),
+                Look::whole(landing.area),
+                &styles::indicates(&wished),
+            ),
+
+            (None, Some(left)) => {
+                let away = before(left.area);
+
+                self.indicate(
+                    away,
+                    away.unseen(),
+                    &styles::stops_indicating(&wished, Landed::Elsewhere),
                 );
-                let to = Look {
-                    area: landing.area,
-                    opacity: 1.0,
-                };
-
-                self.indicate_from(from, to, LASTS);
             }
 
-            None => self.indicate(Look {
-                area: lies,
-                opacity: 0.0,
-            }),
+            (None, None) => {}
         }
 
         self.landing = landing;
@@ -195,7 +190,7 @@ impl Shell {
             return;
         };
 
-        self.stop_indicating();
+        self.stop_indicating(Landed::There);
 
         if let Some(known) = self.desktop.window(window).copied() {
             self.desktop.lies_at(

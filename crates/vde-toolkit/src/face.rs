@@ -20,7 +20,7 @@ use std::{
 
 use parking_lot::Once;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
-use vde_config::{Settings, TitleBars, TitleButtons, Windows};
+use vde_config::{Motion, Settings, TitleBars, TitleButtons, Windows};
 use vde_core::{Chord, Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
@@ -204,6 +204,8 @@ pub struct Face<A: App> {
     pub measure: Measure,
     pub is_still: bool,
     pub pace: f32,
+    cards_come_from: f32,
+    pages_come_from: f32,
     pub shapes: Vec<Shape>,
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
@@ -363,6 +365,8 @@ impl<A: App> Face<A> {
             measure,
             is_still: false,
             pace: 1.0,
+            cards_come_from: settings.motion.cards_come_from(),
+            pages_come_from: settings.motion.pages_come_from(),
             shapes: Vec::new(),
             risen: Vec::new(),
             raises_menus: false,
@@ -1496,6 +1500,7 @@ impl<A: App> Face<A> {
                     lifted: self.lifted(),
                     takes_a_card: self.takes_a_card_at,
                     slides: self.slides(),
+                    pages_come_from: self.pages_come_from,
                     is_adrift: self.afloat.is_gliding(),
                     shows_live_windows: false,
                     peeked: self.peeked_tile(),
@@ -1646,12 +1651,16 @@ impl<A: App> Face<A> {
         self.is_untold |= self.is_heard;
     }
 
-    fn slides(&self) -> f32 {
-        const FROM_THE_SIDE: f32 = 24.0;
+    pub fn moves_as(&mut self, motion: &Motion) {
+        self.pace = motion.pace_inside() as f32;
+        self.cards_come_from = motion.cards_come_from();
+        self.pages_come_from = motion.pages_come_from();
+    }
 
+    fn slides(&self) -> f32 {
         match &self.view {
-            Element::Pile(pile) if pile.lies == Lies::Start => -FROM_THE_SIDE,
-            Element::Pile(pile) if pile.lies == Lies::End => FROM_THE_SIDE,
+            Element::Pile(pile) if pile.lies == Lies::Start => -self.cards_come_from,
+            Element::Pile(pile) if pile.lies == Lies::End => self.cards_come_from,
             _ => 0.0,
         }
     }

@@ -213,6 +213,7 @@ impl<A: App> Face<A> {
                 lifted: None,
                 takes_a_card: None,
                 slides: 0.0,
+                pages_come_from: self.pages_come_from,
                 is_adrift: false,
                 shows_live_windows: false,
                 peeked: None,

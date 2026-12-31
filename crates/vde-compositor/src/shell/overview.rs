@@ -4,7 +4,12 @@ use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, Window, WindowId, spread};
 
 use super::{
-    Piece, Placed, Round, Shell, Subject, parts::Layer, screens::Screen, seat::LEFT,
+    Piece, Placed, Round, Shell, Subject,
+    parts::Layer,
+    screens::Screen,
+    seat::LEFT,
+    springs::{By, Run},
+    styles,
     surface::SurfaceId,
 };
 
@@ -33,6 +38,7 @@ pub enum Fill {
     Title(SurfaceId),
     Close { is_pointed: bool },
     Landing,
+    Shade,
     AroundAFilm,
 }
 
@@ -51,9 +57,9 @@ pub enum Laid {
 
 #[derive(Debug)]
 pub struct Overview {
-    turned: Duration,
-    turned_from: f64,
-    lasts: Duration,
+    turning: Run,
+    by: By,
+    pace: f64,
     is_closing: bool,
     was_moving: bool,
     chosen: Option<WindowId>,
@@ -66,7 +72,7 @@ pub struct Overview {
 #[derive(Clone, Copy, Debug)]
 struct Glide {
     from: Rect,
-    began: Duration,
+    run: Run,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,11 +98,11 @@ impl Laid {
 }
 
 impl Overview {
-    fn opened_at(now: Duration, lasts: Duration) -> Self {
+    fn opened_at(now: Duration, by: By, pace: f64) -> Self {
         Self {
-            turned: now,
-            turned_from: 0.0,
-            lasts,
+            turning: Run::begun(0.0, 1.0, by, (now, pace)),
+            by,
+            pace,
             is_closing: false,
             was_moving: true,
             chosen: None,
@@ -108,33 +114,21 @@ impl Overview {
     }
 
     fn is_turning(&self, now: Duration) -> bool {
-        now.saturating_sub(self.turned) < self.lasts
+        !self.turning.is_over(now)
     }
 
     fn is_moving(&self, now: Duration) -> bool {
         self.is_turning(now) || !self.glides.is_empty()
     }
 
-    fn eased(&self, since: Duration, now: Duration) -> f64 {
-        if self.lasts.is_zero() {
-            return 1.0;
-        }
-
-        let gone = now.saturating_sub(since).as_secs_f64() / self.lasts.as_secs_f64();
-
-        1.0 - (1.0 - gone.min(1.0)).powi(3)
-    }
-
     fn share(&self, now: Duration) -> f64 {
-        let goal = if self.is_closing { 0.0 } else { 1.0 };
-
-        self.turned_from + (goal - self.turned_from) * self.eased(self.turned, now)
+        self.turning.at(now)
     }
 
     fn seen_at(&self, window: WindowId, goes: Rect, now: Duration) -> Rect {
-        self.glides.get(&window).map_or(goes, |glide| {
-            between(glide.from, goes, self.eased(glide.began, now))
-        })
+        self.glides
+            .get(&window)
+            .map_or(goes, |glide| between(glide.from, goes, glide.run.at(now)))
     }
 
     fn glides_to(&mut self, spots: &[Spot], now: Duration) {
@@ -151,24 +145,28 @@ impl Overview {
             } else if let Some(before) = before {
                 let from = self.seen_at(spot.window, *before, now);
 
-                self.glides.insert(spot.window, Glide { from, began: now });
+                self.glides.insert(
+                    spot.window,
+                    Glide {
+                        from,
+                        run: Run::begun(0.0, 1.0, self.by, (now, self.pace)),
+                    },
+                );
             }
 
             went.insert(spot.window, spot.goes);
         }
 
-        let lasts = self.lasts;
-
         self.went = went;
-        self.glides.retain(|window, glide| {
-            self.went.contains_key(window) && now.saturating_sub(glide.began) < lasts
-        });
+        self.glides
+            .retain(|window, glide| self.went.contains_key(window) && !glide.run.is_over(now));
     }
 
     fn turns_back(&mut self, now: Duration) {
-        self.turned_from = self.share(now);
-        self.turned = now;
         self.is_closing = !self.is_closing;
+        self.turning = self
+            .turning
+            .turned(if self.is_closing { 0.0 } else { 1.0 }, self.by, now);
         self.was_moving = true;
         self.pressed = None;
     }
@@ -184,8 +182,6 @@ impl Shell {
     }
 
     pub(super) fn open_the_overview(&mut self) {
-        const LASTS: u32 = 220;
-
         self.stop_switching(false);
         self.close_the_overlay();
         self.dismiss_menus();
@@ -196,9 +192,13 @@ impl Shell {
             Some(_) => return,
 
             None => {
-                let lasts = self.moving.lasts(LASTS);
+                let wished = self.moving.wished();
 
-                self.overview = Some(Overview::opened_at(self.now, lasts));
+                self.overview = Some(Overview::opened_at(
+                    self.now,
+                    styles::spreads(&wished),
+                    wished.pace(),
+                ));
             }
         }
 
@@ -407,12 +407,13 @@ impl Shell {
             };
         };
         let share = overview.share(self.now);
+        let seen = share.clamp(0.0, 1.0);
         let mut laid = Vec::new();
 
-        self.lay_parts(&[Layer::Ground, Layer::Below], darkened(share), &mut laid);
+        self.lay_parts(&[Layer::Ground, Layer::Below], darkened(seen), &mut laid);
 
         for screen in &self.screens {
-            self.lay_the_desks(screen, share, &mut laid);
+            self.lay_the_desks(screen, seen, &mut laid);
         }
 
         let (carried, still): (Vec<Spot>, Vec<Spot>) =
@@ -503,8 +504,9 @@ impl Shell {
             return;
         };
         let goes = overview.seen_at(spot.window, spot.goes, self.now);
+        let seen = share.clamp(0.0, 1.0);
         let (area, opacity) = if spot.is_put_away {
-            (goes, share * OF_THOSE_PUT_AWAY)
+            (goes, seen * OF_THOSE_PUT_AWAY)
         } else {
             (between(spot.lies, goes, share), 1.0)
         };
@@ -514,7 +516,7 @@ impl Shell {
             Laid::Plate(Plate {
                 area,
                 fill,
-                opacity: share as f32,
+                opacity: seen as f32,
             })
         };
 
@@ -523,7 +525,7 @@ impl Shell {
 
             Laid::of(Placed {
                 opacity: placed.opacity * opacity as f32,
-                round: rounded_from_above(&placed, window.placement, area, share),
+                round: rounded_from_above(&placed, window.placement, area, seen),
                 ..placed
             })
         }));

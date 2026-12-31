@@ -1265,24 +1265,30 @@ impl<A: App> Face<A> {
 
         if let Some(menu) = self.menu_in_use() {
             let picked = menu.pressed(x, y, for_menus, &raised_measure);
+            let opened_by = self.menu_of;
+            let is_beside = matches!(picked, Picked::Left);
 
             self.take(picked, now);
-            return true;
+
+            return !(is_beside && self.goes_on_to_another_button((x, y), opened_by, now));
         }
 
         let picked = match &mut self.over {
             None => return false,
 
-            Some(Over::Leaf(_)) => {
+            Some(Over::Leaf(open)) => {
+                let opened_by = Some(open.who());
                 let is_within = is_on_a_side
                     || self.page.view.holds(x, y)
                     || self.is_live_below() && self.room.window.holds(x, y);
 
-                if !is_within {
-                    self.leave_what_is_raised();
+                if is_within {
+                    return false;
                 }
 
-                return !is_within;
+                self.leave_what_is_raised();
+
+                return !self.goes_on_to_another_button((x, y), opened_by, now);
             }
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
@@ -1309,6 +1315,23 @@ impl<A: App> Face<A> {
 
         self.take(picked, now);
         true
+    }
+
+    fn goes_on_to_another_button(
+        &mut self,
+        (x, y): (f32, f32),
+        opened_by: Option<u64>,
+        now: Instant,
+    ) -> bool {
+        if !matches!(self.app.place(), Place::Panel { .. }) || !self.room.window.holds(x, y) {
+            return false;
+        }
+
+        self.settle(now);
+
+        self.page
+            .at(x, y)
+            .is_some_and(|target| Some(target.who) != opened_by)
     }
 
     pub(super) fn take(&mut self, picked: Picked<Meant<A::Message>>, now: Instant) {

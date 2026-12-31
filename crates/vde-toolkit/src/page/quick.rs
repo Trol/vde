@@ -37,7 +37,6 @@ const SQUARE: f32 = 28.0;
 const SWITCH: (f32, f32) = (32.0, 18.0);
 const BLANK_SIGN: f32 = 30.0;
 const RADIUS: f32 = 8.0;
-const ARRIVES_FROM: f32 = 24.0;
 const MOST_LINES_CENTRED: usize = 6;
 
 #[derive(Clone, Copy)]
@@ -71,8 +70,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             Quick::Footed(inner) => self.draw_the_foot(inner, rect, who),
 
             Quick::Arriving(name, inner) => {
-                self.on
-                    .enter(Entrance::Of(named(("arriving", name))), (ARRIVES_FROM, 0.0));
+                let from_the_side = self.look.pages_come_from;
+
+                self.on.enter(
+                    Entrance::Of(named(("arriving", name))),
+                    (from_the_side, 0.0),
+                );
                 self.draw(inner, rect, who);
                 self.on.entered();
             }

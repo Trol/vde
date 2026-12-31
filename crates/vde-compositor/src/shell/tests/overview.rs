@@ -164,7 +164,7 @@ fn the_view_of_all_windows_goes_back_from_where_it_is_when_it_is_left_half_way()
     let on_its_way_back = small_after(&mut desk, 108);
 
     assert!(
-        (half_way..half_way + 60).contains(&on_its_way_back),
+        (half_way - 10..half_way + 60).contains(&on_its_way_back),
         "{half_way} {on_its_way_back}"
     );
 

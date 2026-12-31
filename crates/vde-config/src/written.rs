@@ -368,6 +368,10 @@ impl Settings {
                 unless_usual(&self.motion.speed, &usual.motion.speed),
             ),
             (
+                ["motion", "style"],
+                unless_usual(&self.motion.style, &usual.motion.style),
+            ),
+            (
                 ["motion", "windows"],
                 unless_usual(&self.motion.windows, &usual.motion.windows),
             ),
@@ -1262,12 +1266,12 @@ mod tests {
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does,
         Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, InACorner,
-        Keyboard, Keyring, LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered,
-        OfDay, Offered, Opens, OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer,
-        Power, Powers, Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper,
-        Settings, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time,
-        TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When, WhenEmpty,
-        Windows, X11Scale,
+        Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight, Notifications,
+        Numbered, OfDay, Offered, Opens, OwnText, Pace, Painted, Panel, Part, PictureFile,
+        Pictures, Pointer, Power, Powers, Preferences, ProgramSound, Resampling, Rest, Screen,
+        ScreenWallpaper, Settings, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, Switcher,
+        Text, Time, TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When,
+        WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1395,6 +1399,7 @@ mod tests {
             motion: Motion {
                 is_on: false,
                 speed: 1.5,
+                style: Movement::Depth,
                 windows: Comes::Rising,
                 windows_last: 90,
                 sizes_move: false,

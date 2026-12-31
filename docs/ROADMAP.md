@@ -124,6 +124,12 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
+- [S] Movement, all styles: the old picture of a window kept until the new one is there and faded over it, as a window that gets smaller is squeezed in Hinge and
+  Depth for a moment now.
+- [S] Movement, Depth: windows that are not used a little darker, and what is behind an open leaf of the panel blurred. It is only darkened now.
+- [S] Movement, Flow and Hinge: the rows of menus and leaves after one another, the icon in the taskbar that answers a window put away, and the lock's clock
+  that rises.
+- [S] Movement: less of it, for who feels sick from it: everything only fades where it is, told to programs as `reduced-motion`.
 - [S] The picker of emoji: a tone of its own for each of two people, which `vde-emoji` knows and only both together are given now, and signs that count how often one is used.
 - [S] The picker of emoji opens by the window that is typed into where the text cursor is not known, as in programs of X11. It opens at the pointer now.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to

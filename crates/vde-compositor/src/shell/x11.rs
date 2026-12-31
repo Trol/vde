@@ -344,6 +344,8 @@ impl Shell {
                 Kind::Menu {
                     grows_from: Some(self.where_it_grows_from(area, screen)),
                     shows_windows: false,
+                    card: None,
+                    hinge: None,
                 }
             };
 

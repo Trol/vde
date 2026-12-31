@@ -4,6 +4,16 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum Movement {
+    #[default]
+    Flow,
+    Hinge,
+    Depth,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Comes {
     #[default]
     Growing,
@@ -27,6 +37,7 @@ pub struct Motion {
     #[serde(rename = "on")]
     pub is_on: bool,
     pub speed: f64,
+    pub style: Movement,
     pub windows: Comes,
     pub windows_last: u32,
     #[serde(rename = "sizes")]
@@ -45,6 +56,7 @@ impl Default for Motion {
         Self {
             is_on: true,
             speed: 1.0,
+            style: Movement::Flow,
             windows: Comes::Growing,
             windows_last: 200,
             sizes_move: true,
@@ -69,6 +81,33 @@ impl Motion {
             1.0
         } else {
             self.speed.clamp(Self::SLOWEST, Self::FASTEST)
+        }
+    }
+
+    pub fn pace_inside(&self) -> f64 {
+        self.pace()
+            * match self.style {
+                Movement::Flow => 1.15,
+                Movement::Hinge => 1.5,
+                Movement::Depth => 1.2,
+                Movement::Custom => 1.0,
+            }
+    }
+
+    pub const fn cards_come_from(&self) -> f32 {
+        match self.style {
+            Movement::Flow => 110.0,
+            Movement::Hinge => 368.0,
+            Movement::Depth => 28.0,
+            Movement::Custom => 24.0,
+        }
+    }
+
+    pub const fn pages_come_from(&self) -> f32 {
+        match self.style {
+            Movement::Flow => 56.0,
+            Movement::Hinge => 96.0,
+            Movement::Depth | Movement::Custom => 24.0,
         }
     }
 
