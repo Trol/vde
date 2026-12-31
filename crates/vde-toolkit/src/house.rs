@@ -1,6 +1,8 @@
 use std::{
     any::Any,
-    fmt, result,
+    fmt,
+    path::PathBuf,
+    result,
     sync::{
         Arc,
         mpsc::{Receiver, SendError, Sender, channel},
@@ -10,6 +12,7 @@ use std::{
 
 use parking_lot::Mutex;
 use vde_config::Settings;
+use vde_core::{address_of, path_of};
 use vde_wayland::{Hung, Waker, Wire};
 use vde_widgets::TabId;
 
@@ -246,6 +249,18 @@ impl Drop for Leaving {
     fn drop(&mut self) {
         let _ = self.ends.send(self.end.take().unwrap_or(Ok(())));
     }
+}
+
+pub fn paths_as_said(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| address_of(path))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn paths_heard(said: &str) -> Vec<PathBuf> {
+    said.lines().filter_map(path_of).collect()
 }
 
 pub fn run_in_a_house<A: App + 'static>(

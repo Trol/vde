@@ -3,7 +3,10 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process,
-    sync::mpsc::{Receiver, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, channel},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -190,9 +193,9 @@ impl Trial {
             longest: Duration::ZERO,
         };
 
-        trial.editor.writer = Some(KeptWriter::started(unsaved, pace, move |news| {
+        trial.editor.writer = Some(Arc::new(KeptWriter::started(unsaved, pace, move |news| {
             let _ = heard.send(news);
-        }));
+        })));
         (trial, hears)
     }
 
@@ -1519,5 +1522,138 @@ fn what_was_not_saved_of_a_file_of_another_encoding_comes_back_in_it() {
     assert_eq!(
         fs::read(&path).unwrap(),
         [&b"\xa3\xf3d\x9f "[..], POLISH].concat()
+    );
+}
+
+fn moves(from: &mut Trial, to: &mut Trial, tab: TabId, place: usize) {
+    let moved = from
+        .editor
+        .gives_away(tab, &mut from.desk)
+        .expect("the tab may move");
+
+    to.editor.takes_in(moved, place, &mut to.desk);
+    to.run();
+}
+
+#[test]
+fn a_text_moved_to_another_window_loses_nothing_and_is_undone_and_saved_there() {
+    let folder = Folder::new("moved");
+    let path = folder.holds_bytes("a.txt", POLISH);
+    let mut one = Trial::opening(&path);
+
+    one.say(Message::OpenInTheChosen);
+    one.typed("Łódź ");
+    one.asks_for_a_tab(TabAsked::Open);
+    one.asks_for_a_tab(TabAsked::Focus(one.tab(0)));
+
+    let moving = one.tab(0);
+    let written = one.text();
+    let selected = one.editor.sheet().document.selection();
+    let mut two = Trial::new();
+
+    two.typed("kept here");
+    moves(&mut one, &mut two, moving, 0);
+
+    assert_eq!(one.titles().len(), 1);
+    assert_eq!(two.editor.focused(), moving);
+    assert_eq!(two.titles(), ["• a.txt", "• New text"]);
+    assert_eq!(two.text(), written);
+    assert_eq!(two.editor.sheet().document.selection(), selected);
+    assert_eq!(
+        two.editor.sheet().format.encoding,
+        Encoding::OneByte(OneByte::Windows1250)
+    );
+
+    two.say(Message::Undo);
+
+    assert_eq!(two.titles()[0], "a.txt");
+
+    two.say(Message::Redo);
+    two.say(Message::Save);
+
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        [&b"\xa3\xf3d\x9f "[..], POLISH].concat()
+    );
+}
+
+#[test]
+fn a_new_text_that_moves_keeps_what_it_holds_and_takes_a_free_number() {
+    let mut one = Trial::new();
+    let mut two = Trial::new();
+    let mut three = Trial::new();
+
+    one.typed("from the first");
+    two.typed("from the second");
+    let first = one.tab(0);
+
+    moves(&mut one, &mut two, first, 1);
+
+    assert_eq!(two.titles(), ["• New text", "• New text 2"]);
+    assert_eq!(two.text(), "from the first");
+    assert!(one.editor.is_at_the_start());
+
+    assert!(three.editor.is_at_the_start());
+
+    let arrived = two.tab(1);
+
+    moves(&mut two, &mut three, arrived, 0);
+
+    assert_eq!(three.titles(), ["• New text 2"]);
+    assert_eq!(three.text(), "from the first");
+}
+
+#[test]
+fn the_kept_copy_of_a_text_that_moved_stays_whole_and_is_forgotten_only_where_it_is_closed() {
+    let folder = Folder::new("moved-kept");
+    let (mut one, _hears) = Trial::keeping_in(folder.unsaved());
+    let mut two = Trial::new();
+
+    one.typed("half written");
+    one.asks_for_a_tab(TabAsked::Open);
+
+    let moving = one.tab(0);
+
+    moves(&mut one, &mut two, moving, 0);
+    two.typed(" and gone on with");
+    one.ends();
+    two.ends();
+
+    let again = Trial::started_again(folder.unsaved());
+
+    assert_eq!(again.text(), "half written and gone on with");
+}
+
+#[test]
+fn a_text_that_is_being_written_stays_until_it_is_done() {
+    let folder = Folder::new("moved-saving");
+    let path = folder.holds("a.txt", "one");
+    let mut trial = Trial::opening(&path);
+
+    trial.typed("two ");
+
+    let tab = trial.tab(0);
+
+    assert!(trial.editor.may_move(tab));
+
+    trial.editor.handle(Message::Save, &mut trial.desk);
+
+    assert!(!trial.editor.may_move(tab));
+    assert!(trial.editor.gives_away(tab, &mut trial.desk).is_none());
+
+    trial.run();
+
+    assert!(trial.editor.may_move(tab));
+}
+
+#[test]
+fn the_picture_of_a_tab_shows_its_first_lines_that_say_something() {
+    let folder = Folder::new("glimpse");
+    let path = folder.holds("a.txt", "\n\talpha\n\nbeta\ngamma\ndelta\nepsilon\n");
+    let trial = Trial::opening(&path);
+
+    assert_eq!(
+        trial.editor.sheet().glimpse(),
+        ["    alpha", "beta", "gamma", "delta"]
     );
 }

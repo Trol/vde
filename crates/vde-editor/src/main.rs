@@ -9,9 +9,18 @@ mod seeker;
 mod view;
 mod words;
 
-use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    ffi::OsString,
+    io::{self, IsTerminal},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+};
 
-use crate::{app::Editor, error::Result};
+use vde_toolkit::{Alone, Arrival, Started};
+
+use crate::{app::Editor, error::Result, kept::Safekeeping};
 
 fn main() -> ExitCode {
     vde_toolkit::config::speak();
@@ -19,9 +28,37 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let paths = env::args_os().skip(1).map(path_said).collect();
+    let paths: Vec<PathBuf> = env::args_os().skip(1).map(path_said).collect();
+    let said = vde_toolkit::paths_as_said(&paths);
+    let alone = if io::stdin().is_terminal() {
+        None
+    } else {
+        match Started::as_the_only("vde-editor", &said) {
+            Ok(Started::Already) => return Ok(()),
+            Ok(Started::Alone(alone)) => Some(alone),
 
-    Ok(vde_toolkit::run(Editor::opening(paths))?)
+            Err(error) => {
+                eprintln!("vde-editor: it runs on its own: {error}");
+                None
+            }
+        }
+    };
+
+    opened(alone, said)
+}
+
+fn opened(alone: Option<Alone>, said: String) -> Result<()> {
+    let safekeeping = Arc::new(Safekeeping::default());
+
+    vde_toolkit::run_in_a_house(alone, said, move |arrival| match arrival {
+        Arrival::Asked(said) => {
+            Editor::kept_with(vde_toolkit::paths_heard(&said), Arc::clone(&safekeeping))
+        }
+
+        Arrival::Moved(parcel) => Editor::welcoming(parcel, Arc::clone(&safekeeping)),
+    })?;
+
+    Ok(())
 }
 
 fn path_said(said: OsString) -> PathBuf {

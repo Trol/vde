@@ -11,7 +11,7 @@ use vde_core::{Chord, Key, KeyEvent, Modifiers, Picture, Size, Stroke};
 use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
     About, App, Command, Desk, Element, Heeded, Input, Leaf, Neighbour, OwnAsked, OwnSettings,
-    Post, SettingsTab, TabAsked, TitleButton, Tone,
+    Parcel, Post, Seat, SettingsTab, TabAsked, TitleButton, Tone,
     config::{self, Settings},
     document::{
         Action, Document, Encoding, Ending, Format, Indentation, Needle, OneByte, Rope, Selection,
@@ -28,7 +28,9 @@ use vde_work::{Stamp, Unsaved, Watch};
 use crate::{
     disk::{self, Foreign, Held, Unread, Unwritten},
     keeper::{Keep, Keeper},
-    kept::{self, Heard, KeptText, KeptWriter, MOST_KEPT, Pace, Position, Restored, TakenBack},
+    kept::{
+        self, Heard, KeptText, KeptWriter, MOST_KEPT, Position, Restored, Safekeeping, TakenBack,
+    },
     recent::{self, Lately, Recent},
     remembered::Remembered,
     seeker::{Answer, Request, Seeker, Sought},
@@ -285,9 +287,12 @@ pub struct Editor {
     watch: Option<Watch>,
     seeker: Option<Seeker>,
     keeper: Option<Keeper>,
-    writer: Option<KeptWriter>,
+    writer: Option<Arc<KeptWriter>>,
     safe: HashMap<TabId, Safe>,
     icon: Option<Picture>,
+    safekeeping: Arc<Safekeeping>,
+    seat: Option<Seat<Heard>>,
+    arriving: Option<moving::Moved>,
 }
 
 impl Job {
@@ -535,6 +540,9 @@ impl Editor {
             writer: None,
             safe: HashMap::new(),
             icon: None,
+            safekeeping: Arc::default(),
+            seat: None,
+            arriving: None,
         }
     }
 
@@ -1979,18 +1987,13 @@ impl App for Editor {
             ))
         });
 
-        if let Some(folder) = kept::place() {
-            let heard = desk.post();
-            let writer = KeptWriter::started(folder, Pace::USUAL, move |news| {
-                heard.send(match news {
-                    Heard::TakenBack(taken) => Message::TakenBack(taken),
-                    Heard::NotKept(why) => Message::NotKept(words::not_kept(why)),
-                });
-            });
+        let waits_for_what_was_kept = self.keeps_with_the_others(desk);
 
-            writer.take_back();
-            self.writer = Some(writer);
-        } else {
+        if let Some(moved) = self.arriving.take() {
+            self.takes_in(moved, 0, desk);
+        }
+
+        if !waits_for_what_was_kept {
             for path in std::mem::take(&mut self.opening) {
                 self.open(path);
             }
@@ -2227,6 +2230,28 @@ impl App for Editor {
         Some(&self.tabs)
     }
 
+    fn can_give_away(&self, tab: TabId) -> bool {
+        self.may_move(tab)
+    }
+
+    fn tab_leaves(&mut self, tab: TabId, desk: &mut Desk<Message>) -> Option<Parcel> {
+        self.gives_away(tab, desk).map(Parcel::of)
+    }
+
+    fn tab_arrives(&mut self, parcel: Parcel, place: usize, desk: &mut Desk<Message>) {
+        match parcel.opened() {
+            Some(moved) => self.takes_in(moved, place, desk),
+            None => eprintln!("vde-editor: what arrived is not a tab of the editor"),
+        }
+    }
+
+    fn glimpse_of(&self, tab: TabId) -> Vec<String> {
+        self.sheets
+            .get(&tab)
+            .map(Sheet::glimpse)
+            .unwrap_or_default()
+    }
+
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
         self.own.tab_asked(asked, desk);
 
@@ -2287,5 +2312,6 @@ fn told(error: &Unsaved) -> String {
     }
 }
 
+mod moving;
 #[cfg(test)]
 mod tests;

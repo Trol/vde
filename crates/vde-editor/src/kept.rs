@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process,
     sync::{
+        Arc, Weak,
         atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
@@ -17,8 +18,10 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use parking_lot::Mutex;
 use rustix::process::geteuid;
 use vde_toolkit::{
+    Crew, Seat,
     document::{Encoding, Ending, Format, OneByte, Rope},
     syntax::Language,
 };
@@ -131,6 +134,12 @@ struct Waiting {
 pub struct KeptWriter {
     told: Option<Sender<Told>>,
     thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Default)]
+pub struct Safekeeping {
+    crew: Crew<Heard>,
+    writer: Mutex<Weak<KeptWriter>>,
 }
 
 impl KeptText {
@@ -506,6 +515,28 @@ impl KeptWriter {
         if let Some(told) = &self.told {
             let _ = told.send(what);
         }
+    }
+}
+
+impl Safekeeping {
+    pub fn joined(&self, tell: impl Fn(Heard) + Send + 'static) -> Seat<Heard> {
+        self.crew.joined(None, tell)
+    }
+
+    pub fn writer(&self, folder: PathBuf) -> (Arc<KeptWriter>, bool) {
+        let mut held = self.writer.lock();
+
+        if let Some(writer) = held.upgrade() {
+            return (writer, false);
+        }
+
+        let crew = self.crew.clone();
+        let writer = Arc::new(KeptWriter::started(folder, Pace::USUAL, move |news| {
+            crew.tell_the_first(news);
+        }));
+
+        *held = Arc::downgrade(&writer);
+        (writer, true)
     }
 }
 

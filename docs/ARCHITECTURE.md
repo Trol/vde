@@ -309,7 +309,8 @@ through while another window takes what it holds. A window that anything is drag
 **The windows of a program with tabs are one process** (`house.rs` of `vde-toolkit`), each on a thread with a loop of its own. A
 tab that goes to another window, or to one of its own, is handed over as a value in memory (`Parcel`). The drag carries only a
 type of data named after the process and nothing to read, so no other program can take a tab or push one in, and a second
-launch can only ask for what its command line says. It costs that a panic ends every window of the program.
+launch can only ask for what its command line says. It costs that a panic ends every window of the program. An editor started
+from a terminal stays a process of its own, so that whoever started it can wait for it, as for `$EDITOR`.
 
 **A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
@@ -317,9 +318,9 @@ and history it had before the first one opened, and the toolkit turns back to th
 
 **What is written and not saved is not lost.** `vde-editor` keeps the text of every changed tab, with its file, language and
 cursor, in `unsaved` below `$XDG_STATE_HOME/vde`, for the person alone. A thread of its own writes it a second after the last
-key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor has a
-folder of its own there and holds a lock of the kernel on it, so only what a process left that is gone can be taken over, and by
-one editor alone. A text over 32 MiB is not kept, nor anything by an editor that runs as root, and a file that cannot be read
+key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor process
+has a folder of its own there, which its windows share, and holds a lock of the kernel on it, so only what a process left that
+is gone can be taken over, and by one editor alone. A text over 32 MiB is not kept, nor anything by an editor that runs as root, and a file that cannot be read
 is put aside in `unsaved/damaged`.
 
 **A file that is neither UTF-8 nor UTF-16 is not guessed at silently.** `vde-editor` shows how its telling lines would read in

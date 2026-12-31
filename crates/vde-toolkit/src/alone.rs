@@ -15,6 +15,8 @@ use std::{
 use rustix::{
     fs::{FlockOperation, flock},
     io::Errno,
+    net::sockopt::socket_peercred,
+    process::geteuid,
 };
 
 const ENDS_WHAT_IS_SAID: char = '\0';
@@ -138,17 +140,27 @@ fn bound_anew(place: &Path) -> io::Result<UnixListener> {
 fn tell(place: &Path, said: &str, token: &str) -> io::Result<()> {
     let mut stream = UnixStream::connect(place)?;
 
+    of_the_same_person(&stream)?;
     stream.set_read_timeout(Some(ANSWERS_WITHIN))?;
     stream.write_all(format!("{said}{ENDS_WHAT_IS_SAID}{token}").as_bytes())?;
     stream.shutdown(Shutdown::Write)?;
     stream.read_exact(&mut [0])
 }
 
+fn of_the_same_person(stream: &UnixStream) -> io::Result<()> {
+    if socket_peercred(stream)?.uid == geteuid() {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+}
+
 fn heard(stream: &UnixStream) -> io::Result<Option<AskedAgain>> {
-    const MOST: u64 = 4096;
+    const MOST: u64 = 1 << 18;
 
     let mut written = String::new();
 
+    of_the_same_person(stream)?;
     stream.set_read_timeout(Some(ANSWERS_WITHIN))?;
     stream.take(MOST).read_to_string(&mut written)?;
     Ok(AskedAgain::read(&written))
