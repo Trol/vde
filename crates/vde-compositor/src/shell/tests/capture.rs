@@ -1306,4 +1306,39 @@ mod drawn {
             }
         }
     }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_screen_filmed_in_half_floats_has_an_alpha_of_one_everywhere() {
+        const ONE_AS_A_HALF: [u8; 2] = 0x3c00_u16.to_le_bytes();
+
+        let renderer = Renderer::open_to_draw().unwrap();
+        let mut see_through = Scene::default();
+
+        see_through.quad(Quad {
+            area: Rect::new(0, 0, 8, 8),
+            colour: Rgba {
+                alpha: 100,
+                ..Rgba::opaque(255, 255, 255)
+            },
+            corner: 0,
+        });
+
+        let pictures = run_alone(
+            &renderer,
+            &[scene(&renderer, 8), see_through, Scene::default()],
+            (Format::Xbgr16161616f, SIZE.width * 8),
+            |colour| colour.set(Curve::Linear, Corners::Bt2020, 0, 0),
+        );
+
+        for (picture, _) in pictures {
+            assert!(
+                picture
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .all(|pixel| pixel[6..] == ONE_AS_A_HALF)
+            );
+        }
+    }
 }

@@ -778,6 +778,19 @@ there is a change to see, no sooner than the other wants one, and a still screen
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
 ends it.
 
+**What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in looks,
+best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its corners
+reach past sRGB, by more than a measurement is out; Display P3 with the sRGB curve in ten bits where its corners reach past sRGB;
+and `BGRx` in sRGB, always and last. A look is there only where the session offers its pixels, for the GPU or in shared memory, and
+within each the settled modifier comes before the open ones and shared memory last. Every format tells corners, curve, matrix and
+range. All but the last flag curve and corners `MANDATORY`, so that a program that says nothing of colours gets `BGRx` as before and
+never numbers it would misread. What was agreed on is read back from the format and refused where it is none of what was offered,
+and the compositor is told to write those colours before the first picture, again in a session made anew. PipeWire has no field
+for how bright white and the brightest light are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept
+up to date as the light changes. A change of light alone does not offer a running film anew *(open)*; a change of size does, and
+so does the end of an agreement. In half floats alpha is 1.0 in a picture of a screen, and in one of a window it is how much of
+each point the window covers, multiplied into the colours *(open)*.
+
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a

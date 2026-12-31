@@ -12,12 +12,13 @@ use rustix::{
 };
 use vde_core::{DeviceNumber, Size};
 use vde_render::Lender;
-use vde_stream::{Memory, News, Offer, Picture, Source};
-use vde_wayland::{Cast, CastNews, Pace, Sheet, ToCast};
+use vde_stream::{Colours, Memory, News, Offer, Picture, Pixel, Source};
+use vde_wayland::{Cast, CastNews, Depth, Pace, Sheet, ToCast};
 
-use crate::error::{Error, Result};
-
-const BYTES_OF_A_PIXEL: i32 = 4;
+use crate::{
+    error::{Error, Result},
+    looks,
+};
 
 pub struct Film {
     cast: Cast,
@@ -34,15 +35,23 @@ pub struct Film {
 
 impl Film {
     pub fn of(what: &ToCast, has_the_pointer: bool) -> Result<Self> {
-        let cast = Cast::of(what, has_the_pointer)?.ok_or(Error::NotThere)?;
+        let mut cast = Cast::of(what, has_the_pointer)?.ok_or(Error::NotThere)?;
+
+        cast.hears_of_the_light()?;
+
         let lender = Lender::open(cast.device().map(DeviceNumber::of))
             .inspect_err(|error| eprintln!("vde-cast: pictures are not shared by a GPU: {error}"))
             .ok();
 
         let offer = offer_of(&cast, lender.as_ref()).ok_or(Error::NotThere)?;
+        let mut source = Source::offered("vde-screen", offer.clone())?;
+
+        if let Some(light) = cast.light() {
+            source.tells_of_the_light(looks::nits_of(&light))?;
+        }
 
         Ok(Self {
-            source: Source::offered("vde-screen", offer.clone())?,
+            source,
             cast,
             lender,
             offer,
@@ -60,6 +69,7 @@ impl Film {
             for news in self.cast.look()? {
                 match news {
                     CastNews::Sized(_) => self.may_have_changed()?,
+                    CastNews::Lit(_) => self.follows_the_light()?,
 
                     CastNews::Taken { shown } => {
                         self.pace.saw_one(shown);
@@ -104,11 +114,15 @@ impl Film {
                     .map_err(|source| Error::NotTold { source })?;
             }
 
-            News::Choose { modifiers, size } => {
+            News::Choose {
+                pixel,
+                modifiers,
+                size,
+            } => {
                 let lent = self
                     .lender
                     .as_ref()
-                    .map(|lender| lender.lend(size, &modifiers));
+                    .map(|lender| lender.lend_in(size, lent_depth(pixel), &modifiers));
 
                 match lent {
                     Some(Ok(memory)) => self.source.settles_on(memory.modifier)?,
@@ -119,6 +133,7 @@ impl Film {
             News::Needs { count, of } => {
                 self.forget_the_sheets();
                 self.pace = Pace::of(of.at_most_a_second);
+                self.writes(of.colours)?;
 
                 match self.memory_for(count, &of) {
                     Ok(memory) => self.source.give(&memory)?,
@@ -138,6 +153,7 @@ impl Film {
 
             News::Runs(false) => {}
             News::Joined => self.is_wanted_again = true,
+            News::Dropped => self.may_have_changed()?,
         }
 
         Ok(())
@@ -151,18 +167,43 @@ impl Film {
 
     fn does_without_the_gpu(&mut self) -> Result<()> {
         self.lender = None;
-        self.offer.modifiers.clear();
+
+        for look in &mut self.offer.looks {
+            look.modifiers.clear();
+        }
+
+        self.offer.looks.retain(|look| look.is_in_memory);
         self.source.offer(self.offer.clone())?;
         Ok(())
     }
 
     fn may_have_changed(&mut self) -> Result<()> {
         if let Some(offer) = offer_of(&self.cast, self.lender.as_ref())
-            && offer != self.offer
+            && looks::is_to_be_offered(self.source.agreed().as_ref(), &self.offer, &offer)
         {
             self.forget_the_sheets();
             self.offer = offer;
             self.source.offer(self.offer.clone())?;
+        }
+
+        Ok(())
+    }
+
+    fn follows_the_light(&mut self) -> Result<()> {
+        if let Some(light) = self.cast.light() {
+            self.source.tells_of_the_light(looks::nits_of(&light))?;
+        }
+
+        if let Some(agreed) = self.source.agreed() {
+            self.writes(agreed.colours)?;
+        }
+
+        self.may_have_changed()
+    }
+
+    fn writes(&mut self, colours: Colours) -> Result<()> {
+        if let Some(light) = self.cast.light() {
+            self.cast.writes(looks::writing(colours, &light))?;
         }
 
         Ok(())
@@ -174,7 +215,7 @@ impl Film {
         for _ in 0..count {
             let (sheet, memory) = match (of.modifier, &self.lender) {
                 (Some(modifier), Some(lender)) => {
-                    let lent = lender.lend(of.size, &[modifier])?;
+                    let lent = lender.lend_in(of.size, lent_depth(of.pixel), &[modifier])?;
                     let plane = lent.planes.first().copied().unwrap_or_default();
                     let sheet = self.cast.sheet_of_the_gpu(&lent).ok_or(Error::NotThere)?;
 
@@ -189,17 +230,13 @@ impl Film {
                 }
 
                 _ => {
-                    let stride = of.size.width.saturating_mul(BYTES_OF_A_PIXEL);
-                    let length = stride.saturating_mul(of.size.height).unsigned_abs();
-                    let fd = shared(length.into())?;
-
-                    let sheet = self.cast.sheet(fd.as_fd(), of.size, stride);
-                    let memory = Memory {
-                        fd,
-                        offset: 0,
-                        stride: stride.unsigned_abs(),
-                        length,
-                    };
+                    let memory = in_memory(of.size, of.pixel)?;
+                    let sheet = self.cast.sheet(
+                        memory.fd.as_fd(),
+                        of.size,
+                        memory.stride.cast_signed(),
+                        looks::depth_of(of.pixel),
+                    );
 
                     (sheet, memory)
                 }
@@ -296,15 +333,43 @@ fn offer_of(cast: &Cast, lender: Option<&Lender>) -> Option<Offer> {
     const AT_MOST_A_SECOND: u32 = 240;
 
     let size = cast.size()?;
-    let mut modifiers = lender
-        .and_then(|lender| lender.modifiers_of_one_plane(size).ok())
-        .unwrap_or_default();
+    let written_by = |depth: Depth| {
+        let mut modifiers = lender
+            .and_then(|lender| lender.modifiers_of_one_plane_in(size, lent_in(depth)).ok())
+            .unwrap_or_default();
 
-    modifiers.retain(|modifier| cast.modifiers().contains(modifier));
+        modifiers.retain(|modifier| cast.modifiers(depth).contains(modifier));
+        (modifiers, cast.is_written_in_memory(depth))
+    };
+
     Some(Offer {
         size,
-        modifiers,
+        looks: looks::offered(&looks::wanted(cast.light().as_ref()), written_by),
         at_most_a_second: AT_MOST_A_SECOND,
+    })
+}
+
+fn lent_in(depth: Depth) -> vde_render::Depth {
+    match depth {
+        Depth::Eight => vde_render::Depth::Eight,
+        Depth::Ten => vde_render::Depth::Ten,
+        Depth::Half => vde_render::Depth::Half,
+    }
+}
+
+fn lent_depth(pixel: Pixel) -> vde_render::Depth {
+    lent_in(looks::depth_of(pixel))
+}
+
+fn in_memory(size: Size, pixel: Pixel) -> Result<Memory> {
+    let stride = size.width.saturating_mul(pixel.bytes().into());
+    let length = stride.saturating_mul(size.height).unsigned_abs();
+
+    Ok(Memory {
+        fd: shared(length.into())?,
+        offset: 0,
+        stride: stride.unsigned_abs(),
+        length,
     })
 }
 
@@ -320,3 +385,6 @@ fn shared(length: u64) -> Result<OwnedFd> {
         .map_err(|source| Error::NoMemory { source })?;
     Ok(memory.into())
 }
+
+#[cfg(test)]
+mod tests;

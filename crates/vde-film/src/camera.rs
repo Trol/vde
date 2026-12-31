@@ -13,7 +13,7 @@ use rustix::{
 use vde_core::{DeviceNumber, Rect, Size};
 use vde_render::{Filmer, Sheet, Studio};
 use vde_status::Ear;
-use vde_wayland::{Cast, CastNews, FilmFrame, Pace, Sheet as Lent, ToCast};
+use vde_wayland::{Cast, CastNews, Depth, FilmFrame, Pace, Sheet as Lent, ToCast};
 
 use crate::{
     door::Door,
@@ -123,6 +123,7 @@ impl Camera {
                     }
 
                     CastNews::Failed => self.under_way = None,
+                    CastNews::Lit(_) => {}
                     CastNews::Over => return Ok(()),
 
                     CastNews::Sized(size) => {
@@ -170,7 +171,7 @@ impl Camera {
         self.sheets.clear();
 
         for _ in 0..SHEETS {
-            let memory = self.studio.lend(size, self.cast.modifiers())?;
+            let memory = self.studio.lend(size, self.cast.modifiers(Depth::Eight))?;
             let lent = self.cast.sheet_of_the_gpu(&memory).ok_or(Error::NoSheet)?;
             let seen = self
                 .filmer

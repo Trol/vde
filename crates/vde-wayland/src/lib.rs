@@ -48,7 +48,10 @@ pub use crate::{
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},
-    casting::{Cast, CastNews, Sheet, ToCast, WindowHere, picture_of, windows_here},
+    casting::{
+        Cast, CastNews, Depth, Gamut, Light, Sheet, ToCast, WindowHere, Writing, picture_of,
+        windows_here,
+    },
     clerk::Writes,
     coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},

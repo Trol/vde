@@ -150,6 +150,13 @@ Those that also need a GPU with dma-bufs and modifiers run with all of the above
 cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
 ```
 
+That a shared screen keeps its colours is tried against a `pipewire` daemon, which the test starts in a
+folder of its own and leaves the one of the desktop alone:
+
+```sh
+cargo nextest run -p vde-stream --run-ignored all
+```
+
 `cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
 part in turn, opens windows and kills their programs, types and clicks in one, switches the console and
 leaves by the keyboard. It is no part of the gate either.

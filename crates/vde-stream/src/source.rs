@@ -11,9 +11,10 @@ use vde_core::Size;
 use crate::{
     error::{Error, Result},
     graph::{Graph, Peer, Target, Transport, nanoseconds_at},
+    look::{Colours, Nits, Offer, Pixel},
     memory::Region,
     pod::{Pod, Reader},
-    said::{self, Agreed, calls, events},
+    said::{self, Agreed, Settled, calls, events},
     wire::{Connection, Heard},
 };
 
@@ -22,13 +23,6 @@ const INFO: i32 = 2;
 const FLAGS_AND_PARAMS: i64 = 5;
 const ALL_OF_A_PORT: i64 = 15;
 const IS_QUICK: i64 = 1;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Offer {
-    pub size: Size,
-    pub modifiers: Vec<u64>,
-    pub at_most_a_second: u32,
-}
 
 #[derive(Debug)]
 pub struct Memory {
@@ -41,17 +35,30 @@ pub struct Memory {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub size: Size,
+    pub pixel: Pixel,
+    pub colours: Colours,
     pub modifier: Option<u64>,
     pub at_most_a_second: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum News {
-    Named { node: u32, serial: Option<u64> },
-    Choose { modifiers: Vec<u64>, size: Size },
-    Needs { count: usize, of: Picture },
+    Named {
+        node: u32,
+        serial: Option<u64>,
+    },
+    Choose {
+        pixel: Pixel,
+        modifiers: Vec<u64>,
+        size: Size,
+    },
+    Needs {
+        count: usize,
+        of: Picture,
+    },
     Runs(bool),
     Joined,
+    Dropped,
 }
 
 #[derive(Debug)]
@@ -71,7 +78,7 @@ pub struct Source {
     memory: HashMap<u32, Rc<File>>,
     graph: Graph,
     offer: Offer,
-    settled: Option<u64>,
+    settled: Option<Settled>,
     format: Option<Pod>,
     buffers: Vec<Buffer>,
     shown: Option<usize>,
@@ -140,15 +147,44 @@ impl Source {
     }
 
     pub fn settles_on(&mut self, modifier: u64) -> Result<()> {
-        self.settled = Some(modifier);
+        self.settled = self.agreed().map(|picture| Settled {
+            pixel: picture.pixel,
+            colours: picture.colours,
+            modifier,
+        });
         self.offers ^= 1;
         self.tell_of_the_port()
+    }
+
+    pub fn tells_of_the_light(&mut self, nits: Nits) -> Result<()> {
+        const PROPS_CHANGED: i64 = 2;
+
+        let (white, brightest) = (nits.white.to_string(), nits.brightest.to_string());
+
+        let told = Pod::dictionary(&[
+            ("vde.white-nits", &white),
+            ("vde.brightest-nits", &brightest),
+        ]);
+        let before = [
+            Pod::Int(0),
+            Pod::Int(1),
+            Pod::Long(PROPS_CHANGED),
+            Pod::Long(0),
+        ];
+
+        let info = before.into_iter().chain(told).chain([Pod::Int(0)]);
+
+        self.say(
+            said::NODE,
+            calls::UPDATE,
+            vec![Pod::Int(INFO), Pod::Int(0), Pod::Struct(info.collect())],
+        )
     }
 
     pub fn give(&mut self, memory: &[Memory]) -> Result<()> {
         let is_shared_by_the_gpu = self
             .agreed()
-            .is_some_and(|agreed| !agreed.modifiers.is_empty());
+            .is_some_and(|picture| picture.modifier.is_some());
         let mut told = vec![
             Pod::Int(said::OUTPUT),
             Pod::Int(said::OUR_PORT),
@@ -227,8 +263,17 @@ impl Source {
         }
     }
 
-    fn agreed(&self) -> Option<Agreed> {
-        self.format.as_ref().and_then(Agreed::of)
+    pub fn agreed(&self) -> Option<Picture> {
+        self.format
+            .as_ref()
+            .and_then(Agreed::of)
+            .map(|agreed| Picture {
+                size: agreed.size,
+                pixel: agreed.pixel,
+                colours: agreed.colours,
+                modifier: agreed.modifiers.first().copied(),
+                at_most_a_second: agreed.at_most_a_second,
+            })
     }
 
     fn say(&mut self, to: u32, what: u8, said: Vec<Pod>) -> Result<()> {
@@ -294,9 +339,13 @@ impl Source {
         params.extend(said::told_beside());
         params.push(said::exchanges());
 
-        if let Some(agreed) = self.agreed() {
+        if let Some(picture) = self.agreed() {
             params.extend(self.format.clone());
-            params.push(said::buffers(!agreed.modifiers.is_empty(), agreed.size));
+            params.push(said::buffers(
+                picture.modifier.is_some(),
+                picture.size,
+                picture.pixel,
+            ));
         }
 
         self.changes ^= 1;
@@ -571,15 +620,25 @@ impl Source {
     fn is_agreed_on(&mut self, format: Option<Pod>, news: &mut Vec<News>) -> Result<()> {
         self.buffers.clear();
         self.shown = None;
-        self.format = format.filter(|format| !matches!(format, Pod::None));
+        self.format = format.filter(|format| {
+            Agreed::of(format)
+                .is_some_and(|agreed| self.offer.look(agreed.pixel, agreed.colours).is_some())
+        });
 
-        let agreed = self.agreed();
+        let agreed = self.format.as_ref().and_then(Agreed::of);
 
         match agreed {
             Some(Agreed {
-                modifiers, size, ..
+                pixel,
+                modifiers,
+                size,
+                ..
             }) if modifiers.len() > 1 => {
-                news.push(News::Choose { modifiers, size });
+                news.push(News::Choose {
+                    pixel,
+                    modifiers,
+                    size,
+                });
                 Ok(())
             }
 
@@ -592,7 +651,12 @@ impl Source {
                 None => Ok(()),
             },
 
-            _ => self.tell_of_the_port(),
+            Some(_) => self.tell_of_the_port(),
+
+            None => {
+                news.push(News::Dropped);
+                self.tell_of_the_port()
+            }
         }
     }
 
@@ -615,17 +679,13 @@ impl Source {
         self.buffers = buffers;
         self.shown = None;
 
-        if let Some(agreed) = self.agreed()
+        if let Some(picture) = self.agreed()
             && count > 0
             && flags & WE_BRING_THE_MEMORY != 0
         {
             news.push(News::Needs {
                 count: count as usize,
-                of: Picture {
-                    size: agreed.size,
-                    modifier: agreed.modifiers.first().copied(),
-                    at_most_a_second: agreed.at_most_a_second,
-                },
+                of: picture,
             });
         }
 
@@ -681,3 +741,6 @@ impl Buffer {
         self.region.put_all(self.chunk, &chunk.concat())
     }
 }
+
+#[cfg(test)]
+mod tests;

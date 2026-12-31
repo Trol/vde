@@ -1,8 +1,8 @@
 use vde_core::Size;
 
 use crate::{
+    look::{Colours, Corners, Curve, Look, Matrix, Offer, Pixel, Range},
     pod::{Field, How, Pod},
-    source::Offer,
 };
 
 pub const CORE: u32 = 0;
@@ -29,9 +29,14 @@ const BUFFERS_OBJECT: u32 = 0x40004;
 const META_OBJECT: u32 = 0x40005;
 const EXCHANGE_OBJECT: u32 = 0x40006;
 
+const PIXEL: u32 = 0x20001;
 const MODIFIER: u32 = 0x20002;
 const SIZE: u32 = 0x20003;
 const LONGEST_PACE: u32 = 0x20005;
+const RANGE: u32 = 0x2000c;
+const MATRIX: u32 = 0x2000d;
+const CURVE: u32 = 0x2000e;
+const CORNERS: u32 = 0x2000f;
 
 const MANDATORY: u32 = 8;
 const LEFT_OPEN: u32 = 16;
@@ -73,10 +78,19 @@ pub mod events {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agreed {
+    pub pixel: Pixel,
+    pub colours: Colours,
     pub modifiers: Vec<u64>,
     pub is_open: bool,
     pub size: Size,
     pub at_most_a_second: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    pub pixel: Pixel,
+    pub colours: Colours,
+    pub modifier: u64,
 }
 
 impl Agreed {
@@ -90,6 +104,8 @@ impl Agreed {
             .and_then(|field| field.pod.values().first());
 
         Some(Self {
+            pixel: Pixel::of(id_of(format, PIXEL).flatten()?)?,
+            colours: colours_of(format)?,
             is_open: modifier.is_some_and(|field| field.flags & LEFT_OPEN != 0),
             modifiers: modifier
                 .into_iter()
@@ -114,7 +130,40 @@ impl Agreed {
     }
 }
 
-pub fn formats(offer: &Offer, settled: Option<u64>) -> Vec<Pod> {
+fn id_of(format: &Pod, key: u32) -> Option<Option<u32>> {
+    match format.field(key) {
+        None => Some(None),
+
+        Some(field) => match field.pod.values().first() {
+            Some(Pod::Id(id)) => Some(Some(*id)),
+            _ => None,
+        },
+    }
+}
+
+fn colours_of(format: &Pod) -> Option<Colours> {
+    let told = [CORNERS, CURVE, MATRIX, RANGE].map(|key| id_of(format, key));
+
+    match told {
+        [Some(None), Some(None), Some(None), Some(None)] => Some(Colours::SRGB),
+
+        [
+            Some(Some(corners)),
+            Some(Some(curve)),
+            Some(Some(matrix)),
+            Some(Some(range)),
+        ] => Some(Colours {
+            corners: Corners::of(corners)?,
+            curve: Curve::of(curve)?,
+            matrix: Matrix::of(matrix)?,
+            range: Range::of(range)?,
+        }),
+
+        _ => None,
+    }
+}
+
+pub fn formats(offer: &Offer, settled: Option<Settled>) -> Vec<Pod> {
     let modifiers = |modifiers: &[u64], flags| {
         let first = modifiers.first().into_iter();
         let modifiers = first
@@ -127,32 +176,38 @@ pub fn formats(offer: &Offer, settled: Option<u64>) -> Vec<Pod> {
             pod: Pod::Choice(How::Any, modifiers.collect()),
         }
     };
-    let fixed = settled.map(|modifier| Field {
-        key: MODIFIER,
-        flags: MANDATORY,
-        pod: Pod::Long(modifier.cast_signed()),
-    });
-    let open =
-        (!offer.modifiers.is_empty()).then(|| modifiers(&offer.modifiers, MANDATORY | LEFT_OPEN));
+    let of_a_look = |(at, look): (usize, &Look)| {
+        let asks_for_colours = at + 1 < offer.looks.len();
+        let fixed = settled
+            .filter(|settled| (settled.pixel, settled.colours) == (look.pixel, look.colours))
+            .map(|settled| Field {
+                key: MODIFIER,
+                flags: MANDATORY,
+                pod: Pod::Long(settled.modifier.cast_signed()),
+            });
+        let open =
+            (!look.modifiers.is_empty()).then(|| modifiers(&look.modifiers, MANDATORY | LEFT_OPEN));
+        let in_memory = look.is_in_memory.then_some(None);
 
-    fixed
-        .map(Some)
-        .into_iter()
-        .chain(open.map(Some))
-        .chain([None])
-        .map(|modifier| format(offer, modifier))
-        .collect()
+        fixed
+            .map(Some)
+            .into_iter()
+            .chain(open.map(Some))
+            .chain(in_memory)
+            .map(|modifier| format(offer, look, asks_for_colours, modifier))
+            .collect::<Vec<_>>()
+    };
+
+    offer.looks.iter().enumerate().flat_map(of_a_look).collect()
 }
 
-fn format(offer: &Offer, modifier: Option<Field>) -> Pod {
+fn format(offer: &Offer, look: &Look, asks_for_colours: bool, modifier: Option<Field>) -> Pod {
     const MEDIUM: u32 = 1;
     const KIND: u32 = 2;
-    const COLOURS: u32 = 0x20001;
     const PACE: u32 = 0x20004;
 
     const VIDEO: u32 = 2;
     const RAW: u32 = 1;
-    const BGRX: u32 = 8;
 
     let (width, height) = (
         offer.size.width.unsigned_abs(),
@@ -163,13 +218,32 @@ fn format(offer: &Offer, modifier: Option<Field>) -> Pod {
     let before = [
         Field::new(MEDIUM, Pod::Id(VIDEO)),
         Field::new(KIND, Pod::Id(RAW)),
-        Field::new(COLOURS, Pod::Id(BGRX)),
+        Field::new(PIXEL, Pod::Id(look.pixel.number())),
     ];
+    let needed = if asks_for_colours { MANDATORY } else { 0 };
+    let Colours {
+        corners,
+        curve,
+        matrix,
+        range,
+    } = look.colours;
 
     let after = [
         Field::new(SIZE, Pod::Rectangle(width, height)),
         Field::new(PACE, Pod::Fraction(0, 1)),
         Field::new(LONGEST_PACE, Pod::Choice(How::Range, paces.to_vec())),
+        Field::new(RANGE, Pod::Id(range.number())),
+        Field::new(MATRIX, Pod::Id(matrix.number())),
+        Field {
+            key: CURVE,
+            flags: needed,
+            pod: Pod::Id(curve.number()),
+        },
+        Field {
+            key: CORNERS,
+            flags: needed,
+            pod: Pod::Id(corners.number()),
+        },
     ];
 
     Pod::Object {
@@ -179,14 +253,14 @@ fn format(offer: &Offer, modifier: Option<Field>) -> Pod {
     }
 }
 
-pub fn buffers(is_shared_by_the_gpu: bool, size: Size) -> Pod {
+pub fn buffers(is_shared_by_the_gpu: bool, size: Size, pixel: Pixel) -> Pod {
     const COUNT: u32 = 1;
     const BLOCKS: u32 = 2;
     const LENGTH: u32 = 3;
     const STRIDE: u32 = 4;
     const MEMORY: u32 = 6;
 
-    let stride = size.width * 4;
+    let stride = size.width.saturating_mul(pixel.bytes().into());
     let mut fields = vec![
         Field::new(
             COUNT,
@@ -246,54 +320,4 @@ pub fn exchanges() -> Pod {
 }
 
 #[cfg(test)]
-mod tests {
-    use vde_core::Size;
-
-    use super::{Agreed, buffers, formats};
-    use crate::source::Offer;
-
-    const SIZE: Size = Size {
-        width: 1920,
-        height: 1080,
-    };
-
-    #[test]
-    fn formats_are_offered_from_the_quickest_to_the_one_all_can_read() {
-        let offer = Offer {
-            size: SIZE,
-            modifiers: vec![9, 0],
-            at_most_a_second: 144,
-        };
-        let told: Vec<_> = formats(&offer, None)
-            .iter()
-            .chain(&formats(&offer, Some(9)))
-            .map(|format| Agreed::of(format).unwrap())
-            .map(|agreed| (agreed.modifiers, agreed.is_open))
-            .collect();
-
-        assert_eq!(
-            told,
-            [
-                (vec![9, 0], true),
-                (vec![], false),
-                (vec![9], false),
-                (vec![9, 0], true),
-                (vec![], false),
-            ]
-        );
-    }
-
-    #[test]
-    fn what_was_agreed_on_is_read_from_a_format() {
-        let offer = Offer {
-            size: SIZE,
-            modifiers: Vec::new(),
-            at_most_a_second: 60,
-        };
-        let agreed = Agreed::of(&formats(&offer, None)[0]).unwrap();
-
-        assert_eq!(agreed.size, SIZE);
-        assert_eq!(agreed.at_most_a_second, Some(60));
-        assert_eq!(Agreed::of(&buffers(true, SIZE)), None);
-    }
-}
+mod tests;
