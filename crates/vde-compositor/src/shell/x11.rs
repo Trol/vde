@@ -26,6 +26,7 @@ use super::{
     seat::Edges,
     surface::{Role, Surface, SurfaceId},
     window::{Toplevel, Voice},
+    x11_drags::X11Drags,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +68,7 @@ pub struct X11 {
     managers: Vec<VdeX11V1>,
     server: Option<Client>,
     pub density: Density,
+    pub drags: X11Drags,
     is_stretched: bool,
     free: Rect,
     drawn: HashMap<u64, SurfaceId>,
@@ -162,6 +164,31 @@ impl X11 {
             .iter_mut()
             .find(|(known, _)| *known == window)
             .map(|(_, known)| known)
+    }
+
+    pub(super) fn raw_of(&self, surface: SurfaceId) -> Option<VdeX11WindowV1> {
+        self.windows
+            .iter()
+            .find(|(_, known)| known.surface == Some(surface))
+            .map(|(_, known)| known.raw.clone())
+    }
+
+    pub(super) fn manager_of(&self, window: &VdeX11WindowV1) -> Option<&VdeX11V1> {
+        self.managers
+            .iter()
+            .find(|manager| manager.id().same_client_as(&window.id()))
+    }
+
+    pub(super) fn tells_whether_it_is_outside(&self, is_outside: bool) {
+        for manager in &self.managers {
+            manager.outside(is_outside.into());
+        }
+    }
+
+    pub(super) fn is_carried(&self, surface: SurfaceId) -> bool {
+        self.loose().any(|(known, carried)| {
+            carried == surface && known.now.manners.contains(Manner::Carried)
+        })
     }
 
     fn loose(&self) -> impl Iterator<Item = (&Known, SurfaceId)> {
@@ -788,6 +815,16 @@ impl Dispatch<VdeX11V1, ()> for Shell {
         data: &mut DataInit<'_, Self>,
     ) {
         let (id, is_loose) = match request {
+            vde_x11_v1::Request::BeginsToDrag => {
+                shell.x11_begins_to_drag();
+                return;
+            }
+
+            vde_x11_v1::Request::Carry { source } => {
+                shell.drags_for_x11(source);
+                return;
+            }
+
             vde_x11_v1::Request::LetIn { socket } => {
                 shell.turn_the_server_out();
 

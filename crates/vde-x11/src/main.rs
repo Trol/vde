@@ -1,5 +1,6 @@
 mod atoms;
 mod desktop;
+mod dragging;
 mod error;
 mod looks;
 mod manager;

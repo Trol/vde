@@ -29,6 +29,16 @@
       </description>
       <arg name="id" type="new_id" interface="vde_x11_window_v1"/>
     </request>
+    <request name="begins_to_drag">
+      <description summary="an X11 program drags something with the button that is held"/>
+    </request>
+    <request name="carry">
+      <description summary="drags for the X11 program, over what is none of X11">
+        The source is one of the client's own, with its kinds and actions. Follows an outside event that says so, and is cancelled at once
+        where none is meant any more. The pointer stays with the X server meanwhile.
+      </description>
+      <arg name="source" type="object" interface="wl_data_source"/>
+    </request>
     <event name="density">
       <description summary="how many pixels of the X server a length of the desktop is, in parts of 120">
         Sent before anything that is measured in them, and again when it changes. Programs are to draw that much larger.
@@ -45,6 +55,58 @@
       <arg name="y" type="int"/>
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
+    </event>
+    <event name="outside">
+      <description summary="whether what an X11 program drags is over something that is none of X11"/>
+      <arg name="is_outside" type="uint"/>
+    </event>
+    <event name="dragged">
+      <description summary="something is dragged over an X11 window by a program that speaks Wayland"/>
+      <arg name="id" type="new_id" interface="vde_x11_drag_v1"/>
+    </event>
+  </interface>
+
+  <interface name="vde_x11_drag_v1" version="1">
+    <description summary="something dragged over one X11 window">
+      Its kinds come first, then over which window it is. Actions are those of wl_data_device_manager.dnd_action, one at a time.
+      It is of no use any more once it left or was let go of and finished.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="is done with it">
+        Where it was let go of and not finished, nothing was taken.
+      </description>
+    </request>
+    <request name="takes">
+      <description summary="what the window would do with it, nothing where it takes none"/>
+      <arg name="action" type="uint"/>
+    </request>
+    <request name="receive">
+      <arg name="kind" type="string"/>
+      <arg name="to" type="fd"/>
+    </request>
+    <request name="finish">
+      <description summary="the window has all it wants of what was let go of"/>
+      <arg name="action" type="uint"/>
+    </request>
+    <event name="kind">
+      <arg name="kind" type="string"/>
+    </event>
+    <event name="suggests">
+      <description summary="what would be done with it by the keys that are held"/>
+      <arg name="action" type="uint"/>
+    </event>
+    <event name="over">
+      <arg name="window" type="object" interface="vde_x11_window_v1"/>
+    </event>
+    <event name="moves">
+      <description summary="where the pointer is, in pixels of the root window"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="time" type="uint"/>
+    </event>
+    <event name="leaves"/>
+    <event name="let_go">
+      <arg name="time" type="uint"/>
     </event>
   </interface>
 

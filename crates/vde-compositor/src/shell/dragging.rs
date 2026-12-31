@@ -1,6 +1,7 @@
 use std::{os::fd::AsFd, time::Duration};
 
 use vde_core::{Point, Rect};
+use vde_protocol::x11::server::vde_x11_drag_v1::VdeX11DragV1;
 use vde_wm::{Order, WindowId};
 use wayland_protocols::xdg::toplevel_drag::v1::server::{
     xdg_toplevel_drag_manager_v1::{self, XdgToplevelDragManagerV1},
@@ -40,19 +41,21 @@ pub struct Offered {
 pub struct Over {
     pub surface: SurfaceId,
     offers: Vec<WlDataOffer>,
+    pub x11: Option<VdeX11DragV1>,
     pub is_accepted: bool,
-    takes: DndAction,
-    prefers: DndAction,
+    pub takes: DndAction,
+    pub prefers: DndAction,
     action: DndAction,
 }
 
 #[derive(Debug)]
 pub struct Drag {
-    source: Option<WlDataSource>,
+    pub source: Option<WlDataSource>,
     origin: WlSurface,
     pub picture: Option<SurfaceId>,
     pub over: Option<Over>,
     held: Option<Held>,
+    pub is_of_x11: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,11 +94,25 @@ impl Offered {
     }
 }
 
+impl Drag {
+    pub const fn for_x11(source: WlDataSource, origin: WlSurface) -> Self {
+        Self {
+            source: Some(source),
+            origin,
+            picture: None,
+            over: None,
+            held: None,
+            is_of_x11: true,
+        }
+    }
+}
+
 impl Over {
     const fn on(surface: SurfaceId, offers: Vec<WlDataOffer>) -> Self {
         Self {
             surface,
             offers,
+            x11: None,
             is_accepted: false,
             takes: DndAction::None,
             prefers: DndAction::None,
@@ -308,6 +325,7 @@ impl Shell {
             picture,
             over: None,
             held: None,
+            is_of_x11: false,
         });
         self.slip_back_to_where_it_was();
         self.look_below_the_pointer(0);
@@ -365,6 +383,10 @@ impl Shell {
 
             for device in self.clipboard.devices_of(&surface.raw) {
                 device.motion(time, x, y);
+            }
+
+            if let Some(x11) = drag.over.as_ref().and_then(|over| over.x11.as_ref()) {
+                self.move_over_an_x11_window(x11, time);
             }
         }
     }
@@ -441,8 +463,21 @@ impl Shell {
             offers.extend(offer);
         }
 
+        let x11 = drag
+            .source
+            .as_ref()
+            .filter(|_| !drag.is_of_x11)
+            .and_then(|source| self.enter_an_x11_window(id, source));
+
+        if let Some(x11) = &x11 {
+            self.move_over_an_x11_window(x11, 0);
+        }
+
         if let Some(drag) = &mut self.dragging.now {
-            drag.over = Some(Over::on(id, offers));
+            drag.over = Some(Over {
+                x11,
+                ..Over::on(id, offers)
+            });
         }
     }
 
@@ -458,6 +493,10 @@ impl Shell {
             for device in self.clipboard.devices_of(&surface.raw) {
                 device.leave();
             }
+        }
+
+        if let Some(x11) = &over.x11 {
+            x11.leaves();
         }
 
         if let Some(source) = source {
@@ -512,6 +551,7 @@ impl Shell {
         let Some(Drag {
             source,
             over: Some(over),
+            is_of_x11,
             ..
         }) = self.dragging.now.take()
         else {
@@ -524,6 +564,10 @@ impl Shell {
             }
         }
 
+        if let Some(x11) = &over.x11 {
+            x11.let_go(0);
+        }
+
         let joined = carrying.and_then(|_| self.window_of(over.surface));
 
         if let Some(source) = source {
@@ -534,7 +578,10 @@ impl Shell {
             self.dragging.dropped = Some((source, over));
         }
 
-        self.seat.look = Look::ARROW;
+        if !is_of_x11 {
+            self.seat.look = Look::ARROW;
+        }
+
         self.is_stale = true;
 
         if let Some(window) = joined {
@@ -567,7 +614,10 @@ impl Shell {
                 source.cancelled();
             }
 
-            self.seat.look = Look::ARROW;
+            if !drag.is_of_x11 {
+                self.seat.look = Look::ARROW;
+            }
+
             self.is_stale = true;
             self.look_below_the_pointer(0);
         }
@@ -655,13 +705,17 @@ impl Shell {
         let Some(Drag {
             source: Some(source),
             over: Some(over),
+            is_of_x11,
             ..
         }) = &mut self.dragging.now
         else {
             return;
         };
-        let given = self.clipboard.given(&Source::Data(source.clone()));
-        let common = given.map_or(DndAction::None, |given| given.actions) & over.takes;
+        let given = self
+            .clipboard
+            .given(&Source::Data(source.clone()))
+            .map_or(DndAction::None, |given| given.actions);
+        let common = given & over.takes;
 
         let action = chosen(common, over.prefers, pressed);
 
@@ -670,11 +724,15 @@ impl Shell {
         }
 
         over.action = action;
-        self.seat.look = Look::Shape(if action == DndAction::Copy {
-            Shape::Copy
-        } else {
-            Shape::Default
-        });
+
+        if !*is_of_x11 {
+            self.seat.look = Look::Shape(if action == DndAction::Copy {
+                Shape::Copy
+            } else {
+                Shape::Default
+            });
+        }
+
         self.has_the_pointer_moved = true;
 
         for offer in &over.offers {
@@ -688,6 +746,46 @@ impl Shell {
         }
     }
 
+    pub(super) fn suggest_an_action_to_x11(&self) {
+        let x11 = self.dragging.now.as_ref().and_then(|drag| {
+            let given = self
+                .clipboard
+                .given(&Source::Data(drag.source.clone()?))?
+                .actions;
+
+            Some((drag.over.as_ref()?.x11.as_ref()?, given))
+        });
+
+        if let Some((x11, given)) = x11 {
+            x11.suggests(self.suggested(given).bits());
+            self.move_over_an_x11_window(x11, 0);
+        }
+    }
+
+    pub(super) fn x11_is_done_with(&mut self, x11: &VdeX11DragV1, action: Option<DndAction>) {
+        let dropped = self
+            .dragging
+            .dropped
+            .take_if(|(_, over)| over.x11.as_ref() == Some(x11));
+
+        let Some((source, over)) = dropped.filter(|(source, _)| source.version() >= ACTS_SINCE)
+        else {
+            return;
+        };
+
+        match action.filter(|action| !action.is_empty()) {
+            Some(action) => {
+                if action != over.action {
+                    source.action(action);
+                }
+
+                source.dnd_finished();
+            }
+
+            None => source.cancelled(),
+        }
+    }
+
     fn over_of(&mut self, offer: &WlDataOffer) -> Option<(&WlDataSource, &mut Over)> {
         let drag = self.dragging.now.as_mut()?;
         let over = drag.over.as_mut()?;
@@ -698,7 +796,7 @@ impl Shell {
     }
 }
 
-fn chosen(common: DndAction, prefers: DndAction, pressed: u32) -> DndAction {
+pub(super) fn chosen(common: DndAction, prefers: DndAction, pressed: u32) -> DndAction {
     let wanted = match pressed & (SHIFT | CONTROL) {
         SHIFT => DndAction::Move,
         CONTROL => DndAction::Copy,

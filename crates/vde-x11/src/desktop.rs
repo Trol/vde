@@ -11,13 +11,16 @@ use rustix::{
     io::Errno,
 };
 use vde_protocol::x11::client::{
+    vde_x11_drag_v1::{self, VdeX11DragV1},
     vde_x11_v1::{self, VdeX11V1},
     vde_x11_window_v1::{self, State, VdeX11WindowV1},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, delegate_noop, event_created_child,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop, event_created_child,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
+        wl_data_device_manager::{DndAction, WlDataDeviceManager},
+        wl_data_source::{self, WlDataSource},
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
     },
@@ -29,7 +32,10 @@ use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_source_v1::{self, ExtDataControlSourceV1},
 };
 
-use crate::error::{Error, Result};
+use crate::{
+    dragging::{News, fate_told_by},
+    error::{Error, Result},
+};
 
 pub const IS_FROM_X11: &str = "application/x-vde-from-x11";
 
@@ -37,6 +43,7 @@ pub const IS_FROM_X11: &str = "application/x-vde-from-x11";
 pub enum Shelf {
     Copied,
     Selected,
+    Dragged,
 }
 
 #[derive(Debug)]
@@ -75,6 +82,9 @@ pub struct Heard {
     announced: Vec<(ExtDataControlOfferV1, Vec<String>)>,
     copied: Offered,
     selected: Offered,
+    dragged: Offered,
+    drag: Option<VdeX11DragV1>,
+    pub drags: Vec<News>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,11 +105,13 @@ pub struct Desktop {
     queue: EventQueue<Heard>,
     manager: VdeX11V1,
     copies: Option<Copies>,
+    sources: Option<WlDataDeviceManager>,
     pub heard: Heard,
 }
 
 impl Shelf {
-    pub const ALL: [Self; 2] = [Self::Copied, Self::Selected];
+    pub const ALL: [Self; 3] = [Self::Copied, Self::Selected, Self::Dragged];
+    pub const KEPT: [Self; 2] = [Self::Copied, Self::Selected];
 }
 
 impl Heard {
@@ -107,6 +119,7 @@ impl Heard {
         match shelf {
             Shelf::Copied => &mut self.copied,
             Shelf::Selected => &mut self.selected,
+            Shelf::Dragged => &mut self.dragged,
         }
     }
 
@@ -114,6 +127,7 @@ impl Heard {
         match shelf {
             Shelf::Copied => &self.copied.kinds,
             Shelf::Selected => &self.selected.kinds,
+            Shelf::Dragged => &self.dragged.kinds,
         }
     }
 
@@ -169,6 +183,9 @@ impl Desktop {
                 manager,
             });
 
+        let sources = globals
+            .bind::<WlDataDeviceManager, _, _>(&handle, 3..=3, ())
+            .ok();
         let mut heard = Heard::default();
 
         queue
@@ -182,6 +199,7 @@ impl Desktop {
             queue,
             manager,
             copies,
+            sources,
             heard,
         })
     }
@@ -203,8 +221,10 @@ impl Desktop {
     pub fn is_left(&mut self) {
         self.heard.wishes.clear();
         self.heard.wanted.clear();
+        self.heard.drags.clear();
+        self.heard.drag = None;
 
-        for shelf in Shelf::ALL {
+        for shelf in Shelf::KEPT {
             if self
                 .heard
                 .kinds_on(shelf)
@@ -216,6 +236,25 @@ impl Desktop {
 
             self.heard.on(shelf).is_new = true;
         }
+    }
+
+    pub fn begins_to_drag(&self) {
+        self.manager.begins_to_drag();
+    }
+
+    pub fn carries(&self, kinds: &[String], actions: DndAction) -> Option<WlDataSource> {
+        let source = self
+            .sources
+            .as_ref()?
+            .create_data_source(&self.queue.handle(), ());
+
+        for kind in kinds {
+            source.offer(kind.clone());
+        }
+
+        source.set_actions(actions);
+        self.manager.carry(&source);
+        Some(source)
     }
 
     pub fn copies(&self, shelf: Shelf, kinds: &[String]) {
@@ -236,6 +275,7 @@ impl Desktop {
         match shelf {
             Shelf::Copied => device.set_selection(source.as_ref()),
             Shelf::Selected => device.set_primary_selection(source.as_ref()),
+            Shelf::Dragged => {}
         }
     }
 
@@ -243,6 +283,14 @@ impl Desktop {
         let offered = match shelf {
             Shelf::Copied => &self.heard.copied,
             Shelf::Selected => &self.heard.selected,
+
+            Shelf::Dragged => {
+                if let Some(drag) = &self.heard.drag {
+                    drag.receive(kind, to);
+                }
+
+                return;
+            }
         };
 
         if let Some(offer) = &offered.offer {
@@ -350,6 +398,10 @@ impl Dispatch<WlRegistry, GlobalListContents> for Heard {
 }
 
 impl Dispatch<VdeX11V1, ()> for Heard {
+    event_created_child!(Self, VdeX11V1, [
+        vde_x11_v1::EVT_DRAGGED_OPCODE => (VdeX11DragV1, ())
+    ]);
+
     fn event(
         heard: &mut Self,
         _: &VdeX11V1,
@@ -374,7 +426,74 @@ impl Dispatch<VdeX11V1, ()> for Heard {
                 });
             }
 
+            vde_x11_v1::Event::Outside { is_outside } => {
+                heard.drags.push(News::Outside(is_outside != 0));
+            }
+
+            vde_x11_v1::Event::Dragged { id } => {
+                heard.dragged.kinds.clear();
+                heard.drag = Some(id.clone());
+                heard.drags.push(News::Begins(id));
+            }
+
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeX11DragV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeX11DragV1,
+        event: vde_x11_drag_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let news = match event {
+            vde_x11_drag_v1::Event::Kind { kind } => {
+                heard.dragged.kinds.push(kind);
+                return;
+            }
+
+            vde_x11_drag_v1::Event::Suggests { action } => {
+                News::Suggests(DndAction::from_bits_truncate(action))
+            }
+
+            vde_x11_drag_v1::Event::Over { window } => match window.data::<u32>() {
+                Some(window) => News::Over(*window),
+                None => return,
+            },
+
+            vde_x11_drag_v1::Event::Moves { x, y, time } => News::Moves { at: (x, y), time },
+            vde_x11_drag_v1::Event::Leaves => News::Leaves,
+            vde_x11_drag_v1::Event::LetGo { time } => News::LetGo { time },
+            _ => return,
+        };
+
+        heard.drags.push(news);
+    }
+}
+
+impl Dispatch<WlDataSource, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        source: &WlDataSource,
+        event: wl_data_source::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some(fate) = fate_told_by(&event) {
+            heard.drags.push(News::Of(source.clone(), fate));
+        }
+
+        if let wl_data_source::Event::Send { mime_type, fd } = event {
+            heard.wanted.push(Wanted {
+                shelf: Shelf::Dragged,
+                kind: mime_type,
+                to: fd,
+            });
         }
     }
 }
@@ -450,6 +569,7 @@ impl Dispatch<ExtDataControlSourceV1, Shelf> for Heard {
 }
 
 delegate_noop!(Heard: ExtDataControlManagerV1);
+delegate_noop!(Heard: WlDataDeviceManager);
 delegate_noop!(Heard: ignore WlSeat);
 
 impl Dispatch<VdeX11WindowV1, u32> for Heard {

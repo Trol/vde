@@ -357,13 +357,14 @@ impl Shell {
                     self.type_from_above(code);
                 }
 
-                if self.is_dragging() {
+                if self.is_dragging() && !self.does_x11_hear_of_its_drag() {
                     if code == ESCAPE && is_pressed {
                         self.give_up_dragging();
                         return;
                     }
 
                     self.agree_on_an_action();
+                    self.suggest_an_action_to_x11();
                 }
 
                 self.type_(changes, time);
@@ -655,7 +656,7 @@ impl Shell {
         self.seat.looks_again_at = None;
         self.look_at_the_panels();
 
-        let is_taken = self.seat.grab.is_some() || self.is_dragging();
+        let is_taken = self.seat.grab.is_some() || self.is_dragging() && !self.is_x11_dragging();
 
         if self.seat.is_pressed() && !is_taken {
             return;
@@ -995,7 +996,7 @@ impl Shell {
     }
 
     pub(super) fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
-        if self.is_dragging() {
+        if self.is_dragging() && !self.is_x11_dragging() {
             self.click_while_dragging(code, is_pressed, time);
             return;
         }
@@ -1062,6 +1063,7 @@ impl Shell {
         }
 
         if self.seat.buttons.is_empty() {
+            self.x11_lets_go();
             self.let_it_land();
             self.drop_the_grab();
 
@@ -1073,7 +1075,7 @@ impl Shell {
         }
     }
 
-    fn is_the_x_server_pointed_at(&self) -> bool {
+    pub(super) fn is_the_x_server_pointed_at(&self) -> bool {
         self.seat
             .pointed_at
             .and_then(|surface| self.surfaces.get(&surface))
@@ -1184,9 +1186,14 @@ impl Shell {
         self.seat.place = Some(place);
         self.has_the_pointer_moved = true;
 
+        self.look_whether_x11_drags_outside();
+
         if self.is_dragging() {
             self.drag_over(time);
-            return;
+
+            if !self.is_x11_dragging() {
+                return;
+            }
         }
 
         if self.seat.grab.is_some() {
@@ -1405,6 +1412,10 @@ impl Shell {
 
         if self.is_dragging() {
             placed.retain(|placed| !self.is_dragged_itself(placed.surface));
+        }
+
+        if self.x11.drags.are_under_way() {
+            placed.retain(|placed| !self.x11.is_carried(placed.surface));
         }
 
         if self.is_seen_from_above() {

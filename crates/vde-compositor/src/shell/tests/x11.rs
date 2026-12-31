@@ -6,14 +6,16 @@ use std::{
 use vde_core::{Point, Rect, Scale, Size};
 use vde_input::Input;
 use vde_protocol::x11::client::{
+    vde_x11_drag_v1::{self, VdeX11DragV1},
     vde_x11_v1::{self, VdeX11V1},
     vde_x11_window_v1::{self, Manner, State, VdeX11WindowV1},
 };
 use vde_widgets::{Measure, Thickness};
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
     protocol::{
-        wl_compositor::WlCompositor, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_compositor::WlCompositor, wl_data_device_manager::DndAction,
+        wl_data_source::WlDataSource, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
     },
 };
 use wayland_protocols::{
@@ -30,7 +32,10 @@ use wayland_protocols::{
 };
 
 use super::{
-    Desk, Guest, Heard, LEFT, LETTER, Pointed, Program, answering::are_hung, screen,
+    Desk, Guest, Heard, LEFT, LETTER, Pane, Pointed, Program, TEXT,
+    answering::are_hung,
+    clipboard::{Dragged, ESCAPE},
+    screen,
     watcher::watching,
 };
 use crate::shell::{density::Density, frames::Bars, surface::SurfaceId};
@@ -49,6 +54,19 @@ pub struct Notes {
     closes: usize,
     pings: Vec<u32>,
     ends: usize,
+    outside: Vec<bool>,
+    dragged: Option<VdeX11DragV1>,
+    of_the_drag: Vec<OfADrag>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum OfADrag {
+    Kind(String),
+    Suggests(DndAction),
+    Over(VdeX11WindowV1),
+    Moves(i32, i32),
+    Leaves,
+    LetGo,
 }
 
 struct Old {
@@ -78,8 +96,40 @@ impl Dispatch<VdeX11V1, ()> for Heard {
                 height,
             } => heard.of_x11.free.push(Rect::new(x, y, width, height)),
 
+            vde_x11_v1::Event::Outside { is_outside } => {
+                heard.of_x11.outside.push(is_outside != 0);
+            }
+
+            vde_x11_v1::Event::Dragged { id } => heard.of_x11.dragged = Some(id),
             _ => {}
         }
+    }
+
+    event_created_child!(Self, VdeX11V1, [
+        vde_x11_v1::EVT_DRAGGED_OPCODE => (VdeX11DragV1, ()),
+    ]);
+}
+
+impl Dispatch<VdeX11DragV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeX11DragV1,
+        event: vde_x11_drag_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.of_x11.of_the_drag.push(match event {
+            vde_x11_drag_v1::Event::Kind { kind } => OfADrag::Kind(kind),
+            vde_x11_drag_v1::Event::Suggests { action } => {
+                OfADrag::Suggests(DndAction::from_bits_truncate(action))
+            }
+            vde_x11_drag_v1::Event::Over { window } => OfADrag::Over(window),
+            vde_x11_drag_v1::Event::Moves { x, y, .. } => OfADrag::Moves(x, y),
+            vde_x11_drag_v1::Event::Leaves => OfADrag::Leaves,
+            vde_x11_drag_v1::Event::LetGo { .. } => OfADrag::LetGo,
+            _ => return,
+        });
     }
 }
 
@@ -777,4 +827,268 @@ fn only_the_x_server_can_grab_the_keys() {
 
     assert!(is_offered(&old.server));
     assert!(!is_offered(&new));
+}
+
+struct DraggedOverX11 {
+    old: Old,
+    new: Program,
+    window: VdeX11WindowV1,
+    _held: Box<dyn std::any::Any>,
+}
+
+fn dragged_over_x11() -> DraggedOverX11 {
+    let mut old = Old::new();
+    let mut new = old.desk.enter();
+
+    let seat = new.seat();
+    let (manager, device) = new.clipboard();
+    let below = new.opened(&mut old.desk, 500, 500);
+    let (window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let source = manager.create_data_source(&new.handle, ());
+    let edge = old.desk.areas()[0].origin;
+
+    old.desk.point_at(edge.x + 5, edge.y + 5);
+    old.desk.press(LEFT);
+    source.offer(TEXT.to_owned());
+    source.set_actions(DndAction::Copy | DndAction::Move);
+    device.start_drag(Some(&source), &below.surface, None, 0);
+    old.desk.talk(&mut new);
+    old.desk.point_at(400, 400);
+    old.talk();
+
+    DraggedOverX11 {
+        old,
+        new,
+        window,
+        _held: Box::new((seat, manager, device, below, surface, source)),
+    }
+}
+
+#[test]
+fn what_is_dragged_over_a_window_of_x11_is_told_to_whoever_speaks_x11_and_ends_as_it_says() {
+    let DraggedOverX11 {
+        mut old,
+        mut new,
+        window,
+        _held,
+    } = dragged_over_x11();
+
+    let drag = old.part.heard.of_x11.dragged.clone().unwrap();
+
+    assert_eq!(
+        old.part.heard.of_x11.of_the_drag[..4],
+        [
+            OfADrag::Kind(TEXT.to_owned()),
+            OfADrag::Suggests(DndAction::Copy),
+            OfADrag::Over(window),
+            OfADrag::Moves(400, 400),
+        ]
+    );
+
+    drag.takes(DndAction::Copy.bits());
+    old.talk();
+    old.desk.release(LEFT);
+    old.talk();
+
+    assert_eq!(
+        old.part.heard.of_x11.of_the_drag.last(),
+        Some(&OfADrag::LetGo)
+    );
+
+    drag.finish(DndAction::Copy.bits());
+    drag.destroy();
+    old.talk();
+    old.desk.talk(&mut new);
+
+    assert_eq!(
+        new.heard.dragged.last_chunk(),
+        Some(&[
+            Dragged::Target(Some(TEXT.to_owned())),
+            Dragged::Action(DndAction::Copy),
+            Dragged::Performed,
+            Dragged::Finished,
+        ])
+    );
+    assert!(!new.heard.is_cancelled);
+}
+
+#[test]
+fn what_no_window_of_x11_took_was_dragged_in_vain() {
+    for was_accepted in [true, false] {
+        let DraggedOverX11 {
+            mut old,
+            mut new,
+            window: _window,
+            _held,
+        } = dragged_over_x11();
+
+        let drag = old.part.heard.of_x11.dragged.clone().unwrap();
+
+        if was_accepted {
+            drag.takes(DndAction::Copy.bits());
+            old.talk();
+        }
+
+        old.desk.release(LEFT);
+        drag.destroy();
+        old.talk();
+        old.desk.talk(&mut new);
+
+        assert!(new.heard.is_cancelled);
+        assert!(!new.heard.dragged.contains(&Dragged::Finished));
+    }
+}
+
+#[test]
+fn what_is_dragged_away_from_a_window_of_x11_leaves_it() {
+    let DraggedOverX11 {
+        mut old,
+        window: _window,
+        _held,
+        ..
+    } = dragged_over_x11();
+
+    old.desk.point_at(10, 10);
+    old.talk();
+
+    assert_eq!(
+        old.part.heard.of_x11.of_the_drag.last(),
+        Some(&OfADrag::Leaves)
+    );
+}
+
+struct DraggedByX11 {
+    old: Old,
+    new: Program,
+    source: WlDataSource,
+    _held: Box<dyn std::any::Any>,
+}
+
+fn dragged_by_x11() -> DraggedByX11 {
+    let mut old = Old::new();
+    let mut new = old.desk.enter();
+
+    let seats = (new.seat(), old.server.seat());
+    let clipboard = new.clipboard();
+    let below: Pane = new.opened(&mut old.desk, 500, 500);
+    let (window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let (manager, device) = old.part.clipboard();
+    let source = manager.create_data_source(&old.part.handle, ());
+
+    old.desk.point_at(500, 400);
+    old.desk.press(LEFT);
+    old.manager.begins_to_drag();
+    old.talk();
+
+    assert!(old.part.heard.of_x11.outside.is_empty());
+
+    old.desk.point_at(300, 200);
+    old.talk();
+
+    assert_eq!(old.part.heard.of_x11.outside, [true]);
+
+    source.offer(TEXT.to_owned());
+    source.set_actions(DndAction::Copy);
+    old.manager.carry(&source);
+    old.talk();
+    old.desk.talk(&mut new);
+
+    DraggedByX11 {
+        old,
+        new,
+        source,
+        _held: Box::new((seats, clipboard, below, window, surface, manager, device)),
+    }
+}
+
+#[test]
+fn what_x11_drags_reaches_a_window_of_wayland_while_the_pointer_stays_with_x11() {
+    let DraggedByX11 {
+        mut old,
+        mut new,
+        source: _source,
+        _held,
+    } = dragged_by_x11();
+
+    assert_eq!(new.heard.offered, [TEXT]);
+
+    let offer = new.heard.dragged_in.clone().unwrap();
+
+    offer.accept(0, Some(TEXT.to_owned()));
+    offer.set_actions(DndAction::Copy, DndAction::Copy);
+    old.desk.talk(&mut new);
+    old.desk.release(LEFT);
+    old.desk.talk(&mut new);
+    old.talk();
+
+    assert_eq!(new.heard.dragged.last(), Some(&Dragged::Drop));
+    assert_eq!(new.heard.pointed, []);
+    assert!(old.server.heard.pointed.contains(&Pointed::Button {
+        code: LEFT.into(),
+        is_pressed: false
+    }));
+
+    offer.finish();
+    old.desk.talk(&mut new);
+    old.talk();
+
+    assert_eq!(old.part.heard.dragged.last(), Some(&Dragged::Finished));
+}
+
+#[test]
+fn what_x11_drags_is_x11s_own_again_once_it_is_back_over_a_window_of_x11() {
+    let DraggedByX11 {
+        mut old,
+        mut new,
+        source: _source,
+        _held,
+    } = dragged_by_x11();
+
+    old.desk.point_at(500, 400);
+    old.talk();
+    old.desk.talk(&mut new);
+
+    assert_eq!(old.part.heard.of_x11.outside, [true, false]);
+    assert!(old.part.heard.is_cancelled);
+    assert_eq!(new.heard.dragged.last(), Some(&Dragged::Leave));
+}
+
+#[test]
+fn escape_gives_up_what_x11_drags_where_x11_does_not_have_the_keys() {
+    let DraggedByX11 {
+        mut old,
+        mut new,
+        source: _source,
+        _held,
+    } = dragged_by_x11();
+
+    old.desk
+        .shell
+        .time_is(old.desk.shell.has_to_look_at().unwrap());
+    old.desk.hear(Input::Key {
+        code: ESCAPE,
+        is_pressed: true,
+    });
+    old.talk();
+    old.desk.talk(&mut new);
+
+    assert!(old.part.heard.is_cancelled);
+    assert_eq!(new.heard.dragged.last(), Some(&Dragged::Leave));
+}
+
+#[test]
+fn nothing_is_carried_for_x11_unless_it_drags() {
+    let mut old = Old::new();
+
+    let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let (manager, _device) = old.part.clipboard();
+    let source = manager.create_data_source(&old.part.handle, ());
+
+    old.manager.begins_to_drag();
+    source.offer(TEXT.to_owned());
+    old.manager.carry(&source);
+    old.talk();
+
+    assert!(old.part.heard.is_cancelled);
+    assert!(old.part.heard.of_x11.outside.is_empty());
 }

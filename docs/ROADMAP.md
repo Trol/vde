@@ -49,7 +49,6 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 3. A window
 
-- [M] Things dragged between a program that speaks X11 and one that speaks Wayland.
 - [S] An X11 program that draws its pointer with Xlib alone and was started with `XCURSOR_SIZE`, which a chosen pointer size sets for every program, draws
   it small on a scaled screen.
 - [S] Each screen's own scale told to X11 programs that understand one for each output, which now all draw for the densest.
@@ -172,11 +171,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
 - [M] What plays is shown and paused on the lock screen. The cover is a file another program wrote, so it must be read and made
   small outside the process that takes the password, and only the title, the artist and the buttons may be given away.
-- [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
 - [S] `vde-shot`: with or without the pointer, chosen in the tool before anything is taken, once the pointer can be captured apart from the screen.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
   and a helper of the shell is not told the windows at all.
-- [S] `vde-shot`: the seconds counted down on the screen while it waits, and Escape to stop, on a surface that takes neither keys nor clicks and is gone at once.
+- [S] `vde-shot`: a wait for a picture is stopped by Escape or by a click on the seconds that are counted down.
 - [S] The language chosen for VDE handed to the other programs of the session too.
 - [S] The first day of the week chosen apart from the region of dates, which Linux has no setting of its own for.
 - [S] A time zone chosen in the settings is shown by the panel, the lock and the other parts at once. They take up to five minutes to see it now.

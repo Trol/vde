@@ -48,7 +48,7 @@ pub type Controlled = ExtDataControlOfferV1;
 pub type OlderControlled = ZwlrDataControlOfferV1;
 
 const CONTROL: u16 = 29;
-const ESCAPE: u16 = 1;
+pub const ESCAPE: u16 = 1;
 
 type Ends = fn(&mut Desk);
 

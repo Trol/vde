@@ -65,6 +65,7 @@ mod watcher;
 mod window;
 mod writing;
 mod x11;
+mod x11_drags;
 
 use std::{
     collections::HashMap,

@@ -41,6 +41,7 @@ use x11rb::{
 use crate::{
     atoms::Atoms,
     desktop::{Desktop, Free, Shelf, Wish},
+    dragging::{Around, Dragging},
     error::{Error, Result},
     looks::Dress,
     pace::{Pace, Step},
@@ -96,6 +97,7 @@ pub struct Manager {
     bar: u32,
     free: Option<Free>,
     selections: Selections,
+    dragging: Dragging,
     dress: Dress,
     density: u32,
     tells_of_frames: bool,
@@ -190,6 +192,7 @@ impl Manager {
         ends_without_programs(&x11)?;
 
         let selections = Selections::over(&x11, &atoms, sign, root)?;
+        let dragging = Dragging::over(&x11, &atoms, sign, root)?;
         let mut manager = Self {
             x11,
             atoms,
@@ -202,6 +205,7 @@ impl Manager {
             bar: 0,
             free: None,
             selections,
+            dragging,
             dress: Dress::new(),
             density: desktop.heard.density,
             tells_of_frames,
@@ -212,7 +216,7 @@ impl Manager {
             .takes_over(&manager.x11, &manager.atoms, root, sign, manager.density)?;
         manager.says_who_it_is()?;
 
-        for shelf in Shelf::ALL {
+        for shelf in Shelf::KEPT {
             manager
                 .selections
                 .is_offered(&manager.x11, &manager.atoms, desktop, shelf)?;
@@ -317,6 +321,7 @@ impl Manager {
             }
 
             self.gives_the_keys(desktop)?;
+            self.passes_on_what_is_dragged(desktop)?;
 
             if desktop.heard.bar != self.bar {
                 self.bar = desktop.heard.bar;
@@ -367,8 +372,23 @@ impl Manager {
             .puts_on(&self.x11, &self.atoms, self.root, self.sign, density)
     }
 
+    fn passes_on_what_is_dragged(&mut self, desktop: &mut Desktop) -> Result<()> {
+        for news in std::mem::take(&mut desktop.heard.drags) {
+            let mut around = Around {
+                x11: &self.x11,
+                atoms: &self.atoms,
+                desktop: &mut *desktop,
+                selections: &mut self.selections,
+            };
+
+            self.dragging.hears(&mut around, news)?;
+        }
+
+        Ok(())
+    }
+
     fn passes_on_what_is_copied(&mut self, desktop: &mut Desktop) -> Result<()> {
-        for shelf in Shelf::ALL {
+        for shelf in Shelf::KEPT {
             if desktop.heard.is_offered_anew(shelf) {
                 self.selections
                     .is_offered(&self.x11, &self.atoms, desktop, shelf)?;
@@ -409,7 +429,9 @@ impl Manager {
 
     fn hears(&mut self, event: Event, desktop: &mut Desktop) -> Result<()> {
         match event {
-            Event::CreateNotify(made) if made.window != self.sign => {
+            Event::CreateNotify(made)
+                if made.window != self.sign && !self.dragging.is_the_net(made.window) =>
+            {
                 let lies = Area {
                     x: made.x.into(),
                     y: made.y.into(),
@@ -451,6 +473,7 @@ impl Manager {
             Event::DestroyNotify(gone) => {
                 self.takes_away(gone.window)?;
                 self.windows.remove(&gone.window);
+                self.dragging.is_without(gone.window);
                 self.stale.remove(&gone.window);
             }
 
@@ -463,6 +486,17 @@ impl Manager {
                 }
 
                 self.selections.is_changed(&self.x11, &self.atoms, &told)?;
+            }
+
+            Event::XfixesSelectionNotify(owned) if owned.selection == self.atoms.XdndSelection => {
+                let around = Around {
+                    x11: &self.x11,
+                    atoms: &self.atoms,
+                    desktop,
+                    selections: &mut self.selections,
+                };
+
+                self.dragging.is_owned(&around, owned.owner);
             }
 
             Event::XfixesSelectionNotify(owned) => {
@@ -485,7 +519,18 @@ impl Manager {
                     .is_answered(&self.x11, &self.atoms, desktop, &answer)?;
             }
 
-            Event::ClientMessage(message) => self.is_asked(&message)?,
+            Event::ClientMessage(message) => {
+                let mut around = Around {
+                    x11: &self.x11,
+                    atoms: &self.atoms,
+                    desktop,
+                    selections: &mut self.selections,
+                };
+
+                if !self.dragging.is_told(&mut around, &message)? {
+                    self.is_asked(&message)?;
+                }
+            }
 
             Event::FocusIn(focused) => {
                 let is_taken = !matches!(focused.mode, NotifyMode::GRAB | NotifyMode::UNGRAB)

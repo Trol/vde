@@ -43,9 +43,11 @@ pub mod server {
 pub mod x11 {
     #[cfg(feature = "client")]
     pub mod client {
-        use wayland_client;
+        use wayland_client::{self, protocol::*};
 
         pub mod __interfaces {
+            use wayland_client::protocol::__interfaces::*;
+
             wayland_scanner::generate_interfaces!("protocols/vde-x11-v1.xml");
         }
 
@@ -56,9 +58,11 @@ pub mod x11 {
 
     #[cfg(feature = "server")]
     pub mod server {
-        use wayland_server;
+        use wayland_server::{self, protocol::*};
 
         pub mod __interfaces {
+            use wayland_server::protocol::__interfaces::*;
+
             wayland_scanner::generate_interfaces!("protocols/vde-x11-v1.xml");
         }
 

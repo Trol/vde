@@ -69,6 +69,7 @@ pub struct Selections {
     names: HashMap<Atom, String>,
     copied: OnShelf,
     selected: OnShelf,
+    dragged: OnShelf,
     to_x11: Vec<ToX11>,
     from_x11: Vec<FromX11>,
 }
@@ -81,9 +82,10 @@ impl Selections {
         };
 
         for shelf in Shelf::ALL {
-            let asks_with = asking_window(x11, root)?;
+            if shelf != Shelf::Dragged {
+                selections.on(shelf).asks_with = asking_window(x11, root)?;
+            }
 
-            selections.on(shelf).asks_with = asks_with;
             x11.xfixes_select_selection_input(
                 window,
                 named(shelf, atoms),
@@ -100,6 +102,7 @@ impl Selections {
         match shelf {
             Shelf::Copied => &mut self.copied,
             Shelf::Selected => &mut self.selected,
+            Shelf::Dragged => &mut self.dragged,
         }
     }
 
@@ -202,7 +205,7 @@ impl Selections {
         is_let: bool,
     ) -> Result<()> {
         let kinds = shelf_named(asked.selection, atoms)
-            .filter(|_| is_let && asked.owner == self.window)
+            .filter(|shelf| (is_let || *shelf == Shelf::Dragged) && asked.owner == self.window)
             .map(|shelf| (shelf, desktop.heard.kinds_on(shelf)));
         let Some((shelf, kinds)) = kinds.filter(|(_, kinds)| !kinds.is_empty()) else {
             return answers(x11, &asked, NONE);
@@ -213,12 +216,7 @@ impl Selections {
         if asked.target == atoms.TARGETS {
             let mut known = vec![atoms.TARGETS, atoms.TIMESTAMP];
 
-            known.extend(self.atoms_of(x11, kinds)?);
-
-            if utf8_among(kinds).is_some() {
-                known.extend([atoms.UTF8_STRING, atoms.TEXT, AtomEnum::STRING.into()]);
-            }
-
+            known.extend(self.targets_of(x11, atoms, kinds)?);
             known.sort_unstable();
             known.dedup();
             x11.change_property32(
@@ -339,7 +337,7 @@ impl Selections {
     ) -> Result<()> {
         let is_given = answer.property != NONE;
 
-        for shelf in Shelf::ALL {
+        for shelf in Shelf::KEPT {
             if self.on(shelf).asks_with == answer.requestor {
                 let kinds = if is_given {
                     self.kinds_told(x11, atoms, answer.requestor)?
@@ -444,9 +442,50 @@ impl Selections {
             )?
             .reply()?;
         let targets: Vec<Atom> = told.value32().into_iter().flatten().collect();
+
+        self.kinds_among(x11, atoms, &targets)
+    }
+
+    pub fn is_dragged(
+        &mut self,
+        x11: &RustConnection,
+        atoms: &Atoms,
+        targets: &[Atom],
+    ) -> Result<Vec<String>> {
+        self.dragged.kinds = self.kinds_among(x11, atoms, targets)?;
+
+        Ok(self
+            .dragged
+            .kinds
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect())
+    }
+
+    pub fn targets_of(
+        &mut self,
+        x11: &RustConnection,
+        atoms: &Atoms,
+        kinds: &[String],
+    ) -> Result<Vec<Atom>> {
+        let mut targets = self.atoms_of(x11, kinds)?;
+
+        if utf8_among(kinds).is_some() {
+            targets.extend([atoms.UTF8_STRING, atoms.TEXT, AtomEnum::STRING.into()]);
+        }
+
+        Ok(targets)
+    }
+
+    fn kinds_among(
+        &mut self,
+        x11: &RustConnection,
+        atoms: &Atoms,
+        targets: &[Atom],
+    ) -> Result<Vec<(String, Atom)>> {
         let mut kinds = Vec::new();
 
-        for target in &targets {
+        for target in targets {
             if let Some(name) = self.name_of(x11, *target)?.filter(|name| is_a_kind(name)) {
                 kinds.push((name, *target));
             }
@@ -666,6 +705,7 @@ const fn named(shelf: Shelf, atoms: &Atoms) -> Atom {
     match shelf {
         Shelf::Copied => atoms.CLIPBOARD,
         Shelf::Selected => atoms.PRIMARY,
+        Shelf::Dragged => atoms.XdndSelection,
     }
 }
 

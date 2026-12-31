@@ -1041,6 +1041,12 @@ a session without such programs pays for a socket.
   keys back, leaving and going to another console still work. A menu's grab changes nothing.
 - **The clipboard goes both ways**, copied only when somebody pastes, and a program may read what was copied elsewhere only
   while an X11 window has the keys.
+- **Things are dragged both ways**, and each side only speaks its own language. What a Wayland program drags over an X11 window is
+  told to `vde-x11`, which owns the selection and speaks XDND to that window, a new place only once the last one was answered.
+  Whoever drags in X11 grabs the pointer, so the pointer stays with the X server until the button is let go, and the compositor
+  only says whether it is over something that is none of X11. There `vde-x11` lays an unseen window over the whole root, which
+  hears what the program offers, and offers it as a source of its own. Escape reaches the program that drags, and where another
+  window has the keys by then the compositor gives up for it.
 - **X11 keeps no secrets among its own.** Such programs can read each other's keys and windows, as they can everywhere.
   They hear nothing meant for a window that speaks Wayland, for the lock or for the shell.
 
