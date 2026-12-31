@@ -93,6 +93,17 @@ the settings say so. For one in a sandbox it is a wall.
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
+- [S] A frame begins early enough for the blank of the mode. The kernel's time of a flip is that of the first line shown, and what is to be shown has to be
+  there before the blank begins: 0.67 ms sooner at 1920 × 1080 and 60 Hz, where 0.5 ms is all that is left now (`MARGIN` of `vde-pace`). The margin
+  grows after a beat that was missed although the frame was quick enough, and shrinks again slowly.
+- [M] The compositor goes before other programs on a busy machine: its thread by RealtimeKit's high priority, its queue on the GPU by
+  `VK_KHR_global_priority` where that is permitted, and on without either where it is not. `doctor` says which it got.
+- [M] What lies wholly behind something opaque is neither laid nor drawn anew when it changes. All windows on a screen are drawn on top of one another now,
+  unless one fills it.
+- [M] Frames that take longer than a beat are shown at the rate the card can keep up, by a third image drawn while the second still waits, and only
+  as long as that lasts. A screen has two now, so a frame of 1.1 beats halves the rate.
+- [S] A picture that fills the screen in another size, as that of a game in a lower resolution, is laid on the screen's own plane and scaled there, where the
+  card takes it. It is drawn by the shader now.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [S] A program's picture on the plane above the rest seen on AMD, Intel and NVIDIA cards: that it goes there and
