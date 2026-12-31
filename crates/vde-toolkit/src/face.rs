@@ -23,9 +23,9 @@ use vde_core::{Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
-    Around, Asked, Beside, Chrome, ChromeLook, Entry, Icon, Measure, Menu, Message, Palette, Panel,
-    Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, Standing, TabId, TextField,
-    Thickness, Tiles,
+    Around, Asked, Beside, Chrome, ChromeLook, Entry, GrowsFrom, Icon, Measure, Menu, Message,
+    Palette, Panel, Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, Standing, TabId,
+    TextField, Thickness, Tiles,
 };
 
 pub(crate) use self::tearing::Departure;
@@ -184,6 +184,7 @@ pub struct Face<A: App> {
     pub extent: Extent,
     pub measure: Measure,
     pub is_still: bool,
+    pub pace: f32,
     pub shapes: Vec<Shape>,
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
@@ -333,6 +334,7 @@ impl<A: App> Face<A> {
             app,
             measure,
             is_still: false,
+            pace: 1.0,
             shapes: Vec::new(),
             risen: Vec::new(),
             raises_menus: false,
@@ -1560,9 +1562,16 @@ impl<A: App> Face<A> {
         const FROM_THE_SIDE: f32 = 24.0;
 
         match &self.view {
-            Element::Pile(Lies::Start, _) => -FROM_THE_SIDE,
-            Element::Pile(Lies::End, _) => FROM_THE_SIDE,
+            Element::Pile(pile) if pile.lies == Lies::Start => -FROM_THE_SIDE,
+            Element::Pile(pile) if pile.lies == Lies::End => FROM_THE_SIDE,
             _ => 0.0,
+        }
+    }
+
+    pub fn grows_from(&self) -> Option<GrowsFrom> {
+        match &self.view {
+            Element::Pile(pile) => Some(pile.grows_from),
+            _ => None,
         }
     }
 

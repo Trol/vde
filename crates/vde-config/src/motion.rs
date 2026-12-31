@@ -64,15 +64,17 @@ impl Motion {
     pub const FASTEST: f64 = 4.0;
     pub const LONGEST: u32 = 1000;
 
-    pub fn lasts(&self, millis: u32) -> Duration {
-        let speed = if self.speed.is_nan() {
+    pub const fn pace(&self) -> f64 {
+        if self.speed.is_nan() {
             1.0
         } else {
             self.speed.clamp(Self::SLOWEST, Self::FASTEST)
-        };
+        }
+    }
 
+    pub fn lasts(&self, millis: u32) -> Duration {
         if self.is_on {
-            Duration::from_millis(millis.min(Self::LONGEST).into()).div_f64(speed)
+            Duration::from_millis(millis.min(Self::LONGEST).into()).div_f64(self.pace())
         } else {
             Duration::ZERO
         }

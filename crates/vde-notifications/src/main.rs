@@ -16,8 +16,9 @@ use std::{
 
 use vde_core::Size;
 use vde_toolkit::{
-    App, Desk, Element, Lies, Place, Ready,
+    App, Desk, Element, Lies, Pile, Place, Ready,
     config::{Corner, Settings},
+    widgets::GrowsFrom,
 };
 use vde_words::common;
 
@@ -188,7 +189,15 @@ impl App for Notifications {
             draft: self.draft.as_ref(),
         };
 
-        Element::Pile(lies, cards::elements(&self.board.shown(), &looked))
+        Element::Pile(Pile {
+            lies,
+            grows_from: if looked.newest_is_first {
+                GrowsFrom::Above
+            } else {
+                GrowsFrom::Below
+            },
+            all: cards::elements(&self.board.shown(), &looked),
+        })
     }
 
     fn keys_left(&mut self, desk: &mut Desk<Message>) {

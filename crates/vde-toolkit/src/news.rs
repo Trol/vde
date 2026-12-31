@@ -1,9 +1,9 @@
 use std::time::Instant;
 
 use vde_core::Picture;
-use vde_widgets::Icon;
+use vde_widgets::{GrowsFrom, Icon};
 
-use crate::element::{Menus, Turned, Typing};
+use crate::element::{Element, Menus, Turned, Typing};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cut {
@@ -11,6 +11,13 @@ pub enum Cut {
     Loose,
     Row,
     Kept,
+}
+
+#[derive(Clone)]
+pub struct Pile<M> {
+    pub lies: Lies,
+    pub grows_from: GrowsFrom,
+    pub all: Vec<Element<M>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

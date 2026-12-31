@@ -9,7 +9,7 @@ use std::{
 };
 
 use vde_toolkit::{
-    App, Desk, Element,
+    App, Desk, Element, Pile,
     config::{Corner, Settings},
 };
 
@@ -44,7 +44,9 @@ fn left(app: &Notifications) -> Vec<u32> {
 
 fn titles(element: &Element<Message>) -> Vec<String> {
     match element {
-        Element::Pile(_, all) | Element::Several(_, all) => all.iter().flat_map(titles).collect(),
+        Element::Pile(Pile { all, .. }) | Element::Several(_, all) => {
+            all.iter().flat_map(titles).collect()
+        }
         Element::News(news) => vec![news.title.clone()],
         Element::Waiting(_, text) => vec![text.clone()],
         Element::Caption(caption) => vec![format!("{} {}", caption.name, caption.count)],

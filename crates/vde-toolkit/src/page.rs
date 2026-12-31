@@ -23,9 +23,9 @@ use std::collections::{HashMap, HashSet};
 use vde_core::{Chord, Rgb, Secret};
 use vde_theme::Wear;
 use vde_widgets::{
-    Coming, Entrance, Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch,
-    Style, TextField, draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider,
-    draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
+    Coming, Entrance, Entry, Glider, GrowsFrom, Icon, Ink, Measure, Number, Rect, SecretField,
+    Size, Sketch, Style, TextField, draw_bound, draw_choice, draw_field, draw_secret_field,
+    draw_slider, draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
 };
 
 pub use self::{
@@ -51,6 +51,7 @@ use crate::{
         Written, Zoom,
     },
     face::Band,
+    news::Pile,
     picking::Listed,
     previews::Peek,
 };
@@ -305,6 +306,7 @@ struct Pen<'a, 'b, M> {
     opened: Option<u64>,
     region: Option<usize>,
     lies_from: f32,
+    grows_from: GrowsFrom,
     known: HashSet<u64>,
     free_beside: f32,
     free_below: f32,
@@ -462,6 +464,7 @@ impl<M: Clone> Page<M> {
             opened,
             region: None,
             lies_from: whole.y,
+            grows_from: GrowsFrom::Above,
             known: HashSet::new(),
             free_beside,
             free_below: 0.0,
@@ -997,7 +1000,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Caption(caption) => self.draw_a_caption(caption, rect),
             Element::Waiting(key, text) => self.draw_what_waits(*key, text, rect),
             Element::Hollow(icon, title, about) => self.draw_nothing(*icon, title, about, rect),
-            Element::Pile(lies, all) => self.draw_a_pile(*lies, all, rect, who),
+            Element::Pile(pile) => self.draw_a_pile(pile, rect, who),
 
             Element::Card(inner) => {
                 let radius = self.on.of(RADIUS + 3.0);
@@ -3049,7 +3052,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Waiting(..) => news::tall_of_what_waits(measure),
         Element::Hollow(..) => news::tall_of_nothing(measure),
 
-        Element::Pile(_, all) => {
+        Element::Pile(Pile { all, .. }) => {
             let within = |element| {
                 news::width_of_a_card(element, measure)
                     .unwrap_or(width)

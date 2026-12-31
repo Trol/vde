@@ -64,7 +64,7 @@ pub use crate::{
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
     house::{Arrival, Parcel, paths_as_said, paths_heard, run_in_a_house},
     mirror::is_leftward_now,
-    news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
+    news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Pile, Reply, Weight},
     offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen},
     own::{Neighbour, OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},

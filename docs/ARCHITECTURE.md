@@ -506,6 +506,9 @@ of the panel. The keys of a keyboard for it go to the one that plays, or to one 
 and again: it is worked out from what was last told and the time since, and drawn once a second only while it is in sight. A cover
 is shown where it lies in a file of bounded size in the places such files are written to; none is fetched from the network.
 
+**Notifications close up instead of jumping** (`Element::Pile`). Where a card lies is told from the end the pile grows from, so a surface that grows or
+shrinks at its other end moves none of them (`GrowsFrom`). It grows at once for a card that comes, and gets smaller only once all of them rest.
+
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
 opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.

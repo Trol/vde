@@ -172,6 +172,7 @@ impl<A: App> Window<A> {
             .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
         self.face.is_still = self.desktop.is_still() || !self.desktop.settings().motion.is_on;
+        self.face.pace = self.desktop.settings().motion.pace() as f32;
         self.stand_as_wished();
     }
 
@@ -517,6 +518,7 @@ impl<A: App> Window<A> {
             .until(now)
             .into_iter()
             .chain(self.stage.moves_at)
+            .chain(self.is_to_be_lower().then_some(now))
             .filter(|until| *until > now || can_draw);
 
         of_the_frame
@@ -614,7 +616,9 @@ impl<A: App> Window<A> {
                 size: (window.width as u32, window.height as u32),
                 scale: extent.factor(),
             },
+            grows_from: self.face.grows_from(),
             is_still: self.face.is_still,
+            pace: self.face.pace,
             shown: Shown {
                 serial: None,
                 width: extent.width,
@@ -647,6 +651,10 @@ impl<A: App> Window<A> {
 
         let height = height.clamp(1, most.max(1));
 
+        if height < self.face.extent.height && self.waits_to_be_lower() {
+            return;
+        }
+
         if height != self.face.extent.height {
             self.face.fits(
                 Extent {
@@ -656,6 +664,19 @@ impl<A: App> Window<A> {
                 None,
             );
         }
+    }
+
+    fn waits_to_be_lower(&self) -> bool {
+        self.face.grows_from().is_some() && (self.face.has_news() || self.stage.moves_at.is_some())
+    }
+
+    fn is_to_be_lower(&self) -> bool {
+        self.face.grows_from().is_some()
+            && !self.waits_to_be_lower()
+            && self
+                .face
+                .height_of_the_page()
+                .is_some_and(|height| height.max(1) < self.face.extent.height)
     }
 
     fn place_the_composing(&self) {

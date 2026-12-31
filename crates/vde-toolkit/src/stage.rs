@@ -6,7 +6,7 @@ use std::{
 use vde_core::Size;
 use vde_render::{Framed, Renderer, Scene, Sketched};
 use vde_wayland::{Canvas, Shown, is_ready};
-use vde_widgets::{Moment, Mover, Shape, Stand, Tiles};
+use vde_widgets::{GrowsFrom, Moment, Mover, Shape, Stand, Tiles};
 
 use crate::{error::Result, sheets::Sheets};
 
@@ -23,7 +23,9 @@ pub struct Picture<'a> {
     pub framed: Option<Framed>,
     pub size: Size,
     pub stand: Stand,
+    pub grows_from: Option<GrowsFrom>,
     pub is_still: bool,
+    pub pace: f32,
     pub shown: Shown,
 }
 
@@ -96,7 +98,9 @@ impl Stage {
             framed,
             size,
             stand,
+            grows_from,
             is_still,
+            pace,
             shown,
         } = picture;
 
@@ -125,6 +129,8 @@ impl Stage {
             stand,
         };
 
+        self.mover.goes_at(pace);
+        self.mover.grows_from(grows_from);
         self.mover.begin(tiles, moment);
         self.moves_at = self.mover.place(shapes.iter(), moment);
 

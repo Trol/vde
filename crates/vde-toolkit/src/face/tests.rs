@@ -12,8 +12,8 @@ use vde_wayland::{
     Arrived, Bearing, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
 };
 use vde_widgets::{
-    Asked, Book, Control, Entrance, Entry, Field, Icon, Measure, Moving, Pane, Part, Question,
-    Rect, Said, Section, Shape, Tab, Tabs,
+    Asked, Book, Control, Entrance, Entry, Field, GrowsFrom, Icon, Measure, Moving, Pane, Part,
+    Question, Rect, Said, Section, Shape, Tab, Tabs,
 };
 
 use super::{Face, Over};
@@ -28,7 +28,7 @@ use crate::{
     },
     extent::Extent,
     mirror::Mirror,
-    news::{Lies, News},
+    news::{Lies, News, Pile},
     page::{Deed, Widened},
     picking::{Carried, Chosen, Pick, Picks},
 };
@@ -4165,13 +4165,14 @@ impl App for Told {
         };
         let row = News::of(2, "In a stack", "dismissed");
 
-        Element::Pile(
-            Lies::End,
-            vec![
+        Element::Pile(Pile {
+            lies: Lies::End,
+            grows_from: GrowsFrom::Above,
+            all: vec![
                 Element::News(Box::new(alone)),
                 Element::stacked(vec![Element::News(Box::new(row))]),
             ],
-        )
+        })
     }
 
     fn update(&mut self, message: &'static str, _: &mut Desk<&'static str>) {

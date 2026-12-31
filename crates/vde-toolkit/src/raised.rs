@@ -151,11 +151,13 @@ impl Raised {
                 from: (around - card.x, around - card.y),
                 framed: Some(Framed::see_through(size)),
                 size,
+                grows_from: None,
                 stand: Stand {
                     size: (size.width as u32, size.height as u32),
                     scale: extent.factor(),
                 },
                 is_still: face.is_still,
+                pace: face.pace,
                 shown: Shown {
                     serial: None,
                     width,

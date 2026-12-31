@@ -1,14 +1,14 @@
 use vde_core::Rgb;
 use vde_widgets::{
-    Coming, Entrance, Icon, Ink, Measure, Moving, Rect, Size, TextField, Tint, Wear, contrast,
-    draw_field, mixed, named, wrapped,
+    Coming, Entrance, GrowsFrom, Icon, Ink, Measure, Moving, Rect, Size, TextField, Tint, Wear,
+    contrast, draw_field, mixed, named, wrapped,
 };
 use vde_words::numbers;
 
 use super::{Deed, Field, MOST_LINES, Pen, Typed};
 use crate::{
     element::{Element, Way},
-    news::{Act, Caption, Cut, Left, Level, Lies, News, Weight},
+    news::{Act, Caption, Cut, Left, Level, Lies, News, Pile, Weight},
     words,
 };
 
@@ -126,9 +126,34 @@ impl Facing {
 }
 
 impl<M: Clone> Pen<'_, '_, M> {
-    pub(super) fn draw_a_pile(&mut self, lies: Lies, all: &[Element<M>], rect: Rect, who: u64) {
+    pub(super) fn draw_a_pile(&mut self, pile: &Pile<M>, rect: Rect, who: u64) {
+        let Pile {
+            lies,
+            grows_from,
+            all,
+        } = pile;
         let between = self.on.of(BETWEEN_CARDS);
         let mut top = rect.y;
+
+        self.grows_from = *grows_from;
+        self.lies_from = rect.y;
+
+        if *grows_from == GrowsFrom::Below {
+            let heights: f32 = all
+                .iter()
+                .map(|element| {
+                    let width = width_of_a_card(element, self.on.measure)
+                        .unwrap_or(rect.width)
+                        .min(rect.width);
+
+                    super::tall(element, width, self.on.measure)
+                })
+                .sum();
+            let gaps = between * all.len().saturating_sub(1) as f32;
+
+            top = rect.bottom() - heights - gaps;
+            self.lies_from = rect.bottom();
+        }
 
         for (place, element) in all.iter().enumerate() {
             let width = width_of_a_card(element, self.on.measure)
@@ -174,7 +199,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let from = self.on.shapes.len();
 
-        self.come_as_a_card(who, aside, news.cut == Cut::Kept);
+        self.come_as_a_card(who, (rect, aside), news.cut == Cut::Kept);
 
         if self.is_seen(rect) {
             self.draw_what_lies_under(news, card, &paper);
@@ -231,7 +256,14 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn come_as_a_card(&mut self, who: u64, aside: f32, is_there: bool) {
+    fn come_as_a_card(&mut self, who: u64, (rect, aside): (Rect, f32), is_there: bool) {
+        const GIVE_WAY_FOR: f32 = 0.11;
+
+        let down = match self.grows_from {
+            _ if is_there => 0.0,
+            GrowsFrom::Above => rect.y - self.lies_from,
+            GrowsFrom::Below => rect.bottom() - self.lies_from,
+        };
         let from = if is_there {
             0.0
         } else {
@@ -241,7 +273,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.come(Coming {
             is_held: self.look.swiped.is_some_and(|(swiped, _)| swiped == who),
             is_there,
-            ..Coming::from(Entrance::Of(who), (from, 0.0)).at((aside, 0.0))
+            waits: if is_there { 0.0 } else { GIVE_WAY_FOR },
+            ..Coming::from(Entrance::Of(who), (from, 0.0)).at((aside, down))
         });
     }
 
@@ -844,7 +877,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(CORNER);
         let thin = self.on.thin();
 
-        self.come_as_a_card(who, 0.0, false);
+        self.come_as_a_card(who, (rect, 0.0), false);
         self.shadow_of_a_card(rect, &paper);
         self.on.fill(rect, paper.card, radius);
         self.on.border(rect, paper.edge, radius, thin);
@@ -910,7 +943,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         if caption.is_a_card {
             let radius = self.on.of(CORNER - 2.0);
 
-            self.come_as_a_card(who, 0.0, false);
+            self.come_as_a_card(who, (rect, 0.0), false);
             self.shadow_of_a_card(rect, &paper);
             self.on.fill(rect, paper.card, radius);
             self.on.border(rect, paper.edge, radius, thin);
@@ -1092,7 +1125,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(CORNER - 3.0);
         let thin = self.on.thin();
 
-        self.come_as_a_card(who, 0.0, false);
+        self.come_as_a_card(who, (rect, 0.0), false);
         self.shadow_of_a_card(rect, &paper);
         self.on.fill(rect, paper.card, radius);
         self.on.border(rect, paper.edge, radius, thin);

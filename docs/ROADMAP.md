@@ -144,7 +144,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-clipboard`: what is edited is written in the letters of the interface rather than in those of one width of the editor.
 - [S] The start menu: the arrows left and right through the icons of its rail, and a corner it is resized by.
 - [S] Urgent notifications make way while the notification centre is open, and the programs in Settings → Notifications appear as they send one.
-- [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
 - [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
 - [S] In the notification centre an answer typed where one is asked for, and a card dragged aside cleared.
 - [S] The time of a notification that waits behind those shown stands still until it is seen.

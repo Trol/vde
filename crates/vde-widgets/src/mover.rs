@@ -36,6 +36,12 @@ pub struct Stand {
     pub scale: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GrowsFrom {
+    Above,
+    Below,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     pub now: Instant,
@@ -115,6 +121,8 @@ pub struct Mover {
     began: Option<Instant>,
     last: Option<Instant>,
     stand: Option<Stand>,
+    grows_from: Option<GrowsFrom>,
+    pace: Option<f32>,
     step: f32,
     snaps: bool,
     tiling: Tiling,
@@ -242,6 +250,61 @@ impl Mover {
         self.tiling.carded()
     }
 
+    pub const fn goes_at(&mut self, pace: f32) {
+        self.pace = Some(pace);
+    }
+
+    pub const fn grows_from(&mut self, end: Option<GrowsFrom>) {
+        self.grows_from = end;
+    }
+
+    fn grew(&mut self, before: Stand, now: Stand) -> bool {
+        let Some(end) = self.grows_from else {
+            return false;
+        };
+
+        if before.size.0 != now.size.0 || before.scale != now.scale {
+            return false;
+        }
+
+        if end == GrowsFrom::Below {
+            self.carries_all_by(now.size.1 as f32 - before.size.1 as f32);
+        }
+
+        true
+    }
+
+    fn carries_all_by(&mut self, down: f32) {
+        let by = Offset {
+            y: down,
+            ..Offset::NONE
+        };
+        let carried = |clip: &mut Option<Rect>| *clip = clip.map(|rect| by.rect(rect));
+
+        for shape in self
+            .leaving
+            .iter_mut()
+            .flat_map(|leaving| &mut leaving.shapes)
+            .chain(&mut self.placed)
+        {
+            by.apply(shape);
+        }
+
+        for clip in self
+            .leaving
+            .iter_mut()
+            .map(|leaving| &mut leaving.clip)
+            .chain(self.groups.values_mut().map(|group| &mut group.clip))
+        {
+            carried(clip);
+        }
+
+        for gliding in self.gliding.values_mut() {
+            gliding.y.at += down;
+            gliding.shown = by.rect(gliding.shown);
+        }
+    }
+
     pub fn begin(&mut self, tiles: &Tiles, moment: Moment) {
         let now = moment.now;
         let is_first = self.began.is_none();
@@ -251,9 +314,13 @@ impl Mover {
             now.saturating_duration_since(last)
                 .as_secs_f32()
                 .min(LONGEST_STEP)
-        });
-        self.snaps =
-            moment.is_still || is_first || self.stand.is_some_and(|stand| stand != moment.stand);
+        }) * self.pace.unwrap_or(1.0);
+
+        let stands_anew = self
+            .stand
+            .is_some_and(|stand| stand != moment.stand && !self.grew(stand, moment.stand));
+
+        self.snaps = moment.is_still || is_first || stands_anew;
         self.stand = Some(moment.stand);
         self.wakes_at = None;
 
@@ -1212,7 +1279,7 @@ mod tests {
 
     use vde_core::Rgb;
 
-    use super::{Moment, Mover, Seen, Stand, Tiles};
+    use super::{GrowsFrom, Moment, Mover, Seen, Stand, Tiles};
     use crate::{Along, Coming, Entrance, Glider, Moving, Rect, Shape, Tint};
 
     const FRAME: Duration = Duration::from_millis(16);
@@ -1326,6 +1393,24 @@ mod tests {
     }
 
     #[test]
+    fn what_glides_arrives_sooner_the_faster_it_was_wished() {
+        let frames = |pace| {
+            let mut watched = Watched::new();
+
+            watched.mover.goes_at(pace);
+            watched.at(1, &[lens(10.0)]);
+
+            (2..600)
+                .find(|frame| !watched.at(*frame, &[lens(300.0)]).1)
+                .unwrap()
+        };
+        let (slow, usual, fast) = (frames(0.25), frames(1.0), frames(4.0));
+
+        assert!(slow > 3 * usual, "{slow} {usual}");
+        assert!(usual > 3 * fast, "{usual} {fast}");
+    }
+
+    #[test]
     fn nothing_moves_and_nothing_wakes_where_no_motion_is_wanted() {
         let mut watched = Watched::new();
         let around = Rect::new(0.0, 0.0, 14.0, 14.0);
@@ -1362,6 +1447,68 @@ mod tests {
         let (fills, moves) = watched.at(3, &[]);
 
         assert!(fills.is_empty() && !moves);
+    }
+
+    #[test]
+    fn a_pile_that_grows_from_below_neither_jumps_nor_forgets_what_leaves() {
+        const CARD: f32 = 100.0;
+
+        let mut watched = Watched::new();
+        let card = |who: u64, tall: f32, above_the_foot: f32| {
+            within(
+                Coming::from(Entrance::Of(who), (40.0, 0.0)).at((0.0, -above_the_foot)),
+                vec![fill(0.0, tall - above_the_foot - 10.0)],
+            )
+        };
+        let mut frame = 0;
+        let mut at = |watched: &mut Watched, tall: f32, cards: &[(u64, f32)]| {
+            let shapes: Vec<Shape> = cards
+                .iter()
+                .flat_map(|(who, above)| card(*who, tall, *above))
+                .collect();
+
+            frame += 1;
+            watched.stand.size.1 = tall as u32;
+            watched.at(frame, &shapes)
+        };
+        let foot = |(rect, _): (Rect, f32), tall: f32| tall - rect.y;
+
+        watched.mover.grows_from(Some(GrowsFrom::Below));
+
+        for _ in 0..80 {
+            at(&mut watched, CARD, &[(1, 0.0)]);
+        }
+
+        let (grown, moves) = at(&mut watched, 2.0 * CARD, &[(1, CARD), (2, 0.0)]);
+
+        assert!(moves);
+        assert!(
+            (foot(grown[0], 2.0 * CARD) - 10.0).abs() < 25.0,
+            "{grown:?}"
+        );
+        assert!(grown[1].1 < 0.3, "{grown:?}");
+
+        for _ in 0..80 {
+            at(&mut watched, 2.0 * CARD, &[(1, CARD), (2, 0.0)]);
+        }
+
+        at(&mut watched, 2.0 * CARD, &[(1, 0.0)]);
+
+        let (both, _) = at(&mut watched, 3.0 * CARD, &[(1, 0.0), (3, CARD)]);
+        let leaving = both.first().unwrap();
+
+        assert_eq!(both.len(), 3);
+        assert!((foot(*leaving, 3.0 * CARD) - 10.0).abs() < 1.0, "{both:?}");
+        assert!(leaving.1 < 1.0 && leaving.1 > 0.5);
+
+        for _ in 0..80 {
+            at(&mut watched, 3.0 * CARD, &[(1, 0.0)]);
+        }
+
+        let (rested, moves) = at(&mut watched, CARD, &[(1, 0.0)]);
+
+        assert_eq!(foot(rested[0], CARD), 10.0);
+        assert!(!moves);
     }
 
     #[test]

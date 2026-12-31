@@ -8,7 +8,7 @@ use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 use crate::{
     dock::Dock,
     greeting::Greeting,
-    news::{Caption, Level, Lies, News},
+    news::{Caption, Level, News, Pile},
     picking::Picks,
     previews::Previews,
     quick::Quick,
@@ -670,7 +670,7 @@ pub enum Element<M> {
     Caption(Box<Caption<M>>),
     Waiting(u64, String),
     Hollow(Icon, String, String),
-    Pile(Lies, Vec<Self>),
+    Pile(Pile<M>),
     AtMost(f32, Box<Self>),
     Middle(Box<Self>),
     Told(String, Box<Self>),
@@ -821,10 +821,10 @@ impl<M> fmt::Debug for Element<M> {
             Self::Caption(caption) => named("Caption", &caption.name),
             Self::Waiting(_, text) => named("Waiting", text),
             Self::Hollow(_, title, _) => named("Hollow", title),
-            Self::Pile(lies, all) => formatter
+            Self::Pile(pile) => formatter
                 .debug_tuple("Pile")
-                .field(lies)
-                .field(all)
+                .field(&pile.lies)
+                .field(&pile.all)
                 .finish(),
             Self::AtMost(wide, inner) => formatter
                 .debug_tuple("AtMost")
@@ -1282,7 +1282,7 @@ impl<M> Element<M> {
             }
 
             Self::Several(_, all)
-            | Self::Pile(_, all)
+            | Self::Pile(Pile { all, .. })
             | Self::Rows(all)
             | Self::Snug(all)
             | Self::Bar(all) => all.iter().for_each(|element| element.each_part(done)),
