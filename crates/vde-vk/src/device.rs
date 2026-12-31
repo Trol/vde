@@ -129,6 +129,14 @@ impl Opened {
         self.sharing.as_ref().ok_or(Error::NotOpenedToShare)
     }
 
+    pub const fn family_of_the_others(&self) -> u32 {
+        if self.sharing.is_some() {
+            vk::QUEUE_FAMILY_FOREIGN_EXT
+        } else {
+            self.family
+        }
+    }
+
     pub fn stages_that_read_pictures(&self) -> vk::PipelineStageFlags2 {
         let drawing = vk::PipelineStageFlags2::FRAGMENT_SHADER;
 

@@ -97,12 +97,7 @@ impl Parting {
         let raw = &self.opened.raw;
         let commands = self.pass.commands;
         let picture = &sheet.image;
-        let others = if self.opened.sharing.is_some() {
-            vk::QUEUE_FAMILY_FOREIGN_EXT
-        } else {
-            self.opened.family
-        };
-        let handed_over = left_to(others);
+        let handed_over = left_to(self.opened.family_of_the_others());
         let borrows = Change {
             image: picture.raw,
             range: WHOLE,

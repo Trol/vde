@@ -93,7 +93,7 @@ impl Parter {
         let raw = &self.opened.raw;
         let commands = self.pass.commands;
         let (nothing, written) = (self.pass.forgets(), self.pass.writes());
-        let handed_over = left_to(vk::QUEUE_FAMILY_FOREIGN_EXT);
+        let handed_over = left_to(self.opened.family_of_the_others());
         let sent = (
             vk::ImageLayout::GENERAL,
             vk::PipelineStageFlags2::COPY,
