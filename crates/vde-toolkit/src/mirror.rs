@@ -580,10 +580,10 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             } else {
                 (-coming.from.0, coming.from.1)
             },
-            at: if shift.is_some() {
-                coming.at
-            } else {
-                (-coming.at.0, coming.at.1)
+            at: match (shift, coming.width) {
+                (Some(_), _) => coming.at,
+                (None, Some(width)) => (axis - coming.at.0 - width, coming.at.1),
+                (None, None) => (-coming.at.0, coming.at.1),
             },
             ..*coming
         }),

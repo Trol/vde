@@ -5,7 +5,7 @@ use vde_core::{Edge, Key, KeyEvent, Keypad, Modifiers, Rgb, Stroke as KeyStroke}
 use vde_wayland::{Along, Margins, Pointed, PointerButton, PointerShape, Sides};
 use vde_widgets::{
     Coming, Entrance, Gaps, Glider, Hop, Icon, Lettered, Measure, Moving, Number, Rect, Shape,
-    Size, Tint, Word,
+    Size, TabId, Tint, Word,
 };
 use vde_words::{Language, settle};
 
@@ -246,6 +246,25 @@ fn turning_each_kind_of_shape_mirrors_it_about_the_window_middle() {
 
         other => panic!("unexpected shape: {other:?}"),
     }
+}
+
+#[test]
+fn what_unfolds_in_a_turned_window_does_so_where_it_is_seen() {
+    let tab = Coming::from(Entrance::Tab(TabId::another()), (0.0, 0.0))
+        .at((10.0, 6.0))
+        .unfolding(110.0);
+
+    let turned =
+        Mirror::for_window(true, 800.0).shapes(&[Shape::Moving(Moving::Enter(tab))], &measure());
+
+    assert_eq!(
+        turned,
+        [Shape::Moving(Moving::Enter(Coming {
+            at: (680.0, 6.0),
+            from: (-0.0, 0.0),
+            ..tab
+        }))]
+    );
 }
 
 #[test]
