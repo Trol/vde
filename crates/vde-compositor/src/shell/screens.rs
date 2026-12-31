@@ -245,6 +245,7 @@ impl Shell {
 
         self.tell_the_heads();
         self.power_without_gone_screens();
+        self.tables_without_gone_screens();
         self.ask_for_icons();
     }
 

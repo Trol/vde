@@ -345,6 +345,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.filter(filter, &mut self.wayland.shell);
+            graphics.lend_the_tables(&mut self.wayland.shell);
         }
     }
 

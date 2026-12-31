@@ -1121,8 +1121,9 @@ keys from the keyboard.
   adapts by Bradford in the working space, and pictures are drawn while it is warm. A fade steps thirty times a second
   and then rests; an alarm of the wall clock wakes the next change, after sleep and a clock that was set too. Pictures
   taken of the screen are drawn apart and keep true colours. Sunset is that of the city of the time zone, as the machine's
-  zone table places it, and nothing is asked of the network. `wlr-gamma-control-v1` is not offered, so nothing else
-  writes the table.
+  zone table places it, and nothing is asked of the network. A program outside a sandbox may lay a table of its own over
+  `wlr-gamma-control-v1`: one program at a time for each screen, only where the card has a table, and the night light rests
+  there until it lets go.
 - **Colours for weak eyes are part of the same step.** `Sight` in `vde-color` is one matrix in light: grey by the light of each colour, or, for eyes
   weak in red, green or blue, what they lose of a colour moved to where they see it (Machado's matrices, then Fidaner's shift). Greys stay. It costs
   nothing for each picture, a program's own picture is not shown past it, and pictures taken of the screen keep their true colours.

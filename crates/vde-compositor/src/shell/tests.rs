@@ -10,6 +10,7 @@ mod family;
 mod filling;
 mod following;
 mod frames;
+mod gamma;
 mod gestures;
 mod heads;
 mod idle;
@@ -199,6 +200,7 @@ struct Heard {
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
     power: Vec<idle::PowerEvent>,
+    gamma: Vec<gamma::GammaEvent>,
     locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
     foreign_toplevels: Vec<toplevels::Managed>,

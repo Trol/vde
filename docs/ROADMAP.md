@@ -101,8 +101,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A measure of latency and missed beats on real hardware.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
   console or another desktop gets its own colours back.
-- [S] `wlr-gamma-control-v1` for programs that set the colours of a screen themselves: while one holds a screen its table is shown, and the night
-  light rests there.
 - [M] One screen shown on another too, for talks.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
@@ -130,7 +128,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
 - [S] `vde-clipboard`: what is edited is written in the letters of the interface rather than in those of one width of the editor.
-- [S] The start menu: the arrows left and right through the icons of its rail.
 - [S] Urgent notifications make way while the notification centre is open, and the programs in Settings → Notifications appear as they send one.
 - [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
 - [S] In the notification centre an answer typed where one is asked for, and a card dragged aside cleared.

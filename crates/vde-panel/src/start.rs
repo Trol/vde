@@ -142,6 +142,30 @@ impl Start {
         }
     }
 
+    pub fn turned(&self, settings: &Settings, by: isize) -> Option<Asked> {
+        if self.is_searching() || !self.search.typed().is_empty() {
+            return None;
+        }
+
+        let panes: Vec<Pane> = [Pane::Pinned, Pane::All]
+            .into_iter()
+            .chain(self.kinds(settings).map(Pane::Of))
+            .collect();
+        let shown = self.pane(settings);
+        let at = panes.iter().position(|pane| *pane == shown).unwrap_or(1);
+        let next = at.saturating_add_signed(by).min(panes.len() - 1);
+
+        Some(Asked::Shown(panes[next]))
+    }
+
+    fn kinds(&self, settings: &Settings) -> impl Iterator<Item = Group> {
+        let shows_kinds = settings.start.shows_kinds;
+
+        Group::ALL
+            .into_iter()
+            .filter(move |group| shows_kinds && !self.of_the_group(*group).is_empty())
+    }
+
     fn is_searching(&self) -> bool {
         self.search.is_going_on()
     }
@@ -275,9 +299,8 @@ impl Start {
             pane(Icon::Pin, words::pinned(), Pane::Pinned, true),
             pane(Icon::Start, words::all_programs(), Pane::All, true),
         ];
-        let kinds: Vec<Element<Message>> = Group::ALL
-            .into_iter()
-            .filter(|group| settings.start.shows_kinds && !self.of_the_group(*group).is_empty())
+        let kinds: Vec<Element<Message>> = self
+            .kinds(settings)
             .map(|group| {
                 let is_lit = !is_searching || lit.contains(&group);
 
@@ -1011,6 +1034,40 @@ mod tests {
         start.take(Asked::Shown(Pane::Of(Group::Games)));
 
         assert_eq!(start.pane(&settings), Pane::All);
+    }
+
+    #[test]
+    fn arrows_go_through_the_rail_and_stop_at_its_ends_until_something_is_typed() {
+        let mut start = start_with(&[("Notes", "", Group::Tools), ("Chess", "", Group::Games)]);
+        let settings = Settings::default();
+        let mut shown = Vec::new();
+
+        for by in [1, 1, 1, -1, -1, -1, -1] {
+            let turned = start.turned(&settings, by).unwrap();
+
+            start.take(turned);
+            shown.push(start.pane(&settings));
+        }
+
+        let kinds: Vec<Pane> = start.kinds(&settings).map(Pane::Of).collect();
+
+        assert_eq!(kinds.len(), 2);
+        assert_eq!(
+            shown,
+            [
+                kinds[0],
+                kinds[1],
+                kinds[1],
+                kinds[0],
+                Pane::All,
+                Pane::Pinned,
+                Pane::Pinned
+            ]
+        );
+
+        typed(&mut start, "no");
+
+        assert!(start.turned(&settings, 1).is_none());
     }
 
     #[test]

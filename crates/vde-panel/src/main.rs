@@ -38,7 +38,7 @@ use vde_connections::{
     network::{self, Air},
     sound,
 };
-use vde_core::{Edge, Picture, Rect};
+use vde_core::{Edge, Key, KeyEvent, Picture, Rect};
 use vde_dates::{Dates, Place as OnEarth};
 use vde_programs::{Dress, Entry as Program, Used};
 use vde_search::{Ending, Typed};
@@ -47,7 +47,7 @@ use vde_status::{
     Tallies, Tally, Told,
 };
 use vde_toolkit::{
-    App, Crew, Desk, Element, Heeded, Input, Leaf, Place, Ready, Seat, Shuffle, Stretches,
+    App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
         self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
         THE_TASK_MANAGER,
@@ -264,6 +264,32 @@ impl Belongs for OpenWindow {
     }
 }
 
+impl Panel {
+    fn turns_the_start(&mut self, event: &KeyEvent, desk: &Desk<Message>) -> Heeded {
+        if !matches!(desk.who_has_the_keys(), Keys::Field(key) if key == start::NAME)
+            || !event.modifiers.without_locks().is_empty()
+        {
+            return Heeded::Not;
+        }
+
+        let onwards = if vde_words::spoken().is_leftward() {
+            -1
+        } else {
+            1
+        };
+        let turned = match event.key {
+            Key::Right => self.start.turned(&self.settings, onwards),
+            Key::Left => self.start.turned(&self.settings, -onwards),
+            _ => None,
+        };
+
+        turned.map_or(Heeded::Not, |asked| {
+            self.start.take(asked);
+            Heeded::Anew
+        })
+    }
+}
+
 impl App for Panel {
     type Message = Message;
 
@@ -429,7 +455,11 @@ impl App for Panel {
         desk: &mut Desk<Message>,
     ) -> Heeded {
         match input {
-            Input::Key(event) => self.key_of_arranging(event, desk),
+            Input::Key(event) => match self.turns_the_start(event, desk) {
+                Heeded::Not => self.key_of_arranging(event, desk),
+                heeded => heeded,
+            },
+
             _ => Heeded::Not,
         }
     }

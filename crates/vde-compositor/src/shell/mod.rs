@@ -16,6 +16,7 @@ mod filling;
 mod filmed;
 mod following;
 mod frames;
+mod gamma;
 mod gestures;
 mod heads;
 mod icons;
@@ -160,6 +161,7 @@ use wayland_protocols_plasma::blur::server::org_kde_kwin_blur_manager::OrgKdeKwi
 use wayland_protocols_wlr::{
     data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
     foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
+    gamma_control::v1::server::zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1,
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
     output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
     output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1,
@@ -189,6 +191,7 @@ use self::{
     filmed::FilmFrame,
     following::Following,
     frames::Frames,
+    gamma::Gamma,
     gestures::Gestures,
     heads::Heads,
     icons::Icons,
@@ -230,6 +233,7 @@ pub use self::{
     drawn::{Drawn, Gpu},
     filling::Stale,
     frames::{Bars, Frame, Piece, Round},
+    gamma::Table,
     heads::{Head, HeadMode, HeadShown},
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
@@ -287,6 +291,7 @@ offered!(
     XdgActivationV1,
     XdgSystemBellV1,
     ZwlrDataControlManagerV1,
+    ZwlrGammaControlManagerV1,
     ZwlrLayerShellV1,
     ZwlrOutputPowerManagerV1,
     ZwlrScreencopyManagerV1,
@@ -389,6 +394,7 @@ pub struct Shell {
     last_number: u64,
     last_serial: u32,
     now: Duration,
+    gamma: Gamma,
     idle: Idle,
     was_at_rest: bool,
     returning: Returning,
@@ -484,6 +490,7 @@ impl Shell {
         offering.offer::<WpColorRepresentationManagerV1>(&handle, MANNERS);
         offering.offer::<ZwlrOutputManagerV1>(&handle, HEADS);
         offering.offer::<ZwlrOutputPowerManagerV1>(&handle, INHIBITS);
+        offering.offer::<ZwlrGammaControlManagerV1>(&handle, INHIBITS);
         offering.offer::<VdeShellV1>(&handle, PARTS);
         offering.offer::<VdeFilmFramesV1>(&handle, PARTS);
         offering.offer::<VdeX11V1>(&handle, PARTS);
@@ -570,6 +577,7 @@ impl Shell {
             last_number: 0,
             last_serial: 0,
             now: Duration::ZERO,
+            gamma: Gamma::default(),
             idle: Idle::default(),
             was_at_rest: false,
             returning: Returning::default(),

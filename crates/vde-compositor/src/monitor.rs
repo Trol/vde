@@ -1,8 +1,10 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     mem,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 
@@ -20,7 +22,7 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Haste, HeadShown, Shown},
+    shell::{Attached, Due, Haste, HeadShown, Shown, Table},
     titles::Letterhead,
 };
 
@@ -171,6 +173,7 @@ pub struct Monitor {
     was_hdr_refused: bool,
     filter: Filter,
     glass: Option<Glass>,
+    lent: Option<Table>,
     was_table_refused: bool,
     takes_otherwise: bool,
     was_varying_refused: bool,
@@ -272,6 +275,7 @@ impl Monitor {
             was_hdr_refused: false,
             filter: Filter::default(),
             glass: None,
+            lent: None,
             was_table_refused: false,
             takes_otherwise: false,
             was_varying_refused: false,
@@ -430,7 +434,26 @@ impl Monitor {
         std::mem::take(&mut self.takes_otherwise)
     }
 
-    fn table_length(&self) -> Option<usize> {
+    pub fn is_lent(&mut self, table: Option<&Table>) {
+        let is_the_same = match (&self.lent, table) {
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            (None, None) => true,
+            _ => false,
+        };
+
+        if is_the_same {
+            return;
+        }
+
+        self.lent = table.cloned();
+        self.lay_the_table();
+
+        if self.output.has_new_table() {
+            self.has_changed_over_the_pictures();
+        }
+    }
+
+    pub fn table_length(&self) -> Option<usize> {
         self.output
             .table_length()
             .filter(|_| !self.was_table_refused)
@@ -444,10 +467,18 @@ impl Monitor {
     }
 
     fn lay_the_table(&mut self) {
-        let table = self
-            .table_length()
-            .zip(self.filter.warmth)
-            .and_then(|(length, warmth)| self.display.warm_table(warmth, length));
+        let table = self.table_length().and_then(|length| {
+            let lent = self.lent.as_ref().filter(|lent| lent.len() == length);
+
+            match lent {
+                Some(lent) => Some(Cow::from(&**lent)),
+
+                None => self
+                    .display
+                    .warm_table(self.filter.warmth?, length)
+                    .map(Cow::from),
+            }
+        });
 
         if let Err(error) = self.output.tints(table.as_deref()) {
             tracing::warn!(

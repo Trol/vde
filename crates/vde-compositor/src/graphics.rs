@@ -253,6 +253,13 @@ impl Graphics {
         }
     }
 
+    pub fn lend_the_tables(&mut self, shell: &mut Shell) {
+        for monitor in &mut self.monitors {
+            shell.takes_tables(monitor.name(), monitor.table_length());
+            monitor.is_lent(shell.table_lent_to(monitor.name()));
+        }
+    }
+
     pub fn filter(&mut self, filter: Filter, shell: &mut Shell) {
         for monitor in &mut self.monitors {
             if monitor.filter(filter) {

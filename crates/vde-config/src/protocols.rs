@@ -80,7 +80,7 @@ const fn needed(
     }
 }
 
-pub const PROTOCOLS: [Protocol; 64] = [
+pub const PROTOCOLS: [Protocol; 65] = [
     power(
         "ext_image_copy_capture_manager_v1",
         words::protocol_pictures_of_the_screen,
@@ -145,6 +145,11 @@ pub const PROTOCOLS: [Protocol; 64] = [
         "zwlr_output_power_manager_v1",
         words::protocol_darkening_the_screens,
         words::protocol_darkening_the_screens_about,
+    ),
+    power(
+        "zwlr_gamma_control_manager_v1",
+        words::protocol_colouring_the_screens,
+        words::protocol_colouring_the_screens_about,
     ),
     power(
         "zwp_input_method_manager_v2",

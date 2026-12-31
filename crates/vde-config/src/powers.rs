@@ -64,7 +64,9 @@ impl Power {
             "ext_workspace_manager_v1" => Self::Desktops,
             "zwlr_layer_shell_v1" => Self::Overlay,
             "ext_session_lock_manager_v1" => Self::Lock,
-            "zwlr_output_manager_v1" | "zwlr_output_power_manager_v1" => Self::Screens,
+            "zwlr_output_manager_v1"
+            | "zwlr_output_power_manager_v1"
+            | "zwlr_gamma_control_manager_v1" => Self::Screens,
             "zwp_input_method_manager_v2" => Self::InputMethod,
             "zwlr_virtual_pointer_manager_v1" | "zwp_virtual_keyboard_manager_v1" => Self::Typing,
             "zwp_keyboard_shortcuts_inhibit_manager_v1" => Self::DesktopKeys,

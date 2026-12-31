@@ -794,19 +794,60 @@ impl<M: Clone> Page<M> {
             .count()
     }
 
-    pub fn beside(&self, who: Option<u64>, by: isize) -> Option<u64> {
-        let reached: Vec<u64> = self
-            .targets
-            .iter()
-            .filter(|target| {
-                !target.is_passed_by_keys
-                    && !matches!(
-                        target.deed,
-                        Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
-                    )
+    fn reached_by_keys(&self) -> impl Iterator<Item = &Target<M>> {
+        self.targets.iter().filter(|target| {
+            !target.is_passed_by_keys
+                && !matches!(
+                    target.deed,
+                    Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
+                )
+        })
+    }
+
+    pub fn across(&self, who: u64, by: isize) -> Option<u64> {
+        let from = self.of(who)?.rect;
+
+        self.reached_by_keys()
+            .filter(|target| target.who != who && is_in_one_row(target.rect, from))
+            .map(|target| (target, (target.rect.x - from.x) * by as f32))
+            .filter(|(_, ahead)| *ahead > 0.0)
+            .min_by(|(_, one), (_, other)| one.total_cmp(other))
+            .map(|(target, _)| target.who)
+    }
+
+    pub fn up_or_down(&self, who: Option<u64>, by: isize) -> Option<u64> {
+        let from = who.and_then(|who| self.of(who)).map(|target| target.rect);
+        let from = from.filter(|_| {
+            who.is_some_and(|who| self.across(who, 1).or(self.across(who, -1)).is_some())
+        });
+        let Some(from) = from else {
+            return self.beside(who, by);
+        };
+        let away = |rect: Rect| {
+            let below = if by > 0 {
+                rect.y - from.bottom()
+            } else {
+                from.y - rect.bottom()
+            };
+            let aside = (rect.x - from.right()).max(from.x - rect.right()).max(0.0);
+
+            (below + 2.0 * aside, (rect.x - from.x).abs())
+        };
+        let is_beyond =
+            |rect: Rect| (rect.y - from.y) * by as f32 > 0.0 && !is_in_one_row(rect, from);
+
+        self.reached_by_keys()
+            .filter(|target| is_beyond(target.rect))
+            .map(|target| (target.who, away(target.rect)))
+            .min_by(|(_, one), (_, other)| {
+                one.0.total_cmp(&other.0).then(one.1.total_cmp(&other.1))
             })
-            .map(|target| target.who)
-            .collect();
+            .map(|(who, _)| who)
+            .or(who)
+    }
+
+    pub fn beside(&self, who: Option<u64>, by: isize) -> Option<u64> {
+        let reached: Vec<u64> = self.reached_by_keys().map(|target| target.who).collect();
         let last = reached.len().checked_sub(1)?;
 
         let at = who.and_then(|who| reached.iter().position(|other| *other == who));
@@ -3232,6 +3273,12 @@ fn is_an_item<M>(element: &Element<M>) -> bool {
     }
 }
 
+fn is_in_one_row(one: Rect, other: Rect) -> bool {
+    let shared = one.bottom().min(other.bottom()) - one.y.max(other.y);
+
+    shared > one.height.min(other.height) / 2.0
+}
+
 fn is_an_entry<M>(element: &Element<M>) -> bool {
     matches!(element.bare(), Element::Entry(_))
 }
@@ -3578,6 +3625,33 @@ mod tests {
         assert_eq!(page.beside(first, 1), Some(page.targets[1].who));
         assert_eq!(page.scrolled_to_show(last, 16.0), page.most);
         assert_eq!(page.scrolled_to_show(page.targets[1].who, 16.0), 0.0);
+    }
+
+    #[test]
+    fn arrows_go_to_what_is_seen_beside_and_below_and_down_a_plain_list() {
+        let grid = Element::stacked(
+            (0..3)
+                .map(|row| {
+                    Element::row(
+                        (0..3)
+                            .map(|column| Element::button("cell", row * 3 + column))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        );
+        let page = page(&grid, 0.0);
+        let cell = |at: usize| Some(page.targets[at].who);
+
+        assert_eq!(page.targets.len(), 9);
+        assert_eq!(page.across(page.targets[3].who, 1), cell(4));
+        assert_eq!(page.across(page.targets[4].who, -1), cell(3));
+        assert_eq!(page.across(page.targets[5].who, 1), None);
+        assert_eq!(page.up_or_down(cell(1), 1), cell(4));
+        assert_eq!(page.up_or_down(cell(4), 1), cell(7));
+        assert_eq!(page.up_or_down(cell(7), 1), cell(7));
+        assert_eq!(page.up_or_down(cell(7), -1), cell(4));
+        assert_eq!(page.up_or_down(None, 1), cell(0));
     }
 
     #[test]

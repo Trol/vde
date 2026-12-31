@@ -462,11 +462,18 @@ impl<A: App> Face<A> {
             }
         };
 
+        let is_an_arrow = matches!(event.key, Key::Up | Key::Down);
+
         self.focused = match by {
             isize::MIN => self.page.beside(None, 1),
             isize::MAX => self.page.beside(None, -1),
+            by if is_an_arrow => self.page.up_or_down(self.focused, by),
             by => self.page.beside(self.focused, by),
         };
+        self.goes_on_by_keys(now);
+    }
+
+    fn goes_on_by_keys(&mut self, now: Instant) {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused
@@ -559,6 +566,13 @@ impl<A: App> Face<A> {
                 Key::Enter | Key::Letter(' '),
             ) => {
                 self.do_the_deed(who, now);
+            }
+
+            (Some(_), _) if by != 0 => {
+                if let Some(next) = self.page.across(who, by) {
+                    self.focused = Some(next);
+                    self.goes_on_by_keys(now);
+                }
             }
 
             _ => {}
