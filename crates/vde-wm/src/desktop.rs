@@ -47,6 +47,7 @@ struct Away {
     place: Rect,
     origin: Point,
     put_at: Point,
+    shrunk_to: Option<Size>,
     desk: Option<u32>,
 }
 
@@ -501,7 +502,7 @@ impl Desktop {
         self.lowest_first = [below, on_top].concat();
     }
 
-    pub fn screens_changed(&mut self, before: &[Place<'_>], after: &[Place<'_>], free: Rect) {
+    pub fn screens_changed(&mut self, before: &[Place<'_>], after: &[Place<'_>], free: &[Rect]) {
         let were_seen: Vec<(WindowId, Option<String>)> = self
             .all_here()
             .map(|window| (window.id, self.name_of_the_screen_below(window)))
@@ -529,8 +530,11 @@ impl Desktop {
                 let away = &self.away[at];
 
                 let now = named(after, &away.screen)?;
+                let is_as_it_was_put = away.shrunk_to.is_none_or(|size| {
+                    window.floating.size == size && fits(away.place.size, now.size)
+                });
 
-                Some((shifted(away.place, away.origin, now.origin), away.desk))
+                is_as_it_was_put.then(|| (shifted(away.place, away.origin, now.origin), away.desk))
             });
 
             if let Some((place, desk)) = comes_back {
@@ -566,14 +570,13 @@ impl Desktop {
                     place: window.floating,
                     origin: area.origin,
                     put_at: window.floating.origin,
+                    shrunk_to: None,
                     desk: window.desk,
                 });
             }
         }
 
-        let areas: Vec<Rect> = after.iter().map(|(_, area)| *area).collect();
-
-        self.bring_within(&areas, free);
+        self.bring_within(after, free);
         self.stands_on(after);
 
         if !self.are_apart {
@@ -629,12 +632,9 @@ impl Desktop {
                 continue;
             }
 
-            let Rect { origin, size } = *floating;
+            let origin = floating.origin;
 
-            floating.origin = Point {
-                x: origin.x.min(now.right() - size.width).max(now.origin.x),
-                y: origin.y.min(now.bottom() - size.height).max(now.origin.y),
-            };
+            *floating = whole_within(*floating, now);
 
             for away in &mut self.away {
                 if (away.window, away.put_at) == (*id, origin) {
@@ -644,10 +644,10 @@ impl Desktop {
         }
     }
 
-    fn bring_within(&mut self, screens: &[Rect], free: Rect) {
-        for Window { id, floating, .. } in &mut self.lowest_first {
-            let Rect { origin, size } = *floating;
-            let (last_x, last_y) = (floating.right() - 1, floating.bottom() - 1);
+    fn bring_within(&mut self, screens: &[Place<'_>], free: &[Rect]) {
+        for window in &mut self.lowest_first {
+            let Rect { origin, size } = window.floating;
+            let (last_x, last_y) = (window.floating.right() - 1, window.floating.bottom() - 1);
 
             let corners = [
                 origin,
@@ -666,19 +666,46 @@ impl Desktop {
             ];
             let is_seen = corners
                 .iter()
-                .all(|corner| screens.iter().any(|screen| screen.holds(*corner)));
+                .all(|corner| screens.iter().any(|(_, screen)| screen.holds(*corner)));
+            let middle = middle_of(window.floating);
+            let home = screens
+                .iter()
+                .position(|(_, screen)| screen.holds(middle))
+                .or_else(|| {
+                    screens
+                        .iter()
+                        .position(|(_, screen)| screen.meets(&window.floating))
+                })
+                .unwrap_or(0);
+            let room = screens.get(home).zip(free.get(home));
 
-            if !is_seen && !free.is_empty() {
-                floating.origin = Point {
-                    x: origin.x.min(free.right() - size.width).max(free.origin.x),
-                    y: origin.y.min(free.bottom() - size.height).max(free.origin.y),
-                };
+            let Some(((name, screen), free)) =
+                room.filter(|(_, free)| !is_seen && !free.is_empty())
+            else {
+                continue;
+            };
+            window.floating = whole_within(window.floating, *free);
 
-                for away in &mut self.away {
-                    if (away.window, away.put_at) == (*id, origin) {
-                        away.put_at = floating.origin;
-                    }
-                }
+            let shrunk = window.floating.size;
+            let known = self
+                .away
+                .iter_mut()
+                .find(|away| (away.window, away.put_at) == (window.id, origin));
+
+            if let Some(away) = known {
+                away.put_at = window.floating.origin;
+                away.shrunk_to = away.shrunk_to.map(|_| shrunk);
+            } else if shrunk != size {
+                self.away.retain(|away| away.window != window.id);
+                self.away.push(Away {
+                    window: window.id,
+                    screen: (*name).to_owned(),
+                    place: Rect { origin, size },
+                    origin: screen.origin,
+                    put_at: window.floating.origin,
+                    shrunk_to: Some(shrunk),
+                    desk: window.desk,
+                });
             }
         }
     }
@@ -756,6 +783,26 @@ impl Desktop {
     fn at(&self, id: WindowId) -> Option<usize> {
         self.lowest_first.iter().position(|window| window.id == id)
     }
+}
+
+pub fn whole_within(window: Rect, free: Rect) -> Rect {
+    let Rect { origin, size } = window;
+    let size = Size {
+        width: size.width.min(free.size.width),
+        height: size.height.min(free.size.height),
+    };
+
+    Rect {
+        origin: Point {
+            x: origin.x.min(free.right() - size.width).max(free.origin.x),
+            y: origin.y.min(free.bottom() - size.height).max(free.origin.y),
+        },
+        size,
+    }
+}
+
+const fn fits(size: Size, room: Size) -> bool {
+    size.width <= room.width && size.height <= room.height
 }
 
 const fn middle_of(area: Rect) -> Point {
@@ -998,14 +1045,14 @@ mod tests {
 
     #[test]
     fn a_window_that_reaches_past_the_screens_is_brought_back_and_others_stay() {
-        let screens = [Rect::new(0, 0, 1000, 800), Rect::new(1000, 0, 1000, 800)];
-        let free = Rect::new(0, 32, 1000, 768);
+        let free = [Rect::new(0, 32, 1000, 768), RIGHT];
         let mut desktop = Desktop::default();
 
         for (id, floating) in [
             (1, Rect::new(900, 100, 200, 100)),
             (2, Rect::new(1950, 700, 200, 200)),
-            (3, Rect::new(-50, 0, 3000, 100)),
+            (3, Rect::new(-50, 0, 1080, 100)),
+            (4, Rect::new(5000, 0, 200, 100)),
         ] {
             desktop.open(Window {
                 id: WindowId(id),
@@ -1014,14 +1061,22 @@ mod tests {
             });
         }
 
-        desktop.bring_within(&screens, free);
+        desktop.bring_within(&BOTH, &free);
 
-        let places: Vec<(i32, i32)> = desktop
+        let places: Vec<Rect> = desktop
             .lowest_first()
-            .map(|window| (window.floating.origin.x, window.floating.origin.y))
+            .map(|window| window.floating)
             .collect();
 
-        assert_eq!(places, [(900, 100), (800, 600), (0, 32)]);
+        assert_eq!(
+            places,
+            [
+                Rect::new(900, 100, 200, 100),
+                Rect::new(1800, 600, 200, 200),
+                Rect::new(0, 32, 1000, 100),
+                Rect::new(800, 32, 200, 100),
+            ]
+        );
     }
 
     #[test]
@@ -1034,6 +1089,7 @@ mod tests {
             (2, Rect::new(100, 100, 400, 300)),
             (3, Rect::new(100, 700, 400, 300)),
             (4, Rect::new(100, 20, 400, 780)),
+            (5, Rect::new(100, 0, 400, 800)),
         ] {
             desktop.open(Window {
                 id: WindowId(id),
@@ -1044,12 +1100,15 @@ mod tests {
 
         desktop.makes_way(whole, Rect::new(0, 0, 1000, 750));
 
-        let heights: Vec<i32> = desktop
+        let stand: Vec<(i32, i32)> = desktop
             .lowest_first()
-            .map(|window| window.floating.origin.y)
+            .map(|window| (window.floating.origin.y, window.floating.size.height))
             .collect();
 
-        assert_eq!(heights, [50, 100, 700, 0]);
+        assert_eq!(
+            stand,
+            [(50, 700), (100, 300), (700, 300), (0, 750), (0, 750)]
+        );
     }
 
     #[test]
@@ -1082,7 +1141,7 @@ mod tests {
             });
         }
 
-        desktop.screens_changed(&both, &both[..1], LEFT);
+        desktop.screens_changed(&both, &both[..1], &[LEFT]);
 
         assert_eq!(
             [1, 2, 3].map(|id| at(&desktop, id)),
@@ -1090,20 +1149,59 @@ mod tests {
         );
 
         desktop.window_mut(WindowId(3)).unwrap().floating.origin.x = 20;
-        desktop.screens_changed(&both[..1], &both, LEFT);
+        desktop.screens_changed(&both[..1], &both, &[LEFT, RIGHT]);
 
         assert_eq!(
             [1, 2, 3].map(|id| at(&desktop, id)),
             [(100, 50), (1100, 50), (20, 50)]
         );
 
-        desktop.screens_changed(&both, &[("DP-2", LEFT)], LEFT);
+        desktop.screens_changed(&both, &[("DP-2", LEFT)], &[LEFT]);
 
         assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (100, 50)]);
 
-        desktop.screens_changed(&[("DP-2", LEFT)], &both, LEFT);
+        desktop.screens_changed(&[("DP-2", LEFT)], &both, &[LEFT, RIGHT]);
 
         assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (1100, 50)]);
+    }
+
+    #[test]
+    fn a_window_too_large_for_a_screen_made_smaller_shrinks_there_and_grows_back() {
+        const SMALLER: Rect = Rect::new(1000, 0, 800, 600);
+
+        let whole = Rect::new(1050, 0, 900, 780);
+        let small = Rect::new(1100, 100, 200, 100);
+        let smaller = [("DP-1", LEFT), ("DP-2", SMALLER)];
+        let free = [LEFT, Rect::new(1000, 0, 800, 560)];
+        let places =
+            |desktop: &Desktop| [1, 2].map(|id| desktop.window(WindowId(id)).unwrap().floating);
+        let mut desktop = Desktop::default();
+
+        for (id, floating) in [(1, whole), (2, small)] {
+            desktop.open(Window {
+                id: WindowId(id),
+                floating,
+                ..Window::default()
+            });
+        }
+
+        desktop.screens_changed(&BOTH, &smaller, &free);
+
+        assert_eq!(places(&desktop), [free[1], small]);
+
+        desktop.screens_changed(&smaller, &smaller, &free);
+
+        assert_eq!(places(&desktop), [free[1], small]);
+
+        desktop.screens_changed(&smaller, &BOTH, &[LEFT, Rect::new(1000, 0, 1000, 750)]);
+
+        assert_eq!(places(&desktop), [whole, small]);
+
+        desktop.screens_changed(&BOTH, &smaller, &free);
+        desktop.window_mut(WindowId(1)).unwrap().floating.size.width = 500;
+        desktop.screens_changed(&smaller, &BOTH, &[LEFT, RIGHT]);
+
+        assert_eq!(places(&desktop)[0].size.width, 500);
     }
 
     #[test]
@@ -1159,7 +1257,7 @@ mod tests {
 
         desktop.has_desks(3);
         desktop.stand_apart(true);
-        desktop.screens_changed(&[], &BOTH, LEFT);
+        desktop.screens_changed(&[], &BOTH, &[LEFT, RIGHT]);
 
         for (id, x) in [(1, 100), (2, 1100), (3, 1500)] {
             desktop.open(Window {
@@ -1230,12 +1328,12 @@ mod tests {
 
         desktop.go_to(2, "DP-2");
         desktop.send(WindowId(2), Some(2));
-        desktop.screens_changed(&BOTH, &BOTH[..1], LEFT);
+        desktop.screens_changed(&BOTH, &BOTH[..1], &[LEFT]);
 
         assert_eq!(seen(&desktop), [1, 2, 3]);
 
         desktop.go_to(1, "DP-1");
-        desktop.screens_changed(&BOTH[..1], &BOTH, LEFT);
+        desktop.screens_changed(&BOTH[..1], &BOTH, &[LEFT, RIGHT]);
 
         assert_eq!(desktop.shown_on("DP-2"), 2);
         assert_eq!(seen(&desktop), [2]);

@@ -231,11 +231,14 @@ impl Shell {
 
         let places_after: Vec<(String, Rect)> = self.screens.iter().map(Screen::place).collect();
 
-        self.desktop.screens_changed(
-            &borrowed(&places_before),
-            &borrowed(&places_after),
-            self.free_at_home(),
-        );
+        let free: Vec<Rect> = self
+            .screens
+            .iter()
+            .map(|screen| self.free_on(screen))
+            .collect();
+
+        self.desktop
+            .screens_changed(&borrowed(&places_before), &borrowed(&places_after), &free);
         self.point_where_it_is();
         self.tell_windows();
 

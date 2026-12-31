@@ -522,6 +522,10 @@ letters stay sharp on a larger screen, the pointer keeps its plane, and a game t
 it is. What does not fit its shape is black. When the other screen is unplugged it is a screen of its own again, and a session counts
 as locked only once such a screen shows the lock too.
 
+**A window fits the screen it is on.** One that reaches past its screen, because that was made smaller, is scaled more or gave way to
+another, lies on it whole again and shrinks where it has to. `Away` remembers where it was and how large, so it goes back with the
+screen unless someone moved or resized it meanwhile.
+
 **A screen that may have gone black goes back by itself.** The settings write how the screens were beside the settings before they
 change what might not be seen, and start a program of its own that asks whether to keep it. It needs neither the settings nor an
 answer: after fifteen seconds without one it puts everything back, and so does the compositor as it starts, should the machine have

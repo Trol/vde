@@ -6,7 +6,7 @@ mod tile;
 mod window;
 
 pub use crate::{
-    desktop::{Desktop, Order},
+    desktop::{Desktop, Order, whole_within},
     popup::{Along, Rules, Toward},
     spread::spread,
     standing::{Beside, Stand, Standing, stood},

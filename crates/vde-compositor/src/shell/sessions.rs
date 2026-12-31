@@ -1,12 +1,11 @@
 use std::{path::PathBuf, time::Duration};
 
-use vde_core::{Point, Rect, Size};
 use vde_protocol::session_management::server::{
     xdg_session_manager_v1::{self, Reason, XdgSessionManagerV1},
     xdg_session_v1::{self, XdgSessionV1},
     xdg_toplevel_session_v1::{self, XdgToplevelSessionV1},
 };
-use vde_wm::{Placement, WindowId};
+use vde_wm::{Placement, WindowId, whole_within};
 use wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum, backend::ClientId,
@@ -493,26 +492,5 @@ impl Dispatch<XdgToplevelSessionV1, ()> for Shell {
         if let xdg_toplevel_session_v1::Request::Rename { name } = request {
             shell.renamed(raw, name);
         }
-    }
-}
-
-fn whole_within(window: Rect, free: Rect) -> Rect {
-    let size = Size {
-        width: window.size.width.min(free.size.width),
-        height: window.size.height.min(free.size.height),
-    };
-
-    Rect {
-        origin: Point {
-            x: window
-                .origin
-                .x
-                .clamp(free.origin.x, free.right() - size.width),
-            y: window
-                .origin
-                .y
-                .clamp(free.origin.y, free.bottom() - size.height),
-        },
-        size,
     }
 }
