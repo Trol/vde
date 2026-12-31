@@ -16,6 +16,9 @@ vde-toolkit.workspace = true
 vde-words.workspace = true
 vde-work.workspace = true
 
+[dev-dependencies]
+gif.workspace = true
+
 [build-dependencies]
 vde-words-build.workspace = true
 

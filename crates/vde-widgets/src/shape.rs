@@ -74,6 +74,7 @@ pub enum Icon {
     Pointer,
     Scroll,
     Restart,
+    TurnBack,
     Silent,
     Quiet,
     Loud,

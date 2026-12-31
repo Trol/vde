@@ -3104,6 +3104,18 @@ impl App for Viewer {
     }
 }
 
+#[test]
+fn a_message_stands_above_what_lies_below_a_large_canvas() {
+    let face = face(Drawing {
+        lines_below: 2,
+        ..Drawing::default()
+    });
+    let view = face.easels[0].1.view;
+
+    assert!(view.bottom() < face.room.body.bottom());
+    assert_eq!(face.room_for_messages().body, view);
+}
+
 fn viewer() -> Face<Viewer> {
     face(Viewer {
         is_open: true,
@@ -3784,8 +3796,36 @@ impl App for Workbench {
         ])
     }
 
+    fn menu(&self) -> Vec<Vec<Entry<&'static str>>> {
+        vec![vec![Entry {
+            means: "Its own",
+            icon: Icon::Blank,
+            text: "Its own".to_owned(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        }]]
+    }
+
     fn update(&mut self, means: &'static str, _: &mut Desk<&'static str>) {
         self.pressed.push(means);
+    }
+}
+
+#[test]
+fn the_menu_of_a_program_opens_by_a_key_where_nothing_has_the_keys() {
+    let now = Instant::now();
+
+    for (key, held) in [
+        (Key::Menu, Modifiers::NONE),
+        (Key::Function(10), Modifiers::SHIFT),
+    ] {
+        let mut face = face(Workbench::default());
+
+        face.typed(&KeyEvent::pressed(key, held), now);
+        face.typed(&KeyEvent::pressed(Key::Enter, Modifiers::NONE), now);
+
+        assert_eq!(face.app.pressed, ["Its own"]);
     }
 }
 

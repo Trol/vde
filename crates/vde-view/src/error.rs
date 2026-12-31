@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf};
+use std::{io, path::PathBuf, sync::Arc};
 
 use vde_toolkit::config;
 
@@ -23,6 +23,13 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{}", words::could_not_turn())]
+    NotTurned {
+        #[source]
+        source: Arc<vde_picture::Error>,
+    },
+    #[error("{}", words::cannot_be_turned())]
+    CannotBeTurned,
     #[error("{}", words::could_not_hang_up())]
     NotHungUp {
         #[source]

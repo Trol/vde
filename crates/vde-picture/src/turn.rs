@@ -15,6 +15,13 @@ pub(crate) struct Turn {
     mirrors_down: bool,
 }
 
+impl Side {
+    #[must_use]
+    pub fn applied(self, pixels: &Pixels) -> Pixels {
+        Turn::default().then(self).laid(pixels)
+    }
+}
+
 impl Turn {
     pub(crate) const fn of(orientation: u32) -> Self {
         let (swaps_sides, mirrors_across, mirrors_down) = match orientation {
@@ -70,6 +77,10 @@ impl Turn {
             return pixels;
         }
 
+        self.laid(&pixels)
+    }
+
+    fn laid(self, pixels: &Pixels) -> Pixels {
         let mut turned = Pixels::clear(self.size_of(pixels.size));
 
         self.lay(

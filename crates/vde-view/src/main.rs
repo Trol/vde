@@ -2,11 +2,13 @@ mod error;
 mod facts;
 mod folder;
 mod loading;
+mod playing;
 mod programs;
 #[cfg(test)]
 mod scratch;
 mod squares;
 mod thumbs;
+mod turning;
 mod viewer;
 mod words;
 

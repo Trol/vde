@@ -249,7 +249,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
-pub(super) fn said_of(easels: &[(u64, Easel)], key: &str) -> Option<String> {
+pub fn said_of(easels: &[(u64, Easel)], key: &str) -> Option<String> {
     let (_, easel) = easels.iter().find(|(_, easel)| easel.key == key)?;
     let share = f64::from((easel.scale() * 100.0).round());
 

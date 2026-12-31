@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as are vde-settings and vde-keyring
+vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring and vde-view
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
@@ -366,6 +366,14 @@ The frames of a moving WebP are put together here and decoded as still pictures,
 that a file may lie about. Turning a file (`turn_the_file`) writes the orientation into the EXIF of a JPEG or WebP, so nothing
 is lost; a PNG has its pixels turned and keeps depth, colour type and what else it holds. The new file is written beside the
 old, synced and renamed over it.
+
+**A picture is there before it is whole** (`vde-view`). Two threads read what is shown, and then the two before and after it, so
+that a step shows what is ready. A large one is first shown from a halving of at most 4096 pixels, and what is closer comes in
+pieces of 512, each with its own halvings, of which the smallest that is large enough is drawn. Its small picture in the strip is
+made from those as well, and only what lies further off is read for the strip alone. Turned, it is seen turned at once from what
+is held, while one thread turns the files in the order that was asked; what was read before is dropped, since every turn and
+every change of a file is counted, and a reader compares the count it began with. A moving picture has a thread that decodes one
+frame ahead and leaves frames out rather than fall behind.
 
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.

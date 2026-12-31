@@ -8,16 +8,25 @@ use std::{
 
 use parking_lot::{Condvar, Mutex};
 use vde_core::{Picture, Pixels, Rect, Size};
+use vde_picture::Side;
 
 const HANDS: usize = 2;
 const FINER: u32 = 2;
 
 pub const SIDE: f32 = 52.0;
 
+#[derive(Clone, Debug)]
+pub struct Read {
+    path: PathBuf,
+    picture: Option<Picture>,
+    before: u64,
+}
+
 #[derive(Debug, Default)]
 struct Asked {
     wanted: Vec<PathBuf>,
     in_hand: HashSet<PathBuf>,
+    changes: u64,
     is_over: bool,
 }
 
@@ -28,7 +37,7 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    pub fn begin(&self, told: impl Fn(PathBuf, Option<Picture>) -> bool + Clone + Send + 'static) {
+    pub fn begin(&self, told: impl Fn(Read) -> bool + Clone + Send + 'static) {
         for _ in 0..HANDS {
             let (asked, told) = (Arc::clone(&self.asked), told.clone());
 
@@ -42,16 +51,35 @@ impl Thumbs {
 
     pub fn want(&self, nearest_first: impl Iterator<Item = PathBuf>) {
         let known = self.known.borrow();
-        let wanted: Vec<PathBuf> = nearest_first
-            .filter(|path| !known.contains_key(path))
-            .collect();
+        let mut asked = self.asked.0.lock();
 
-        self.asked.0.lock().wanted = wanted;
+        asked.wanted = nearest_first
+            .filter(|path| !known.contains_key(path) && !asked.in_hand.contains(path))
+            .collect();
+        drop(asked);
         self.asked.1.notify_all();
     }
 
-    pub fn learn(&self, path: PathBuf, picture: Option<Picture>) {
+    pub fn learn(&self, read: Read) {
         const MOST: usize = 2000;
+
+        let Read {
+            path,
+            picture,
+            before,
+        } = read;
+        let mut asked = self.asked.0.lock();
+
+        asked.in_hand.remove(&path);
+
+        if before != asked.changes {
+            asked.wanted.insert(0, path);
+            drop(asked);
+            self.asked.1.notify_all();
+            return;
+        }
+
+        drop(asked);
 
         let mut known = self.known.borrow_mut();
 
@@ -62,7 +90,36 @@ impl Thumbs {
         known.insert(path, picture);
     }
 
+    pub fn see(&self, path: &Path, halvings: &[Picture]) {
+        let enough = SIDE as i32 * FINER as i32;
+        let small = halvings
+            .iter()
+            .rfind(|level| level.size.width.min(level.size.height) >= enough)
+            .or_else(|| halvings.first());
+
+        if let Some(small) = small {
+            let picture = small_square(small).into();
+
+            self.known
+                .borrow_mut()
+                .insert(path.to_path_buf(), Some(picture));
+        }
+    }
+
+    pub fn knows(&self, path: &Path) -> bool {
+        self.known.borrow().contains_key(path)
+    }
+
+    pub fn turn(&self, path: &Path, side: Side) {
+        self.asked.0.lock().changes += 1;
+
+        if let Some(Some(picture)) = self.known.borrow_mut().get_mut(path) {
+            *picture = side.applied(picture).into();
+        }
+    }
+
     pub fn forget(&self, path: &Path) {
+        self.asked.0.lock().changes += 1;
         self.known.borrow_mut().remove(path);
     }
 }
@@ -74,12 +131,9 @@ impl Drop for Thumbs {
     }
 }
 
-fn work(
-    (asked, changed): &(Mutex<Asked>, Condvar),
-    told: &impl Fn(PathBuf, Option<Picture>) -> bool,
-) {
+fn work((asked, changed): &(Mutex<Asked>, Condvar), told: &impl Fn(Read) -> bool) {
     loop {
-        let path = {
+        let (path, before) = {
             let mut asked = asked.lock();
 
             loop {
@@ -96,18 +150,20 @@ fn work(
                     let path = asked.wanted.remove(next);
 
                     asked.in_hand.insert(path.clone());
-                    break path;
+                    break (path, asked.changes);
                 }
 
                 changed.wait(&mut asked);
             }
         };
 
-        let is_heard = told(path.clone(), drawn(&path).map(Picture::from));
+        let picture = drawn(&path).map(Picture::from);
 
-        asked.lock().in_hand.remove(&path);
-
-        if !is_heard {
+        if !told(Read {
+            path,
+            picture,
+            before,
+        }) {
             return;
         }
     }
@@ -120,7 +176,11 @@ fn drawn(path: &Path) -> Option<Pixels> {
         .or_else(|_| vde_picture::preview(path, LARGE_ENOUGH, false))
         .ok()?;
 
-    Some(rounded(squared(&whole, (SIDE as u32 * FINER) as i32)))
+    Some(small_square(&whole))
+}
+
+fn small_square(whole: &Pixels) -> Pixels {
+    rounded(squared(whole, (SIDE as u32 * FINER) as i32))
 }
 
 fn squared(whole: &Pixels, side: i32) -> Pixels {
@@ -194,7 +254,7 @@ fn rounded(mut square: Pixels) -> Pixels {
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
-    use super::Thumbs;
+    use super::{Side, Thumbs};
     use crate::scratch::Scratch;
 
     #[test]
@@ -205,19 +265,25 @@ mod tests {
         let (says, heard) = channel();
         let thumbs = Thumbs::default();
 
-        thumbs.begin(move |path, picture| says.send((path, picture)).is_ok());
+        thumbs.begin(move |read| says.send(read).is_ok());
         thumbs.want([path.clone()].into_iter());
 
-        let (told, picture) = heard.recv_timeout(Duration::from_secs(20)).unwrap();
-        let picture = picture.unwrap();
+        let next = || heard.recv_timeout(Duration::from_secs(20)).unwrap();
+        let read = next();
+        let picture = read.picture.clone().unwrap();
         let alpha = |x: i32, y: i32| picture.bytes[((y * picture.size.width + x) * 4 + 3) as usize];
 
-        assert_eq!(told, path);
+        assert_eq!(read.path, path);
         assert_eq!(picture.size.width, picture.size.height);
         assert_eq!(alpha(0, 0), 0);
         assert_eq!(alpha(picture.size.width / 2, picture.size.width / 2), 255);
 
-        thumbs.learn(told, Some(picture));
+        thumbs.turn(&path, Side::Right);
+        thumbs.learn(read);
+
+        assert!(thumbs.of(&path).is_none());
+
+        thumbs.learn(next());
 
         assert!(thumbs.of(&path).is_some());
     }

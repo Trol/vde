@@ -2,3 +2,9 @@
 inode/directory=vde-files.desktop
 text/plain=vde-editor.desktop
 application/x-zerosize=vde-editor.desktop
+image/png=vde-view.desktop
+image/apng=vde-view.desktop
+image/jpeg=vde-view.desktop
+image/webp=vde-view.desktop
+image/gif=vde-view.desktop
+image/svg+xml=vde-view.desktop

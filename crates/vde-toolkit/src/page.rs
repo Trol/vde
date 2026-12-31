@@ -34,6 +34,7 @@ pub use self::{
     news::ground_of_cards,
     offers::TALL_DROP_DOWN,
     previews::who_of_a_preview,
+    tools::said_of,
 };
 use self::{
     bars::{LANE, leaves_room_for_a_bar},
@@ -513,10 +514,6 @@ impl<M: Clone> Page<M> {
             .iter()
             .rfind(|(area, _)| area.holds(x, y))
             .map(|(_, zoomed)| zoomed)
-    }
-
-    pub fn how_close(&self, canvas: &str) -> Option<String> {
-        tools::said_of(&self.easels, canvas)
     }
 
     pub fn easel_of(&self, who: u64) -> Option<&Easel> {

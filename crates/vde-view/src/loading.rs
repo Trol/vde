@@ -7,6 +7,7 @@ use std::{
 
 use parking_lot::{Condvar, Mutex};
 use vde_core::{Picture, Pixels, Rect, Size};
+use vde_picture::{Looked, Side};
 use vde_toolkit::Piece;
 
 const HANDS: usize = 2;
@@ -16,6 +17,7 @@ const LEAST_LONG: i32 = 2048;
 pub struct Shown {
     pub size: Size,
     pub is_see_through: bool,
+    pub is_moving: bool,
     pub halvings: Arc<[Picture]>,
 }
 
@@ -27,7 +29,7 @@ pub enum Held {
 
 #[derive(Clone, Debug)]
 pub enum Told {
-    Held,
+    Held(PathBuf),
     Closer(PathBuf),
 }
 
@@ -42,7 +44,9 @@ struct Plan {
     wanted: Vec<PathBuf>,
     held: HashMap<PathBuf, Held>,
     in_hand: HashSet<PathBuf>,
+    being_written: HashSet<PathBuf>,
     closer: Option<(PathBuf, Vec<Piece>)>,
+    changes: u64,
     is_over: bool,
 }
 
@@ -66,6 +70,23 @@ impl Shown {
         }
     }
 
+    fn turned(&self, side: Side) -> Self {
+        let halvings: Arc<[Picture]> = self
+            .halvings
+            .iter()
+            .map(|level| side.applied(level).into())
+            .collect();
+
+        Self {
+            size: Size {
+                width: self.size.height,
+                height: self.size.width,
+            },
+            halvings,
+            ..self.clone()
+        }
+    }
+
     fn is_whole(&self) -> bool {
         self.halvings
             .first()
@@ -76,7 +97,8 @@ impl Shown {
 impl Plan {
     fn next(&self) -> Option<Job> {
         let (shown, around) = self.wanted.split_first()?;
-        let is_free = |path: &&PathBuf| !self.in_hand.contains(*path);
+        let is_free =
+            |path: &&PathBuf| !self.in_hand.contains(*path) && !self.being_written.contains(*path);
         let has_closer = |path: &Path| {
             self.closer
                 .as_ref()
@@ -140,10 +162,28 @@ impl Loader {
         let (plan, changed) = &*self.0;
         let mut plan = plan.lock();
 
+        plan.changes += 1;
         plan.held.remove(path);
         plan.closer.take_if(|(closer, _)| closer == path);
         drop(plan);
         changed.notify_all();
+    }
+
+    pub fn is_being_turned(&self, path: &Path, side: Side) {
+        let mut plan = self.0.0.lock();
+
+        plan.changes += 1;
+        plan.being_written.insert(path.to_path_buf());
+        plan.closer.take_if(|(closer, _)| closer == path);
+
+        if let Some(Held::Shown(shown)) = plan.held.get_mut(path) {
+            *shown = shown.turned(side);
+        }
+    }
+
+    pub fn is_written(&self, path: &Path) {
+        self.0.0.lock().being_written.remove(path);
+        self.0.1.notify_all();
     }
 
     pub fn held(&self, path: &Path) -> Option<Held> {
@@ -172,7 +212,7 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
     let (plan, changed) = shared;
 
     loop {
-        let job = {
+        let (job, before) = {
             let mut plan = plan.lock();
 
             loop {
@@ -184,7 +224,7 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
                     let (Job::Whole(path) | Job::Small(path)) = &job;
 
                     plan.in_hand.insert(path.clone());
-                    break job;
+                    break (job, plan.changes);
                 }
 
                 changed.wait(&mut plan);
@@ -193,19 +233,19 @@ fn work(shared: &(Mutex<Plan>, Condvar), told: &impl Fn(Told) -> bool) {
 
         let (Job::Whole(path) | Job::Small(path)) = &job;
 
-        do_the(&job, path, plan, told);
+        do_the(&job, path, before, plan, told);
         plan.lock().in_hand.remove(path);
         changed.notify_all();
     }
 }
 
-fn do_the(job: &Job, path: &Path, plan: &Mutex<Plan>, told: &impl Fn(Told) -> bool) {
+fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl Fn(Told) -> bool) {
     const SIDE_OF_A_DRAWING: u32 = 2048;
 
-    let read = vde_picture::read(path, SIDE_OF_A_DRAWING);
-    let Ok(pixels) = read else {
-        if hold(plan, path, Held::Broken) {
-            told(Told::Held);
+    let looked = vde_picture::look(path, SIDE_OF_A_DRAWING);
+    let Ok(Looked { pixels, is_moving }) = looked else {
+        if hold(plan, path, before, Held::Broken) {
+            told(Told::Held(path.to_path_buf()));
         }
 
         return;
@@ -217,24 +257,25 @@ fn do_the(job: &Job, path: &Path, plan: &Mutex<Plan>, told: &impl Fn(Told) -> bo
         .take_while(|level| {
             let Size { width, height } = level.size;
 
-            width.max(height) >= 2 * LEAST_LONG
+            !is_moving && width.max(height) >= 2 * LEAST_LONG
         })
         .count()
         .min(levels.len() - 1);
     let shown = Shown {
         size: levels[0].size,
         is_see_through: !levels[levels.len() - 1].is_opaque(),
+        is_moving,
         halvings: levels[left_out..].iter().cloned().collect(),
     };
     let is_whole = left_out == 0;
     let is_new = {
         let is_held = matches!(plan.lock().held.get(path), Some(Held::Shown(_)));
 
-        !is_held && hold(plan, path, Held::Shown(shown))
+        !is_held && hold(plan, path, before, Held::Shown(shown))
     };
 
     if is_new {
-        told(Told::Held);
+        told(Told::Held(path.to_path_buf()));
     }
 
     if is_whole || matches!(job, Job::Small(_)) || !plan.lock().shows(path) {
@@ -244,16 +285,16 @@ fn do_the(job: &Job, path: &Path, plan: &Mutex<Plan>, told: &impl Fn(Told) -> bo
     let pieces = cut_up(&levels[..=left_out]);
     let mut plan = plan.lock();
 
-    if plan.shows(path) {
+    if plan.shows(path) && plan.changes == before {
         plan.closer = Some((path.to_path_buf(), pieces));
         drop(plan);
         told(Told::Closer(path.to_path_buf()));
     }
 }
 
-fn hold(plan: &Mutex<Plan>, path: &Path, held: Held) -> bool {
+fn hold(plan: &Mutex<Plan>, path: &Path, before: u64, held: Held) -> bool {
     let mut plan = plan.lock();
-    let is_wanted = plan.wants(path);
+    let is_wanted = plan.wants(path) && plan.changes == before;
 
     if is_wanted {
         plan.held.insert(path.to_path_buf(), held);
@@ -262,7 +303,7 @@ fn hold(plan: &Mutex<Plan>, path: &Path, held: Held) -> bool {
     is_wanted
 }
 
-fn halvings(pixels: Pixels) -> Vec<Picture> {
+pub fn halvings(pixels: Pixels) -> Vec<Picture> {
     const SHORT_ENOUGH: i32 = 256;
 
     let mut all = Vec::new();
@@ -345,7 +386,7 @@ mod tests {
 
         loader.want(vec![path.clone()]);
 
-        assert!(matches!(next(&heard), Told::Held));
+        assert!(matches!(next(&heard), Told::Held(_)));
 
         let Some(Held::Shown(shown)) = loader.held(&path) else {
             panic!("nothing is shown");
@@ -455,5 +496,37 @@ mod tests {
                 assert_eq!(part.bytes[..4], level.bytes[at..at + 4]);
             }
         }
+    }
+
+    #[test]
+    fn a_picture_is_turned_at_once_and_read_again_once_its_file_is_written() {
+        let scratch = Scratch::new("turned");
+        let path = scratch.picture("wide.png", (2 * LEAST_LONG + 100, 300));
+
+        let (loader, heard) = loader();
+
+        loader.want(vec![path.clone()]);
+        next(&heard);
+        next(&heard);
+
+        loader.is_being_turned(&path, vde_picture::Side::Right);
+
+        let Some(Held::Shown(shown)) = loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+
+        assert_eq!(shown.size.height, 2 * LEAST_LONG + 100);
+        assert_eq!(shown.halvings[0].size.height, LEAST_LONG + 50);
+        assert!(loader.closer(&path).is_none());
+
+        vde_picture::turn_the_file(&path, vde_picture::Side::Right).unwrap();
+        loader.is_written(&path);
+
+        assert!(matches!(next(&heard), Told::Closer(_)));
+
+        let pieces = loader.closer(&path).unwrap();
+        let bottom = pieces.iter().map(|piece| piece.at.bottom()).max();
+
+        assert_eq!(bottom, Some(2 * LEAST_LONG + 100));
     }
 }

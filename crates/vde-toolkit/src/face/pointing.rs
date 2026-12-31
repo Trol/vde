@@ -1107,7 +1107,7 @@ impl<A: App> Face<A> {
 
         let is_on_the_message = self.message.as_ref().is_some_and(|message| {
             message
-                .card_above_the_foot(&self.room, &self.measure)
+                .card_above_the_foot(&self.room_for_messages(), &self.measure)
                 .holds(x, y)
         });
 
@@ -1434,7 +1434,7 @@ impl<A: App> Face<A> {
             && is_without_a_menu
             && self.over.is_none()
             && self.dialog.is_none()
-            && self.opens_its_own_menu((x, y))
+            && self.opens_its_own_menu((x, y), false)
         {
             return;
         }
@@ -1607,7 +1607,7 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn opens_its_own_menu(&mut self, at: (f32, f32)) -> bool {
+    pub(super) fn opens_its_own_menu(&mut self, at: (f32, f32), is_led_by_keys: bool) -> bool {
         let Some(menu) = Menu::of(all_by_the_app(self.app.menu()), at) else {
             return false;
         };
@@ -1620,7 +1620,11 @@ impl<A: App> Face<A> {
         self.menu_owner_at = None;
         self.menu_takes_the_keys = self.takes_the_keys_now();
         self.offered_at = Some(at);
-        self.over = Some(Over::Menu(menu));
+        self.over = Some(Over::Menu(if is_led_by_keys {
+            menu.led_by_keys()
+        } else {
+            menu
+        }));
         self.is_stale = true;
         true
     }
@@ -1666,7 +1670,7 @@ impl<A: App> Face<A> {
     }
 
     fn zoom_a_canvas(&mut self, key: &str, notches: Option<f32>) {
-        let Some((_, easel)) = self.page.easels.iter().find(|(_, easel)| easel.key == key) else {
+        let Some((_, easel)) = self.easels.iter().find(|(_, easel)| easel.key == key) else {
             return;
         };
         let middle = (
@@ -1685,8 +1689,7 @@ impl<A: App> Face<A> {
 
     pub(super) fn do_the_looks(&mut self, now: Instant) {
         for (key, looks) in std::mem::take(&mut self.desk.looks) {
-            let Some((_, easel)) = self.page.easels.iter().find(|(_, easel)| easel.key == key)
-            else {
+            let Some((_, easel)) = self.easels.iter().find(|(_, easel)| easel.key == key) else {
                 continue;
             };
             let middle = (

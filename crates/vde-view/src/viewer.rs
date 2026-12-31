@@ -28,8 +28,10 @@ use crate::{
     facts::Facts,
     folder::{self, Listed},
     loading::{Held, Loader, Shown, Told},
+    playing::{Frame, Player},
     programs, squares,
     thumbs::{self, Thumbs},
+    turning::{Side, Turned, Turner, Why, back},
     words,
 };
 
@@ -41,7 +43,7 @@ const PITCH: f32 = CELL + 10.0;
 #[derive(Clone, Debug)]
 pub enum Message {
     Told(Told),
-    Thumb(PathBuf, Option<Picture>),
+    Thumb(thumbs::Read),
     Beside(Vec<Listed>),
     SomethingChanged,
     Step(i32),
@@ -49,6 +51,11 @@ pub enum Message {
     First,
     Last,
     Look(Look),
+    Turn(Side),
+    Turned(Turned),
+    Frame(Frame),
+    PlayOrPause,
+    OneFrame,
     FillTheScreen,
     ShowOneAfterAnother,
     Tick(u64),
@@ -73,6 +80,12 @@ struct Slides {
     is_paused: bool,
 }
 
+#[derive(Debug)]
+enum Deed {
+    Threw(PathBuf, Vec<Done>),
+    Turned(PathBuf, Side),
+}
+
 pub struct Viewer {
     all: Vec<PathBuf>,
     changed: HashMap<PathBuf, i64>,
@@ -85,7 +98,10 @@ pub struct Viewer {
     thumbs: Thumbs,
     closer: Option<(PathBuf, Rc<[Piece]>)>,
     last: RefCell<Option<Element<Message>>>,
-    thrown: Vec<(PathBuf, Vec<Done>)>,
+    done: Vec<Deed>,
+    turner: Turner,
+    player: Option<Player>,
+    played: u64,
     facts: Option<Facts>,
     slides: Option<Slides>,
     slid: u64,
@@ -120,7 +136,10 @@ impl Viewer {
             thumbs: Thumbs::default(),
             closer: None,
             last: RefCell::default(),
-            thrown: Vec::new(),
+            done: Vec::new(),
+            turner: Turner::default(),
+            player: None,
+            played: 0,
             facts: None,
             slides: None,
             slid: 0,
@@ -176,8 +195,29 @@ impl Viewer {
                 .cloned()
                 .collect(),
         );
-        self.thumbs
-            .want(outward(2 * self.cells() as i32).filter_map(near).cloned());
+        self.thumbs.want(
+            outward(2 * self.cells() as i32)
+                .skip(1 + 2 * READY_ON_EACH_SIDE as usize)
+                .filter_map(near)
+                .cloned(),
+        );
+
+        for path in outward(READY_ON_EACH_SIDE).filter_map(near) {
+            self.see_small(path);
+        }
+    }
+
+    fn see_small(&self, path: &Path) {
+        if !self.thumbs.knows(path)
+            && let Some(Held::Shown(shown)) = self.loader.held(path)
+        {
+            self.thumbs.see(path, &shown.halvings);
+        }
+    }
+
+    fn is_broken(&self) -> bool {
+        self.shown()
+            .is_some_and(|path| matches!(self.loader.held(path), Some(Held::Broken)))
     }
 
     fn look_for_what_lies_beside(&self, desk: &Desk<Message>) {
@@ -204,6 +244,10 @@ impl Viewer {
         };
 
         for Listed { path, changed } in &listed {
+            if self.turner.is_awaited(path) {
+                continue;
+            }
+
             if self
                 .changed
                 .get(path)
@@ -242,7 +286,8 @@ impl Viewer {
             return;
         }
 
-        self.thrown.push((path.clone(), outcome.done.clone()));
+        self.done
+            .push(Deed::Threw(path.clone(), outcome.done.clone()));
         desk.say(words::moved_to_the_bin());
 
         if self.all.len() == 1 {
@@ -263,8 +308,15 @@ impl Viewer {
     }
 
     fn undo(&mut self, desk: &Desk<Message>) {
-        let Some((path, all)) = self.thrown.pop() else {
-            return;
+        let (path, all) = match self.done.pop() {
+            Some(Deed::Threw(path, all)) => (path, all),
+
+            Some(Deed::Turned(path, side)) => {
+                self.turn(path, back(side), Why::TakenBack);
+                return;
+            }
+
+            None => return,
         };
         let post = desk.post();
 
@@ -286,6 +338,87 @@ impl Viewer {
         self.number += 1;
         self.gather();
         self.look_for_what_lies_beside(desk);
+    }
+
+    fn turn(&mut self, path: PathBuf, side: Side, why: Why) {
+        self.player.take_if(|player| player.path == path);
+        self.loader.is_being_turned(&path, side);
+        self.thumbs.turn(&path, side);
+        self.closer.take_if(|(closer, _)| *closer == path);
+
+        if let Some(at) = self.all.iter().position(|there| *there == path) {
+            self.go_to(at);
+        }
+
+        self.turner.turn(path, side, why);
+    }
+
+    fn is_turned(&mut self, turned: Turned, desk: &mut Desk<Message>) {
+        let Turned {
+            path,
+            side,
+            why,
+            changed,
+        } = turned;
+
+        self.turner.has_turned(&path);
+
+        match changed {
+            Ok(changed) => {
+                self.changed.insert(path.clone(), changed);
+
+                if why == Why::Asked {
+                    self.done.push(Deed::Turned(path.clone(), side));
+                }
+            }
+
+            Err(source) => {
+                self.loader.is_being_turned(&path, back(side));
+                self.thumbs.turn(&path, back(side));
+
+                let error = match *source {
+                    vde_picture::Error::CannotBeTurned { .. } => Error::CannotBeTurned,
+                    _ => Error::NotTurned { source },
+                };
+
+                desk.say(error.to_string());
+            }
+        }
+
+        if !self.turner.is_awaited(&path) {
+            self.loader.is_written(&path);
+        }
+    }
+
+    fn play_what_moves(&mut self, desk: &Desk<Message>) {
+        let shown = self
+            .shown()
+            .filter(|path| {
+                !self.turner.is_awaited(path)
+                    && matches!(self.loader.held(path), Some(Held::Shown(shown)) if shown.is_moving)
+            })
+            .cloned();
+
+        if shown.as_ref() == self.player.as_ref().map(|player| &player.path) {
+            return;
+        }
+
+        self.player = shown.map(|path| {
+            let post = desk.post();
+
+            self.played += 1;
+            Player::of(path, self.played, move |frame| {
+                post.send(Message::Frame(frame))
+            })
+        });
+    }
+
+    fn frame_of(&self, path: &Path) -> Option<&Arc<[Picture]>> {
+        self.player
+            .as_ref()
+            .filter(|player| player.path == path)?
+            .frame
+            .as_ref()
     }
 
     fn ask_for_the_facts(&self, desk: &Desk<Message>) {
@@ -390,10 +523,11 @@ impl Viewer {
     }
 
     fn piece_of(&self, path: &Path, shown: &Shown) -> Canvas<Message> {
+        let frame = self.frame_of(path);
         let closer = self
             .closer
             .as_ref()
-            .filter(|(closer, _)| closer == path)
+            .filter(|(closer, _)| closer == path && frame.is_none())
             .map(|(_, pieces)| Closer {
                 than: shown.scale(),
                 pieces: Rc::clone(pieces),
@@ -403,7 +537,13 @@ impl Viewer {
             key: self.canvas(),
             size: shown.size,
             tall: 0.0,
-            pieces: Rc::from([shown.piece()]),
+            pieces: Rc::from([frame.map_or_else(
+                || shown.piece(),
+                |frame| Piece {
+                    halvings: Arc::clone(frame),
+                    ..shown.piece()
+                },
+            )]),
             closer,
             under: shown.is_see_through.then(squares::behind_a_picture),
             over: None,
@@ -508,8 +648,33 @@ impl Viewer {
         };
         let control = |letter| Chord::new(Modifiers::CONTROL, Key::Letter(letter));
         let plain = |key| Chord::new(Modifiers::NONE, key);
+        let plays = self.player.as_ref().map(|player| {
+            let (icon, text) = if player.is_paused() {
+                (Icon::Play, words::play())
+            } else {
+                (Icon::Pause, words::pause())
+            };
+
+            entry(icon, text, plain(Key::Letter('p')), Message::PlayOrPause)
+        });
+
+        let turns = vec![
+            entry(
+                Icon::Restart,
+                words::turn_right(),
+                plain(Key::Letter('r')),
+                Message::Turn(Side::Right),
+            ),
+            entry(
+                Icon::TurnBack,
+                words::turn_left(),
+                Chord::new(Modifiers::SHIFT, Key::Letter('r')),
+                Message::Turn(Side::Left),
+            ),
+        ];
 
         vec![
+            plays.into_iter().chain(turns).collect(),
             vec![
                 entry(Icon::Copy, common::copy(), control('c'), Message::Copy),
                 entry(
@@ -581,6 +746,7 @@ impl Viewer {
             Key::Letter('-') | Key::Keypad(Keypad::Subtract) => Message::Look(Look::Closer(-1.0)),
             Key::Letter('0') | Key::Keypad(Keypad::Digit(0)) => Message::Look(Look::Fitted),
             Key::Letter('1') | Key::Keypad(Keypad::Digit(1)) => Message::Look(Look::PixelByPixel),
+            Key::Letter('.') => Message::OneFrame,
             Key::Letter('i') => Message::Facts,
             Key::Letter('f') => Message::FillTheScreen,
             Key::Escape => Message::Leave,
@@ -643,7 +809,8 @@ impl App for Viewer {
     }
 
     fn title_buttons(&self) -> Vec<TitleButton<Message>> {
-        const WIDE_ENOUGH_FOR_ALL: f32 = 640.0;
+        const WIDE_ENOUGH_FOR_ALL: f32 = 700.0;
+        const WIDE_ENOUGH_TO_TURN: f32 = 520.0;
 
         let looks = |icon, name, looks| TitleButton {
             looks: Some(looks),
@@ -654,25 +821,54 @@ impl App for Viewer {
             chord: Some(chord),
             ..TitleButton::of(icon, name)
         };
-        let mut buttons = vec![
-            looks(
-                Icon::Minus,
-                words::smaller(),
-                Looking::Closer(self.canvas(), -1.0),
-            ),
-            looks(
-                Icon::Blank,
-                words::whole_picture(),
-                Looking::HowClose(self.canvas()),
-            ),
-            looks(
-                Icon::Plus,
-                words::larger(),
-                Looking::Closer(self.canvas(), 1.0),
-            ),
-        ];
+        let is_broken = self.is_broken();
+        let mut buttons = if is_broken {
+            Vec::new()
+        } else {
+            vec![
+                looks(
+                    Icon::Minus,
+                    words::smaller(),
+                    Looking::Closer(self.canvas(), -1.0),
+                ),
+                looks(
+                    Icon::Blank,
+                    words::whole_picture(),
+                    Looking::HowClose(self.canvas()),
+                ),
+                looks(
+                    Icon::Plus,
+                    words::larger(),
+                    Looking::Closer(self.canvas(), 1.0),
+                ),
+            ]
+        };
 
-        if self.wide >= WIDE_ENOUGH_FOR_ALL {
+        if let Some(player) = &self.player {
+            let (icon, name) = if player.is_paused() {
+                (Icon::Play, words::play())
+            } else {
+                (Icon::Pause, words::pause())
+            };
+
+            buttons.push(does(
+                icon,
+                name,
+                Chord::new(Modifiers::NONE, Key::Letter('p')),
+                Message::PlayOrPause,
+            ));
+        }
+
+        if self.wide >= WIDE_ENOUGH_TO_TURN && !is_broken {
+            buttons.push(does(
+                Icon::Restart,
+                words::turn_right(),
+                Chord::new(Modifiers::NONE, Key::Letter('r')),
+                Message::Turn(Side::Right),
+            ));
+        }
+
+        if self.wide >= WIDE_ENOUGH_FOR_ALL && !is_broken {
             buttons.extend([
                 does(
                     Icon::Pencil,
@@ -771,7 +967,11 @@ impl App for Viewer {
         self.loader
             .begin(move |loaded| told.send(Message::Told(loaded)));
         self.thumbs
-            .begin(move |path, picture| thumb.send(Message::Thumb(path, picture)));
+            .begin(move |read| thumb.send(Message::Thumb(read)));
+        let turned = desk.post();
+
+        self.turner
+            .begin(move |file| turned.send(Message::Turned(file)));
         self.watch = Watch::new(move |_| changed.send(Message::SomethingChanged));
 
         if let (Some(watch), Some(folder)) =
@@ -840,7 +1040,7 @@ impl App for Viewer {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
-            Message::Told(Told::Held) => {}
+            Message::Told(Told::Held(path)) => self.see_small(&path),
 
             Message::Told(Told::Closer(path)) => {
                 if self.shown() == Some(&path)
@@ -850,7 +1050,7 @@ impl App for Viewer {
                 }
             }
 
-            Message::Thumb(path, picture) => self.thumbs.learn(path, picture),
+            Message::Thumb(read) => self.thumbs.learn(read),
             Message::Beside(all) => self.lie_beside(all),
             Message::SomethingChanged => self.look_for_what_lies_beside(desk),
             Message::Step(0) => {}
@@ -865,6 +1065,33 @@ impl App for Viewer {
             }
 
             Message::Look(look) => desk.look(self.canvas(), look),
+
+            Message::Turn(side) => {
+                if let Some(path) = self.shown().cloned() {
+                    self.turn(path, side, Why::Asked);
+                }
+            }
+
+            Message::Turned(turned) => self.is_turned(turned, desk),
+
+            Message::Frame(Frame { of, halvings }) => {
+                if let Some(player) = self.player.as_mut().filter(|player| player.number == of) {
+                    player.frame = Some(halvings);
+                }
+            }
+
+            Message::PlayOrPause => {
+                if let Some(player) = &self.player {
+                    player.plays_or_pauses();
+                }
+            }
+
+            Message::OneFrame => {
+                if let Some(player) = &self.player {
+                    player.steps();
+                }
+            }
+
             Message::FillTheScreen => self.fill_the_screen(!self.fills_the_screen, desk),
             Message::ShowOneAfterAnother => self.show_one_after_another(desk),
             Message::Tick(number) => self.tick(number, desk),
@@ -896,6 +1123,8 @@ impl App for Viewer {
                 self.big_icon = big_icon;
             }
         }
+
+        self.play_what_moves(desk);
     }
 
     fn commands(&self) -> Vec<Command<Message>> {

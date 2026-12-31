@@ -50,6 +50,11 @@ impl Room {
         Self { above, ..self }
     }
 
+    #[must_use]
+    pub const fn over(self, body: Rect) -> Self {
+        Self { body, ..self }
+    }
+
     pub fn hung_from(self, chrome: Option<&Chrome>, tab: Option<TabId>) -> Self {
         let from = chrome.and_then(|chrome| {
             tab.and_then(|tab| chrome.tab_rect(tab))

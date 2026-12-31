@@ -55,8 +55,8 @@ use crate::{
     house::{Lodger, RoomKey},
     news::Lies,
     page::{
-        AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened,
-        who_of_an_area,
+        AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Easel, Field, Fields, Look, Page, Regions,
+        Widened, who_of_an_area,
     },
     words,
 };
@@ -201,6 +201,7 @@ pub struct Face<A: App> {
     dialog_card: Option<Rect>,
     scrolled_behind: f32,
     pub(crate) page: Page<A::Message>,
+    easels: Vec<(u64, Easel)>,
     below: Option<Page<A::Message>>,
     chrome: Option<Chrome>,
     room: Room,
@@ -341,6 +342,7 @@ impl<A: App> Face<A> {
             composing: Secret::default(),
             desk,
             page: Page::default(),
+            easels: Vec::new(),
             below: None,
             chrome: None,
             room: Room::within(None, window, window),
@@ -789,6 +791,16 @@ impl<A: App> Face<A> {
     fn ask_for_a_tab(&mut self, asked: TabAsked, now: Instant) {
         self.app.tab_asked(asked, &mut self.desk);
         self.take_back(now);
+    }
+
+    fn room_for_messages(&self) -> Room {
+        let body = self.room.body;
+
+        self.easels
+            .first()
+            .map(|(_, easel)| easel.view.shared_with(&body))
+            .filter(|view| 2.0 * view.height >= body.height)
+            .map_or(self.room, |view| self.room.over(view))
     }
 
     pub(crate) fn take_back(&mut self, now: Instant) {
@@ -1411,6 +1423,8 @@ impl<A: App> Face<A> {
         self.below = None;
 
         if let Some(page) = shown {
+            self.easels.clone_from(&page.easels);
+
             if self.follow_raised_owner(Some(&page)) {
                 self.sketch(now);
                 return;
@@ -1494,7 +1508,7 @@ impl<A: App> Face<A> {
         }
 
         if let Some(message) = &self.message {
-            message.draw_above_the_foot(&self.room, &mut on);
+            message.draw_above_the_foot(&self.room_for_messages(), &mut on);
         }
 
         if look.is_active || !self.extent.is_floating() {

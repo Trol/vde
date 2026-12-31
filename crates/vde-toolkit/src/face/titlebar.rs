@@ -8,7 +8,7 @@ use crate::{
     about::Shown,
     app::{App, Looking, TitleButton},
     element::Tone,
-    page::{Deed, Page},
+    page::{Deed, Page, said_of},
     words,
 };
 
@@ -180,7 +180,7 @@ impl<A: App> Face<A> {
             );
 
             if let Some(Looking::HowClose(canvas)) = &button.looks {
-                if let Some(share) = self.page.how_close(canvas) {
+                if let Some(share) = said_of(&self.easels, canvas) {
                     on.middle(rect, &share, Ink::of(wear.faint, behind).small());
                 }
 

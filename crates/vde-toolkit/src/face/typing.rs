@@ -506,7 +506,18 @@ impl<A: App> Face<A> {
                 Some(Deed::Choose { .. } | Deed::Slide { .. })
             );
         let choice = turns_the_dialog.then(|| self.page.first_choice()).flatten();
+        let asks_for_a_menu =
+            key == Key::Menu || held == Modifiers::SHIFT && key == Key::Function(10);
         let Some(who) = choice.or(self.focused) else {
+            if asks_for_a_menu && self.over.is_none() && self.dialog.is_none() {
+                let body = self.room.body;
+
+                self.opens_its_own_menu(
+                    (body.x + body.width / 2.0, body.y + body.height / 3.0),
+                    true,
+                );
+            }
+
             return;
         };
 
@@ -530,8 +541,7 @@ impl<A: App> Face<A> {
                 }
             }
 
-            (Some(_), Key::Menu) => self.open_a_menu_at(who),
-            (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
+            (Some(_), _) if asks_for_a_menu => self.open_a_menu_at(who),
 
             (
                 Some(
