@@ -82,6 +82,17 @@ Ctrl+Alt+F1 has a plain login. `cargo xtask vm-login` shows it in the virtual ma
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
 
+To see how quickly it answers and whether it keeps the pace of the screen, start it with a file to write that down in:
+
+```sh
+VDE_MEASURES=~/vde-measures.tsv vde-session
+```
+
+For every ten seconds in which a screen showed something there is one line for it: tab-separated, under a header, with times
+in microseconds. `latency_*` is from a key, a click or a touch to the picture that showed what came of it, `cost_*` the time
+a picture took to draw, both as the least, the middle, the 95th of a hundred and the most; `missed` counts the beats of the
+screen that a picture came too late for. The file is made anew each time.
+
 The keyboard is that of the machine's console, and a screen is scaled by how dense it is, unless
 `~/.config/vde/settings.toml` says otherwise. `cargo xtask vm` reads that file too.
 `doctor` names the screens; the one of the virtual machine is `Virtual-1`.

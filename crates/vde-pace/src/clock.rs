@@ -52,6 +52,10 @@ impl Clock {
         self.last_shown = Some(at);
     }
 
+    pub const fn has_been_shown(&self) -> bool {
+        self.last_shown.is_some()
+    }
+
     pub fn was_drawn_in(&mut self, cost: Duration) {
         if self.costs.len() == REMEMBERED {
             self.costs.pop_front();

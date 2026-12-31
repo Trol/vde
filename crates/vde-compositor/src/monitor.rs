@@ -12,7 +12,7 @@ use vde_color::{Described, Display, Filter, Primaries};
 use vde_config::{Allowed, ColourRange, Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
-use vde_pace::Refresh;
+use vde_pace::{Refresh, Underway};
 use vde_render::{Canvas, Depth, Glass, Half, Onto, Quad, Renderer, Scene};
 
 use crate::{
@@ -920,18 +920,17 @@ impl Monitor {
         }
     }
 
-    pub fn was_drawn(&mut self, now: Duration) {
+    pub fn was_drawn(&mut self, now: Duration) -> Option<Duration> {
         self.drawing = None;
-        self.rhythm.was_drawn(now);
+        self.rhythm.was_drawn(now)
     }
 
-    pub fn was_shown(&mut self, at: Duration) {
-        let Some(haste) = self.rhythm.was_shown(at) else {
-            return;
-        };
+    pub fn was_shown(&mut self, at: Duration) -> Option<Underway> {
+        let frame = self.rhythm.under_way();
+        let haste = self.rhythm.was_shown(at)?;
 
         self.shown = match self.comes.take() {
-            None => return,
+            None => return frame,
 
             Some(Comes::Drawn) => {
                 if self.shown.is_some() {
@@ -955,6 +954,7 @@ impl Monitor {
             }
         };
         self.waiting.was_shown(at, self.period, haste);
+        frame
     }
 
     pub fn darken(&mut self) -> Result<()> {

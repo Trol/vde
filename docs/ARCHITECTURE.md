@@ -1387,6 +1387,16 @@ keys from the keyboard.
   off every screen, or while the screens are locked or dark or another console is shown at once, and covered by opaque windows once that has lasted a second.
   It is told otherwise in the same message that brings it back. What is filmed on its own, or shown in the list of windows or
   from above, counts as seen. It is decided when windows, desktops or screens change and never while drawing (`shell/sight.rs`).
+- **How quickly VDE answers is measured only when asked** (`VDE_MEASURES` names a file; without it there is no tally, thread
+  or file). `vde-pace`'s `Tally`, one for each screen, is told times and knows no clock: latency runs from the kernel's
+  time of the oldest input a frame answers to the page flip that showed it, a frame answers what was heard before it began
+  and no earlier one answered, and what no frame began for within 100 ms is never counted. The pointer, fingers and pens
+  belong to the screen they are on, keys to that of the window typed into (else the pointer's). A frame planned for a beat
+  and shown more than half a period late missed as many beats as it is late, rounded (the shortest period where the
+  refresh varies); one that could wait, was shown at once or is the first of a screen misses none. Cost is what `Clock`
+  is told. A tab-separated line per screen is written for every ten seconds in which it showed something (with its next
+  frame, so a still screen is not woken) and the rest on leaving, by a thread of its own behind a bounded channel:
+  a slow disk loses lines, never frames (`measures.rs`).
 - **A serial is not looked at**, as most programs hand on any they have. What it would prove is known better: a window is moved, resized or dragged from only while
   a button or a finger is down on it, and only the program that is typed into copies, opens menus or gets a token that brings a window up.
 

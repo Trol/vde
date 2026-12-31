@@ -108,9 +108,7 @@ impl Shell {
     }
 
     fn touched_place(&self, share: [f64; 2]) -> (f64, f64) {
-        let screen = self.built_in_screen().or_else(|| self.screens.first());
-
-        self.placed_on_the_screen(screen, share)
+        self.placed_on_the_screen(self.screen_touched(), share)
     }
 
     fn a_finger_lands(&mut self, number: i32, at: (f64, f64), time: u32) {

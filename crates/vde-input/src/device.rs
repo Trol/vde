@@ -529,9 +529,10 @@ impl Device {
         inputs
     }
 
-    pub fn inputs(&mut self, now: Duration) -> Result<Vec<Input>> {
+    pub fn inputs(&mut self, now: Duration) -> Result<Vec<(Duration, Input)>> {
         let wall = SystemTime::now();
         let mut inputs = Vec::new();
+        let mut heard = Vec::new();
 
         match self.raw.fetch_events() {
             Ok(events) => {
@@ -540,6 +541,7 @@ impl Device {
                     let at = now.saturating_sub(ago);
 
                     self.reading.heard(event.destructure(), at, &mut inputs);
+                    heard.extend(inputs.drain(..).map(|input| (at, input)));
                 }
             }
 
@@ -547,7 +549,7 @@ impl Device {
             Err(source) => return Err(Error::Reading { source }),
         }
 
-        Ok(inputs)
+        Ok(heard)
     }
 }
 

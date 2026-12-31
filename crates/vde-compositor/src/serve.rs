@@ -24,7 +24,7 @@ use vde_config::{
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, ZoneWatch, warmth_changes_after};
 use vde_input::{
-    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck,
+    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck, Touch,
     TouchManner, Ways, is_held_with_others,
 };
 use vde_protocol::server::vde_shell_v1::Way;
@@ -38,6 +38,7 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     lens::Lens,
+    measures::Measures,
     monitor::{Monitor, Wishes},
     outside::{
         Device,
@@ -99,6 +100,7 @@ struct Server {
     lens: Lens,
     steady: Steady,
     alarm: Option<Alarm>,
+    measures: Option<Measures>,
 }
 
 pub fn served() -> Result<()> {
@@ -213,6 +215,7 @@ impl Server {
                     );
                 })
                 .ok(),
+            measures: Measures::asked_for(env::var_os("VDE_MEASURES"), now()),
         };
 
         server.set_the_alarm(place.as_ref());
@@ -868,21 +871,24 @@ impl Server {
             Source::Fence => {}
 
             Source::Card { device } => {
-                let failed =
-                    self.graphics_of(device)
-                        .is_some_and(|graphics| match graphics.hear_flips() {
-                            Ok(()) => false,
+                let measures = self.measures.as_mut();
+                let failed = self
+                    .graphics
+                    .iter_mut()
+                    .find(|graphics| graphics.id == device)
+                    .is_some_and(|graphics| match graphics.hear_flips(measures) {
+                        Ok(()) => false,
 
-                            Err(Error::Kms(error)) if error.was_interrupted() => false,
+                        Err(Error::Kms(error)) if error.was_interrupted() => false,
 
-                            Err(error) => {
-                                tracing::warn!(
-                                    error = &error as &dyn std::error::Error,
-                                    "a graphics card stopped saying what it has shown"
-                                );
-                                true
-                            }
-                        });
+                        Err(error) => {
+                            tracing::warn!(
+                                error = &error as &dyn std::error::Error,
+                                "a graphics card stopped saying what it has shown"
+                            );
+                            true
+                        }
+                    });
 
                 if failed {
                     self.take_a_card_anew(device);
@@ -891,11 +897,16 @@ impl Server {
 
             Source::Drawing { card, monitor } => {
                 let drawn = self
-                    .graphics_of(card)
+                    .graphics
+                    .iter_mut()
+                    .find(|graphics| graphics.id == card)
                     .and_then(|graphics| graphics.monitors.get_mut(monitor));
 
-                if let Some(monitor) = drawn {
-                    monitor.was_drawn(now());
+                if let Some(monitor) = drawn
+                    && let Some(cost) = monitor.was_drawn(now())
+                    && let Some(measures) = &mut self.measures
+                {
+                    measures.was_drawn(monitor.name(), cost);
                 }
             }
 
@@ -1043,7 +1054,14 @@ impl Server {
             rests_for: ease.rests_for(),
         });
 
-        self.heed_the_inputs(let_go.into_iter().map(typed).collect());
+        let at = now();
+
+        self.heed_the_inputs(
+            let_go
+                .into_iter()
+                .map(|struck| (at, typed(struck)))
+                .collect(),
+        );
     }
 
     fn tell_the_shell(&mut self) {
@@ -1162,26 +1180,28 @@ impl Server {
         self.heed_the_inputs(steadied)
     }
 
-    fn steadied(&mut self, heard: Vec<Input>) -> Vec<Input> {
+    fn steadied(&mut self, heard: Vec<(Duration, Input)>) -> Vec<(Duration, Input)> {
         let now = now();
         let mut steadied = Vec::with_capacity(heard.len());
 
-        for input in heard {
+        for (at, input) in heard {
+            let at_the_same_time = |struck| (at, typed(struck));
+
             match input {
                 Input::Key { code, is_pressed } => {
                     let struck = self.steady.heard(Struck { code, is_pressed }, now);
 
-                    steadied.extend(struck.into_iter().map(typed));
+                    steadied.extend(struck.into_iter().map(at_the_same_time));
                 }
 
                 Input::Button { code, is_pressed } => {
                     let let_go = self.steady.clicked(Struck { code, is_pressed });
 
-                    steadied.push(input);
-                    steadied.extend(let_go.into_iter().map(typed));
+                    steadied.push((at, input));
+                    steadied.extend(let_go.into_iter().map(at_the_same_time));
                 }
 
-                _ => steadied.push(input),
+                _ => steadied.push((at, input)),
             }
         }
 
@@ -1190,16 +1210,18 @@ impl Server {
 
     fn hear_what_is_due(&mut self) -> Course {
         let now = now();
-        let due: Vec<Input> = self
+        let due: Vec<(Duration, Input)> = self
             .inputs
             .values_mut()
             .filter(|input| input.due().is_some_and(|due| due <= now))
             .flat_map(|input| input.inputs_due(now))
+            .map(|input| (now, input))
             .collect();
 
         let mut due = self.steadied(due);
+        let struck = self.steady.strikes(now);
 
-        due.extend(self.steady.strikes(now).into_iter().map(typed));
+        due.extend(struck.into_iter().map(|struck| (now, typed(struck))));
         self.heed_the_inputs(due)
     }
 
@@ -1271,7 +1293,7 @@ impl Server {
         }
     }
 
-    fn heed_the_inputs(&mut self, heard: Vec<Input>) -> Course {
+    fn heed_the_inputs(&mut self, heard: Vec<(Duration, Input)>) -> Course {
         const A_STEP: f64 = 1.5;
 
         if !heard.is_empty() {
@@ -1280,9 +1302,11 @@ impl Server {
 
         let holds_a_pen = heard
             .iter()
-            .any(|input| matches!(input, Input::Pen(_) | Input::Pad(_)));
+            .any(|(_, input)| matches!(input, Input::Pen(_) | Input::Pad(_)));
 
-        for input in heard {
+        for (at, input) in heard {
+            let typed_on = self.screen_typed_on(input);
+
             if let Input::Key {
                 code,
                 is_pressed: true,
@@ -1337,6 +1361,7 @@ impl Server {
                 && (is_learned || !matches!(command, Some(Command::Turn { .. })));
 
             if self.has_turned_the_lens(input) {
+                self.measure_an_input(at, input, typed_on);
                 continue;
             }
 
@@ -1489,6 +1514,8 @@ impl Server {
                     }
                 }
             }
+
+            self.measure_an_input(at, input, typed_on);
         }
 
         if holds_a_pen {
@@ -1497,6 +1524,26 @@ impl Server {
 
         self.light_the_locks();
         Course::Stay
+    }
+
+    fn screen_typed_on(&self, input: Input) -> Option<String> {
+        (self.measures.is_some() && matches!(input, Input::Key { .. }))
+            .then(|| self.wayland.shell.screen_answering(input))
+            .flatten()
+    }
+
+    fn measure_an_input(&mut self, at: Duration, input: Input, typed_on: Option<String>) {
+        let Some(measures) = &mut self.measures else {
+            return;
+        };
+
+        if matches!(input, Input::Touch(Touch::AllTold)) {
+            return;
+        }
+
+        if let Some(screen) = typed_on.or_else(|| self.wayland.shell.screen_answering(input)) {
+            measures.heard(&screen, at, now());
+        }
     }
 
     fn has_turned_the_lens(&mut self, input: Input) -> bool {

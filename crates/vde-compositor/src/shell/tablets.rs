@@ -18,6 +18,7 @@ use wayland_server::{
 
 use super::{
     Piece, Shell,
+    screens::Screen,
     seat::{LEFT, Look},
     surface::{Role, SurfaceId},
 };
@@ -313,6 +314,18 @@ impl Shell {
         }
 
         number
+    }
+
+    pub(super) fn screen_of_the_pen(&self, pen: Pen) -> Option<&Screen> {
+        let tablet = &self.tablets.plugged_tablet(pen.tablet)?.about;
+        let (x, y) = self.pen_place(tablet, [pen.across, pen.down]);
+
+        let point = Point {
+            x: x as i32,
+            y: y as i32,
+        };
+
+        self.screens.iter().find(|screen| screen.area.holds(point))
     }
 
     fn pen_place(&self, tablet: &Tablet, share: [f64; 2]) -> (f64, f64) {

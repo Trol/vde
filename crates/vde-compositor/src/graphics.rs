@@ -19,6 +19,7 @@ use crate::{
     captures::Captures,
     error::{Error, Result},
     lens::Looked,
+    measures::Measures,
     monitor::{AsItIs, Course, Monitor, Whole, Wishes},
     outside::{
         kms::{self, Card, Connector, Found, Mode, Output, Picture as Shown},
@@ -712,11 +713,14 @@ impl Graphics {
         Some(AsItIs { picture, lender })
     }
 
-    pub fn hear_flips(&mut self) -> Result<()> {
+    pub fn hear_flips(&mut self, mut measures: Option<&mut Measures>) -> Result<()> {
         for flip in self.card.flips()? {
             for monitor in &mut self.monitors {
-                if monitor.crtc() == flip.crtc {
-                    monitor.was_shown(flip.at);
+                if monitor.crtc() == flip.crtc
+                    && let Some(frame) = monitor.was_shown(flip.at)
+                    && let Some(measures) = &mut measures
+                {
+                    measures.was_shown(monitor.name(), frame, flip.at);
                 }
             }
         }

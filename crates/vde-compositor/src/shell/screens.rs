@@ -3,7 +3,7 @@ use std::time::Duration;
 use vde_color::Described;
 use vde_config::{Side, Stands};
 use vde_core::{Point, Rect, Scale, Size, Turn};
-use vde_input::Tablet;
+use vde_input::{Input, Tablet};
 use vde_wm::{Beside, Stand, Standing, stood};
 use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::{
@@ -12,7 +12,9 @@ use wayland_server::{
     protocol::wl_output::{self, Mode, Subpixel, WlOutput},
 };
 
-use super::{Shell, density::Density, heads::transform_of, manners, pacing::Beat, x11::X11};
+use super::{
+    Shell, Subject, density::Density, heads::transform_of, manners, pacing::Beat, x11::X11,
+};
 
 const NAMED_SINCE: u32 = 4;
 pub const DONE_SINCE: u32 = 2;
@@ -349,6 +351,41 @@ impl Shell {
         let place = placed_within(self.whole_desk().unwrap_or_default(), share);
 
         self.on_a_screen(place).unwrap_or(place)
+    }
+
+    pub fn screen_answering(&self, input: Input) -> Option<String> {
+        let screen = match input {
+            Input::Key { .. } => self.screen_typed_into().or_else(|| self.screen_in_use()),
+            Input::Touch(_) => self.screen_touched(),
+
+            Input::Pen(pen) => self.screen_of_the_pen(pen).or_else(|| self.screen_in_use()),
+
+            _ => self.screen_in_use(),
+        };
+
+        screen.map(|screen| screen.shown.name.clone())
+    }
+
+    pub(super) fn screen_touched(&self) -> Option<&Screen> {
+        self.built_in_screen().or_else(|| self.screens.first())
+    }
+
+    fn screen_typed_into(&self) -> Option<&Screen> {
+        let typed_into = self.typed_into()?;
+        let area = self
+            .placed_of(Subject::AllAsItMoves)
+            .into_iter()
+            .find(|placed| placed.surface == typed_into && !placed.is_former)?
+            .area;
+        let middle = Point {
+            x: area.origin.x.saturating_add(area.size.width / 2),
+            y: area.origin.y.saturating_add(area.size.height / 2),
+        };
+
+        self.screens
+            .iter()
+            .find(|screen| screen.area.holds(middle))
+            .or_else(|| self.screens.iter().find(|screen| screen.area.meets(&area)))
     }
 
     pub fn area_of(&self, screen: &str) -> Option<Rect> {
