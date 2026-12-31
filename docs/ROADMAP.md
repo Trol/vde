@@ -207,7 +207,6 @@ the settings say so. For one in a sandbox it is a wall.
   are read from their descriptions alone, and older ones such as CRW, 3FR and IIQ not at all.
 - [S] `vde-picture`: the picture a raw file carries in Adobe RGB, which is said by EXIF alone, shown in its own colours.
 - [S] `vde-files` and `vde-view`: what a camera wrote told of its raw files too, such as lens and exposure.
-- [S] `vde-files`: on a drive of the machine too, the small picture a camera wrote shown first, until the whole one is drawn.
 - [S] `vde-keyring`: a saved copy brought back over a file that cannot be read, which the keeper refuses now, and such a file told of
   before a password is tried.
 - [S] `vde-keyring`: the keys that programs in a sandbox were given for their own files, listed and forgotten.

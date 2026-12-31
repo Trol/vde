@@ -66,7 +66,7 @@ pub fn preview_in(
     })?;
 
     if is_far_away {
-        if let Some(small) = embedded(&mut file, side) {
+        if let Some(small) = embedded(&mut file, side, side) {
             return Ok(small);
         }
 
@@ -88,6 +88,17 @@ pub fn preview_in(
     })
 }
 
+pub(crate) fn first_in(mut file: File, path: &Path, side: u32) -> Result<Small> {
+    let small = match raw_in(&mut file) {
+        Some(raw) => raw.first(&mut file, side),
+        None => embedded(&mut file, side, side).or_else(|| embedded(&mut file, 1, side)),
+    };
+
+    small.ok_or_else(|| Error::NoSmallPicture {
+        path: path.to_path_buf(),
+    })
+}
+
 fn preview_of_a_raw(
     raw: &Raw,
     file: &mut File,
@@ -101,7 +112,7 @@ fn preview_of_a_raw(
         })
 }
 
-fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
+fn embedded(from: &mut (impl Read + Seek), needed: u32, side: u32) -> Option<Small> {
     let mut head = head_of(from)?;
 
     let size = head.size?;
@@ -110,12 +121,12 @@ fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
 
     let small = head
         .thumbnail
-        .and_then(|bytes| fitting(&bytes, size, side))
+        .and_then(|bytes| fitting(&bytes, size, needed))
         .or_else(|| {
             head.larger.iter().find_map(|stored| {
                 let bytes = whole_part(from, stored.at, stored.length)?;
 
-                fitting(&bytes, size, side)
+                fitting(&bytes, size, needed)
             })
         })?;
 
@@ -344,7 +355,7 @@ mod tests {
 
     use super::embedded;
     use crate::{
-        Error,
+        Error, first_preview,
         made::{painted, segment},
         preview,
     };
@@ -490,7 +501,7 @@ mod tests {
     }
 
     fn small(bytes: &[u8], side: u32) -> Option<Pixels> {
-        embedded(&mut Cursor::new(bytes), side).map(|small| small.pixels)
+        embedded(&mut Cursor::new(bytes), side, side).map(|small| small.pixels)
     }
 
     fn written(name: &str, bytes: &[u8]) -> PathBuf {
@@ -576,6 +587,32 @@ mod tests {
     }
 
     #[test]
+    fn the_small_picture_a_camera_wrote_is_there_first_however_small_it_is() {
+        let thumbnail = jpeg(160, 120, &[]);
+        let small = written("first", &with_a_thumbnail(640, 480, &thumbnail));
+        let stale = written("first-stale", &with_a_thumbnail(600, 400, &thumbnail));
+        let plain = written("first-plain", &jpeg(640, 480, &[]));
+        let larger = written(
+            "first-larger",
+            &with_a_stored_preview([1200, 900], [160, 120], &jpeg(640, 480, &[])),
+        );
+
+        let of_the_small = first_preview(&small, 512).unwrap();
+        let of_the_stale = first_preview(&stale, 512);
+        let of_the_plain = first_preview(&plain, 512);
+        let of_the_larger = first_preview(&larger, 512).unwrap();
+
+        for path in [small, stale, plain, larger] {
+            fs::remove_file(path).unwrap();
+        }
+
+        assert_eq!(size_of(&of_the_small), (160, 120));
+        assert!(matches!(of_the_stale, Err(Error::NoSmallPicture { .. })));
+        assert!(matches!(of_the_plain, Err(Error::NoSmallPicture { .. })));
+        assert_eq!(size_of(&of_the_larger), (384, 512));
+    }
+
+    #[test]
     fn no_more_than_the_head_of_a_file_is_read_for_its_small_picture() {
         let mut bytes = jpeg(640, 480, &[exif(NOT_TURNED, &jpeg(160, 120, &[]))]);
 
@@ -588,7 +625,7 @@ mod tests {
             read_to: 0,
         };
 
-        assert!(embedded(&mut from, 128).is_some());
+        assert!(embedded(&mut from, 128, 128).is_some());
         assert!(from.read_to < head, "{} of {head}", from.read_to);
     }
 

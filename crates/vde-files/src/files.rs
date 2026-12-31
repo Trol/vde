@@ -37,7 +37,7 @@ use crate::{
     keeper::{Keeper, Kept},
     menus,
     packing::{self, Packer, Packs},
-    pictures::{Pictures, Wanted},
+    pictures::{Made, Pictures, Wanted},
     places::Places,
     plugged::{Plug, Plugged},
     properties,
@@ -82,7 +82,7 @@ pub enum Message {
     Say(String),
     Changed(PathBuf),
     Counted(Counted, Option<Count>),
-    Drawn(Wanted, Option<Picture>),
+    Drawn(Wanted, Made),
     Programs(Arc<Openers>),
     Placed(Arc<Places>),
     Picked(Pick),
@@ -1113,8 +1113,8 @@ impl App for Files {
         let (drawn, changed, programs) = (desk.post(), desk.post(), desk.post());
         let counted = desk.post();
 
-        self.pictures = Rc::new(Pictures::drawn_by(&self.mimes, move |wanted, picture| {
-            drawn.send(Message::Drawn(wanted, picture))
+        self.pictures = Rc::new(Pictures::drawn_by(&self.mimes, move |wanted, made| {
+            drawn.send(Message::Drawn(wanted, made))
         }));
         self.counts = Rc::new(Counts::made_by(move |what, count| {
             counted.send(Message::Counted(what, count))
@@ -1275,7 +1275,7 @@ impl App for Files {
             Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),
             Message::Counted(what, count) => self.counts.learn(what, count),
-            Message::Drawn(wanted, picture) => self.pictures.learn(wanted, picture),
+            Message::Drawn(wanted, made) => self.pictures.learn(wanted, made),
             Message::Programs(openers) => self.openers = openers,
             Message::Placed(places) => self.places = Rc::new(Arc::unwrap_or_clone(places)),
             Message::Picked(pick) => self.pick(pick, desk),

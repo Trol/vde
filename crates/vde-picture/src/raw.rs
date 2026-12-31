@@ -134,34 +134,64 @@ impl Raw {
         most: u64,
     ) -> Option<Small> {
         let whole = self.smallest_first.last()?.size;
+        let needed = needed_of(whole, side);
+        let large_enough = || {
+            self.smallest_first
+                .iter()
+                .filter(|carried| longest(carried.size) >= needed)
+        };
 
-        let longest = |size: Size| size.width.max(size.height);
-        let needed = longest(whole).min(i32::try_from(side).unwrap_or(i32::MAX));
-        let mut read = |carried: &Carried| match &carried.bytes {
+        let fitted =
+            large_enough().find_map(|carried| shaped(&carried.read(from, most)?, whole, side));
+        let pixels = fitted.or_else(|| {
+            large_enough()
+                .rev()
+                .find_map(|carried| of_a_jpeg(&carried.read(from, most)?).ok())
+        })?;
+
+        Some(self.stood_up(pixels, whole, side))
+    }
+
+    pub(crate) fn first(&self, from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
+        const LARGEST_FIRST: i32 = 2048;
+
+        let whole = self.smallest_first.last()?.size;
+        let needed = needed_of(whole, side);
+        let quick = || {
+            self.smallest_first
+                .iter()
+                .filter(|carried| longest(carried.size) <= LARGEST_FIRST)
+        };
+
+        let large_enough = quick()
+            .filter(|carried| longest(carried.size) >= needed)
+            .find_map(|carried| shaped(&carried.read(from, MOST_CARRIED)?, whole, side));
+        let pixels = large_enough.or_else(|| {
+            quick()
+                .rev()
+                .find_map(|carried| shaped(&carried.read(from, MOST_CARRIED)?, whole, 1))
+        })?;
+
+        Some(self.stood_up(pixels, whole, side))
+    }
+
+    fn stood_up(&self, pixels: Pixels, whole: Size, side: u32) -> Small {
+        Small {
+            whole: self.turn.size_of(whole),
+            pixels: self.turn.applied(shrunk(pixels, side)),
+        }
+    }
+}
+
+impl Carried {
+    fn read(&self, from: &mut (impl Read + Seek), most: u64) -> Option<Vec<u8>> {
+        match &self.bytes {
             Bytes::Held(bytes) => Some(bytes.clone()),
 
             Bytes::Stored(stored) => (stored.length <= most)
                 .then(|| bytes_at(from, stored.at, stored.length))
                 .flatten(),
-        };
-
-        let fitted = self
-            .smallest_first
-            .iter()
-            .filter(|carried| longest(carried.size) >= needed)
-            .find_map(|carried| shaped(&read(carried)?, whole, side));
-        let pixels = fitted.or_else(|| {
-            self.smallest_first
-                .iter()
-                .rev()
-                .filter(|carried| longest(carried.size) >= needed)
-                .find_map(|carried| of_a_jpeg(&read(carried)?).ok())
-        })?;
-
-        Some(Small {
-            whole: self.turn.size_of(whole),
-            pixels: self.turn.applied(shrunk(pixels, side)),
-        })
+        }
     }
 }
 
@@ -754,6 +784,14 @@ fn keep_the_track(from: &mut (impl Read + Seek), track: IsoBox, found: &mut Foun
     if let (Some(at), Some(length)) = (at, length) {
         found.keep(at, length);
     }
+}
+
+fn longest(size: Size) -> i32 {
+    size.width.max(size.height)
+}
+
+fn needed_of(whole: Size, side: u32) -> i32 {
+    longest(whole).min(i32::try_from(side).unwrap_or(i32::MAX))
 }
 
 fn long_at(from: &mut (impl Read + Seek), at: u64) -> Option<u32> {
@@ -1475,6 +1513,24 @@ pub(crate) mod tests {
             assert!(raw.preview(&mut from, 128, u64::MAX).is_some(), "{name}");
             assert!(from.read < carried, "{name}: {} of {carried}", from.read);
         }
+    }
+
+    #[test]
+    fn a_small_picture_of_a_raw_file_is_there_first_and_never_a_very_large_one() {
+        let large = Sizes {
+            whole: (2400, 1800),
+            ..AS_A_CAMERA
+        };
+        let first = |bytes: &[u8], side| {
+            let raw = read(bytes).unwrap();
+            let small = raw.first(&mut Cursor::new(bytes), side).unwrap();
+
+            small.pixels.bytes[0]
+        };
+
+        assert_eq!(first(&cr2(large, UPRIGHT), 1024), THUMBNAIL);
+        assert_eq!(first(&arw(large, UPRIGHT), 1024), PREVIEW);
+        assert_eq!(first(&arw(large, UPRIGHT), 128), THUMBNAIL);
     }
 
     #[test]

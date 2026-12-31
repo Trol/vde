@@ -234,6 +234,10 @@ than leads to the one taken: for a preview the smallest that is large enough, to
 process that may open nothing, and `vde-view` is told only where the picture lies and how it is held. Such a file is never written
 to, and a TIFF picture that no sensor wrote is not taken for one.
 
+**On a drive of the machine the small picture a camera wrote is there first**, however small, and the whole one is drawn after
+it. That second drawing has a queue and hands of its own (`pictures.rs` of `vde-files`), so that it holds up no first picture, and
+is asked for only while the small one is still seen, so that what is scrolled past is never decoded whole.
+
 **What hangs holds up only itself.** Previews and counts are queued apart for each filesystem (`apart.rs` of `vde-files`), each
 with threads of its own, three for previews and one for counts, so a share that stops answering keeps those waiting and no
 others, and none are added while it does. Which filesystem a path is on is looked up in `/proc/self/mountinfo` (`Mounts` of

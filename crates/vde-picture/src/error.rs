@@ -91,6 +91,8 @@ pub enum Error {
     },
     #[error("{} carries no picture that can be shown", path.display())]
     NoPictureCarried { path: PathBuf },
+    #[error("{} has no small picture of its own", path.display())]
+    NoSmallPicture { path: PathBuf },
     #[error("{} was not made small", path.display())]
     NotMadeSmall { path: PathBuf },
     #[error("{} was changed by another program", path.display())]

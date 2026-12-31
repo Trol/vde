@@ -33,7 +33,7 @@ use vde_core::{Pixels, Size, covering};
 use crate::{
     bounds::may_only_reckon,
     error::{Error, Result},
-    preview::{Small, preview_in},
+    preview::{Small, first_in, preview_in},
     raw::{MOST_CARRIED, Place, raw_in},
     read::{MOST_BYTES, decoded, opened, whole},
     round::in_a_circle,
@@ -58,6 +58,7 @@ enum Shape {
     Whole { is_far_away: bool },
     Cut(Cut),
     Carried,
+    First,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +101,7 @@ impl Order {
             Shape::Cut(Cut::Round) => 2,
             Shape::Cut(Cut::Square) => 3,
             Shape::Carried => 4,
+            Shape::First => 5,
         };
         let mut written = [0; Self::LENGTH];
 
@@ -120,6 +122,7 @@ impl Order {
                 2 => Shape::Cut(Cut::Round),
                 3 => Shape::Cut(Cut::Square),
                 4 => Shape::Carried,
+                5 => Shape::First,
                 _ => return None,
             },
             side: u32::from_ne_bytes(side),
@@ -145,6 +148,7 @@ impl Order {
             }
 
             Shape::Carried => Err(Error::Unknown),
+            Shape::First => first_in(file, path, self.side),
         }
     }
 
@@ -152,7 +156,7 @@ impl Order {
         let fits = |length: i32| (1..=self.side.cast_signed()).contains(&length);
 
         match self.shape {
-            Shape::Whole { .. } => fits(size.width) && fits(size.height),
+            Shape::Whole { .. } | Shape::First => fits(size.width) && fits(size.height),
             Shape::Cut(_) => size == square(self.side),
             Shape::Carried => false,
         }
@@ -495,6 +499,10 @@ pub fn preview(path: &Path, side: u32, is_far_away: bool) -> Result<Pixels> {
     made(path, side, Shape::Whole { is_far_away }).map(|small| small.pixels)
 }
 
+pub fn first_preview(path: &Path, side: u32) -> Result<Pixels> {
+    made(path, side, Shape::First).map(|small| small.pixels)
+}
+
 pub fn preview_of(bytes: &[u8], path: &Path, side: u32) -> Result<Pixels> {
     small_of(bytes, path, side).map(|small| small.pixels)
 }
@@ -713,6 +721,7 @@ mod tests {
             Shape::Cut(Cut::Round),
             Shape::Cut(Cut::Square),
             Shape::Carried,
+            Shape::First,
         ] {
             let order = order(shape, 0x0102_0304, 0x0102_0304_0506_0708);
 

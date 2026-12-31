@@ -23,6 +23,17 @@ impl Source {
         }
     }
 
+    pub fn first_preview_of(
+        self,
+        path: &Path,
+        side: u32,
+        is_far_away: impl Fn(&Path) -> bool,
+    ) -> Option<Picture> {
+        (self == Self::Itself && !is_far_away(path))
+            .then(|| vde_picture::first_preview(path, side).ok())?
+            .map(Into::into)
+    }
+
     pub fn preview_of(
         self,
         path: &Path,

@@ -24,7 +24,10 @@ pub use crate::{
     error::{Error, Result},
     look::{Looked, look},
     moving::{Frame, Moving},
-    outside::{Cut, made_small, made_small_outside, makes_pictures_small, preview, preview_of},
+    outside::{
+        Cut, first_preview, made_small, made_small_outside, makes_pictures_small, preview,
+        preview_of,
+    },
     parts::said_in_a_png,
     preview::Small,
     read::{decoded, opened, read},
