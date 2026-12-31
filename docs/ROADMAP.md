@@ -111,14 +111,11 @@ the settings say so. For one in a sandbox it is a wall.
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [S] Films drawn into dma-bufs in ten bits and half floats, seen on real cards: the software driver has no
+- [S] Films drawn into dma-bufs in ten bits, half floats and with alpha (`BGRA`, of windows), seen on real cards: the software driver has no
   modifiers, so only films read back into shared memory are tested by their pixels.
 - [S] PQ that does not say how bright it gets is taken to reach 1000 nits, and what is brighter is cut off there.
   Taking it to reach 10,000 turns its white grey on a screen without HDR, so the light of the picture itself would
   have to be measured.
-- [S] A film goes on without a break when HDR is turned on or off or a window goes to another screen: what it is
-  written in is agreed on anew in the same node, and one agreed on in PQ stays in PQ, as light without HDR can be
-  written so too.
 - [S] Films seen on a real screen of 144 Hz and more and with variable refresh: as many pictures as were asked for, and the game that is filmed
   loses none by it.
 - [L] Films ready for the encoder: P010 (PQ in BT.2020) and NV12 (BT.709) drawn by the GPU, where who looks takes
@@ -126,8 +123,6 @@ the settings say so. For one in a sandbox it is a wall.
   does it for BT.709 in eight bits.
 - [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
   tried, and written down what each of them takes.
-- [M] What changed in a film told to who looks (`SPA_META_VideoDamage`), the areas of pictures that were dropped
-  added to the next, and films of windows with what is see-through, in formats with alpha offered for windows only.
 
 ## 6. A shell
 
