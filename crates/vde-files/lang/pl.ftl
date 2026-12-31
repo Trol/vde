@@ -53,6 +53,9 @@ share-empty = Nie udostępnia niczego.
 share-wrong-login = Ta nazwa i hasło nie otwierają udziału
 share-let-go = Odłączono { $name }
 share-password = Hasło
+share-address-hint = smb://komputer/udział lub sftp://komputer
+computer-lost = Utracono połączenie z { $host }
+computer-over-ssh = Otwórz pliki przez SSH
 
 menu-open-in-new-tab = Otwórz w nowej karcie
 menu-open-a-terminal = Otwórz tutaj terminal

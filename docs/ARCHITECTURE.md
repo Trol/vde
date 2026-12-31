@@ -33,6 +33,7 @@ vde-shot                        started for each picture of the screen, and to m
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
 vde-askpass                     started by ssh, git or sudo -A for each thing they ask
+vde-afar                        started by vde-files for each other computer, for as long as its folder is mounted
 ```
 
 `vde-dm` is one way in. Any other display manager can begin `vde-session` too, and `vde-dm` begins any other desktop.
@@ -223,6 +224,20 @@ A password is kept only where the person ticked that, in the keyring over `org.f
 the computer says it is wrong.
 A guest knocks only where no name was said: one that was typed, or stands before the address, is tried as it is, with no password
 too. The kernel takes one address for a mount, so of a computer with several `vde-helper` asks each in turn and gives the kernel the first that answers.
+**Another computer over SSH is a folder too** (`vde-afar`). It is the `ssh` of the system that connects, started with the
+subsystem `sftp`, so the person's keys, configuration, agent and known hosts count, and what `ssh` asks goes to `vde-askpass`:
+VDE has no SSH and no cryptography of its own. Who, where and which port are refused unless they are plain names, and stand
+behind `-l`, `-p` and `--`. A changed host key is refused even where the configuration would pass it. `vde-afar` speaks SFTP
+version 3 over the pipes and serves the whole of the other computer through FUSE below `$XDG_RUNTIME_DIR/vde/afar`, mounted by
+`fusermount3` without root, with nothing on it trusted as a program of root or a device. It is begun in a scope of its own, so
+logging out ends it, and what a crash left mounted is cleared away before the next one is made.
+The other computer is not trusted: names that are ways are left out of what it lists, lengths and numbers it tells are
+bounded, and a link is handed to the kernel only as some steps up, no further than the top of the mount, and then down
+through names, so none leads to a file of this computer (`names.rs`). Many requests are on the way at once: what is read in
+order is asked for ahead, what is written is sent without waiting and a failure told at the latest when the file is closed, and
+a folder is listed with what each thing in it is. Where the line breaks, all that waits ends with an error, the next use
+connects once more if `ssh` needs nobody for it, and otherwise Files offers to connect again. While `ssh` asks, its window takes the
+keys, which closes the card of Files: `Desk::is_taken_away` tells that from a person who closed it, so it goes on without the card.
 Of a picture that lies far away, on a share or through FUSE, the preview is the small one a camera wrote into the JPEG, read
 from its head, or from where the head says a larger one lies (MPF). It is taken only where it has the shape of the picture, which one
 left over from before a crop has not, and is large enough for the size shown. Black bars that fit it into another shape are cut
@@ -817,6 +832,8 @@ vde-secrets           bin: the keyring, for programs and for VDE's own
   └── vde-vault           the sealed file, who may read what, and the words spoken at its door
 vde-askpass           bin: what ssh, git and sudo ask, put to the person or answered from the keyring
   └── vde-secrets-client      a keyring asked over org.freedesktop.secrets, for vde-shares too
+vde-afar              bin: a folder of another computer, served over SFTP
+  └── vde-shares              addresses, computers found on the network, and what is mounted
 vde-wallets                 lib: reads what KDE and GNOME keep, for vde-keyring
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
@@ -1329,6 +1346,7 @@ Pure Rust, and few. What was chosen:
   `libsecret` asks for.
 - **`kwallet-parser`** reads KDE's wallets. It is of the authors of `oo7`, only reads, and has no `unsafe`.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
+- **`fuser`** speaks the kernel's side of FUSE, without libfuse. SFTP is spoken by `vde-afar` itself, and SSH by OpenSSH.
 
 - **`cosmic-text`** lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz. It is given only the
   faces in use, since it opens every one it knows for each weight asked for. Which are installed is written down

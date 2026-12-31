@@ -212,7 +212,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-keyring`: the keys that programs in a sandbox were given for their own files, listed and forgotten.
 - [S] `vde-keyring`: rows that glide when they are searched or removed, and an entry that grows open while those below it make room.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
-- [M] `vde-files`: shares over NFS and SFTP.
+- [M] `vde-files`: shares over NFS.
+- [S] `vde-files`: a folder of another computer over SSH is not watched, so what somebody else changes there shows only once
+  it is read again.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
 - [S] `vde-files`: what is written in PDF documents found by the search, which reads plain text, office documents and e-books.
 - [S] `vde-work`: archives an administrator unpacks are read by a process without root, and what an administrator puts into a folder of another

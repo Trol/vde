@@ -376,7 +376,7 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
         .shares
         .joined
         .iter()
-        .map(|share| (share.at.as_path(), name_of_a_share(files, share)));
+        .map(|joined| (joined.at(), name_of_a_joined(files, joined)));
 
     let drive = drives.chain(shares).find(|(at, _)| path.starts_with(at));
     let of_the_drive = drive.as_ref().map(|(at, _)| *at);
@@ -458,8 +458,8 @@ fn places(files: &Files) -> Element<Message> {
                 .shares
                 .joined
                 .iter()
-                .map(|share| share_of(files, share))
-                .chain(files.shares.around.iter().map(neighbour_of))
+                .map(|joined| joined_of(files, joined))
+                .chain(files.shares.around.iter().filter_map(neighbour_of))
                 .chain([Element::Spot(Spot::of(
                     Icon::Plus,
                     words::share_connect(),
@@ -500,7 +500,7 @@ fn is_a_part_of_the_computer(files: &Files) -> bool {
         .iter()
         .filter_map(|drive| drive.at.as_deref())
         .any(is_below);
-    let is_a_share = files.shares.joined.iter().any(|share| is_below(&share.at));
+    let is_a_share = files.shares.joined.iter().any(|share| is_below(share.at()));
 
     !is_a_place && !is_a_drive && !is_a_share
 }
@@ -553,40 +553,56 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
     }
 }
 
-fn name_of_a_share(files: &Files, share: &Joined) -> String {
-    words::share_on(files.shares.called(&share.host), &share.share)
+fn name_of_a_joined(files: &Files, joined: &Joined) -> String {
+    match joined {
+        Joined::Share { host, share, .. } => words::share_on(files.shares.called(host), share),
+        Joined::Computer { .. } => files.shares.short_name_of(joined).to_owned(),
+    }
 }
 
-fn share_of(files: &Files, share: &Joined) -> Element<Message> {
-    let (into, of_the_menu) = (share.at.clone(), share.clone());
-    let held = Message::OpenWhileCarrying(share.at.clone());
-
+fn joined_of(files: &Files, joined: &Joined) -> Element<Message> {
+    let at = joined.at().to_path_buf();
+    let (into, of_the_menu) = (at.clone(), joined.clone());
+    let held = Message::OpenWhileCarrying(at.clone());
     Element::Spot(Spot {
-        is_chosen: files.shown().path().starts_with(&share.at),
-        end: is_let_go_here(share)
-            .then(|| (Icon::Eject, Message::Net(Net::LetGo(share.at.clone())))),
+        is_chosen: files.shown().path().starts_with(&at),
+        end: is_let_go_here(joined).then(|| (Icon::Eject, Message::Net(Net::LetGo(at.clone())))),
         menu: Some(Rc::new(move || menus::of_a_share(&of_the_menu))),
-        ..Spot::of(Icon::Network, &share.share, Message::Go(share.at.clone()))
+        ..Spot::of(
+            Icon::Network,
+            files.shares.short_name_of(joined),
+            Message::Go(at.clone()),
+        )
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
     .opens_when_held(held)
-    .told(name_of_a_share(files, share))
+    .told(name_of_a_joined(files, joined))
 }
 
-fn neighbour_of(neighbour: &Neighbour) -> Element<Message> {
-    Element::Spot(Spot::of(
-        Icon::Screen,
-        &neighbour.name,
-        Message::Net(Net::Visit(Address::of_a_host(&neighbour.address))),
-    ))
+fn neighbour_of(neighbour: &Neighbour) -> Option<Element<Message>> {
+    let over_ssh = neighbour.computer();
+    let (menu, means) = if neighbour.shares {
+        let means = Message::Net(Net::Visit(Address::of_a_host(&neighbour.address)));
+
+        (over_ssh, means)
+    } else {
+        (None, Message::Net(Net::Reach(over_ssh?)))
+    };
+
+    Some(Element::Spot(Spot {
+        menu: menu.map(|computer| {
+            let of_the_menu: Rc<dyn Fn() -> Menu> =
+                Rc::new(move || menus::of_a_neighbour(&computer));
+
+            of_the_menu
+        }),
+        ..Spot::of(Icon::Screen, &neighbour.name, means)
+    }))
 }
 
 pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
     let visit = files.shares.visit.as_ref()?;
-    let host = visit
-        .address
-        .as_ref()
-        .map_or("", |address| files.shares.called(&address.host));
+    let host = visit.host().map_or("", |host| files.shares.called(host));
     let goes_on = visit.can_go_on().then_some(Message::Net(Net::GoOn));
     let field = |field, text: &str, unless_typed: &str, takes_the_keys| {
         Element::Typing(Typing {
@@ -608,7 +624,12 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
     let mut parts = match &visit.stage {
         Stage::Address => vec![
             Element::heading(words::share_connect()),
-            field(Field::Address, &visit.typed, "smb://computer/share", true),
+            field(
+                Field::Address,
+                &visit.typed,
+                words::share_address_hint(),
+                true,
+            ),
         ],
 
         Stage::Asking | Stage::Joining => vec![

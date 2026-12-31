@@ -53,6 +53,9 @@ share-empty = It shares nothing with you.
 share-wrong-login = That name and password do not open it
 share-let-go = { $name } is let go
 share-password = Password
+share-address-hint = smb://computer/share or sftp://computer
+computer-lost = The connection to { $host } was lost
+computer-over-ssh = Open its files over SSH
 
 menu-open-in-new-tab = Open in a new tab
 menu-open-a-terminal = Open a terminal here

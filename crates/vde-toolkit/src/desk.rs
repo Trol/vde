@@ -78,6 +78,7 @@ pub struct Desk<M> {
     pub(crate) has_new_pictures: bool,
     pub(crate) has_other_commands: bool,
     pub(crate) leaves_the_leaf: bool,
+    pub(crate) is_taken_away: bool,
     pub(crate) answers_a_press: bool,
     pub(crate) raises: Option<&'static str>,
     pub(crate) wanted: Option<Keys>,
@@ -136,6 +137,7 @@ impl<M> Desk<M> {
             has_new_pictures: false,
             has_other_commands: false,
             leaves_the_leaf: false,
+            is_taken_away: false,
             answers_a_press: false,
             raises: None,
             wanted: None,
@@ -307,6 +309,10 @@ impl<M> Desk<M> {
 
     pub const fn raise(&mut self, leaf: &'static str) {
         self.raises = Some(leaf);
+    }
+
+    pub const fn is_taken_away(&self) -> bool {
+        self.is_taken_away
     }
 
     pub const fn leave_the_leaf(&mut self) {

@@ -209,6 +209,12 @@ impl<A: App> Face<A> {
         }
     }
 
+    pub fn has_what_is_raised_taken_away(&mut self, now: Instant) {
+        self.desk.is_taken_away = true;
+        self.close_what_is_raised(now);
+        self.desk.is_taken_away = false;
+    }
+
     pub fn close_what_is_raised(&mut self, now: Instant) {
         let was_of = match &self.over {
             Some(Over::Menu(_)) => self.menu_of,

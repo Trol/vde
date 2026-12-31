@@ -870,6 +870,7 @@ impl Files {
                 | Why::NotReplaced { .. }
                 | Why::Locked(_)
                 | Why::WrongPassword(_)
+                | Why::Cut
                 | Why::Other => None,
             })
             .collect();

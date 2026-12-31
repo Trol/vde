@@ -204,7 +204,7 @@ impl Raised {
         now: Instant,
     ) {
         match event {
-            Event::CloseAsked => face.close_what_is_raised(now),
+            Event::CloseAsked => face.has_what_is_raised_taken_away(now),
             Event::Seen => {
                 self.stage.is_seen();
 

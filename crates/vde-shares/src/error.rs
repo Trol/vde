@@ -1,3 +1,5 @@
+use std::{io, path::PathBuf};
+
 use smb2::ErrorKind;
 
 use crate::words;
@@ -20,6 +22,40 @@ pub enum Error {
         #[source]
         source: Box<smb2::Error>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Unreached {
+    #[error("{}", words::not_reached(host))]
+    NotReached { host: String },
+    #[error("{}", words::host_not_found(host))]
+    NotKnown { host: String },
+    #[error("{}", words::key_changed(host))]
+    KeyChanged { host: String },
+    #[error("{}", words::key_not_accepted(host))]
+    NotTrusted { host: String },
+    #[error("{}", words::not_let_in(host))]
+    Refused { host: String },
+    #[error("{}", words::no_files_over_ssh(host))]
+    NoSftp { host: String },
+    #[error("{}", words::no_ssh_here())]
+    NoSsh { host: String },
+    #[error("{}", words::no_fuse_here())]
+    NoFuse { host: String },
+    #[error("{}", words::no_folder_for(host))]
+    NoFolder { host: String },
+    #[error("{}", words::nothing_to_reach_with(host))]
+    NoHelper { host: String },
+    #[error("{}", words::called_off())]
+    CalledOff { host: String },
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{}", words::not_let_go(at.display()))]
+pub struct NotLetGo {
+    pub at: PathBuf,
+    #[source]
+    pub source: io::Error,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +95,42 @@ impl From<vde_secrets_client::Error> for KeyringError {
     }
 }
 
+type Kind = (&'static str, fn(String) -> Unreached);
+
+impl Unreached {
+    const CODES: [Kind; 11] = [
+        ("not-reached", |host| Self::NotReached { host }),
+        ("not-known", |host| Self::NotKnown { host }),
+        ("key-changed", |host| Self::KeyChanged { host }),
+        ("not-trusted", |host| Self::NotTrusted { host }),
+        ("refused", |host| Self::Refused { host }),
+        ("no-sftp", |host| Self::NoSftp { host }),
+        ("no-ssh", |host| Self::NoSsh { host }),
+        ("no-fuse", |host| Self::NoFuse { host }),
+        ("no-folder", |host| Self::NoFolder { host }),
+        ("no-helper", |host| Self::NoHelper { host }),
+        ("called-off", |host| Self::CalledOff { host }),
+    ];
+
+    pub(crate) fn code(&self) -> &'static str {
+        let of_the_same_kind = |(_, of): &&Kind| {
+            std::mem::discriminant(&of(String::new())) == std::mem::discriminant(self)
+        };
+
+        Self::CODES
+            .iter()
+            .find(of_the_same_kind)
+            .map_or("no-helper", |(code, _)| code)
+    }
+
+    pub(crate) fn of_code(code: &[u8], host: &str) -> Option<Self> {
+        Self::CODES
+            .iter()
+            .find(|(known, _)| known.as_bytes() == code)
+            .map(|(_, of)| of(host.to_owned()))
+    }
+}
+
 impl Error {
     pub(crate) fn told_by(host: &str, share: Option<&str>, source: smb2::Error) -> Self {
         let host = host.to_owned();
@@ -91,7 +163,18 @@ impl Error {
 
 #[cfg(test)]
 mod tests {
-    use super::Error;
+    use super::{Error, Unreached};
+
+    #[test]
+    fn why_a_computer_was_not_reached_is_passed_on_by_a_word_and_read_back() {
+        for (code, _) in Unreached::CODES {
+            let why = Unreached::of_code(code.as_bytes(), "box").unwrap();
+
+            assert_eq!(why.code(), code);
+        }
+
+        assert_eq!(Unreached::of_code(b"other", "box"), None);
+    }
 
     #[test]
     fn error_stays_small_enough_for_result_large_err() {

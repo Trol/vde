@@ -7,6 +7,7 @@ use crate::{error::Error, said};
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Why {
     Denied,
+    Cut,
     TooLong,
     NotBinned(#[serde(with = "said::path")] PathBuf),
     NotReplaced {
@@ -39,6 +40,8 @@ impl From<Error> for Trouble {
                 Why::Denied
             }
 
+            Error::Read { source, .. } if source.kind() == io::ErrorKind::NotConnected => Why::Cut,
+
             Error::TooLong { .. } => Why::TooLong,
             Error::Locked { path } => Why::Locked(path),
             Error::WrongPassword { path } => Why::WrongPassword(path),
@@ -48,5 +51,28 @@ impl From<Error> for Trouble {
         };
 
         Self { told, why }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{io, path::Path};
+
+    use rustix::io::Errno;
+
+    use super::{Trouble, Why};
+    use crate::error::Error;
+
+    #[test]
+    fn a_folder_whose_line_is_cut_is_told_apart_from_one_that_may_not_be_read() {
+        let why = |errno: Errno| {
+            let source = io::Error::from_raw_os_error(errno.raw_os_error());
+
+            Trouble::from(Error::read(Path::new("/a"), source)).why
+        };
+
+        assert_eq!(why(Errno::NOTCONN), Why::Cut);
+        assert_eq!(why(Errno::ACCESS), Why::Denied);
+        assert_eq!(why(Errno::IO), Why::Other);
     }
 }

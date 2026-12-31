@@ -5347,6 +5347,7 @@ struct Cupboard {
     sought: String,
     said: Vec<u8>,
     is_open: bool,
+    was_taken_away: bool,
 }
 
 impl App for Cupboard {
@@ -5407,8 +5408,9 @@ impl App for Cupboard {
         })
     }
 
-    fn leaf_turned(&mut self, _: &str, is_open: bool, _: &mut Desk<u8>) {
+    fn leaf_turned(&mut self, _: &str, is_open: bool, desk: &mut Desk<u8>) {
         self.is_open = is_open;
+        self.was_taken_away = desk.is_taken_away();
     }
 
     fn update(&mut self, message: u8, desk: &mut Desk<u8>) {
@@ -5428,6 +5430,7 @@ fn cupboard_with_a_menu_open(tallest: f32) -> (Face<Cupboard>, Instant) {
             sought: String::new(),
             said: Vec::new(),
             is_open: false,
+            was_taken_away: false,
         },
         &Settings::default(),
         Desk::default(),
@@ -5474,6 +5477,23 @@ fn a_menu_within_a_leaf_lies_on_it_and_leaves_it_open() {
     assert!(face.app.is_open);
     assert!(!face.has_a_menu_on_the_leaf());
     assert_eq!(face.to_raise(), Some(leaf));
+}
+
+#[test]
+fn a_program_knows_a_leaf_that_was_taken_away_from_one_the_person_closed() {
+    for is_taken_away in [false, true] {
+        let (mut face, now) = cupboard_with_a_menu_open(400.0);
+
+        if is_taken_away {
+            face.has_what_is_raised_taken_away(now);
+        } else {
+            face.close_what_is_raised(now);
+        }
+
+        assert!(!face.app.is_open);
+        assert_eq!(face.app.was_taken_away, is_taken_away);
+        assert!(!face.desk.is_taken_away());
+    }
 }
 
 #[test]

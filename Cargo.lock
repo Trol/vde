@@ -1009,6 +1009,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
+name = "fuser"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "312abb68756e6f68014cc95c1399eb559fc3d737b86aa42932b816d08a47c7a8"
+dependencies = [
+ "bitflags",
+ "libc",
+ "log",
+ "nix 0.32.0",
+ "parking_lot 0.12.5",
+ "smallvec",
+ "zerocopy",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1464,6 +1479,15 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
+name = "lock_api"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
@@ -1633,6 +1657,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -1714,12 +1739,35 @@ checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
 
 [[package]]
 name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -1729,7 +1777,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
 dependencies = [
  "libc",
- "redox_syscall",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -1993,6 +2041,15 @@ dependencies = [
  "once_cell",
  "smallvec",
  "yoke",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags",
 ]
 
 [[package]]
@@ -2785,10 +2842,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-afar"
+version = "0.1.0"
+dependencies = [
+ "fuser",
+ "parking_lot 0.13.0",
+ "rustix",
+ "signal-hook",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-shares",
+]
+
+[[package]]
 name = "vde-askpass"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-config",
@@ -2826,7 +2896,7 @@ dependencies = [
 name = "vde-clipboard"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "thiserror 2.0.27",
  "vde-core",
  "vde-emoji",
@@ -2848,7 +2918,7 @@ dependencies = [
  "clap",
  "getrandom",
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "tracing",
@@ -2912,7 +2982,7 @@ dependencies = [
 name = "vde-consent"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -2951,7 +3021,7 @@ dependencies = [
 name = "vde-dm"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "tracing",
@@ -2985,7 +3055,7 @@ name = "vde-editor"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3012,7 +3082,7 @@ name = "vde-files"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3032,7 +3102,7 @@ name = "vde-film"
 version = "0.1.0"
 dependencies = [
  "opus-pure",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3058,7 +3128,7 @@ name = "vde-greeter"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3132,7 +3202,7 @@ dependencies = [
 name = "vde-launcher"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "thiserror 2.0.27",
  "vde-core",
  "vde-programs",
@@ -3148,7 +3218,7 @@ name = "vde-lock"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3182,7 +3252,7 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "lewton",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3223,7 +3293,7 @@ name = "vde-panel"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-connections",
@@ -3257,7 +3327,7 @@ dependencies = [
  "image-webp",
  "jpeg-encoder",
  "libc",
- "parking_lot",
+ "parking_lot 0.13.0",
  "png",
  "resvg",
  "rustix",
@@ -3284,7 +3354,7 @@ name = "vde-portal"
 version = "0.1.0"
 dependencies = [
  "futures-core",
- "parking_lot",
+ "parking_lot 0.13.0",
  "smol",
  "thiserror 2.0.27",
  "vde-config",
@@ -3333,7 +3403,7 @@ dependencies = [
 name = "vde-render"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "thiserror 2.0.27",
  "unicode-segmentation",
  "vde-color",
@@ -3347,7 +3417,7 @@ dependencies = [
 name = "vde-scenery"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "vde-core",
  "vde-picture",
  "vde-toolkit",
@@ -3384,7 +3454,7 @@ name = "vde-secrets"
 version = "0.1.0"
 dependencies = [
  "futures-core",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "serde",
  "smol",
@@ -3430,7 +3500,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom",
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "serde_json",
  "thiserror 2.0.27",
@@ -3457,6 +3527,7 @@ name = "vde-shares"
 version = "0.1.0"
 dependencies = [
  "futures-core",
+ "parking_lot 0.13.0",
  "rustix",
  "smb2",
  "smol",
@@ -3475,7 +3546,7 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "thiserror 2.0.27",
  "vde-core",
  "vde-picture",
@@ -3496,7 +3567,7 @@ dependencies = [
  "futures-core",
  "getrandom",
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "pulseaudio",
  "rustix",
  "serde",
@@ -3541,7 +3612,7 @@ dependencies = [
 name = "vde-syntax"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "vde-document",
  "vde-words",
  "vde-words-build",
@@ -3573,7 +3644,7 @@ name = "vde-toolkit"
 version = "0.1.0"
 dependencies = [
  "futures-core",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-color",
@@ -3618,7 +3689,7 @@ version = "0.1.0"
 dependencies = [
  "gif",
  "jiff",
- "parking_lot",
+ "parking_lot 0.13.0",
  "thiserror 2.0.27",
  "vde-core",
  "vde-dates",
@@ -3659,7 +3730,7 @@ dependencies = [
 name = "vde-wallpaper"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "vde-core",
  "vde-scenery",
  "vde-toolkit",
@@ -3672,7 +3743,7 @@ name = "vde-wayland"
 version = "0.1.0"
 dependencies = [
  "kbvm",
- "parking_lot",
+ "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
@@ -3707,7 +3778,7 @@ dependencies = [
 name = "vde-words"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.13.0",
  "pure-rust-locales",
  "serde",
  "vde-words-build",
@@ -3729,7 +3800,7 @@ dependencies = [
  "crc32fast",
  "jiff",
  "md-5",
- "parking_lot",
+ "parking_lot 0.13.0",
  "postcard",
  "rustix",
  "serde",
@@ -4142,6 +4213,26 @@ name = "zeno"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524"
+
+[[package]]
+name = "zerocopy"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
+dependencies = [
+ "zerocopy-derive",
+]
+
+[[package]]
+name = "zerocopy-derive"
+version = "0.8.66"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerofrom"

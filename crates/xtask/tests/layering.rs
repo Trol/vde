@@ -166,6 +166,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-words-build",
         ],
     ),
+    ("vde-afar", &["vde-core", "vde-shares"]),
     ("vde-secrets-client", &["vde-core", "vde-vault"]),
     (
         "vde-askpass",
@@ -473,7 +474,8 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 26] = [
+const PROCESSES: [&str; 27] = [
+    "vde-afar",
     "vde-askpass",
     "vde-begin",
     "vde-cast",

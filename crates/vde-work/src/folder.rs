@@ -336,7 +336,9 @@ pub fn title_of(path: &Path) -> String {
 
 impl Space {
     pub fn at(path: &Path) -> Option<Self> {
-        let about = rustix::fs::statvfs(path).ok()?;
+        let about = rustix::fs::statvfs(path)
+            .ok()
+            .filter(|about| about.f_blocks > 0)?;
 
         Some(Self {
             free: about.f_bavail * about.f_frsize,

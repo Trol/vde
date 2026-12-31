@@ -53,6 +53,9 @@ share-empty = لا يشارك شيئًا معك.
 share-wrong-login = الاسم أو كلمة المرور غير صحيحين
 share-let-go = تم فصل { $name }
 share-password = كلمة المرور
+share-address-hint = smb://computer/share أو sftp://computer
+computer-lost = انقطع الاتصال بـ { $host }
+computer-over-ssh = افتح ملفاته عبر SSH
 
 menu-open-in-new-tab = فتح في لسان جديد
 menu-open-a-terminal = فتح الطرفية هنا

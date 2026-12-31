@@ -6,11 +6,11 @@ use std::{
 
 use vde_core::Secret;
 use vde_shares::{
-    Address, Error, Joined, Keyring, KeyringError, Knocked, Login, Neighbour, Neighbours, Place,
-    Share, knocked, shares_of, try_the_door,
+    Address, Arrived, CallOff, Computer, Error, Joined, Keyring, KeyringError, Knocked, Login,
+    Meant, Neighbour, Neighbours, Place, Share, Unreached, knocked, shares_of, try_the_door,
 };
 use vde_toolkit::{Desk, Post};
-use vde_work::{ToJoin, Trouble};
+use vde_work::{ToJoin, Trouble, Why};
 
 use crate::{
     files::{Files, Message, told},
@@ -23,6 +23,8 @@ pub enum Net {
     Joined(Vec<Joined>),
     Connect,
     Visit(Address),
+    Reach(Computer),
+    IsReached(u64, Result<Arrived, Unreached>),
     Typed(Field, String),
     Password(Secret),
     Remember(bool),
@@ -62,6 +64,10 @@ pub enum Stage {
 pub struct Visit {
     pub typed: String,
     pub address: Option<Address>,
+    pub computer: Option<Computer>,
+    pub lost: Option<PathBuf>,
+    pub call_off: CallOff,
+    pub is_put_aside: bool,
     pub login: Login,
     pub stage: Stage,
     pub trouble: Option<String>,
@@ -73,13 +79,23 @@ pub struct Visit {
 #[derive(Clone, Copy, Debug)]
 pub struct KeyringAt(pub fn() -> Result<Keyring, KeyringError>);
 
+#[derive(Clone, Copy, Debug)]
+pub struct ReachBy(pub fn(&Computer, &CallOff) -> Result<Arrived, Unreached>);
+
 #[derive(Debug, Default)]
 pub struct Shares {
     pub around: Vec<Neighbour>,
     pub joined: Vec<Joined>,
     pub visit: Option<Visit>,
     pub keyring: KeyringAt,
+    pub reach: ReachBy,
     number: u64,
+}
+
+impl Default for ReachBy {
+    fn default() -> Self {
+        Self(vde_shares::reach)
+    }
 }
 
 impl Default for KeyringAt {
@@ -98,6 +114,30 @@ impl From<Error> for Shut {
 }
 
 impl Visit {
+    fn new() -> Self {
+        Self {
+            typed: String::new(),
+            address: None,
+            computer: None,
+            lost: None,
+            call_off: CallOff::default(),
+            is_put_aside: false,
+            login: Login::default(),
+            stage: Stage::Address,
+            trouble: None,
+            remembers: false,
+            has_signed_in: false,
+            kept_was_wrong: false,
+        }
+    }
+
+    pub fn host(&self) -> Option<&str> {
+        self.address
+            .as_ref()
+            .map(|address| address.host.as_str())
+            .or_else(|| self.computer.as_ref().map(Computer::host))
+    }
+
     pub fn can_go_on(&self) -> bool {
         match self.stage {
             Stage::Address => meant(&self.typed).is_some(),
@@ -133,9 +173,24 @@ impl Shares {
 
     pub fn close_the_door(&mut self) {
         if self.is_at_the_door() {
-            self.visit = None;
+            self.drop_the_visit();
         } else if let Some(visit) = &mut self.visit {
             visit.login.password.clear();
+        }
+    }
+
+    pub fn put_the_visit_aside(&mut self) {
+        match &mut self.visit {
+            Some(visit) if visit.computer.is_some() && visit.stage == Stage::Asking => {
+                visit.is_put_aside = true;
+            }
+            _ => self.close_the_door(),
+        }
+    }
+
+    fn drop_the_visit(&mut self) {
+        if let Some(visit) = self.visit.take() {
+            visit.call_off.call_off();
         }
     }
 
@@ -152,22 +207,56 @@ impl Shares {
             .map_or(host, |neighbour| &neighbour.name)
     }
 
+    pub fn short_name_of<'a>(&'a self, joined: &'a Joined) -> &'a str {
+        match joined {
+            Joined::Share { share, .. } => share,
+            Joined::Computer { computer, .. } => self.called(computer.host()),
+        }
+    }
+
     pub fn hold(&self, path: &Path) -> bool {
         self.joined
             .iter()
-            .any(|joined| path.starts_with(&joined.at))
+            .any(|joined| path.starts_with(joined.at()))
+    }
+
+    pub fn computer_holding(&self, path: &Path) -> Option<(Computer, PathBuf)> {
+        self.joined.iter().find_map(|joined| match joined {
+            Joined::Computer { computer, at } if path.starts_with(at) => {
+                Some((computer.clone(), at.clone()))
+            }
+            _ => None,
+        })
     }
 
     fn opened(&self, address: &Address) -> Option<PathBuf> {
         let share = address.share.as_deref()?;
 
-        self.joined
-            .iter()
-            .find(|joined| {
-                joined.host.eq_ignore_ascii_case(&address.host)
-                    && joined.share.eq_ignore_ascii_case(share)
-            })
-            .map(|joined| joined.at.join(&address.below))
+        self.joined.iter().find_map(|joined| match joined {
+            Joined::Share {
+                host,
+                share: joined_share,
+                at,
+            } if host.eq_ignore_ascii_case(&address.host)
+                && joined_share.eq_ignore_ascii_case(share) =>
+            {
+                Some(at.join(&address.below))
+            }
+            _ => None,
+        })
+    }
+
+    fn reached(&self, computer: &Computer) -> Option<PathBuf> {
+        self.joined.iter().find_map(|joined| match joined {
+            Joined::Computer {
+                computer: there,
+                at,
+            } if there.is_the_same_as(computer) => Some(computer.below.as_ref().map_or_else(
+                || at.clone(),
+                |below| at.join(below.strip_prefix("/").unwrap_or(below)),
+            )),
+            _ => None,
+        })
     }
 }
 
@@ -178,20 +267,32 @@ impl Files {
             Net::Joined(joined) => self.shares.joined = joined,
 
             Net::Connect => {
-                self.shares.visit = Some(Visit {
-                    typed: String::new(),
-                    address: None,
-                    login: Login::default(),
-                    stage: Stage::Address,
-                    trouble: None,
-                    remembers: false,
-                    has_signed_in: false,
-                    kept_was_wrong: false,
-                });
+                self.shares.drop_the_visit();
+                self.shares.visit = Some(Visit::new());
                 desk.raise(view::VISITING);
             }
 
             Net::Visit(address) => self.visit(address, desk),
+            Net::Reach(computer) => self.reach_a_computer(computer, desk),
+
+            Net::IsReached(number, reached) if number == self.shares.number => {
+                let Some(visit) = &mut self.shares.visit else {
+                    return;
+                };
+                let was_put_aside = std::mem::take(&mut visit.is_put_aside);
+
+                match reached {
+                    Ok(arrived) => self.arrive(arrived.shown, desk),
+                    Err(Unreached::CalledOff { .. }) => self.shares.drop_the_visit(),
+                    Err(why) => {
+                        self.reach(Stage::Address, Some(why.to_string()));
+
+                        if was_put_aside {
+                            desk.raise(view::VISITING);
+                        }
+                    }
+                }
+            }
 
             Net::Typed(field, text) => {
                 if let Some(visit) = &mut self.shares.visit {
@@ -232,7 +333,12 @@ impl Files {
                 let visit = self.shares.visit.as_ref().filter(|visit| visit.can_go_on());
 
                 match visit.map(|visit| (&visit.stage, meant(&visit.typed))) {
-                    Some((Stage::Address, Some(address))) => self.visit(address, desk),
+                    Some((Stage::Address, Some(Meant::Share(address)))) => {
+                        self.visit(address, desk);
+                    }
+                    Some((Stage::Address, Some(Meant::Computer(computer)))) => {
+                        self.reach_a_computer(computer, desk);
+                    }
                     Some((Stage::Login, _)) => self.sign_in(desk),
                     _ => {}
                 }
@@ -289,14 +395,25 @@ impl Files {
                 }
             }
 
-            Net::Listed(..) | Net::IsLetIn(..) | Net::IsJoined(..) => {}
+            Net::Listed(..) | Net::IsLetIn(..) | Net::IsJoined(..) | Net::IsReached(..) => {}
 
             Net::LetGo(at) => {
                 let post = desk.post();
 
+                let is_a_computer = self
+                    .shares
+                    .computer_holding(&at)
+                    .is_some_and(|(_, mounted)| mounted == at);
+
                 self.leave_what_is_below(&at, desk);
                 thread::spawn(move || {
-                    post.send(Message::Net(Net::IsLetGo(vde_work::part_with(at))))
+                    let parted = if is_a_computer {
+                        let_go_of_a_computer(at)
+                    } else {
+                        vde_work::part_with(at)
+                    };
+
+                    post.send(Message::Net(Net::IsLetGo(parted)))
                 });
             }
 
@@ -321,6 +438,7 @@ impl Files {
             desk.raise(view::VISITING);
         }
 
+        self.shares.drop_the_visit();
         self.shares.visit = Some(Visit {
             typed: address.to_string(),
             address: Some(address),
@@ -328,13 +446,88 @@ impl Files {
                 name,
                 password: Secret::default(),
             },
-            stage: Stage::Address,
-            trouble: None,
-            remembers: false,
-            has_signed_in: false,
-            kept_was_wrong: false,
+            ..Visit::new()
         });
         self.knock(desk);
+    }
+
+    fn reach_a_computer(&mut self, computer: Computer, desk: &mut Desk<Message>) {
+        let lost = self
+            .shares
+            .visit
+            .as_ref()
+            .filter(|visit| {
+                visit
+                    .computer
+                    .as_ref()
+                    .is_some_and(|before| before.is_the_same_as(&computer))
+            })
+            .and_then(|visit| visit.lost.clone());
+
+        if lost.is_none()
+            && let Some(path) = self.shares.reached(&computer)
+        {
+            self.arrive(path, desk);
+            return;
+        }
+
+        if !self.shares.is_at_the_door() {
+            desk.raise(view::VISITING);
+        }
+
+        self.shares.drop_the_visit();
+        self.shares.number += 1;
+
+        let visit = Visit {
+            typed: computer.to_string(),
+            computer: Some(computer.clone()),
+            stage: Stage::Asking,
+            ..Visit::new()
+        };
+        let (number, reach, call_off) = (
+            self.shares.number,
+            self.shares.reach,
+            visit.call_off.clone(),
+        );
+        let post = desk.post();
+
+        self.shares.visit = Some(visit);
+        thread::spawn(move || {
+            if let Some(at) = lost
+                && let Err(error) = vde_shares::let_go(&at)
+            {
+                eprintln!("vde-files: {error}");
+            }
+
+            let reached = (reach.0)(&computer, &call_off);
+
+            post.send(Message::Net(Net::IsReached(number, reached)))
+        });
+    }
+
+    pub fn offer_to_reach_again(
+        &mut self,
+        computer: &Computer,
+        at: PathBuf,
+        path: &Path,
+        desk: &mut Desk<Message>,
+    ) {
+        let below = path
+            .strip_prefix(&at)
+            .map_or_else(|_| PathBuf::from("/"), |below| Path::new("/").join(below));
+        let mut computer = computer.clone();
+
+        computer.below = Some(below);
+
+        self.shares.drop_the_visit();
+        self.shares.visit = Some(Visit {
+            typed: computer.to_string(),
+            trouble: Some(words::computer_lost(self.shares.called(computer.host()))),
+            computer: Some(computer),
+            lost: Some(at),
+            ..Visit::new()
+        });
+        desk.raise(view::VISITING);
     }
 
     fn sign_in(&mut self, desk: &Desk<Message>) {
@@ -514,18 +707,32 @@ fn told_of_the_kept<T>(
     Some(knocked.answer.map_err(Shut::from))
 }
 
-pub fn meant(typed: &str) -> Option<Address> {
+pub fn meant(typed: &str) -> Option<Meant> {
     let typed = typed.trim();
 
-    Address::read(typed).or_else(|| {
+    Meant::read(typed).or_else(|| {
         (!typed.contains("://") && !typed.starts_with(['/', '~', '.']))
             .then(|| Address::read(&format!("smb://{typed}")))
             .flatten()
+            .map(Meant::from)
     })
 }
 
 pub fn is_let_go_here(joined: &Joined) -> bool {
-    vde_work::is_a_joined_share(Path::new(&joined.at))
+    match joined {
+        Joined::Share { at, .. } => vde_work::is_a_joined_share(at),
+        Joined::Computer { .. } => true,
+    }
+}
+
+fn let_go_of_a_computer(at: PathBuf) -> Result<PathBuf, Trouble> {
+    match vde_shares::let_go(&at) {
+        Ok(()) => Ok(at),
+        Err(error) => Err(Trouble {
+            told: error.to_string(),
+            why: Why::Other,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -533,10 +740,13 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use vde_core::Secret;
-    use vde_shares::{Address, Joined, Keyring, KeyringError, Login, Share};
+    use vde_shares::{
+        Address, Arrived, CallOff, Computer, Joined, Keyring, KeyringError, Login, Meant, Share,
+        Unreached,
+    };
     use vde_toolkit::{App, Desk, Keys};
 
-    use super::{Field, KeyringAt, Net, Shut, Stage, Visit, meant};
+    use super::{Field, KeyringAt, Net, ReachBy, Shut, Stage, Visit, meant};
     use crate::{
         doing::Deed,
         files::{Files, Message},
@@ -562,8 +772,14 @@ mod tests {
 
     #[test]
     fn a_share_can_be_named_without_saying_how_it_is_reached() {
-        assert_eq!(meant(" nas/music "), Address::read("smb://nas/music"));
-        assert_eq!(meant(r"\\nas\music"), Address::read("smb://nas/music"));
+        let share = Address::read("smb://nas/music").map(Meant::from);
+
+        assert_eq!(meant(" nas/music "), share);
+        assert_eq!(meant(r"\\nas\music"), share);
+        assert_eq!(
+            meant("ssh://ada@nas/srv"),
+            Computer::read("ssh://ada@nas/srv").map(Meant::Computer)
+        );
 
         for typed in ["", "/home", "~/a", "http://nas", "./a"] {
             assert_eq!(meant(typed), None, "{typed}");
@@ -825,7 +1041,7 @@ mod tests {
     fn a_share_that_is_open_already_is_gone_to_without_asking() {
         let (mut files, mut desk) = a_visit(Stage::Shares(Vec::new()));
 
-        files.shares.joined = vec![Joined {
+        files.shares.joined = vec![Joined::Share {
             host: "127.0.0.77".to_owned(),
             share: "Music".to_owned(),
             at: PathBuf::from("/usr"),
@@ -837,5 +1053,155 @@ mod tests {
             files.shown().asked.as_ref().map(|asked| asked.path.clone()),
             Some(PathBuf::from("/usr"))
         );
+    }
+
+    fn reaches(computer: &Computer, _: &CallOff) -> Result<Arrived, Unreached> {
+        match computer.host() {
+            "shut" => Err(Unreached::Refused {
+                host: "shut".to_owned(),
+            }),
+            _ => Ok(Arrived {
+                at: PathBuf::from("/usr"),
+                shown: PathBuf::from("/usr/share"),
+            }),
+        }
+    }
+
+    fn at_a_computer(typed: &str) -> (Files, Desk<Message>) {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+
+        files.shares.reach = ReachBy(reaches);
+        files.update(Message::Net(Net::Connect), &mut desk);
+        files.update(
+            Message::Net(Net::Typed(Field::Address, typed.to_owned())),
+            &mut desk,
+        );
+        files.update(Message::Net(Net::GoOn), &mut desk);
+        (files, desk)
+    }
+
+    fn answer(files: &mut Files, desk: &mut Desk<Message>) {
+        let reached = std::iter::from_fn(|| desk.next_posted(Duration::from_secs(10)))
+            .find(|message| matches!(message, Message::Net(Net::IsReached(..))))
+            .unwrap();
+
+        files.update(reached, desk);
+    }
+
+    fn asked_for(files: &Files) -> Option<PathBuf> {
+        files.shown().asked.as_ref().map(|asked| asked.path.clone())
+    }
+
+    #[test]
+    fn another_computer_is_waited_for_and_then_gone_to_where_it_says() {
+        let (mut files, mut desk) = at_a_computer("sftp://ada@box");
+
+        assert_eq!(at_the_door(&files).stage, Stage::Asking);
+        assert_eq!(at_the_door(&files).host(), Some("box"));
+        assert!(!at_the_door(&files).can_go_on());
+
+        answer(&mut files, &mut desk);
+
+        assert!(files.shares.visit.is_none());
+        assert_eq!(asked_for(&files), Some(PathBuf::from("/usr/share")));
+    }
+
+    #[test]
+    fn a_computer_that_stays_shut_says_why_and_the_address_can_be_changed() {
+        let (mut files, mut desk) = at_a_computer("ssh://shut");
+
+        answer(&mut files, &mut desk);
+
+        let visit = at_the_door(&files);
+
+        assert_eq!(visit.stage, Stage::Address);
+        assert_eq!(visit.trouble.as_deref(), Some("shut did not let you in"));
+        assert_eq!(visit.typed, "sftp://shut");
+    }
+
+    #[test]
+    fn a_computer_that_is_mounted_already_is_gone_to_without_reaching_it_again() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+
+        files.shares.joined = vec![Joined::Computer {
+            computer: Computer::read("sftp://ada@box").unwrap(),
+            at: PathBuf::from("/usr"),
+        }];
+        files.update(
+            Message::Net(Net::Reach(Computer::read("ssh://ada@BOX/share").unwrap())),
+            &mut desk,
+        );
+
+        assert!(files.shares.visit.is_none());
+        assert_eq!(asked_for(&files), Some(PathBuf::from("/usr/share")));
+    }
+
+    #[test]
+    fn a_computer_whose_line_was_lost_is_offered_again_at_the_same_folder() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+        let computer = Computer::read("sftp://box").unwrap();
+
+        files.shares.reach = ReachBy(reaches);
+        files.shares.joined = vec![Joined::Computer {
+            computer: computer.clone(),
+            at: PathBuf::from("/nowhere/box"),
+        }];
+        files.offer_to_reach_again(
+            &computer,
+            PathBuf::from("/nowhere/box"),
+            std::path::Path::new("/nowhere/box/srv"),
+            &mut desk,
+        );
+
+        let visit = at_the_door(&files);
+
+        assert_eq!(visit.typed, "sftp://box/srv");
+        assert!(visit.trouble.is_some() && visit.can_go_on());
+
+        files.update(Message::Net(Net::GoOn), &mut desk);
+
+        assert_eq!(at_the_door(&files).stage, Stage::Asking);
+
+        answer(&mut files, &mut desk);
+
+        assert!(files.shares.visit.is_none());
+    }
+
+    #[test]
+    fn a_card_another_window_took_the_place_of_goes_on_and_comes_back_only_with_trouble() {
+        let (mut files, mut desk) = at_a_computer("sftp://box");
+
+        files.shares.put_the_visit_aside();
+        answer(&mut files, &mut desk);
+
+        assert_eq!(asked_for(&files), Some(PathBuf::from("/usr/share")));
+
+        let (mut files, mut desk) = at_a_computer("sftp://shut");
+
+        files.shares.put_the_visit_aside();
+
+        assert!(at_the_door(&files).is_put_aside);
+
+        answer(&mut files, &mut desk);
+
+        assert!(at_the_door(&files).trouble.is_some());
+        assert!(!at_the_door(&files).is_put_aside);
+    }
+
+    #[test]
+    fn closing_the_card_calls_the_reaching_off() {
+        let (mut files, mut desk) = at_a_computer("sftp://box");
+        let call_off = at_the_door(&files).call_off.clone();
+
+        files.leaf_turned(view::VISITING, false, &mut desk);
+
+        assert!(files.shares.visit.is_none());
+        assert!(matches!(
+            vde_shares::reach(&Computer::read("sftp://box").unwrap(), &call_off),
+            Err(Unreached::CalledOff { .. })
+        ));
     }
 }

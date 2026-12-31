@@ -1,9 +1,9 @@
 use std::{
     ffi::OsString,
-    fs::File,
+    fs::{self, File},
     io::{self, Read, Seek},
     os::unix::ffi::OsStringExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
 };
 
@@ -12,14 +12,39 @@ use rustix::{
     io::Errno,
 };
 
+use crate::{
+    afar::{SUBTYPE, folder_of_the_computers},
+    computer::Computer,
+};
+
+const MOUNTED: &str = "/proc/self/mountinfo";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Joined {
-    pub host: String,
-    pub share: String,
-    pub at: PathBuf,
+pub enum Joined {
+    Share {
+        host: String,
+        share: String,
+        at: PathBuf,
+    },
+    Computer {
+        computer: Computer,
+        at: PathBuf,
+    },
 }
 
 impl Joined {
+    pub fn at(&self) -> &Path {
+        match self {
+            Self::Share { at, .. } | Self::Computer { at, .. } => at,
+        }
+    }
+
+    pub fn now() -> Vec<Self> {
+        let table = fs::read_to_string(MOUNTED).unwrap_or_default();
+
+        in_the_table(&table, folder_of_the_computers().as_deref())
+    }
+
     pub fn watched(told: impl Fn(Vec<Self>) -> bool + Send + 'static) {
         thread::spawn(move || {
             let _ = follow(&told);
@@ -28,7 +53,7 @@ impl Joined {
 }
 
 fn follow(told: &impl Fn(Vec<Joined>) -> bool) -> io::Result<()> {
-    let mut table = File::open("/proc/self/mountinfo")?;
+    let mut table = File::open(MOUNTED)?;
     let mut known = None;
 
     loop {
@@ -37,7 +62,7 @@ fn follow(told: &impl Fn(Vec<Joined>) -> bool) -> io::Result<()> {
         table.rewind()?;
         table.read_to_string(&mut text)?;
 
-        let joined = Some(in_the_table(&text));
+        let joined = Some(in_the_table(&text, folder_of_the_computers().as_deref()));
 
         if known != joined && !told(joined.clone().unwrap_or_default()) {
             return Ok(());
@@ -55,21 +80,35 @@ fn follow(told: &impl Fn(Vec<Joined>) -> bool) -> io::Result<()> {
     }
 }
 
-fn in_the_table(text: &str) -> Vec<Joined> {
+fn in_the_table(text: &str, computers: Option<&Path>) -> Vec<Joined> {
     text.lines()
         .filter_map(|line| {
             let (place, kind) = line.split_once(" - ")?;
             let mut kind = kind.split(' ');
 
-            let is_a_share = matches!(kind.next()?, "cifs" | "smb3" | "nfs" | "nfs4");
+            let format = kind.next()?;
             let source = plain(kind.next()?).to_string_lossy().into_owned();
             let at = PathBuf::from(plain(place.split(' ').nth(4)?));
+
+            if format.strip_prefix("fuse.") == Some(SUBTYPE) {
+                let is_ours = computers.is_some_and(|folder| at.starts_with(folder));
+
+                return is_ours
+                    .then(|| Computer::read(&source))
+                    .flatten()
+                    .map(|computer| Joined::Computer { computer, at });
+            }
+
+            if !matches!(format, "cifs" | "smb3" | "nfs" | "nfs4") {
+                return None;
+            }
+
             let (host, share) = match source.strip_prefix("//") {
                 Some(rest) => rest.split_once('/')?,
                 None => source.split_once(":/")?,
             };
 
-            is_a_share.then(|| Joined {
+            Some(Joined::Share {
                 host: host.to_owned(),
                 share: share.to_owned(),
                 at,
@@ -97,27 +136,44 @@ fn plain(escaped: &str) -> OsString {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::{Joined, in_the_table};
+    use crate::Computer;
 
     #[test]
     fn shares_are_found_among_what_is_mounted() {
         let text = "36 35 98:0 / / rw,noatime shared:1 - ext4 /dev/root rw\n\
                     90 36 0:50 / /run/My\\040Music rw,nosuid - cifs //box/My\\040Music rw\n\
                     91 36 0:51 / /srv rw - nfs4 other:/srv/all rw\n";
-        let share = |host: &str, share: &str, at: &str| Joined {
+        let share = |host: &str, share: &str, at: &str| Joined::Share {
             host: host.to_owned(),
             share: share.to_owned(),
             at: PathBuf::from(at),
         };
 
         assert_eq!(
-            in_the_table(text),
+            in_the_table(text, None),
             [
                 share("box", "My Music", "/run/My Music"),
                 share("other", "srv/all", "/srv"),
             ]
+        );
+    }
+
+    #[test]
+    fn another_computer_is_one_only_where_this_person_mounts_them() {
+        let text = "92 36 0:52 / /run/user/7/vde/afar/ada@box:2222 rw,nosuid,nodev - fuse.vde-afar sftp://ada@box:2222 rw\n\
+                    93 36 0:53 / /tmp/elsewhere rw - fuse.vde-afar sftp://box rw\n\
+                    94 36 0:54 / /run/user/7/vde/afar/sshfs rw - fuse.sshfs box: rw\n\
+                    95 36 0:55 / /run/user/7/vde/afar/odd rw - fuse.vde-afar -oProxyCommand=sh rw\n";
+
+        assert_eq!(
+            in_the_table(text, Some(Path::new("/run/user/7/vde/afar"))),
+            [Joined::Computer {
+                computer: Computer::read("sftp://ada@box:2222").unwrap(),
+                at: PathBuf::from("/run/user/7/vde/afar/ada@box:2222"),
+            }]
         );
     }
 }

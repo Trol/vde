@@ -12,7 +12,7 @@ use std::{
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
-use vde_shares::Address;
+use vde_shares::Meant;
 use vde_toolkit::{
     About, App, Command, Desk, Dialog, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Parcel,
     Pick, SettingsTab, TabAsked, Zoom,
@@ -431,8 +431,22 @@ impl Files {
                     }
 
                     (None, _) => {
-                        seen.asked = None;
-                        desk.say(trouble.told);
+                        let lost = seen
+                            .asked
+                            .take()
+                            .filter(|_| trouble.why == Why::Cut)
+                            .and_then(|asked| {
+                                let (computer, at) = self.shares.computer_holding(&asked.path)?;
+
+                                Some((computer, at, asked.path))
+                            });
+
+                        match lost {
+                            Some((computer, at, path)) => {
+                                self.offer_to_reach_again(&computer, at, &path, desk);
+                            }
+                            None => desk.say(trouble.told),
+                        }
                     }
                 }
             }
@@ -832,9 +846,16 @@ impl Files {
         };
         let typed = typed.trim();
 
-        if let Some(address) = Address::read(typed) {
-            self.go_about_the_net(Net::Visit(address), desk);
-            return;
+        match Meant::read(typed) {
+            Some(Meant::Share(address)) => {
+                self.go_about_the_net(Net::Visit(address), desk);
+                return;
+            }
+            Some(Meant::Computer(computer)) => {
+                self.go_about_the_net(Net::Reach(computer), desk);
+                return;
+            }
+            None => {}
         }
 
         let home = env::home_dir().unwrap_or_default();
@@ -1227,6 +1248,7 @@ impl App for Files {
             view::RENAMING => self.doing.renaming = None,
             view::CLASHING => self.doing.clashing = None,
             view::UNLOCKING => self.plugged.close_the_lock(),
+            view::VISITING if desk.is_taken_away() => self.shares.put_the_visit_aside(),
             view::VISITING => self.shares.close_the_door(),
             view::PACKING => self.packer.close_the_dialog(),
             view::LOCKED => {
@@ -1873,6 +1895,36 @@ mod tests {
             [PathBuf::from("/usr")]
         );
         assert_eq!(after(&mut files, Message::Step(super::Step::Back)), "/usr");
+    }
+
+    #[test]
+    fn a_folder_of_a_computer_whose_line_is_lost_offers_to_connect_again() {
+        let mut files = files();
+        let mut desk = Desk::default();
+        let tab = files.tabs.focused().id;
+
+        files.shares.joined = vec![vde_shares::Joined::Computer {
+            computer: vde_shares::Computer::read("sftp://box").unwrap(),
+            at: PathBuf::from("/usr"),
+        }];
+        files.update(Message::Go(PathBuf::from("/usr/share")), &mut desk);
+
+        let asked = files.shown().asked.clone().unwrap();
+        let lost = Trouble {
+            told: "it could not be read".to_owned(),
+            why: vde_work::Why::Cut,
+        };
+
+        files.update(
+            Message::Read(tab, asked.number, std::sync::Arc::new(Err(lost)), None),
+            &mut desk,
+        );
+
+        let visit = files.shares.visit.as_ref().unwrap();
+
+        assert_eq!(visit.typed, "sftp://box/share");
+        assert_eq!(visit.lost, Some(PathBuf::from("/usr")));
+        assert_eq!(files.shown().path(), Path::new("/"));
     }
 
     #[test]

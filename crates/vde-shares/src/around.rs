@@ -5,6 +5,10 @@ use zbus::{
     Connection, MatchRule, Message, MessageStream, OwnedObjectPath, block_on, message::Type,
 };
 
+use crate::computer::Computer;
+
+const SHARES: &str = "_smb._tcp";
+const FILES_OVER_SSH: &str = "_sftp-ssh._tcp";
 const AVAHI: &str = "org.freedesktop.Avahi";
 const SERVER: &str = "org.freedesktop.Avahi.Server";
 const BROWSER: &str = "org.freedesktop.Avahi.ServiceBrowser";
@@ -15,12 +19,14 @@ const IPV4: i32 = 0;
 pub struct Neighbour {
     pub name: String,
     pub address: String,
+    pub shares: bool,
+    pub ssh_port: Option<u16>,
 }
 
 #[derive(Debug)]
 pub struct Neighbours;
 
-type Around = BTreeMap<(String, i32, i32), String>;
+type Around = BTreeMap<(String, i32, i32, String), (String, u16)>;
 type Found = (i32, i32, String, String, String, u32);
 type Resolved = (
     i32,
@@ -35,6 +41,12 @@ type Resolved = (
     Vec<Vec<u8>>,
     u32,
 );
+
+impl Neighbour {
+    pub fn computer(&self) -> Option<Computer> {
+        Computer::announced(&self.address, self.ssh_port?)
+    }
+}
 
 impl Neighbours {
     pub fn watched(told: impl Fn(Vec<Neighbour>) -> bool + Send + 'static) {
@@ -75,17 +87,19 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
     let mut heard = MessageStream::for_match_rule(rule, &connection, MOST_AT_ONCE).await?;
     let mut around = Around::new();
 
-    let _: OwnedObjectPath = connection
-        .call_method(
-            Some(AVAHI),
-            "/",
-            Some(SERVER),
-            "ServiceBrowserNew",
-            &(ANY, IPV4, "_smb._tcp", "", 0_u32),
-        )
-        .await?
-        .body()
-        .deserialize()?;
+    for kind in [SHARES, FILES_OVER_SSH] {
+        let _: OwnedObjectPath = connection
+            .call_method(
+                Some(AVAHI),
+                "/",
+                Some(SERVER),
+                "ServiceBrowserNew",
+                &(ANY, IPV4, kind, "", 0_u32),
+            )
+            .await?
+            .body()
+            .deserialize()?;
+    }
 
     loop {
         let message: Message =
@@ -98,11 +112,11 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
         let has_changed = match header.member().map(|member| member.to_string()).as_deref() {
             Some("ItemNew") => {
                 let found: Found = message.body().deserialize()?;
-                let address = resolved(&connection, &found).await;
+                let place = resolved(&connection, &found).await;
 
-                address.is_ok_and(|address| {
+                place.is_ok_and(|place| {
                     around
-                        .insert((found.2, found.0, found.1), address)
+                        .insert((found.2, found.0, found.1, found.3), place)
                         .is_none()
                 })
             }
@@ -110,7 +124,7 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
             Some("ItemRemove") => {
                 let gone: Found = message.body().deserialize()?;
 
-                around.remove(&(gone.2, gone.0, gone.1)).is_some()
+                around.remove(&(gone.2, gone.0, gone.1, gone.3)).is_some()
             }
 
             Some("Failure") => return Ok(true),
@@ -123,7 +137,7 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
     }
 }
 
-async fn resolved(connection: &Connection, found: &Found) -> zbus::Result<String> {
+async fn resolved(connection: &Connection, found: &Found) -> zbus::Result<(String, u16)> {
     let (interface, protocol, name, kind, domain, _) = found;
 
     let answer: Resolved = connection
@@ -138,42 +152,102 @@ async fn resolved(connection: &Connection, found: &Found) -> zbus::Result<String
         .body()
         .deserialize()?;
 
-    Ok(answer.7)
+    Ok((answer.7, answer.8))
 }
 
 fn listed(around: &Around) -> Vec<Neighbour> {
-    let mut all: Vec<Neighbour> = around
-        .iter()
-        .map(|((name, ..), address)| Neighbour {
-            name: name.clone(),
-            address: address.clone(),
-        })
-        .collect();
+    let mut all: Vec<Neighbour> = Vec::new();
 
-    all.dedup_by(|one, before| one.name == before.name);
+    for ((name, .., kind), (address, port)) in around {
+        let is_the_same = all.last().is_some_and(|last| last.name == *name);
+
+        if !is_the_same {
+            all.push(Neighbour {
+                name: name.clone(),
+                address: address.clone(),
+                shares: false,
+                ssh_port: None,
+            });
+        }
+
+        let Some(neighbour) = all.last_mut() else {
+            continue;
+        };
+
+        if kind == SHARES && !neighbour.shares {
+            neighbour.shares = true;
+            neighbour.address.clone_from(address);
+        } else if kind == FILES_OVER_SSH {
+            neighbour.ssh_port.get_or_insert(*port);
+        }
+    }
+
     all
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Around, Neighbour, listed};
+    use super::{Around, FILES_OVER_SSH, Neighbour, SHARES, listed};
+    use crate::Computer;
+
+    fn heard(
+        name: &str,
+        wire: i32,
+        kind: &str,
+        address: &str,
+        port: u16,
+    ) -> ((String, i32, i32, String), (String, u16)) {
+        (
+            (name.to_owned(), wire, 0, kind.to_owned()),
+            (address.to_owned(), port),
+        )
+    }
+
+    fn neighbour(name: &str, address: &str, shares: bool, ssh_port: Option<u16>) -> Neighbour {
+        Neighbour {
+            name: name.to_owned(),
+            address: address.to_owned(),
+            shares,
+            ssh_port,
+        }
+    }
 
     #[test]
     fn a_neighbour_heard_on_several_wires_is_told_of_once() {
         let around: Around = [
-            (("nas".to_owned(), 2, 0), "10.0.0.2".to_owned()),
-            (("nas".to_owned(), 3, 0), "10.0.1.2".to_owned()),
-            (("tower".to_owned(), 2, 0), "10.0.0.3".to_owned()),
+            heard("nas", 2, SHARES, "10.0.0.2", 445),
+            heard("nas", 3, SHARES, "10.0.1.2", 445),
+            heard("tower", 2, SHARES, "10.0.0.3", 445),
         ]
         .into();
-        let neighbour = |name: &str, address: &str| Neighbour {
-            name: name.to_owned(),
-            address: address.to_owned(),
-        };
 
         assert_eq!(
             listed(&around),
-            [neighbour("nas", "10.0.0.2"), neighbour("tower", "10.0.0.3"),]
+            [
+                neighbour("nas", "10.0.0.2", true, None),
+                neighbour("tower", "10.0.0.3", true, None),
+            ]
         );
+    }
+
+    #[test]
+    fn a_computer_that_offers_shares_and_files_over_ssh_is_one() {
+        let around: Around = [
+            heard("nas", 2, FILES_OVER_SSH, "10.0.1.2", 22),
+            heard("nas", 3, SHARES, "10.0.0.2", 445),
+            heard("pi", 2, FILES_OVER_SSH, "10.0.0.4", 2022),
+        ]
+        .into();
+        let all = listed(&around);
+
+        assert_eq!(
+            all,
+            [
+                neighbour("nas", "10.0.0.2", true, Some(22)),
+                neighbour("pi", "10.0.0.4", false, Some(2022)),
+            ]
+        );
+        assert_eq!(all[1].computer(), Computer::read("sftp://10.0.0.4:2022"));
+        assert_eq!(all[0].computer(), Computer::read("sftp://10.0.0.2"));
     }
 }

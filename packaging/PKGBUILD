@@ -13,6 +13,8 @@ optdepends=(
   'bluez: Bluetooth'
   'polkit: folders of the system and shares'
   'udisks2: drives'
+  'openssh: folders of other computers in Files'
+  'fuse3: folders of other computers in Files'
   'xorg-xwayland: programs that speak only X11'
   'xorg-server: desktops of X11 begun from the login screen'
   'xorg-xinit: desktops of X11 begun from the login screen'

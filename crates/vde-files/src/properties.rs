@@ -262,12 +262,12 @@ impl Told<'_> {
             .drives
             .iter()
             .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))));
-        let shares = self
-            .files
-            .shares
-            .joined
-            .iter()
-            .map(|share| (share.at.as_path(), share.share.clone()));
+        let shares = self.files.shares.joined.iter().map(|joined| {
+            (
+                joined.at(),
+                self.files.shares.short_name_of(joined).to_owned(),
+            )
+        });
 
         drives
             .chain(shares)

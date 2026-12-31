@@ -6,7 +6,7 @@ use std::{
 
 use vde_core::Chord;
 use vde_programs::{FOLDER, Openers};
-use vde_shares::Joined;
+use vde_shares::{Computer, Joined};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Pick,
@@ -453,21 +453,30 @@ pub fn of_a_drive(drive: &Drive) -> Menu {
         .collect()
 }
 
+pub fn of_a_neighbour(computer: &Computer) -> Menu {
+    vec![vec![entry(
+        Icon::Network,
+        words::computer_over_ssh(),
+        Message::Net(Net::Reach(computer.clone())),
+    )]]
+}
+
 pub fn of_a_share(share: &Joined) -> Menu {
+    let at = share.at().to_path_buf();
     let opened = vec![
-        entry(Icon::Open, common::open(), Message::Go(share.at.clone())),
+        entry(Icon::Open, common::open(), Message::Go(at.clone())),
         entry(
             Icon::Plus,
             words::menu_open_in_new_tab(),
-            Message::GoInATab(share.at.clone()),
+            Message::GoInATab(at.clone()),
         ),
-        beside(share.at.clone()),
+        beside(at.clone()),
     ];
     let let_go = is_let_go_here(share).then(|| {
         vec![entry(
             Icon::Eject,
             words::drive_let_it_go(),
-            Message::Net(Net::LetGo(share.at.clone())),
+            Message::Net(Net::LetGo(at)),
         )]
     });
 

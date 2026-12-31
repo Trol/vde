@@ -53,6 +53,9 @@ share-empty = Es gibt keine Freigaben für dich.
 share-wrong-login = Name und Passwort stimmen nicht
 share-let-go = { $name } wurde getrennt
 share-password = Passwort
+share-address-hint = smb://Rechner/Freigabe oder sftp://Rechner
+computer-lost = Die Verbindung zu { $host } ist abgebrochen
+computer-over-ssh = Dateien über SSH öffnen
 
 menu-open-in-new-tab = In neuem Tab öffnen
 menu-open-a-terminal = Terminal hier öffnen
