@@ -320,7 +320,7 @@ impl Shell {
             .dragging
             .order_before_the_press
             .take()
-            .filter(|_| self.window_carried().is_none())
+            .filter(|order| *order != self.desktop.order() && self.window_carried().is_none())
         {
             self.desktop.put_in_order(&order);
             self.is_stale = true;

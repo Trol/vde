@@ -493,10 +493,10 @@ start-size-about = أو اسحب حواف القائمة نفسها.
 
 windows-group-title-bars = أشرطة العنوان
 windows-group-typing = الكتابة
-windows-typing = تنتقل الكتابة إلى نافذة
-windows-typing-about = أو يكفي أن يستقر المؤشر عليها
-windows-typing-click = بالنقر
-windows-typing-follows = تتبع المؤشر
+windows-typing = تكتب في
+windows-typing-about = النافذة التي نقرتها آخر مرة، أو التي يستقر عليها المؤشر
+windows-typing-click = النافذة المنقورة
+windows-typing-follows = النافذة تحت المؤشر
 windows-comes-forward = إحضارها إلى الأمام أيضًا
 windows-comes-forward-about = بعد أن يبقى المؤشر عليها مدة أطول قليلًا
 windows-group-switching = الانتقال من نافذة إلى أخرى

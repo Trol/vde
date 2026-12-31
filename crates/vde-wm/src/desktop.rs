@@ -833,6 +833,9 @@ mod tests {
         desktop.close(WindowId(4));
 
         assert_eq!(focused(&desktop), Some(WindowId(3)));
+    }
+
+    #[test]
     fn a_window_that_is_turned_to_has_the_keys_and_stays_where_it_lies() {
         let mut desktop = with_windows([1, 2, 3]);
 

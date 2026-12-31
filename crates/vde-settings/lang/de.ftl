@@ -485,10 +485,10 @@ start-size-about = Oder zieh das Menü selbst an seinen Rändern.
 
 windows-group-title-bars = Titelleisten
 windows-group-typing = Tippen
-windows-typing = In ein Fenster tippt man nach
-windows-typing-about = Oder es reicht, den Zeiger darauf ruhen zu lassen
-windows-typing-click = Klick
-windows-typing-follows = Folgt dem Zeiger
+windows-typing = Getippt wird in
+windows-typing-about = Das zuletzt angeklickte Fenster oder das, auf dem der Zeiger ruht
+windows-typing-click = Das angeklickte
+windows-typing-follows = Das unter dem Zeiger
 windows-comes-forward = Auch nach vorne holen
 windows-comes-forward-about = Wenn der Zeiger etwas länger darauf geruht hat
 windows-group-switching = Von Fenster zu Fenster

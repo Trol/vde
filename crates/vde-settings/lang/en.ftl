@@ -485,10 +485,10 @@ start-size-about = Or drag the edges of the menu itself.
 
 windows-group-title-bars = Title bars
 windows-group-typing = Typing
-windows-typing = A window is typed into after
-windows-typing-about = The other way, it is enough to let the pointer rest on it
-windows-typing-click = Click
-windows-typing-follows = Follows the pointer
+windows-typing = You type into
+windows-typing-about = The window you clicked last, or the one the pointer rests on
+windows-typing-click = The clicked window
+windows-typing-follows = The one below the pointer
 windows-comes-forward = Bring it to the front too
 windows-comes-forward-about = Once the pointer has rested on it a moment longer
 windows-group-switching = Going from window to window

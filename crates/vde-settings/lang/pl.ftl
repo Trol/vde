@@ -487,10 +487,10 @@ start-size-about = Albo przeciągnij krawędzie samego menu.
 
 windows-group-title-bars = Paski tytułu
 windows-group-typing = Pisanie
-windows-typing = W oknie pisze się po
-windows-typing-about = Można też tylko zatrzymać na nim wskaźnik
-windows-typing-click = Kliknięciu
-windows-typing-follows = Podąża za wskaźnikiem
+windows-typing = Piszesz w
+windows-typing-about = Ostatnio klikniętym oknie albo tym, na którym spoczywa wskaźnik
+windows-typing-click = Klikniętym oknie
+windows-typing-follows = Oknie pod wskaźnikiem
 windows-comes-forward = Przenoś też na wierzch
 windows-comes-forward-about = Gdy wskaźnik spoczywa na nim trochę dłużej
 windows-group-switching = Przełączanie między oknami

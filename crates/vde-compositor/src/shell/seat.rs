@@ -1022,12 +1022,9 @@ impl Shell {
 
             self.click_a_part(self.seat.pointed_at);
 
-            self.dragging.order_before_the_press = None;
+            self.dragging.order_before_the_press = Some(self.desktop.order());
 
             if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id)) {
-                let is_behind = self.desktop.focused().map(|focused| focused.id) != Some(window);
-
-                self.dragging.order_before_the_press = is_behind.then(|| self.desktop.order());
                 self.bring(window);
             }
 

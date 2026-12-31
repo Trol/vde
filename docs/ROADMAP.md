@@ -77,6 +77,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [S] Where the keys follow the pointer, the taskbar button of a window that has them and lies behind others brings it up, which puts it away
+  now.
 - [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
 - [S] `vde-toolkit`: chosen text dragged out of a field of one line, and what is dropped in one put where the pointer is.
 - [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a left click, and text there marked by dragging. Only keys do that
