@@ -283,11 +283,7 @@ impl Form {
             connect,
         ]));
 
-        if is_full {
-            Element::column(parts)
-        } else {
-            Element::close(parts)
-        }
+        Element::column(parts)
     }
 
     fn can_join(&self) -> bool {
