@@ -152,6 +152,8 @@ pub struct Panel {
     pub buttons: Buttons,
     #[serde(rename = "stacked")]
     pub is_stacked: bool,
+    #[serde(rename = "previews")]
+    pub shows_previews: bool,
     pub pinned: Vec<String>,
     pub put_away: Vec<String>,
     pub never_shown: Vec<String>,
@@ -789,6 +791,7 @@ impl Default for Panel {
             shows_only_its_windows: false,
             buttons: Buttons::default(),
             is_stacked: true,
+            shows_previews: true,
             pinned: Vec::new(),
             put_away: Vec::new(),
             never_shown: Vec::new(),
@@ -1273,6 +1276,15 @@ mod tests {
 
         assert!(untouched.panel.is_stacked);
         assert!(!turned_off.panel.is_stacked);
+    }
+
+    #[test]
+    fn pointing_at_a_button_shows_its_windows_until_somebody_turns_that_off() {
+        let untouched = parsed("[panel]").unwrap();
+        let turned_off = parsed("[panel]\npreviews = false").unwrap();
+
+        assert!(untouched.panel.shows_previews);
+        assert!(!turned_off.panel.shows_previews);
     }
 
     #[test]

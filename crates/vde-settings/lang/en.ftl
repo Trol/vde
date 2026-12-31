@@ -237,6 +237,7 @@ panel-hides-always = Always
 panel-every-screen = On every screen
 panel-show-windows-by = Show windows by
 panel-one-button = One button for each program
+panel-previews = Show windows when pointing at a button
 panel-only-own-windows = Only the windows of its own screen
 panel-locked = Lock the taskbar
 panel-locked-about = What is on it stays where it is

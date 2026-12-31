@@ -52,6 +52,19 @@ pub fn stacks<W: Belongs + Clone>(
     stacks
 }
 
+pub fn with_any<W>(
+    stacks: Vec<Stack<W>>,
+    name_of: impl Fn(&W) -> &str,
+    known: &[String],
+) -> Option<Stack<W>> {
+    stacks.into_iter().find(|stack| {
+        stack
+            .windows
+            .iter()
+            .any(|window| known.iter().any(|name| name == name_of(window)))
+    })
+}
+
 pub fn put_in_order<W>(stacks: &mut [Stack<W>], order: &[String]) {
     stacks.sort_by_key(|stack| {
         order
@@ -97,7 +110,7 @@ pub fn shuffled<W>(stacks: &[Stack<W>], program: &str, nth: usize, place: usize)
 
 #[cfg(test)]
 mod tests {
-    use super::{Belongs, put_in_order, shuffled, stacks};
+    use super::{Belongs, put_in_order, shuffled, stacks, with_any};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Window(&'static str, u8);
@@ -131,6 +144,30 @@ mod tests {
 
     fn of(program: &str, windows: &[u8], is_pinned: bool) -> (String, Vec<u8>, bool) {
         (program.to_owned(), windows.to_vec(), is_pinned)
+    }
+
+    #[test]
+    fn the_stack_that_holds_one_of_the_windows_that_were_shown_is_found() {
+        let found = |known: &[&str]| {
+            let known: Vec<String> = known.iter().map(|name| (*name).to_owned()).collect();
+            let open = [("notes", "one"), ("web", "two"), ("notes", "three")];
+            let stacks = stacks(
+                &open.map(|(program, name)| Window(program, name.len() as u8)),
+                &[],
+                true,
+                str::to_owned,
+            );
+
+            with_any(
+                stacks,
+                |window| if window.1 == 5 { "long" } else { "short" },
+                &known,
+            )
+            .map(|stack| stack.program)
+        };
+
+        assert_eq!(found(&["long"]), Some("notes".to_owned()));
+        assert_eq!(found(&["gone"]), None);
     }
 
     #[test]

@@ -237,6 +237,7 @@ panel-hides-always = Immer
 panel-every-screen = Auf jedem Bildschirm
 panel-show-windows-by = Fenster zeigen durch
 panel-one-button = Ein Knopf pro Programm
+panel-previews = Fenster zeigen, wenn der Zeiger auf einem Knopf ruht
 panel-only-own-windows = Nur die Fenster des eigenen Bildschirms
 panel-locked = Leiste sperren
 panel-locked-about = Was darauf ist, bleibt, wo es ist

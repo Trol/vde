@@ -15,6 +15,7 @@ mod missed;
 mod pictures;
 mod playing;
 mod power;
+mod previews;
 mod quick;
 mod stacks;
 mod start;
@@ -125,6 +126,8 @@ struct Panel {
     dragged: Option<Dragged>,
     keeping: Keeping,
     arranging: Option<Arranging>,
+    previewed: Vec<String>,
+    room: (f32, f32),
 }
 
 struct Dragged {
@@ -155,6 +158,8 @@ enum Message {
     ShowWhatWasCopied,
     Open(Open),
     Pressed(OpenWindow),
+    Peeked(Vec<String>),
+    Brought(OpenWindow),
     Close(Vec<OpenWindow>),
     Maximize(OpenWindow),
     Minimize(OpenWindow),
@@ -390,8 +395,14 @@ impl App for Panel {
 
             quick::NAME => Some(self.quick.leaf(&self.seen())),
             arranging::NAME => self.arranging_leaf(),
+            previews::NAME => self.windows_leaf(),
             _ => None,
         }
+    }
+
+    fn is_fitted(&mut self, width: f32, height: f32) -> bool {
+        self.room = (width, height);
+        false
     }
 
     fn stretches(&self, leaf: &str) -> Option<Stretches<Message>> {
@@ -452,6 +463,8 @@ impl App for Panel {
                 self.basket.turned(is_open);
                 self.calendar.come_back();
             }
+
+            previews::NAME if !is_open => self.previewed.clear(),
 
             _ => {}
         }
@@ -552,6 +565,8 @@ impl Panel {
             dragged: None,
             keeping: Keeping::default(),
             arranging: None,
+            previewed: Vec::new(),
+            room: (0.0, 0.0),
         }
     }
 
@@ -1127,6 +1142,14 @@ impl Panel {
 
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
+
+            Message::Peeked(windows) => self.previewed = windows,
+
+            Message::Brought(window) => {
+                window.activate();
+                desk.leave_the_leaf();
+            }
+
             Message::Minimize(window) => window.minimize(),
             Message::Maximize(window) => window.maximize(),
             Message::Fill(window) => window.fill(),

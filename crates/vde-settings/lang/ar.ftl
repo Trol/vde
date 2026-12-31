@@ -241,6 +241,7 @@ panel-hides-always = دائمًا
 panel-every-screen = على كل شاشة
 panel-show-windows-by = عرض النوافذ بـ
 panel-one-button = زر واحد لكل برنامج
+panel-previews = إظهار النوافذ عند الإشارة إلى زر
 panel-only-own-windows = نوافذ شاشتها فقط
 panel-locked = قفل الشريط
 panel-locked-about = ما عليه يبقى في مكانه

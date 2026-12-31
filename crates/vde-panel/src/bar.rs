@@ -283,16 +283,19 @@ impl Panel {
             said
         });
 
+        let identifiers: Vec<String> = windows
+            .iter()
+            .map(|window| window.identifier.clone())
+            .collect();
+
         Tile {
             key: format!("{program}\n{nth}"),
             name: name_of(stack, &known),
             shows_its_name: !windows.is_empty() && self.shows_names(),
             icon: Icon::Window,
             picture: self.picture_of(stack, &known),
-            windows: windows
-                .iter()
-                .map(|window| window.identifier.clone())
-                .collect(),
+            peek: self.peek_at(&identifiers),
+            windows: identifiers,
             is_chosen: windows.iter().any(|window| window.is_active),
             is_put_away: windows.iter().all(|window| window.is_minimized),
             is_beginning,

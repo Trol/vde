@@ -238,6 +238,7 @@ panel-hides-always = Zawsze
 panel-every-screen = Na każdym ekranie
 panel-show-windows-by = Pokazuj okna przez
 panel-one-button = Jeden przycisk na program
+panel-previews = Pokazuj okna po wskazaniu przycisku
 panel-only-own-windows = Tylko okna własnego ekranu
 panel-locked = Zablokuj panel
 panel-locked-about = To, co na nim jest, zostaje na swoim miejscu

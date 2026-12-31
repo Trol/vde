@@ -149,6 +149,10 @@ impl Settings {
                 unless_usual(&self.panel.is_stacked, &usual.panel.is_stacked),
             ),
             (
+                ["panel", "previews"],
+                unless_usual(&self.panel.shows_previews, &usual.panel.shows_previews),
+            ),
+            (
                 ["panel", "pinned"],
                 unless_usual(&self.panel.pinned, &usual.panel.pinned),
             ),
@@ -1241,6 +1245,7 @@ mod tests {
                 hides: Hiding::WhenTouched,
                 buttons: Buttons::Names,
                 is_stacked: false,
+                shows_previews: false,
                 pinned: vec!["org.example.Editor".to_owned()],
                 put_away: vec!["tray-program".to_owned()],
                 never_shown: vec!["vde:clipboard".to_owned()],

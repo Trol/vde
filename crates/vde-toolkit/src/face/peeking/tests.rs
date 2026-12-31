@@ -64,7 +64,7 @@ impl Bar {
     }
 
     fn tile(&self, program: &'static str, windows: &[String]) -> Tile<Said> {
-        let peek = (self.shows_windows && !windows.is_empty()).then(|| Peek {
+        let peek = (self.shows_windows && !windows.is_empty()).then_some(Peek {
             leaf: LEAF,
             chosen: Said::Chosen(program),
         });

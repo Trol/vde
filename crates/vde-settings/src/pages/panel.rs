@@ -157,6 +157,9 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     windows.push(sheet.switch(words::panel_one_button(), "", |settings| {
         &mut settings.panel.is_stacked
     }));
+    windows.push(sheet.switch(words::panel_previews(), "", |settings| {
+        &mut settings.panel.shows_previews
+    }));
 
     place.push(sheet.switch(
         words::panel_locked(),
