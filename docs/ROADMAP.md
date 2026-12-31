@@ -110,8 +110,8 @@ the settings say so. For one in a sandbox it is a wall.
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
-- [M] The compositor goes before other programs on a busy machine: its thread by RealtimeKit's high priority, its queue on the GPU by
-  `VK_KHR_global_priority` where that is permitted, and on without either where it is not. `doctor` says which it got.
+- [S] The compositor seen to go before other programs on a busy machine: with `rtkit` installed, and with a card that grants a queue of high priority.
+  AMD's driver grants it only with `CAP_SYS_NICE`.
 - [M] What lies wholly behind something opaque is neither laid nor drawn anew when it changes. All windows on a screen are drawn on top of one another now,
   unless one fills it.
 - [M] Frames that take longer than a beat are shown at the rate the card can keep up, by a third image drawn while the second still waits, and only
