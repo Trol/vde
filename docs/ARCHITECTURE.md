@@ -1587,8 +1587,8 @@ keys from the keyboard.
   ask for nothing, and neither does the nested build. Without RealtimeKit or permission all goes on in turn, and `doctor` says which
   it is.
 - **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
-  is told. A card that refuses that has it drawn with the rest. A program's new picture for it counts as a move, so no
-  screen is gone through anew; a frame in which only the plane changes still answers the cursor's frame callbacks, and
+  is told. A card that refuses that has it drawn with the rest. A program's new picture, surface or shape for it counts as a
+  move, so no screen is gone through anew, and a new surface is told its screen and scale on its own; a frame in which only the plane changes still answers the cursor's frame callbacks, and
   a screen whose picture has the pointer drawn into it is drawn anew before the pointer goes back onto its plane.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time`.

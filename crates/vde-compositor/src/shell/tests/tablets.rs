@@ -6,7 +6,8 @@ use vde_input::{
     ToolKind, Touch,
 };
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child, protocol::wl_seat::WlSeat,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child,
+    protocol::{wl_output::WlOutput, wl_seat::WlSeat},
 };
 use wayland_protocols::wp::tablet::zv2::client::{
     zwp_tablet_manager_v2::ZwpTabletManagerV2,
@@ -20,7 +21,7 @@ use wayland_protocols::wp::tablet::zv2::client::{
     zwp_tablet_v2::{self, ZwpTabletV2},
 };
 
-use super::{Desk, Heard, LEFT, Look, Pointed, Program, screen};
+use super::{Crossed, Desk, Heard, LEFT, Look, Pointed, Program, screen};
 use crate::shell::{Shown, Stale};
 
 const RIGHT: u16 = 0x111;
@@ -757,11 +758,19 @@ fn a_new_picture_of_the_cursor_of_a_pen_makes_nothing_stale_and_counts_as_a_move
     desk.talk(&mut program);
 
     let cursor = program.surface();
+    let _output: WlOutput = program.global();
+
+    desk.shell.was_stale(Duration::ZERO);
+    desk.shell.has_the_pointer_moved();
+    desk.talk(&mut program);
+    program.heard.crossed.clear();
 
     program.heard.pen.tools[0].set_cursor(program.heard.pen.entry, Some(&cursor), 3, 4);
     desk.talk(&mut program);
-    desk.shell.was_stale(Duration::ZERO);
-    desk.shell.has_the_pointer_moved();
+
+    assert_eq!(desk.shell.was_stale(Duration::ZERO), Stale::Nowhere);
+    assert!(desk.shell.has_the_pointer_moved());
+    assert_eq!(program.heard.crossed, [Crossed::Enter]);
 
     cursor.attach(Some(&program.buffer(8, 8)), 0, 0);
     cursor.commit();

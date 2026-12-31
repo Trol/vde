@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use vde_input::Input;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
@@ -31,8 +33,8 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 };
 
 use super::{
-    Desk, Guest, Heard, LEFT, Look, Pane, Pointed, Program, gestures::Glided, locking::Locker,
-    screen,
+    Crossed, Desk, Guest, Heard, LEFT, Look, Pane, Pointed, Program, Stale, gestures::Glided,
+    locking::Locker, screen,
 };
 use crate::shell::Shape;
 
@@ -545,4 +547,51 @@ fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_relea
             zwlr_virtual_pointer_v1::Error::InvalidAxisSource as u32
         ))
     );
+}
+
+#[test]
+fn a_pointer_that_looks_otherwise_counts_as_a_move_and_spoils_no_screen() {
+    let mut game = game();
+
+    let shapes: WpCursorShapeManagerV1 = game.program.global();
+    let shape = shapes.get_pointer(&game.pointer, &game.program.handle, ());
+    let look = game.program.surface();
+    let _output: WlOutput = game.program.global();
+
+    game.desk.talk(&mut game.program);
+    game.desk.shell.was_stale(Duration::ZERO);
+    game.desk.shell.has_the_pointer_moved();
+    game.program.heard.crossed.clear();
+    game.program.heard.whole_scales.clear();
+
+    let settles = |game: &mut Game| {
+        game.desk.talk(&mut game.program);
+
+        assert_eq!(game.desk.shell.was_stale(Duration::ZERO), Stale::Nowhere);
+        assert!(game.desk.shell.has_the_pointer_moved());
+        (
+            std::mem::take(&mut game.program.heard.crossed),
+            std::mem::take(&mut game.program.heard.whole_scales),
+        )
+    };
+
+    shape.set_shape(0, wp_cursor_shape_device_v1::Shape::Text);
+    settles(&mut game);
+
+    game.pointer.set_cursor(0, Some(&look), 3, 4);
+
+    assert_eq!(settles(&mut game), (vec![Crossed::Enter], vec![1]));
+
+    game.pointer.set_cursor(0, None, 0, 0);
+
+    assert_eq!(settles(&mut game), (vec![Crossed::Leave], Vec::new()));
+    assert_eq!(game.desk.shell.pointer().unwrap().look, Look::Nothing);
+
+    game.pointer.set_cursor(0, Some(&look), 3, 4);
+
+    assert_eq!(settles(&mut game), (vec![Crossed::Enter], Vec::new()));
+
+    shape.set_shape(0, wp_cursor_shape_device_v1::Shape::Wait);
+
+    assert_eq!(settles(&mut game), (vec![Crossed::Leave], Vec::new()));
 }

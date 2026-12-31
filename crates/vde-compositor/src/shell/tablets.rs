@@ -1145,8 +1145,7 @@ impl Shell {
         stylus.look = look;
 
         if self.tablets.leader == Some(number) {
-            self.seat.look = look;
-            self.is_stale = true;
+            self.takes_the_look(look);
         }
     }
 
