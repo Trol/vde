@@ -1,0 +1,84 @@
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+};
+
+use crate::{
+    error::{Error, Result},
+    streams::{Squeeze, squeezed},
+    tar,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Zip,
+    SevenZip,
+    Tar,
+    TarGzip,
+    TarXz,
+    TarZstd,
+    TarBzip2,
+    Gzip,
+    Xz,
+    Zstd,
+    Bzip2,
+    Rar,
+}
+
+impl Kind {
+    pub fn of(path: &Path) -> Result<Option<Self>> {
+        let mut file = crate::unpacking::opened(path)?;
+
+        Self::of_the_file(&mut file).map_err(|source| Error::read(path, source))
+    }
+
+    pub(crate) fn of_the_file(file: &mut File) -> io::Result<Option<Self>> {
+        let start = first_block(&mut *file)?;
+        let squeeze = Squeeze::told_by(&start);
+
+        let kind = match squeeze {
+            Some(squeeze) => {
+                file.seek(SeekFrom::Start(0))?;
+
+                let holds_a_tar = squeezed(squeeze, &mut *file)
+                    .and_then(first_block)
+                    .is_ok_and(|inside| tar::is_start_of_one(&inside));
+
+                Some(squeeze.kind(holds_a_tar))
+            }
+
+            None if start.starts_with(b"7z\xbc\xaf\x27\x1c") => Some(Self::SevenZip),
+            None if start.starts_with(b"Rar!\x1a\x07") => Some(Self::Rar),
+            None if start.starts_with(b"PK\x03\x04") || start.starts_with(b"PK\x05\x06") => {
+                Some(Self::Zip)
+            }
+            None if tar::is_start_of_one(&start) => Some(Self::Tar),
+            None => ends_as_a_zip(file)?.then_some(Self::Zip),
+        };
+
+        file.seek(SeekFrom::Start(0))?;
+        Ok(kind)
+    }
+
+    pub(crate) const fn squeeze(self) -> Option<Squeeze> {
+        match self {
+            Self::TarGzip | Self::Gzip => Some(Squeeze::Gzip),
+            Self::TarXz | Self::Xz => Some(Squeeze::Xz),
+            Self::TarZstd | Self::Zstd => Some(Squeeze::Zstd),
+            Self::TarBzip2 | Self::Bzip2 => Some(Squeeze::Bzip2),
+            Self::Zip | Self::SevenZip | Self::Tar | Self::Rar => None,
+        }
+    }
+}
+
+fn first_block(source: impl Read) -> io::Result<Vec<u8>> {
+    let mut block = Vec::with_capacity(tar::BLOCK);
+
+    source.take(tar::BLOCK as u64).read_to_end(&mut block)?;
+    Ok(block)
+}
+
+fn ends_as_a_zip(file: &mut File) -> io::Result<bool> {
+    Ok(crate::zipped::end_of_the_directory(file)?.is_some())
+}

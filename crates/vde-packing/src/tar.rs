@@ -1,0 +1,528 @@
+use std::io::{self, Read, Write};
+
+pub(crate) const BLOCK: usize = 512;
+
+const NAME: std::ops::Range<usize> = 0..100;
+const MODE: std::ops::Range<usize> = 100..108;
+const OWNER: std::ops::Range<usize> = 108..116;
+const GROUP: std::ops::Range<usize> = 116..124;
+const SIZE: std::ops::Range<usize> = 124..136;
+const CHANGED: std::ops::Range<usize> = 136..148;
+const CHECKSUM: std::ops::Range<usize> = 148..156;
+const SORT: usize = 156;
+const LINK: std::ops::Range<usize> = 157..257;
+const MAGIC: std::ops::Range<usize> = 257..265;
+const PREFIX: std::ops::Range<usize> = 345..500;
+const POSIX_MAGIC: &[u8; 8] = b"ustar\x0000";
+const LARGEST_IN_DIGITS: u64 = 0o77_777_777_777;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TarSort {
+    File,
+    Folder,
+    Link,
+    HardLink,
+    Device,
+    Sparse,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TarEntry {
+    pub name: Vec<u8>,
+    pub sort: TarSort,
+    pub link: Vec<u8>,
+    pub size: u64,
+    pub mode: u32,
+    pub changed: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum TarFault {
+    #[error("the tar archive ends before its end")]
+    CutShort,
+    #[error("a tar header does not add up")]
+    BadHeader,
+    #[error("a number in a tar header is no number")]
+    BadNumber,
+    #[error("an extended tar header is too long")]
+    LongExtension,
+}
+
+#[derive(Default)]
+struct Extended {
+    name: Option<Vec<u8>>,
+    link: Option<Vec<u8>>,
+    size: Option<u64>,
+    changed: Option<i64>,
+    is_sparse: bool,
+}
+
+pub(crate) struct TarReader<R> {
+    inner: R,
+    unread: u64,
+    padding: u64,
+}
+
+pub(crate) struct TarWriter<W> {
+    inner: W,
+}
+
+impl Extended {
+    fn take_records(&mut self, mut records: &[u8]) -> io::Result<()> {
+        while !records.is_empty() {
+            let space = records
+                .iter()
+                .position(|byte| *byte == b' ')
+                .ok_or_else(|| fault(TarFault::BadHeader))?;
+            let length =
+                parsed::<usize>(&records[..space]).ok_or_else(|| fault(TarFault::BadHeader))?;
+
+            if length <= space + 1 || length > records.len() {
+                return Err(fault(TarFault::BadHeader));
+            }
+
+            let record = &records[space + 1..length];
+            let record = record.strip_suffix(b"\n").unwrap_or(record);
+            let equals = record.iter().position(|byte| *byte == b'=');
+            let (key, value) = equals
+                .map(|at| (&record[..at], &record[at + 1..]))
+                .ok_or_else(|| fault(TarFault::BadHeader))?;
+
+            match key {
+                b"path" => self.name = Some(value.to_vec()),
+                b"linkpath" => self.link = Some(value.to_vec()),
+                b"size" => {
+                    self.size = Some(parsed(value).ok_or_else(|| fault(TarFault::BadNumber))?);
+                }
+                b"mtime" => {
+                    let whole = value.split(|byte| *byte == b'.').next().unwrap_or_default();
+
+                    self.changed = parsed(whole);
+                }
+                key if key.starts_with(b"GNU.sparse.") => self.is_sparse = true,
+                _ => {}
+            }
+
+            records = &records[length..];
+        }
+
+        Ok(())
+    }
+}
+
+impl<R: Read> TarReader<R> {
+    pub(crate) fn new(inner: R) -> Self {
+        Self {
+            inner,
+            unread: 0,
+            padding: 0,
+        }
+    }
+
+    pub(crate) fn next_entry(&mut self) -> io::Result<Option<TarEntry>> {
+        let mut extended = Extended::default();
+
+        self.pass_over(self.unread + self.padding)?;
+        self.unread = 0;
+        self.padding = 0;
+
+        loop {
+            let mut header = [0; BLOCK];
+
+            self.inner
+                .read_exact(&mut header)
+                .map_err(cut_short_at_the_end)?;
+
+            if header.iter().all(|byte| *byte == 0) {
+                return Ok(None);
+            }
+
+            if !adds_up(&header) {
+                return Err(fault(TarFault::BadHeader));
+            }
+
+            let size = number(&header[SIZE])?;
+
+            match header[SORT] {
+                b'L' => extended.name = Some(up_to_a_nul(&self.extension(size)?).to_vec()),
+                b'K' => extended.link = Some(up_to_a_nul(&self.extension(size)?).to_vec()),
+                b'x' => {
+                    let records = self.extension(size)?;
+
+                    extended.take_records(&records)?;
+                }
+                b'g' | b'V' => self.pass_over(size.saturating_add(padding_after(size)))?,
+                _ => return self.entry_of(&header, extended, size).map(Some),
+            }
+        }
+    }
+
+    pub(crate) fn drain(&mut self) -> io::Result<()> {
+        io::copy(&mut self.inner, &mut io::sink())?;
+        Ok(())
+    }
+
+    fn entry_of(
+        &mut self,
+        header: &[u8; BLOCK],
+        extended: Extended,
+        size: u64,
+    ) -> io::Result<TarEntry> {
+        let name = extended.name.unwrap_or_else(|| name_in(header));
+        let link = extended
+            .link
+            .unwrap_or_else(|| up_to_a_nul(&header[LINK]).to_vec());
+        let size = extended.size.unwrap_or(size);
+
+        let sort = match header[SORT] {
+            _ if extended.is_sparse => TarSort::Sparse,
+            b'\0' if name.ends_with(b"/") => TarSort::Folder,
+            b'1' => TarSort::HardLink,
+            b'2' => TarSort::Link,
+            b'3' | b'4' | b'6' => TarSort::Device,
+            b'5' | b'D' => TarSort::Folder,
+            b'S' => TarSort::Sparse,
+            _ => TarSort::File,
+        };
+        let changed = match extended.changed {
+            Some(changed) => changed,
+            None => signed(&header[CHANGED])?,
+        };
+        let mode = u32::try_from(number(&header[MODE])? & 0o7777).unwrap_or_default();
+
+        self.unread = size;
+        self.padding = padding_after(size);
+
+        Ok(TarEntry {
+            name,
+            sort,
+            link,
+            size,
+            mode,
+            changed,
+        })
+    }
+
+    fn extension(&mut self, size: u64) -> io::Result<Vec<u8>> {
+        const LONGEST: u64 = 64 * 1024;
+
+        if size > LONGEST {
+            return Err(fault(TarFault::LongExtension));
+        }
+
+        let mut held = vec![0; usize::try_from(size).unwrap_or_default()];
+
+        self.inner
+            .read_exact(&mut held)
+            .map_err(cut_short_at_the_end)?;
+        self.pass_over(padding_after(size))?;
+        Ok(held)
+    }
+
+    fn pass_over(&mut self, bytes: u64) -> io::Result<()> {
+        let passed = io::copy(&mut (&mut self.inner).take(bytes), &mut io::sink())?;
+
+        if passed < bytes {
+            return Err(fault(TarFault::CutShort));
+        }
+
+        Ok(())
+    }
+}
+
+impl<R: Read> Read for TarReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let wanted = usize::try_from(self.unread)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len());
+
+        if wanted == 0 {
+            return Ok(0);
+        }
+
+        let read = self.inner.read(&mut buffer[..wanted])?;
+
+        if read == 0 {
+            return Err(fault(TarFault::CutShort));
+        }
+
+        self.unread -= read as u64;
+        Ok(read)
+    }
+}
+
+impl<W: Write> TarWriter<W> {
+    pub(crate) fn new(inner: W) -> Self {
+        Self { inner }
+    }
+
+    pub(crate) fn begin(&mut self, entry: &TarEntry) -> io::Result<()> {
+        let mut records = Vec::new();
+        let is_long = |text: &[u8]| text.len() > NAME.len();
+        let changed = u64::try_from(entry.changed)
+            .ok()
+            .filter(|changed| *changed <= LARGEST_IN_DIGITS);
+
+        if is_long(&entry.name) {
+            record(&mut records, "path", &entry.name);
+        }
+
+        if is_long(&entry.link) {
+            record(&mut records, "linkpath", &entry.link);
+        }
+
+        if entry.size > LARGEST_IN_DIGITS {
+            record(&mut records, "size", entry.size.to_string().as_bytes());
+        }
+
+        if changed.is_none() {
+            record(&mut records, "mtime", entry.changed.to_string().as_bytes());
+        }
+
+        if !records.is_empty() {
+            let size = records.len() as u64;
+
+            self.header(b"PaxHeader", b'x', b"", 0o644, size, 0)?;
+            self.inner.write_all(&records)?;
+            self.pad(size)?;
+        }
+
+        let sort = match entry.sort {
+            TarSort::Folder => b'5',
+            TarSort::Link => b'2',
+            TarSort::HardLink => b'1',
+            TarSort::Device => b'3',
+            TarSort::File | TarSort::Sparse => b'0',
+        };
+        let size = if entry.size > LARGEST_IN_DIGITS {
+            0
+        } else {
+            entry.size
+        };
+
+        self.header(
+            &entry.name,
+            sort,
+            &entry.link,
+            entry.mode,
+            size,
+            changed.unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn pad(&mut self, size: u64) -> io::Result<()> {
+        let padding = usize::try_from(padding_after(size)).unwrap_or_default();
+
+        self.inner.write_all(&[0; BLOCK][..padding])
+    }
+
+    pub(crate) fn finish(mut self) -> io::Result<W> {
+        self.inner.write_all(&[0; BLOCK * 2])?;
+        Ok(self.inner)
+    }
+
+    fn header(
+        &mut self,
+        name: &[u8],
+        sort: u8,
+        link: &[u8],
+        mode: u32,
+        size: u64,
+        changed: u64,
+    ) -> io::Result<()> {
+        let mut header = [0; BLOCK];
+        let cut = |text: &[u8]| text.len().min(NAME.len());
+
+        header[..cut(name)].copy_from_slice(&name[..cut(name)]);
+        header[LINK][..cut(link)].copy_from_slice(&link[..cut(link)]);
+        in_digits(&mut header[MODE], u64::from(mode));
+        in_digits(&mut header[OWNER], 0);
+        in_digits(&mut header[GROUP], 0);
+        in_digits(&mut header[SIZE], size);
+        in_digits(&mut header[CHANGED], changed);
+        header[SORT] = sort;
+        header[MAGIC].copy_from_slice(POSIX_MAGIC);
+        header[CHECKSUM].fill(b' ');
+
+        let sum: u64 = header.iter().map(|byte| u64::from(*byte)).sum();
+
+        in_digits(&mut header[CHECKSUM.start..CHECKSUM.end - 1], sum);
+        self.inner.write_all(&header)
+    }
+}
+
+impl<W: Write> Write for TarWriter<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.inner.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+pub(crate) fn is_start_of_one(block: &[u8]) -> bool {
+    block
+        .first_chunk::<BLOCK>()
+        .is_some_and(|header| header[0] != 0 && adds_up(header))
+}
+
+fn fault(fault: TarFault) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, fault)
+}
+
+fn cut_short_at_the_end(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        fault(TarFault::CutShort)
+    } else {
+        error
+    }
+}
+
+fn adds_up(header: &[u8; BLOCK]) -> bool {
+    let Ok(wanted) = number(&header[CHECKSUM]) else {
+        return false;
+    };
+    let sum: u64 = header
+        .iter()
+        .enumerate()
+        .map(|(at, byte)| {
+            if CHECKSUM.contains(&at) {
+                u64::from(b' ')
+            } else {
+                u64::from(*byte)
+            }
+        })
+        .sum();
+
+    sum == wanted
+}
+
+fn number(field: &[u8]) -> io::Result<u64> {
+    u64::try_from(signed(field)?).map_err(|_| fault(TarFault::BadNumber))
+}
+
+fn signed(field: &[u8]) -> io::Result<i64> {
+    let bad = || fault(TarFault::BadNumber);
+
+    match field.first() {
+        Some(first @ (0x80 | 0xff)) => {
+            let filled = if *first == 0xff { -1 } else { 0 };
+
+            field[1..].iter().try_fold(filled, |number: i64, byte| {
+                number
+                    .checked_mul(256)
+                    .map(|number| number | i64::from(*byte))
+                    .ok_or_else(bad)
+            })
+        }
+
+        _ => up_to_a_nul(field)
+            .trim_ascii()
+            .iter()
+            .try_fold(0, |number: i64, byte| match byte {
+                b'0'..=b'7' => number
+                    .checked_mul(8)
+                    .map(|number| number + i64::from(byte - b'0'))
+                    .ok_or_else(bad),
+                _ => Err(bad()),
+            }),
+    }
+}
+
+fn parsed<T: std::str::FromStr>(digits: &[u8]) -> Option<T> {
+    std::str::from_utf8(digits).ok()?.parse().ok()
+}
+
+fn up_to_a_nul(field: &[u8]) -> &[u8] {
+    field.split(|byte| *byte == 0).next().unwrap_or_default()
+}
+
+fn name_in(header: &[u8; BLOCK]) -> Vec<u8> {
+    let name = up_to_a_nul(&header[NAME]);
+    let prefix = up_to_a_nul(&header[PREFIX]);
+
+    if header[MAGIC].starts_with(b"ustar\0") && !prefix.is_empty() {
+        [prefix, b"/", name].concat()
+    } else {
+        name.to_vec()
+    }
+}
+
+fn padding_after(size: u64) -> u64 {
+    let over = size % BLOCK as u64;
+
+    if over == 0 { 0 } else { BLOCK as u64 - over }
+}
+
+fn in_digits(field: &mut [u8], number: u64) {
+    let room = field.len() - 1;
+    let digits = format!("{number:0room$o}");
+
+    field[..room].copy_from_slice(&digits.as_bytes()[digits.len() - room..]);
+}
+
+fn record(records: &mut Vec<u8>, key: &str, value: &[u8]) {
+    let body = key.len() + value.len() + 3;
+    let mut length = body + body.to_string().len();
+
+    if body + length.to_string().len() != length {
+        length = body + length.to_string().len();
+    }
+
+    records.extend_from_slice(format!("{length} {key}=").as_bytes());
+    records.extend_from_slice(value);
+    records.push(b'\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::{TarEntry, TarReader, TarSort, TarWriter};
+
+    fn file(name: &[u8], size: u64, changed: i64) -> TarEntry {
+        TarEntry {
+            name: name.to_vec(),
+            sort: TarSort::File,
+            link: Vec::new(),
+            size,
+            mode: 0o644,
+            changed,
+        }
+    }
+
+    #[test]
+    fn long_names_and_old_times_come_back_as_they_were_written() {
+        let entries = [
+            file(&[b'n'; 300], 3, 1_700_000_000),
+            file(b"old", 0, -5),
+            file(&[b'm'; 101], 513, 1),
+        ];
+        let mut writer = TarWriter::new(Vec::new());
+
+        for entry in &entries {
+            writer.begin(entry).unwrap();
+
+            writer
+                .write_all(&vec![7; usize::try_from(entry.size).unwrap()])
+                .unwrap();
+            writer.pad(entry.size).unwrap();
+        }
+
+        let written = writer.finish().unwrap();
+        let mut reader = TarReader::new(written.as_slice());
+
+        for entry in &entries {
+            assert_eq!(reader.next_entry().unwrap().as_ref(), Some(entry));
+
+            let mut held = Vec::new();
+
+            reader.read_to_end(&mut held).unwrap();
+
+            assert_eq!(held.len() as u64, entry.size);
+        }
+
+        assert_eq!(reader.next_entry().unwrap(), None);
+    }
+}

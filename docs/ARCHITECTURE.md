@@ -388,6 +388,12 @@ empty and next to none is a control, so that programs are still refused.
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
 are set to, follow no place that lies outside the file, and leave out what they cannot make out.
 
+**An archive is taken to be hostile** (`vde-packing`). Its names are cut into parts and any that would leave the folder refuse
+the whole archive. Everything is written below a descriptor of a new folder, with `openat2` that follows no link and goes no
+higher, and links are made after all files, each only where following it, through the other links, stays inside what was
+unpacked. Devices are left out, and owners and setuid bits are not taken. What fills memory or a drive is bounded by what is really
+read and written and never by what the archive claims.
+
 **A picture is read the way it is meant** (`vde-picture`). It stands as the camera was held, and what a matrix profile,
 `cICP`, `gAMA` or `cHRM` says of its colours is brought into sRGB, clipped where sRGB ends; a profile of another kind is left
 aside, and one that says sRGB costs nothing. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
@@ -724,6 +730,7 @@ the shell and applications    bins
         └── vde-theme         colours, light and dark
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
+vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
 vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing

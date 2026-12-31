@@ -1,0 +1,431 @@
+use std::{fs, os::unix::fs::MetadataExt};
+
+use super::{
+    Heard, InZip, everything_below, file_in_tar, folder_in_tar, gzipped, in_tar, link_in_tar,
+    seven_of, tar_of, xzipped, zip_of,
+};
+use crate::{
+    Error, LeftOut, Limits, Reading, Top, Why, list, scratch::Scratch, tar::TarSort, unpack,
+};
+
+fn refused(scratch: &Scratch, bytes: &[u8], limits: Limits) -> Error {
+    let archive = scratch.written("hostile.bin", bytes);
+    let reading = Reading {
+        limits,
+        ..Reading::default()
+    };
+
+    let error = unpack(&archive, &scratch.at("out"), &reading).unwrap_err();
+
+    let left: Vec<_> = everything_below(&scratch.at(".")).into_keys().collect();
+
+    assert_eq!(left, [std::path::PathBuf::from("hostile.bin")], "{error}");
+    error
+}
+
+#[test]
+fn names_that_lead_outside_are_refused_in_every_kind_and_nothing_is_written() {
+    let scratch = Scratch::new("names");
+    let long = "a".repeat(256);
+
+    for name in ["../evil", "a/../../evil", "/tmp/evil", "..", long.as_str()] {
+        let archives = [
+            tar_of(&[file_in_tar("fine", "1"), file_in_tar(name, "2")]),
+            zip_of(&[
+                InZip::stored(b"fine", b"1"),
+                InZip::stored(name.as_bytes(), b"2"),
+            ]),
+            seven_of(&[("fine", b"1"), (name, b"2")]),
+        ];
+
+        for bytes in archives {
+            let error = refused(&scratch, &bytes, Limits::default());
+
+            assert!(
+                matches!(error, Error::UnsafeName { .. }),
+                "{name}: {error:?}"
+            );
+        }
+    }
+
+    for name in ["..\\evil", "\\evil", "C:\\evil", "c:/evil"] {
+        for bytes in [
+            zip_of(&[InZip::stored(name.as_bytes(), b"2")]),
+            seven_of(&[(name, b"2")]),
+        ] {
+            let error = refused(&scratch, &bytes, Limits::default());
+
+            assert!(
+                matches!(error, Error::UnsafeName { .. }),
+                "{name}: {error:?}"
+            );
+        }
+    }
+
+    for bytes in [
+        zip_of(&[InZip::stored(b"a\0b", b"2")]),
+        zip_of(&[InZip::stored(b"", b"2")]),
+        tar_of(&[file_in_tar("fine", "1"), file_in_tar("", "2")]),
+    ] {
+        let error = refused(&scratch, &bytes, Limits::default());
+
+        assert!(
+            matches!(
+                error,
+                Error::UnsafeName { .. } | Error::Damaged { .. } | Error::DamagedZip { .. }
+            ),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn the_same_name_twice_keeps_the_later_file_and_refuses_a_file_that_is_also_a_folder() {
+    let scratch = Scratch::new("twice");
+    let tar = scratch.written(
+        "a.tar",
+        &tar_of(&[file_in_tar("a", "first"), file_in_tar("a", "second")]),
+    );
+    let out = scratch.at("out");
+
+    unpack(&tar, &out, &Reading::default()).unwrap();
+
+    assert_eq!(fs::read_to_string(out.join("a")).unwrap(), "second");
+
+    let other = Scratch::new("twice-folder");
+
+    for entries in [
+        [file_in_tar("a", "1"), file_in_tar("a/b", "2")],
+        [folder_in_tar("a"), file_in_tar("a", "2")],
+    ] {
+        let error = refused(&other, &tar_of(&entries), Limits::default());
+
+        assert!(matches!(error, Error::Twice { .. }), "{error:?}");
+    }
+}
+
+#[test]
+fn a_file_is_never_written_through_a_link_and_a_folder_is_never_replaced_by_one() {
+    let scratch = Scratch::new("through");
+    let outside = scratch.at("outside");
+
+    fs::create_dir(&outside).unwrap();
+
+    let aim = outside.to_str().unwrap();
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[
+            link_in_tar("d", aim),
+            file_in_tar("d/evil", "1"),
+            folder_in_tar("e"),
+            link_in_tar("e", aim),
+            link_in_tar("f", "d/evil"),
+            link_in_tar("f/g", "evil"),
+        ]),
+    );
+    let out = scratch.at("out");
+
+    let unpacked = unpack(&archive, &out, &Reading::default()).unwrap();
+
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    assert!(out.join("d").symlink_metadata().unwrap().is_dir());
+    assert!(out.join("e").symlink_metadata().unwrap().is_dir());
+    assert_eq!(
+        fs::read_link(out.join("f")).unwrap().to_str(),
+        Some("d/evil")
+    );
+    assert_eq!(
+        unpacked.left_out,
+        [
+            LeftOut {
+                name: "d".into(),
+                why: Why::Taken
+            },
+            LeftOut {
+                name: "e".into(),
+                why: Why::Taken
+            },
+            LeftOut {
+                name: "f/g".into(),
+                why: Why::Taken
+            },
+        ]
+    );
+}
+
+#[test]
+fn links_are_made_only_where_they_stay_inside_what_was_unpacked() {
+    let scratch = Scratch::new("links");
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[
+            file_in_tar("real", "1"),
+            link_in_tar("here", "."),
+            link_in_tar("up", "here/.."),
+            link_in_tar("absolute", "/etc/passwd"),
+            link_in_tar("above", "../real"),
+            link_in_tar("deep/back", "../real"),
+            link_in_tar("dangling", "nothing/yet"),
+            link_in_tar("loop", "loop"),
+        ]),
+    );
+    let out = scratch.at("out");
+
+    let unpacked = unpack(&archive, &out, &Reading::default()).unwrap();
+
+    let mut left_out: Vec<_> = unpacked
+        .left_out
+        .iter()
+        .map(|left| (left.name.to_str().unwrap(), left.why))
+        .collect();
+
+    left_out.sort_by_key(|(name, _)| name.to_string());
+
+    assert_eq!(
+        left_out,
+        [
+            ("above", Why::LinkOutside),
+            ("absolute", Why::LinkOutside),
+            ("loop", Why::LinkOutside),
+            ("up", Why::LinkOutside),
+        ]
+    );
+    assert_eq!(fs::read_to_string(out.join("deep/back")).unwrap(), "1");
+    assert!(
+        out.join("dangling")
+            .symlink_metadata()
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(out.join("here").symlink_metadata().unwrap().is_symlink());
+}
+
+#[test]
+fn a_link_in_the_only_folder_may_not_reach_beside_it_since_that_folder_is_moved() {
+    let scratch = Scratch::new("only");
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[
+            file_in_tar("pkg/a", "1"),
+            link_in_tar("pkg/up", ".."),
+            link_in_tar("pkg/around", "../pkg/a"),
+            link_in_tar("pkg/near", "a"),
+        ]),
+    );
+    let out = scratch.at("out");
+
+    let unpacked = unpack(&archive, &out, &Reading::default()).unwrap();
+
+    assert_eq!(unpacked.top, Top::One("pkg".into()));
+    assert_eq!(unpacked.left_out.len(), 2);
+    assert!(out.join("pkg/near").exists());
+
+    let alone = scratch.written("b.tar", &tar_of(&[link_in_tar("only", "sibling")]));
+    let lone = scratch.at("lone");
+
+    assert_eq!(
+        unpack(&alone, &lone, &Reading::default()).unwrap().top,
+        Top::Several
+    );
+}
+
+#[test]
+fn hard_links_reach_only_files_that_were_unpacked() {
+    let scratch = Scratch::new("hard");
+
+    scratch.written("outside", b"secret");
+
+    let hard = |name: &str, target: &str| {
+        in_tar(name.as_bytes(), TarSort::HardLink, target.as_bytes(), b"")
+    };
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[
+            file_in_tar("real", "1"),
+            hard("twin", "real"),
+            hard("out", "../outside"),
+            hard("root", "/etc/passwd"),
+            link_in_tar("soft", "real"),
+            hard("through", "soft"),
+            hard("early", "later"),
+            file_in_tar("later", "2"),
+        ]),
+    );
+    let out = scratch.at("out");
+
+    let unpacked = unpack(&archive, &out, &Reading::default()).unwrap();
+
+    let same = |name: &str| fs::metadata(out.join(name)).unwrap().ino();
+
+    assert_eq!(same("real"), same("twin"));
+    assert_eq!(unpacked.left_out.len(), 4);
+    assert!(
+        unpacked
+            .left_out
+            .iter()
+            .all(|left| left.why == Why::HardLinkOutside)
+    );
+    assert_eq!(fs::metadata(scratch.at("outside")).unwrap().nlink(), 1);
+}
+
+#[test]
+fn devices_are_left_out_and_setuid_bits_and_owners_are_not_taken() {
+    let scratch = Scratch::new("devices");
+    let (mut sharp, data) = file_in_tar("sharp", "1");
+
+    sharp.mode = 0o6755;
+
+    let archive = scratch.written(
+        "a.tar",
+        &tar_of(&[in_tar(b"null", TarSort::Device, b"", b""), (sharp, data)]),
+    );
+    let device_in_zip = InZip {
+        mode: 0o020_666,
+        ..InZip::stored(b"tty", b"")
+    };
+    let sharp_in_zip = InZip {
+        mode: 0o106_755,
+        ..InZip::stored(b"sharp", b"1")
+    };
+    let zip = scratch.written("a.zip", &zip_of(&[device_in_zip, sharp_in_zip]));
+
+    for (at, archive) in [archive, zip].into_iter().enumerate() {
+        let out = scratch.at(&format!("out{at}"));
+
+        let unpacked = unpack(&archive, &out, &Reading::default()).unwrap();
+
+        assert_eq!(unpacked.left_out.len(), 1);
+        assert_eq!(unpacked.left_out[0].why, Why::Device);
+
+        let about = fs::metadata(out.join("sharp")).unwrap();
+
+        assert_eq!(about.mode() & 0o7000, 0);
+        assert_ne!(about.mode() & 0o100, 0);
+        assert_eq!(about.uid(), fs::metadata(&archive).unwrap().uid());
+    }
+}
+
+#[test]
+fn absurdly_many_entries_stop_it_in_every_kind() {
+    let scratch = Scratch::new("many");
+    let few = Limits {
+        most_entries: 3,
+        ..Limits::default()
+    };
+    let names = ["a", "b", "c", "d"];
+
+    for bytes in [
+        tar_of(&names.map(|name| file_in_tar(name, "1"))),
+        tar_of(&[file_in_tar("a/b/c/d/e", "1")]),
+        tar_of(&names.map(|name| in_tar(name.as_bytes(), TarSort::Device, b"", b""))),
+        zip_of(&names.map(|name| InZip::stored(name.as_bytes(), b"1"))),
+        seven_of(&names.map(|name| (name, &b"1"[..]))),
+    ] {
+        let error = refused(&scratch, &bytes, few);
+
+        assert!(matches!(error, Error::TooMany { most: 3, .. }), "{error:?}");
+    }
+
+    let mut claims_many = zip_of(&[InZip::stored(b"a", b"1")]);
+    let end = claims_many.len() - 22;
+
+    claims_many[end + 8..end + 12].copy_from_slice(&[0xff, 0xfe, 0xff, 0xfe]);
+
+    let error = refused(&scratch, &claims_many, few);
+
+    assert!(matches!(error, Error::TooMany { .. }), "{error:?}");
+}
+
+#[test]
+fn unpacking_stops_before_the_drive_runs_full() {
+    let scratch = Scratch::new("full");
+    let keeps_it_all = Limits {
+        keeps_free: u64::MAX,
+        free_share: 1,
+        ..Limits::default()
+    };
+
+    for bytes in [
+        tar_of(&[file_in_tar("a", "1")]),
+        zip_of(&[InZip::stored(b"a", b"1")]),
+        seven_of(&[("a", b"1")]),
+        gzipped(b"1"),
+    ] {
+        let error = refused(&scratch, &bytes, keeps_it_all);
+
+        assert!(matches!(error, Error::NoRoom { .. }), "{error:?}");
+    }
+}
+
+#[test]
+fn a_size_that_lies_is_bounded_by_what_is_really_there() {
+    let scratch = Scratch::new("lies");
+    let lying = InZip {
+        size: 3,
+        ..InZip::stored(b"a", &vec![b'x'; 100_000])
+    };
+    let archive = scratch.written("a.zip", &zip_of(&[lying]));
+    let out = scratch.at("out");
+
+    let unpacked = unpack(&archive, &out, &Reading::default());
+
+    assert!(unpacked.is_err() || fs::metadata(out.join("a")).unwrap().len() <= 100_000);
+
+    let (mut huge, data) = file_in_tar("a", "short");
+
+    huge.size = 1 << 40;
+
+    let mut bytes = tar_of(&[(huge, data)]);
+
+    bytes.truncate(bytes.len() - 1024);
+
+    let other = Scratch::new("lies-tar");
+    let error = refused(&other, &bytes, Limits::default());
+
+    assert!(matches!(error, Error::Damaged { .. }), "{error:?}");
+}
+
+#[test]
+fn a_dictionary_too_large_to_hold_is_refused() {
+    let scratch = Scratch::new("memory");
+    let mut bytes = xzipped(b"words");
+
+    assert_eq!(&bytes[12..16], [2, 0, 0x21, 1]);
+
+    bytes[16] = 40;
+
+    let crc = crc32fast::hash(&bytes[12..20]);
+
+    bytes[20..24].copy_from_slice(&crc.to_le_bytes());
+
+    let error = refused(&scratch, &bytes, Limits::default());
+
+    assert!(matches!(error, Error::TooMuchMemory { .. }), "{error:?}");
+}
+
+#[test]
+fn a_stop_leaves_nothing_behind_in_any_kind() {
+    let scratch = Scratch::new("stop");
+    let data = "x".repeat(1_000_000);
+
+    for bytes in [
+        tar_of(&[file_in_tar("a", &data)]),
+        gzipped(&tar_of(&[file_in_tar("a", &data)])),
+        zip_of(&[InZip::stored(b"a", data.as_bytes())]),
+        seven_of(&[("a", data.as_bytes())]),
+        xzipped(data.as_bytes()),
+    ] {
+        let archive = scratch.written("a.bin", &bytes);
+        let stops = Heard::stopping_after(1);
+        let reading = Reading {
+            watching: &stops,
+            ..Reading::default()
+        };
+
+        let unpacked = unpack(&archive, &scratch.at("out"), &reading);
+
+        assert!(matches!(unpacked, Err(Error::Stopped)), "{unpacked:?}");
+        assert!(!scratch.at("out").exists());
+        assert!(matches!(list(&archive, &reading), Err(Error::Stopped)));
+    }
+}

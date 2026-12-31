@@ -383,6 +383,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-color", &[]),
     ("vde-edid", &[]),
     ("vde-pace", &[]),
+    ("vde-packing", &["vde-core"]),
     ("vde-picture", &["vde-color", "vde-core"]),
     ("vde-seat", &[]),
     ("vde-greet", &["vde-core"]),

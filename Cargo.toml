@@ -30,6 +30,7 @@ members = [
     "crates/vde-lock",
     "crates/vde-notifications",
     "crates/vde-pace",
+    "crates/vde-packing",
     "crates/vde-panel",
     "crates/vde-password",
     "crates/vde-picture",
@@ -88,6 +89,7 @@ aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
 ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
 bitflags = { version = "2.13.3", default-features = false }
 blake3 = { version = "1.8.9", default-features = false, features = ["pure"] }
+bzip2 = "0.6.1"
 cbc = {
     version = "0.2.1",
     default-features = false,
@@ -105,6 +107,7 @@ crypto-bigint = { version = "0.7.12", default-features = false, features = ["zer
 drm = { version = "0.15.0", default-features = false }
 encoding_rs = { version = "0.8.35", default-features = false, features = ["alloc"] }
 evdev = { version = "0.13.2", default-features = false }
+flate2 = { version = "1.2.0", default-features = false, features = ["rust_backend"] }
 fluent-syntax = { version = "0.12.0", default-features = false }
 fontconfig-parser = { version = "0.5.8", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
@@ -122,6 +125,11 @@ kbvm = { version = "0.2.0", default-features = false }
 kwallet-parser = { version = "0.7.3", default-features = false }
 lewton = { version = "0.10.2", default-features = false, features = ["ogg"] }
 opus-pure = "0.2.6"
+lzma-rust2 = {
+    version = "0.27.0",
+    default-features = false,
+    features = ["encoder", "optimization", "std", "xz"]
+}
 md-5 = { version = "0.11.0", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
@@ -134,8 +142,14 @@ rustix = {
     default-features = false,
     features = ["event", "fs", "mount", "net", "pipe", "process", "std", "time"]
 }
+ruzstd = { version = "0.9.1", default-features = false, features = ["hash", "std"] }
 serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.149", default-features = false, features = ["std"] }
+sevenz-rust2 = {
+    version = "0.30.0",
+    default-features = false,
+    features = ["aes256", "bzip2", "compress", "ppmd"]
+}
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.3", default-features = false }
 signal-hook = { version = "0.4.7", default-features = false }
@@ -214,6 +228,11 @@ yescrypt = { version = "0.1.0", default-features = false, features = ["password-
 zbus = { version = "6.11.0", default-features = false, features = ["default-rt", "proxy"] }
 zeno = { version = "0.3.3", default-features = false, features = ["eval", "std"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+zip = {
+    version = "9.10.1",
+    default-features = false,
+    features = ["aes-crypto", "bzip2", "deflate-flate2", "deflate64", "ppmd"]
+}
 zune-core = { version = "0.5.1", default-features = false }
 zune-jpeg = { version = "0.5.19", default-features = false, features = ["neon", "std", "x86"] }
 
