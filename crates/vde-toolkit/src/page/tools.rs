@@ -1,7 +1,7 @@
 use vde_widgets::{Icon, Ink, Measure, Rect, mixed, named};
 use vde_words::numbers;
 
-use super::{Deed, Pen, canvas::Easel, tall, wide};
+use super::{Deed, OVER_THE_MAIN_ONE, Pen, canvas::Easel, pressed, tall, wide};
 use crate::{
     element::{BarButton, Element, Leads},
     words,
@@ -73,7 +73,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (rest, over, ink) = if button.is_main {
             (
                 wear.accent,
-                mixed(wear.accent, wear.on_accent, 0.12),
+                mixed(wear.accent, wear.on_accent, OVER_THE_MAIN_ONE),
                 wear.on_accent,
             )
         } else if button.is_chosen {
@@ -84,13 +84,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             (self.behind, wear.lifted, wear.text)
         };
 
-        let over = if is_held {
-            mixed(over, rest, 0.5)
-        } else {
-            over
-        };
         let ink = if can_be_pressed { ink } else { wear.dim };
-        let behind = if is_pointed { over } else { rest };
+        let behind = if is_held {
+            pressed(over, &wear)
+        } else if is_pointed {
+            over
+        } else {
+            rest
+        };
 
         if rest != self.behind {
             self.on.fill(rect, rest, radius);
@@ -98,6 +99,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .glow(("bar button", who), rect, over, radius, is_pointed);
+        self.press(who, rect, over, radius, is_held);
 
         if let Some(colour) = button.swatch {
             let side = self.on.of(SIGN).round();
@@ -113,7 +115,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     if button.text.is_empty()
                         || rect.width < wide_of_a_button(button, self.on.measure).round() =>
                 {
-                    self.on.icon_within(rect, SIGN, icon, ink, behind);
+                    self.draw_a_sign_that_answers(who, rect, (icon, SIGN), (ink, behind), is_held);
                 }
 
                 _ => self.draw_what_a_bar_button_says(button, rect, ink, behind),

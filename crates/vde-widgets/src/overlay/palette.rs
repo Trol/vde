@@ -586,6 +586,7 @@ impl<T: Clone> Palette<T> {
         });
         on.moving(Moving::Card {
             who: Glider::Palette,
+            along: Along::Down,
             rect: laid.card,
             tint: Tint::solid(wear.raised),
             edge: wear.line,

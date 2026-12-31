@@ -20,6 +20,7 @@ mod tools;
 use std::collections::{HashMap, HashSet};
 
 use vde_core::{Chord, Rgb, Secret};
+use vde_theme::Wear;
 use vde_widgets::{
     Coming, Entrance, Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch,
     Style, TextField, draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider,
@@ -76,6 +77,7 @@ const NARROWEST_DROP: f32 = 150.0;
 const WIDEST_DROP: f32 = 300.0;
 const NARROWEST_CHORDS: f32 = 60.0;
 const MOST_LINES: usize = 400;
+const OVER_THE_MAIN_ONE: f32 = 0.12;
 
 #[derive(Clone, Debug)]
 pub enum Field {
@@ -122,6 +124,7 @@ pub struct Look<'a> {
     pub focused: Option<u64>,
     pub is_led_by_keys: bool,
     pub held: Option<u64>,
+    pub copied: Option<u64>,
     pub striking: Option<u64>,
     pub fields: &'a Fields,
     pub editors: &'a Viewports,
@@ -280,6 +283,7 @@ pub struct Page<M> {
     pub miniatures: Vec<(String, Rect)>,
     pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
     pub holds: Vec<u64>,
+    pub ticks: Vec<u64>,
     pub areas: Vec<(u64, String)>,
     pub scrolled: f32,
     pub most: f32,
@@ -312,9 +316,57 @@ struct Pen<'a, 'b, M> {
     is_told_beside: bool,
     is_in_a_block: bool,
     holds: Vec<u64>,
+    ticks: Vec<u64>,
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
     targets: Vec<Target<M>>,
+}
+
+pub fn pressed(over: Rgb, wear: &Wear) -> Rgb {
+    const PRESSED: f32 = 0.14;
+
+    let towards = if over == mixed(wear.accent, wear.on_accent, OVER_THE_MAIN_ONE) {
+        wear.on_accent
+    } else {
+        wear.text
+    };
+
+    mixed(over, towards, PRESSED)
+}
+
+pub fn draw_a_sign_that_answers(
+    on: &mut Sketch<'_>,
+    (who, within): (u64, Rect),
+    (icon, side): (Icon, f32),
+    (ink, behind): (Rgb, Rgb),
+    (is_held, is_copied): (bool, bool),
+) {
+    const DIPS_BY: f32 = 2.0;
+    const RISES_BY: f32 = 4.0;
+
+    let side = if is_held { side - DIPS_BY } else { side };
+
+    if icon != Icon::Copy {
+        on.icon_within(within, side, icon, ink, behind);
+        return;
+    }
+
+    let rises = if is_copied { RISES_BY } else { 0.0 };
+    let (icon, ink) = if is_copied {
+        (Icon::Check, on.wear.success)
+    } else {
+        (icon, ink)
+    };
+
+    on.come(Coming {
+        is_there_with_what_holds_it: true,
+        ..Coming::from(
+            Entrance::Of(named(("copies", who, is_copied))),
+            (0.0, on.of(rises)),
+        )
+    });
+    on.icon_within(within, side, icon, ink, behind);
+    on.entered();
 }
 
 impl<M> Default for Page<M> {
@@ -330,6 +382,7 @@ impl<M> Default for Page<M> {
             miniatures: Vec::new(),
             zooms: Vec::new(),
             holds: Vec::new(),
+            ticks: Vec::new(),
             areas: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
@@ -420,6 +473,7 @@ impl<M: Clone> Page<M> {
             is_told_beside: false,
             is_in_a_block: false,
             holds: Vec::new(),
+            ticks: Vec::new(),
             cards: Vec::new(),
             begins: Vec::new(),
             targets: Vec::new(),
@@ -429,7 +483,7 @@ impl<M: Clone> Page<M> {
 
         let (targets, regions) = (pen.targets, pen.regions);
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
-        let (cards, begins) = (pen.cards, pen.begins);
+        let (cards, begins, ticks) = (pen.cards, pen.begins, pen.ticks);
         let (areas, miniatures) = (pen.areas, pen.miniatures);
 
         on.clip_to(outer);
@@ -453,6 +507,7 @@ impl<M: Clone> Page<M> {
             miniatures,
             zooms,
             holds,
+            ticks,
             areas,
             scrolled,
             most,
@@ -1867,6 +1922,36 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.ring(who, rect);
     }
 
+    fn press(&mut self, who: u64, rect: Rect, over: Rgb, radius: f32, is_held: bool) {
+        let colour = pressed(over, self.on.wear);
+
+        self.on
+            .glow(("pressed", who), rect, colour, radius, is_held);
+    }
+
+    fn draw_a_sign_that_answers(
+        &mut self,
+        who: u64,
+        within: Rect,
+        (icon, side): (Icon, f32),
+        (ink, behind): (Rgb, Rgb),
+        is_held: bool,
+    ) {
+        if icon == Icon::Copy {
+            self.ticks.push(who);
+        }
+
+        let is_copied = self.look.copied == Some(who);
+
+        draw_a_sign_that_answers(
+            self.on,
+            (who, within),
+            (icon, side),
+            (ink, behind),
+            (is_held, is_copied),
+        );
+    }
+
     fn draw_button(&mut self, button: &Button<M>, rect: Rect, who: u64) {
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
@@ -1881,7 +1966,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (rest, over, ink) = match (button.is_main, is_an_icon) {
             (true, _) => (
                 wear.accent,
-                mixed(wear.accent, wear.on_accent, 0.12),
+                mixed(wear.accent, wear.on_accent, OVER_THE_MAIN_ONE),
                 wear.on_accent,
             ),
             (false, true) if is_on_what_is_raised => (self.behind, wear.lifted, wear.text),
@@ -1894,13 +1979,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             (false, false) => (wear.raised, wear.lifted, wear.text),
         };
 
-        let over = if is_held {
-            mixed(over, rest, 0.5)
-        } else {
-            over
-        };
         let ink = if can_be_pressed { ink } else { wear.dim };
-        let behind = if is_pointed { over } else { rest };
+        let behind = if is_held {
+            pressed(over, &wear)
+        } else if is_pointed {
+            over
+        } else {
+            rest
+        };
 
         if rest != self.behind {
             self.on.fill(rect, rest, radius);
@@ -1908,10 +1994,11 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .glow(("button", who), rect, over, radius, is_pointed);
+        self.press(who, rect, over, radius, is_held);
 
         if is_an_icon {
             if let Some(icon) = button.icon {
-                self.on.icon_within(rect, ICON, icon, ink, behind);
+                self.draw_a_sign_that_answers(who, rect, (icon, ICON), (ink, behind), is_held);
             }
         } else {
             let gap = self.on.of(ASIDE_IN_A_SIGN);
@@ -1940,7 +2027,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     ..whole
                 };
 
-                self.on.icon_within(at, ICON, icon, ink, behind);
+                self.draw_a_sign_that_answers(who, at, (icon, ICON), (ink, behind), is_held);
             }
 
             match self.keyed.clone() {
@@ -3301,6 +3388,7 @@ mod tests {
                 raised: None,
                 bar_held: None,
                 hovered: None,
+                copied: None,
                 swiped: None,
                 slides: 0.0,
                 is_adrift: false,

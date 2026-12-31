@@ -1346,6 +1346,12 @@ impl App for Viewer {
 
                 None => {
                     desk.say(words::copy_is_gone());
+
+                    if self.shown() == Some(&path) {
+                        self.at = self.at.saturating_sub(1);
+                        self.number += 1;
+                    }
+
                     self.leaves_out(&path, desk);
                 }
             },

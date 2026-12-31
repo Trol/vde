@@ -123,15 +123,15 @@ pub fn of_the_loupe(
     let away = measure.of(BESIDE_THE_POINTER);
     let beside = |at: f32, length: f32, end: f32| {
         if at + away + length <= end {
-            at + away
+            away
         } else {
-            at - away - length
+            -away - length
         }
     };
 
     (
-        beside(x, width, screen.right()).round(),
-        beside(y, height, screen.bottom()).round(),
+        beside(x, width, screen.right()),
+        beside(y, height, screen.bottom()),
     )
 }
 
@@ -218,9 +218,9 @@ mod tests {
     fn the_glass_is_beside_the_pointer_and_turns_to_the_other_side_at_the_edges() {
         let at = |x, y| of_the_loupe((x, y), SCREEN, (138.0, 168.0), &measure());
 
-        assert_eq!(at(100.0, 100.0), (120.0, 120.0));
-        assert_eq!(at(990.0, 100.0), (832.0, 120.0));
-        assert_eq!(at(100.0, 590.0), (120.0, 402.0));
-        assert_eq!(at(999.0, 599.0), (841.0, 411.0));
+        assert_eq!(at(100.0, 100.0), (20.0, 20.0));
+        assert_eq!(at(990.0, 100.0), (-158.0, 20.0));
+        assert_eq!(at(100.0, 590.0), (20.0, -188.0));
+        assert_eq!(at(999.0, 599.0), (-158.0, -188.0));
     }
 }

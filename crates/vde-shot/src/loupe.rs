@@ -1,5 +1,5 @@
 use vde_core::{Picture, Rgb};
-use vde_toolkit::widgets::{Ink, Rect, Sketch};
+use vde_toolkit::widgets::{Coming, Entrance, Ink, Rect, Sketch, named};
 
 use crate::{part::colour_at, placing};
 
@@ -28,12 +28,17 @@ pub fn draw(
     let thin = on.thin().round();
 
     let size = (across + 2.0 * thin, across + told + 2.0 * thin);
-    let (left, top) = placing::of_the_loupe(pointer, screen, size, on.measure);
+    let aside = placing::of_the_loupe(pointer, screen, size, on.measure);
+    let (left, top) = ((pointer.0 + aside.0).round(), (pointer.1 + aside.1).round());
 
     let card = Rect::new(left, top, size.0, size.1);
     let glass = Rect::new(left + thin, top + thin, across, across);
     let wear = *on.wear;
 
+    on.come(Coming {
+        is_there: true,
+        ..Coming::from(Entrance::Of(named("the loupe")), (0.0, 0.0)).at(aside)
+    });
     on.card(card, wear.ground, on.of(ROUND));
 
     for down in -REACH..=REACH {
@@ -117,4 +122,5 @@ pub fn draw(
         &format!("{x}, {y}"),
         Ink::of(wear.faint, wear.ground).small(),
     );
+    on.entered();
 }

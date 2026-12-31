@@ -202,6 +202,7 @@ pub struct Face<A: App> {
     scrolled_behind: f32,
     pub(crate) page: Page<A::Message>,
     easels: Vec<(u64, Easel)>,
+    copied: Option<(u64, Instant)>,
     below: Option<Page<A::Message>>,
     chrome: Option<Chrome>,
     room: Room,
@@ -343,6 +344,7 @@ impl<A: App> Face<A> {
             desk,
             page: Page::default(),
             easels: Vec::new(),
+            copied: None,
             below: None,
             chrome: None,
             room: Room::within(None, window, window),
@@ -610,6 +612,7 @@ impl<A: App> Face<A> {
         let said = self.message.as_ref().map(|message| message.until);
 
         let held = self.holds_at.map(|(due, _)| due);
+        let copied = self.copied.map(|(_, until)| until);
 
         [
             moving,
@@ -618,6 +621,7 @@ impl<A: App> Face<A> {
             self.drags_at,
             self.edge_due,
             held,
+            copied,
             self.hint_due(),
             self.rests_at,
             self.held_due(),
@@ -642,6 +646,10 @@ impl<A: App> Face<A> {
             .take_if(|message| message.until <= now)
             .is_some()
         {
+            self.is_stale = true;
+        }
+
+        if self.copied.take_if(|(_, until)| *until <= now).is_some() {
             self.is_stale = true;
         }
 
@@ -1384,6 +1392,7 @@ impl<A: App> Face<A> {
                     focused: self.focused.filter(|_| !is_behind),
                     is_led_by_keys: self.is_led_by_keys,
                     held: self.held().filter(|_| !is_behind),
+                    copied: self.copied.map(|(who, _)| who),
                     fields: &self.fields,
                     editors: &self.editors,
                     regions: &self.regions,

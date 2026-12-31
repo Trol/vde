@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use vde_core::{Edge, Point, Rect, Size};
 use vde_protocol::x11::server::vde_x11_window_v1::VdeX11WindowV1;
 use vde_wm::{Placement, Window, WindowId};
@@ -75,6 +77,9 @@ pub struct Toplevel {
     before_it_filled: Placement,
     told: Vec<Told>,
     accepted: Option<Told>,
+    fills_its_place: bool,
+    is_to_be_told_again: bool,
+    left_its_place: Vec<Duration>,
 }
 
 impl Told {
@@ -132,6 +137,9 @@ impl Toplevel {
             before_it_filled: Placement::Floating,
             told: Vec::new(),
             accepted: None,
+            fills_its_place: false,
+            is_to_be_told_again: false,
+            left_its_place: Vec::new(),
         }
     }
 
@@ -240,6 +248,25 @@ impl Toplevel {
         self.held = None;
         self.sight = Sight::Seen;
         self.found = None;
+        self.fills_its_place = false;
+    }
+
+    fn leaves_its_place(&mut self, size: Size) -> bool {
+        let Some(accepted) = self.accepted.filter(|_| self.has_followed()) else {
+            return false;
+        };
+
+        if accepted.placement == Placement::Floating {
+            self.fills_its_place = false;
+            return false;
+        }
+
+        let filled = std::mem::replace(
+            &mut self.fills_its_place,
+            accepted.size.is_none_or(|told| told == size),
+        );
+
+        filled && !self.fills_its_place
     }
 }
 
@@ -319,6 +346,10 @@ impl Shell {
             if toplevel.has_followed() {
                 toplevel.asked = None;
                 toplevel.held = None;
+            }
+
+            if toplevel.leaves_its_place(size) {
+                self.call_back_to_its_place(window);
             }
 
             return;
@@ -514,6 +545,29 @@ impl Shell {
         self.tell_windows();
     }
 
+    fn call_back_to_its_place(&mut self, window: WindowId) {
+        const SOON: Duration = Duration::from_secs(1);
+        const OFTEN: usize = 8;
+
+        let now = self.now;
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
+
+        toplevel
+            .left_its_place
+            .retain(|at| now.saturating_sub(*at) < SOON);
+        toplevel.left_its_place.push(now);
+
+        if toplevel.left_its_place.len() > OFTEN {
+            toplevel.left_its_place.clear();
+            self.put(window, Placement::Floating);
+        } else {
+            toplevel.is_to_be_told_again = true;
+            self.tell(window);
+        }
+    }
+
     pub(super) fn stop_filling(&mut self, window: WindowId) {
         let before = self
             .toplevels
@@ -570,7 +624,9 @@ impl Shell {
             is_suspended: toplevel.sight == Sight::Unseen,
         };
 
-        if before.is_some_and(|before| Told { serial, ..*before } == told) {
+        let is_to_be_told_again = std::mem::take(&mut toplevel.is_to_be_told_again);
+
+        if !is_to_be_told_again && before.is_some_and(|before| Told { serial, ..*before } == told) {
             return;
         }
 

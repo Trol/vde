@@ -531,6 +531,7 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
 
         Moving::Card {
             who,
+            along,
             rect: r,
             tint,
             edge,
@@ -539,6 +540,7 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             reach,
         } => Moving::Card {
             who: *who,
+            along: *along,
             rect: rect(*r),
             tint: *tint,
             edge: *edge,

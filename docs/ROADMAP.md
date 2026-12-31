@@ -252,11 +252,10 @@ the settings say so. For one in a sandbox it is a wall.
   of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
 - [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
-- [M] `vde-view` crops: the strip becomes the crop bar, with shapes to choose from. A copy is saved, or the picture is replaced and the one before goes to the bin. What was
-  cut away is in no preview inside the file either.
 - [M] `vde-view` on a screen with more light or colours than sRGB: HDR pictures and those of ten bits and more keep their light, and colours go from the profile in the file to that of
   the screen.
-- [S] `vde-view` looks through a folder in the order the person gave that folder in Files, and turns a GIF as well.
+- [S] `vde-view` looks through a folder in the order the person gave that folder in Files, turns a GIF as well, crops a JPEG without encoding it anew where the edges allow it, and
+  keeps 16 bits of a PNG that is cropped.
 - [L] `vde-play`: films and music, played right before anything else. Matrix, range, curve and primaries are as the film says (BT.601, 709, 2020, PQ, HLG), and sensible where it
   says nothing; HDR goes on to a screen that takes it and is rolled off as BT.2390 says on one that does not; where the samples of colour lie, pixels that are not square, turned
   and interlaced films are heeded. Each picture keeps step with the screen and its variable refresh, none is dropped or shown twice without need, sound and picture stay together

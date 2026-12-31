@@ -83,12 +83,15 @@ impl<M: Clone> Pen<'_, '_, M> {
                 rect,
                 over,
                 radius,
-                is_pointed && !area.is_chosen && !is_held,
+                is_pointed && !area.is_chosen,
             );
         }
 
-        if is_held {
-            self.on.fill(rect, behind, radius);
+        if can_be_pressed {
+            let held = mixed(rest, wear.text, 0.13);
+
+            self.on
+                .glow(("held area", who), rect, held, radius, is_held);
         }
 
         if area.ground == Ground::Bar {

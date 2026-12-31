@@ -164,6 +164,7 @@ fn sample_shapes() -> Vec<Shape> {
         }),
         Shape::Moving(Moving::Card {
             who: Glider::Answer,
+            along: vde_widgets::Along::Down,
             rect: Rect::new(62.0, 64.0, 100.0, 80.0),
             tint,
             edge: behind,

@@ -1,4 +1,4 @@
-use std::{ops::Range, time::SystemTime};
+use std::{ops::Range, sync::Arc, time::SystemTime};
 
 use vde_core::Rgb;
 use vde_toolkit::{
@@ -6,6 +6,7 @@ use vde_toolkit::{
     theme::{CodeColours, Wear, contrast, mixed},
     widgets::{
         Along, Coming, Entrance, Glider, Icon, Ink, Moving, Rect, Size, Sketch, Tint, draw_field,
+        named,
     },
 };
 use vde_words::common;
@@ -70,6 +71,7 @@ impl History {
         });
         on.moving(Moving::Card {
             who: Glider::Palette,
+            along: Along::Down,
             rect: laid.card,
             tint: Tint::solid(colours.card),
             edge: colours.edge,
@@ -89,12 +91,17 @@ impl History {
 
         on.entered();
 
-        if let Some(bar) = &laid.bar {
-            self.draw_the_bar(bar, whole, colours, on);
-        }
-
         if let Some(preview) = &laid.preview {
+            let is_edited = matches!(preview.content, Body::Editor);
+
+            lay_beside(preview.card, colours.card, radius, is_edited, colours, on);
+            on.moving(Moving::ClipTo(Glider::Of(who_lies_beside())));
             self.draw_the_preview(preview, colours, on);
+            on.entered();
+        } else if let Some(bar) = &laid.bar {
+            lay_beside(bar.rect, colours.raised, on.of(9.0), false, colours, on);
+            self.draw_the_bar(bar, whole, colours, on);
+            on.entered();
         }
     }
 
@@ -216,18 +223,10 @@ impl History {
             colours.card
         };
 
-        if is_pressed {
-            on.fill(rect, behind, radius);
-        } else if is_chosen {
-            on.moving(Moving::Gliding {
-                who: Glider::Picked,
-                along: Along::Down,
-                rect,
-                tint: Tint::solid(behind),
-                radius,
-                is_held: self.is_ringed,
-            });
-        }
+        let which = Arc::as_ptr(&kept.copied).addr();
+
+        on.glow(("chosen", which), rect, colours.chosen, radius, is_chosen);
+        on.glow(("pressed", which), rect, colours.press, radius, is_pressed);
 
         if is_chosen && self.is_ringed && self.bar.flatten().is_none() {
             let wide = on.of(2.0);
@@ -552,10 +551,6 @@ impl History {
 
     fn draw_the_bar(&self, bar: &Bar, whole: Rect, colours: Colours, on: &mut Sketch<'_>) {
         let ground = colours.raised;
-        let radius = on.of(9.0);
-
-        raise(bar.rect, ground, colours.edge, radius, on);
-
         let focused = self.bar.flatten();
         let pointed = match self.pointed {
             Some(Part::Bar(place)) => Some(place),
@@ -633,11 +628,13 @@ impl History {
         };
 
         let ground = colours.card;
-        let radius = on.of(12.0);
         let thin = on.thin();
         let is_edited = matches!(preview.content, Body::Editor);
 
-        raise(preview.card, ground, colours.edge, radius, on);
+        on.enter(
+            Entrance::Of(named(("looked at", Arc::as_ptr(&kept.copied).addr()))),
+            (0.0, 0.0),
+        );
 
         let head = Rect {
             x: preview.head.x + on.of(12.0),
@@ -678,15 +675,18 @@ impl History {
             Ink::of(colours.mute, ground).small(),
         );
 
-        for y in [preview.head.bottom(), preview.body.bottom()] {
-            on.fill(
-                Rect::new(preview.card.x, y, preview.card.width, thin),
-                colours.edge,
-                0.0,
-            );
-        }
+        let rule = |y: f32| Rect::new(preview.card.x, y, preview.card.width, thin);
 
         self.draw_what_is_looked_at(preview, kept, colours, on);
+        on.entered();
+        on.fill(rule(preview.head.bottom()), colours.edge, 0.0);
+        on.come(Coming {
+            is_held: is_edited,
+            is_there_with_what_holds_it: true,
+            ..Coming::from(Entrance::Of(named("the foot of a preview")), (0.0, 0.0))
+                .at((0.0, preview.foot.y - preview.card.y))
+        });
+        on.fill(rule(preview.body.bottom()), colours.edge, 0.0);
 
         let first = if is_edited {
             common::save()
@@ -739,6 +739,8 @@ impl History {
 
             on.right(place, words::enter_saves(), hint);
         }
+
+        on.entered();
     }
 
     fn draw_what_is_looked_at(
@@ -841,6 +843,37 @@ impl History {
 
         on.clip_to(outer);
     }
+}
+
+fn who_lies_beside() -> u64 {
+    named("what lies beside")
+}
+
+fn lay_beside(
+    rect: Rect,
+    ground: Rgb,
+    radius: f32,
+    is_held: bool,
+    colours: Colours,
+    on: &mut Sketch<'_>,
+) {
+    let who = who_lies_beside();
+    let (width, reach) = (on.thin(), on.of(24.0));
+
+    on.come(Coming {
+        is_held,
+        ..Coming::from(Entrance::Of(who), (0.0, 0.0)).at((rect.x, rect.y))
+    });
+    on.moving(Moving::Card {
+        who: Glider::Of(who),
+        along: Along::Both,
+        rect,
+        tint: Tint::solid(ground),
+        edge: colours.edge,
+        radius,
+        width,
+        reach,
+    });
 }
 
 fn raise(rect: Rect, ground: Rgb, edge: Rgb, radius: f32, on: &mut Sketch<'_>) {

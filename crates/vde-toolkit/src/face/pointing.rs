@@ -1824,6 +1824,13 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn do_the_deed(&mut self, who: u64, now: Instant) {
+        const TICKED_FOR: Duration = Duration::from_millis(1400);
+
+        if self.page.ticks.contains(&who) {
+            self.copied = Some((who, now + TICKED_FOR));
+            self.is_stale = true;
+        }
+
         match self.deed(who) {
             Some(
                 Deed::Say(means)

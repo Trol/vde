@@ -1,7 +1,7 @@
 use vde_core::Rgb;
 use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, mixed, named, options_in};
 
-use super::{ASIDE, Deed, LANE, Pen, RADIUS, line_height};
+use super::{ASIDE, Deed, LANE, Pen, RADIUS, line_height, pressed};
 use crate::element::{Choice, Offers, Said, Setting};
 
 pub const SWITCHER: f32 = 34.0;
@@ -253,17 +253,26 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             let button = at.centered(around, around);
             let is_pointed = self.is_pointed(button);
-            let behind = if is_pointed { wear.lifted } else { self.behind };
+            let is_held = is_pointed && self.look.held == Some(who);
+            let radius = self.on.of(RADIUS);
+            let behind = if is_held {
+                pressed(wear.lifted, &wear)
+            } else if is_pointed {
+                wear.lifted
+            } else {
+                self.behind
+            };
 
-            self.on.glow(
-                ("beside", who),
-                button,
-                wear.lifted,
-                self.on.of(RADIUS),
-                is_pointed,
-            );
             self.on
-                .icon_within(at, BUTTON_SIGN, *icon, wear.faint, behind);
+                .glow(("beside", who), button, wear.lifted, radius, is_pointed);
+            self.press(who, button, wear.lifted, radius, is_held);
+            self.draw_a_sign_that_answers(
+                who,
+                at,
+                (*icon, BUTTON_SIGN),
+                (wear.faint, behind),
+                is_held,
+            );
             self.target(who, button, Deed::Say(means.clone()), None);
             self.ring(who, button);
             right = at.x - self.on.of(BEFORE_THE_BUTTON);

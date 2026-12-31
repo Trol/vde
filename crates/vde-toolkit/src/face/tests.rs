@@ -3116,6 +3116,37 @@ fn a_message_stands_above_what_lies_below_a_large_canvas() {
     assert_eq!(face.room_for_messages().body, view);
 }
 
+#[test]
+fn a_button_that_copies_shows_a_tick_for_a_while() {
+    let mut face = viewer();
+    let mut now = Instant::now();
+    let shows = |face: &Face<Viewer>, wanted: Icon| {
+        face.shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Icon { icon, .. } if *icon == wanted))
+    };
+    let copies = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Say(Viewed::Copied)))
+        .map(|target| target.who)
+        .unwrap();
+
+    assert!(shows(&face, Icon::Copy) && !shows(&face, Icon::Check));
+
+    face.do_the_deed(copies, now);
+    face.settle(now);
+
+    assert!(shows(&face, Icon::Check) && !shows(&face, Icon::Copy));
+
+    now = face.copied.unwrap().1;
+    face.go_on(now);
+    face.settle(now);
+
+    assert!(shows(&face, Icon::Copy) && !shows(&face, Icon::Check));
+}
+
 fn viewer() -> Face<Viewer> {
     face(Viewer {
         is_open: true,

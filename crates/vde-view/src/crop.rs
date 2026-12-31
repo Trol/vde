@@ -5,7 +5,7 @@ use vde_core::{
     frame::{Sides, Spot, largest_in_shape, moved, sized, sized_in_shape, spot_of},
 };
 use vde_toolkit::{
-    Area, BarButton, Element, Ground, Leads, Pen, Stroke, Tone,
+    Area, BarButton, Element, Ground, Leads, Pen, Room, Stroke, Tone,
     widgets::{self, Entry, Icon, Sketch},
 };
 use vde_words::common;
@@ -248,6 +248,12 @@ impl Crop {
     ) -> Element<M> {
         const WIDE_ENOUGH_FOR_THE_SIZE: f32 = 620.0;
         const WIDE_ENOUGH_FOR_CANCEL: f32 = 520.0;
+        const BESIDE: Room = Room {
+            before: 8.0,
+            after: 14.0,
+            above: 0.0,
+            below: 0.0,
+        };
 
         let Size { width, height } = self.frame.size;
         let can_be_turned = !matches!(
@@ -276,7 +282,7 @@ impl Crop {
 
         if wide >= WIDE_ENOUGH_FOR_THE_SIZE {
             row.push(Element::toned(
-                words::size_of(width.to_string(), height.to_string()),
+                words::size_of(height.to_string(), width.to_string()),
                 Tone::Faint,
             ));
         }
@@ -300,7 +306,7 @@ impl Crop {
         Element::Area(Box::new(Area {
             ground: Ground::Bar,
             least: tall,
-            ..Area::of("crop", Element::row(row))
+            ..Area::of("crop", Element::with_room(BESIDE, Element::row(row)))
         }))
     }
 

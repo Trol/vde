@@ -797,6 +797,7 @@ impl Mover {
 
             Moving::Card {
                 who,
+                along,
                 rect,
                 tint,
                 edge,
@@ -804,7 +805,7 @@ impl Mover {
                 width,
                 reach,
             } => {
-                let rect = self.glided(*who, Along::Down, *rect, false, level, now);
+                let rect = self.glided(*who, *along, *rect, false, level, now);
                 let shade = Tint::solid(Rgb::new(0, 0, 0)).faded(0.4);
 
                 self.placed.extend([

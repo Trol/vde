@@ -3,7 +3,8 @@ use vde_emoji::Group;
 use vde_toolkit::{
     theme::mixed,
     widgets::{
-        Coming, Entrance, Glider, Icon, Ink, Moving, Rect, Size, Sketch, Tint, draw_field, named,
+        Along, Coming, Entrance, Glider, Icon, Ink, Moving, Rect, Size, Sketch, Tint, draw_field,
+        named,
     },
 };
 use vde_words::common;
@@ -53,6 +54,7 @@ impl Picker {
         });
         on.moving(Moving::Card {
             who: Glider::Palette,
+            along: Along::Down,
             rect: laid.card,
             tint: Tint::solid(colours.card),
             edge: colours.edge,

@@ -384,6 +384,7 @@ pub enum Moving {
     },
     Card {
         who: Glider,
+        along: Along,
         rect: Rect,
         tint: Tint,
         edge: Rgb,

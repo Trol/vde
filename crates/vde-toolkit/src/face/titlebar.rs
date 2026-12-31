@@ -8,7 +8,7 @@ use crate::{
     about::Shown,
     app::{App, Looking, TitleButton},
     element::Tone,
-    page::{Deed, Page, said_of},
+    page::{Deed, Page, draw_a_sign_that_answers, pressed, said_of},
     words,
 };
 
@@ -56,6 +56,10 @@ impl<A: App> Face<A> {
             };
 
             page.take_a_button(chrome.whole, rect, who_of_a_button(place), deed);
+
+            if button.icon == Icon::Copy {
+                page.ticks.push(who_of_a_button(place));
+            }
             page.tell_of_the_last(button.told());
 
             if let Some(target) = page.targets.last_mut() {
@@ -154,7 +158,9 @@ impl<A: App> Face<A> {
                 && self.pointed.is_some_and(|(x, y)| rect.holds(x, y));
             let is_held = is_pointed && self.held() == Some(who);
 
-            let behind = if is_held || is_open {
+            let behind = if is_held {
+                pressed(wear.raised, &wear)
+            } else if is_open {
                 wear.lifted
             } else if is_pointed {
                 wear.raised
@@ -205,7 +211,16 @@ impl<A: App> Face<A> {
                     on.left(words, said, Ink::of(wear.text, behind).small());
                 }
 
-                None => on.icon_within(rect, ICON, button.icon, ink, behind),
+                None => draw_a_sign_that_answers(
+                    on,
+                    (who, rect),
+                    (button.icon, ICON),
+                    (ink, behind),
+                    (
+                        is_held,
+                        self.copied.is_some_and(|(copied, _)| copied == who),
+                    ),
+                ),
             }
 
             if self.is_led_by_keys && self.focused == Some(who) && self.over.is_none() {

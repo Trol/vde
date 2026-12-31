@@ -134,6 +134,10 @@ thin rails, and lie flat.
 ## Parts and when to use them
 
 - **A row** is the usual part: an icon, a name, a quiet second line, and one thing at its end (a tick, a number, a switch, a chevron). The whole of it is pressed.
+- **A press is seen.** What is held down is lighter than what is pointed at, its sign dips by 2, and it fades back when it is let go. What was copied is answered on the button itself: its sign
+  turns into a tick for 1.4 s.
+- **What lies beside a row goes with it.** One card for all of them: it glides to the next row, and grows into a larger one instead of being put in its place. What turns to the other side at
+  the edge of the screen glides there as well.
 - **A tile** turns one thing on and off, two beside one another. Its chevron leads deeper, to a page that slides in at the same place.
 - **A switch** acts at once. There is no "Apply" where a change can simply be taken back.
 - **Buttons**: one main button at most, last in the row, named after what it does ("Connect"). The way out stands before it and is quiet ("Not now").

@@ -271,6 +271,8 @@ whole screen. It keeps the place it was put at through all of them. Dragged to a
 let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
+A program that makes its window smaller while it fills its place is told the size of that place once more. Only one that insists, eight
+times within a second, is let go to where it lay before.
 
 **Tiles meet in two lines**, one upright and one level, kept as shares of what is free (`Split`) for each screen and desk. What lies on
 both sides of a line is resized by it together, no further than the smallest any of them may be, and keeps its outer edge while its
@@ -374,6 +376,9 @@ made from those as well, and only what lies further off is read for the strip al
 is held, while one thread turns the files in the order that was asked; what was read before is dropped, since every turn and
 every change of a file is counted, and a reader compares the count it began with. A moving picture has a thread that decodes one
 frame ahead and leaves frames out rather than fall behind.
+Cropped (`cut_out` in `vde-picture`), a picture is written anew, upright and in sRGB. Of what the camera wrote only what is known to
+be harmless is copied, field by field, since previews and the notes of the maker would still show what was cut away. The new
+file is whole before the old one goes to the bin.
 
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.

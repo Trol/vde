@@ -1283,6 +1283,46 @@ fn a_window_fills_the_screen_and_goes_back_to_the_size_it_had() {
 }
 
 #[test]
+fn a_maximized_window_that_makes_itself_smaller_is_called_back_and_let_go_when_it_insists() {
+    const AS_OFTEN_AS_IT_IS_CALLED: usize = 8;
+
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 200, 100);
+
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+
+    let before = program.heard.configured.len();
+
+    for told in (before..).take(AS_OFTEN_AS_IT_IS_CALLED) {
+        program.show(&pane, 240, 120);
+        desk.talk(&mut program);
+
+        assert_eq!(program.heard.configured.len(), told + 1);
+        assert_eq!(
+            program.heard.configured.last(),
+            Some(&(1000, 800, vec![State::Activated, State::Maximized]))
+        );
+
+        program.show(&pane, 1000, 800);
+        desk.talk(&mut program);
+    }
+
+    program.show(&pane, 240, 120);
+    desk.talk(&mut program);
+
+    assert!(matches!(
+        program.heard.configured.last(),
+        Some((_, _, states)) if *states == [State::Activated]
+    ));
+}
+
+#[test]
 fn a_shadow_outside_the_window_is_not_counted_to_it() {
     let mut desk = Desk::new();
 
