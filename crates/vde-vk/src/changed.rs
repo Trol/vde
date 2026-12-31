@@ -127,7 +127,7 @@ impl Print {
                     ..
                 } => (Laid::letter(*area, *seen, *colour, *behind), None),
             };
-            let lies = shared(around(stroke.area()), whole);
+            let lies = shared(pixels_around(stroke.area()), whole);
             let lies = within.map_or(lies, |[x, y, width, height]| {
                 shared(lies, Rect::new(x, y, width, height))
             });
@@ -279,7 +279,7 @@ pub(crate) fn part_of(area: [f32; 4], seen: Seen, rows: &Range<u32>, height: u32
     let bottom = y + of_a_row * rows.end.min(height) as f32;
     let filtered = of_a_row.max(1.0);
 
-    Some(around([
+    Some(pixels_around([
         x,
         top - filtered,
         wide,
@@ -287,7 +287,7 @@ pub(crate) fn part_of(area: [f32; 4], seen: Seen, rows: &Range<u32>, height: u32
     ]))
 }
 
-fn around([x, y, width, height]: [f32; 4]) -> Rect {
+pub fn pixels_around([x, y, width, height]: [f32; 4]) -> Rect {
     let (left, top) = (x.floor() as i32, y.floor() as i32);
 
     Rect::new(

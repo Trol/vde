@@ -275,6 +275,7 @@ fn scenes(renderer: &Renderer) -> (Scene, Scene) {
                 target: None,
             },
             stored: Stored::default(),
+            is_opaque: false,
         };
 
         screen.image(image.clone());

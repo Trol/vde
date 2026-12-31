@@ -4,6 +4,7 @@ use ash::vk;
 use vde_core::{Rect, Seen};
 
 use crate::{
+    changed::pixels_around,
     error::Result,
     painter::Stroke,
     pipelines::{Colours, Laid, Pipelines, Signal},
@@ -56,27 +57,16 @@ impl Asked {
         all
     }
 
-    fn of(
-        [x, y, width, height]: [f32; 4],
-        spread: f32,
-        whole: Rect,
-        (place, drawn_before): (usize, usize),
-    ) -> Self {
-        let reach = reach_of(spread) * ONE_IN;
-        let down = |side: f32| (side.floor() as i32 - reach).div_euclid(ONE_IN) * ONE_IN;
-        let up = |side: f32| {
-            let side = side.ceil() as i32 + reach;
+    fn of(area: [f32; 4], spread: f32, whole: Rect, (place, drawn_before): (usize, usize)) -> Self {
+        let read = read_by_a_blur(area, spread);
+        let screen = read_by_a_blur(
+            [0.0, 0.0, whole.right() as f32, whole.bottom() as f32],
+            spread,
+        );
 
-            -(-side).div_euclid(ONE_IN) * ONE_IN
-        };
-
-        let (left, top) = (down(x).max(0), down(y).max(0));
-        let right = up(x + width)
-            .min(up(whole.right() as f32))
-            .max(left + ONE_IN);
-        let bottom = up(y + height)
-            .min(up(whole.bottom() as f32))
-            .max(top + ONE_IN);
+        let (left, top) = (read.origin.x.max(0), read.origin.y.max(0));
+        let right = read.right().min(screen.right()).max(left + ONE_IN);
+        let bottom = read.bottom().min(screen.bottom()).max(top + ONE_IN);
         let seen = |from: i32, to: i32, end: i32| ((to.min(end) - from) / ONE_IN).max(1);
 
         Self {
@@ -231,6 +221,27 @@ impl Blur {
 
         [[1.0, 0.0], [0.0, 1.0]].map(|along| Laid::blurred(area, along, (spread, reach), seen))
     }
+}
+
+pub fn read_by_a_blur([x, y, width, height]: [f32; 4], spread: f32) -> Rect {
+    let reach = (reach_of(spread) * ONE_IN) as f32;
+    let (left, top) = (x.floor() - reach, y.floor() - reach);
+
+    kept_within_in_a_blur(pixels_around([
+        left,
+        top,
+        (x + width).ceil() + reach - left,
+        (y + height).ceil() + reach - top,
+    ]))
+}
+
+pub fn kept_within_in_a_blur(area: Rect) -> Rect {
+    let down = |side: i32| side.div_euclid(ONE_IN) * ONE_IN;
+    let up = |side: i32| -(-side).div_euclid(ONE_IN) * ONE_IN;
+
+    let (left, top) = (down(area.origin.x), down(area.origin.y));
+
+    Rect::new(left, top, up(area.right()) - left, up(area.bottom()) - top)
 }
 
 fn reach_of(spread: f32) -> i32 {

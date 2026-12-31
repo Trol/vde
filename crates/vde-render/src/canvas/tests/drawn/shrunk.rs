@@ -72,6 +72,7 @@ fn lights_of(
         opacity: 1.0,
         colours,
         stored,
+        is_opaque: false,
     });
     canvas.draw_to_read(&scene).unwrap();
 

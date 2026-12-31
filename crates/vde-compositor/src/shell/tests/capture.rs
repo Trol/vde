@@ -1069,6 +1069,7 @@ mod drawn {
                 target: None,
             },
             stored: Stored::default(),
+            is_opaque: false,
         });
         scene.quad(Quad {
             area: Rect::new(moved, 8, 6, 6),
@@ -1192,6 +1193,7 @@ mod drawn {
                     yuv: Some(yuv),
                     ..Stored::AS_USUAL
                 },
+                is_opaque: false,
             });
             scene
         });

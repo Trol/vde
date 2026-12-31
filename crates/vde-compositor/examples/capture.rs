@@ -224,6 +224,7 @@ impl Taker {
             opacity: 1.0,
             colours: Described::SRGB,
             stored: Stored::default(),
+            is_opaque: false,
         });
         seen.draw_to_read(&scene)?;
         Ok(seen.read()?.ok_or("nothing was drawn")?.to_vec())

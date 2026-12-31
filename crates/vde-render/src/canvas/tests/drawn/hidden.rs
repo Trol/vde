@@ -1,0 +1,429 @@
+use vde_color::{Described, Display, Stored};
+use vde_core::{Rect, Rgba, Seen, Size};
+use vde_vk::Onto;
+
+use crate::{Blurred, Image, Picture, Quad, Renderer, Round, Scene};
+
+const SHOWN: Size = Size {
+    width: 96,
+    height: 64,
+};
+const TEXELS: Size = Size {
+    width: 8,
+    height: 8,
+};
+
+#[derive(Clone, Copy)]
+struct Dice(u32);
+
+impl Dice {
+    fn below(&mut self, most: u32) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.0 >> 8) % most
+    }
+
+    fn share(&mut self) -> f32 {
+        self.below(1000) as f32 / 1000.0
+    }
+
+    fn window(&mut self) -> Rect {
+        const WINDOWS: [Rect; 3] = [
+            Rect::new(6, 6, 60, 44),
+            Rect::new(34, 18, 56, 40),
+            Rect::new(2, 2, 92, 60),
+        ];
+
+        WINDOWS[self.below(WINDOWS.len() as u32) as usize]
+    }
+
+    fn in_a_corner_of(&mut self, window: Rect) -> Rect {
+        let side = 1 + self.below(8) as i32;
+        let (across, down) = (self.below(3) as i32, self.below(3) as i32);
+
+        Rect::new(
+            if self.below(2) == 0 {
+                window.origin.x + across
+            } else {
+                window.right() - across - side
+            },
+            if self.below(2) == 0 {
+                window.origin.y + down
+            } else {
+                window.bottom() - down - side
+            },
+            side,
+            side,
+        )
+    }
+
+    fn flush_with_an_edge_of(&mut self, window: Rect) -> Rect {
+        let Rect { origin, size } = window;
+        let (long, thick) = (8 + self.below(12) as i32, 1 + self.below(3) as i32);
+
+        let across = origin.x + (size.width - long) / 2;
+        let down = origin.y + (size.height - long) / 2;
+
+        match self.below(4) {
+            0 => Rect::new(across, origin.y, long, thick),
+            1 => Rect::new(across, window.bottom() - thick, long, thick),
+            2 => Rect::new(origin.x, down, thick, long),
+            _ => Rect::new(window.right() - thick, down, thick, long),
+        }
+    }
+
+    fn area(&mut self) -> Rect {
+        match self.below(6) {
+            0 => return self.window(),
+            1 => return self.window().inset(self.below(5) as i32),
+
+            2 => {
+                let window = self.window();
+
+                return self.in_a_corner_of(window);
+            }
+
+            _ => {}
+        }
+
+        let is_large = self.below(3) == 0;
+        let (least, most) = if is_large { (40, 70) } else { (1, 30) };
+
+        Rect::new(
+            self.below(90) as i32 - 8,
+            self.below(58) as i32 - 6,
+            (least + self.below(most)) as i32,
+            (least + self.below(most)) as i32,
+        )
+    }
+
+    fn colour(&mut self) -> Rgba {
+        Rgba {
+            red: self.below(256) as u8,
+            green: self.below(256) as u8,
+            blue: self.below(256) as u8,
+            alpha: if self.below(3) == 0 {
+                self.below(256) as u8
+            } else {
+                u8::MAX
+            },
+        }
+    }
+}
+
+struct Shown {
+    picture: Picture,
+    is_opaque: bool,
+}
+
+fn made_up(
+    renderer: &Renderer,
+    dice: &mut Dice,
+    has_alpha: bool,
+    is_seen_through: bool,
+) -> Picture {
+    let picture = renderer.picture(TEXELS, has_alpha).unwrap();
+
+    picture
+        .fill(TEXELS.width as u32 * 4, |bytes| {
+            for pixel in bytes.as_chunks_mut::<4>().0 {
+                let alpha = if is_seen_through {
+                    dice.below(256) as u8
+                } else {
+                    u8::MAX
+                };
+
+                for channel in &mut pixel[..3] {
+                    *channel = dice.below(u32::from(alpha) + 1) as u8;
+                }
+
+                pixel[3] = alpha;
+            }
+
+            Ok(())
+        })
+        .unwrap();
+    picture
+}
+
+fn put_a_blur(scene: &mut Scene, dice: &mut Dice, sequence: Sequence) {
+    let blurred = Blurred {
+        area: dice.area(),
+        spread: 1.0 + dice.below(5) as f32,
+        opacity: if dice.below(3) == 0 {
+            dice.share()
+        } else {
+            1.0
+        },
+    };
+
+    if sequence == Sequence::DrawnAnewWithBlurs {
+        scene.blurred(blurred);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Thing(Dice);
+
+impl Thing {
+    fn is_put_into(mut self, scene: &mut Scene, pictures: &[Shown], sequence: Sequence) {
+        let dice = &mut self.0;
+
+        match dice.below(15) {
+            0 => scene.within(Some(dice.area())),
+            1 => scene.within(None),
+
+            2 => {
+                let area = if dice.below(3) == 0 {
+                    dice.area()
+                } else {
+                    dice.window()
+                };
+                let lifted = if dice.below(4) == 0 {
+                    dice.share()
+                } else {
+                    0.0
+                };
+                let opacity = if dice.below(4) == 0 {
+                    dice.share()
+                } else {
+                    1.0
+                };
+
+                scene.round(Some(Round {
+                    window: vde_widgets::Rect::new(
+                        area.origin.x as f32 + lifted,
+                        area.origin.y as f32 + lifted,
+                        area.size.width as f32,
+                        area.size.height as f32,
+                    ),
+                    corner: dice.below(9) as f32,
+                    opacity,
+                }));
+                scene.shadow(dice.below(8) as f32);
+            }
+
+            3 => scene.round(None),
+            4 => put_a_blur(scene, dice, sequence),
+            5..=7 => scene.quad(Quad {
+                area: dice.area(),
+                colour: dice.colour(),
+                corner: if dice.below(4) == 0 {
+                    dice.below(8) as u16
+                } else {
+                    0
+                },
+            }),
+
+            12..=14 => {
+                let window = dice.window();
+                let below = if dice.below(2) == 0 {
+                    dice.in_a_corner_of(window)
+                } else {
+                    dice.flush_with_an_edge_of(window)
+                };
+                let opacity = if dice.below(3) == 0 {
+                    dice.share()
+                } else {
+                    1.0
+                };
+
+                scene.round(None);
+                scene.quad(Quad {
+                    area: below,
+                    colour: dice.colour(),
+                    corner: 0,
+                });
+                scene.round(Some(Round {
+                    window: vde_widgets::Rect::new(
+                        window.origin.x as f32,
+                        window.origin.y as f32,
+                        window.size.width as f32,
+                        window.size.height as f32,
+                    ),
+                    corner: dice.below(11) as f32,
+                    opacity,
+                }));
+                scene.quad(Quad {
+                    area: window,
+                    colour: Rgba {
+                        alpha: u8::MAX,
+                        ..dice.colour()
+                    },
+                    corner: 0,
+                });
+                scene.round(None);
+
+                put_a_blur(scene, dice, sequence);
+            }
+
+            _ => {
+                let shown = &pictures[dice.below(pictures.len() as u32) as usize];
+
+                scene.image(Image {
+                    area: dice.area(),
+                    seen: Seen::WHOLE,
+                    picture: shown.picture.clone(),
+                    opacity: if dice.below(6) == 0 {
+                        dice.share()
+                    } else {
+                        1.0
+                    },
+                    colours: Described::SRGB,
+                    stored: Stored::default(),
+                    is_opaque: shown.is_opaque,
+                });
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sequence {
+    DrawnAnewWithBlurs,
+    DrawnInPartWithoutThem,
+}
+
+fn draws_the_same_without_what_is_hidden(sequence: Sequence) -> usize {
+    let renderer = Renderer::open_to_draw().unwrap();
+    let mut dice = Dice(23);
+
+    let pictures: Vec<Shown> = [(false, false), (true, false), (true, true), (false, false)]
+        .map(|(has_alpha, is_seen_through)| Shown {
+            picture: made_up(&renderer, &mut dice, has_alpha, is_seen_through),
+            is_opaque: !is_seen_through,
+        })
+        .into();
+    let canvas = || {
+        renderer
+            .canvas_to_read(Onto::plain(SHOWN), &Display::SRGB)
+            .unwrap()
+    };
+
+    let mut kept = canvas();
+    let mut things: Vec<Thing> = Vec::new();
+    let mut left_out = 0;
+
+    for round in 0..1200 {
+        if round % 20 == 0 {
+            things = (0..24)
+                .map(|_| {
+                    dice.below(2);
+                    Thing(dice)
+                })
+                .collect();
+        }
+
+        dice.below(2);
+
+        let at = dice.below(things.len() as u32) as usize;
+
+        match dice.below(4) {
+            0 => things.insert(at, Thing(dice)),
+
+            1 if things.len() > 8 => {
+                things.remove(at);
+            }
+
+            _ => things[at] = Thing(dice),
+        }
+
+        let mut whole = Scene::default();
+
+        for thing in &things {
+            thing.is_put_into(&mut whole, &pictures, sequence);
+        }
+
+        let mut culled = whole.clone();
+
+        culled.leave_out_what_is_hidden();
+        left_out += whole.items().len() - culled.items().len();
+
+        let mut anew = canvas();
+
+        if sequence == Sequence::DrawnAnewWithBlurs {
+            kept = canvas();
+        }
+
+        kept.draw_to_read(&culled).unwrap();
+        anew.draw_to_read(&whole).unwrap();
+
+        let (found, wanted) = (
+            kept.read().unwrap().unwrap().to_vec(),
+            anew.read().unwrap().unwrap().to_vec(),
+        );
+
+        assert!(found == wanted, "round {round} is not the same: {whole:?}");
+    }
+
+    left_out
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn what_is_drawn_without_what_is_hidden_is_what_is_drawn_with_it() {
+    let left_out = draws_the_same_without_what_is_hidden(Sequence::DrawnAnewWithBlurs);
+
+    assert!(left_out > 400, "{left_out}");
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn what_is_drawn_in_part_without_what_is_hidden_is_what_is_drawn_with_it() {
+    let left_out = draws_the_same_without_what_is_hidden(Sequence::DrawnInPartWithoutThem);
+
+    assert!(left_out > 400, "{left_out}");
+}
+
+#[test]
+#[ignore = "needs a Vulkan driver"]
+fn a_covered_picture_that_changes_draws_nothing_anew() {
+    let renderer = Renderer::open_to_draw().unwrap();
+    let mut canvas = renderer
+        .canvas_to_read(Onto::plain(SHOWN), &Display::SRGB)
+        .unwrap();
+    let mut dice = Dice(5);
+
+    let below = made_up(&renderer, &mut dice, false, false);
+    let above = made_up(&renderer, &mut dice, false, false);
+
+    let mut shown = |is_left_out: bool| {
+        let mut scene = Scene::default();
+
+        for (picture, area) in [
+            (&below, Rect::new(20, 20, 30, 20)),
+            (&above, Rect::new(10, 10, 60, 40)),
+        ] {
+            scene.image(Image {
+                area,
+                seen: Seen::WHOLE,
+                picture: picture.clone(),
+                opacity: 1.0,
+                colours: Described::SRGB,
+                stored: Stored::default(),
+                is_opaque: true,
+            });
+        }
+
+        if is_left_out {
+            scene.leave_out_what_is_hidden();
+        }
+
+        canvas.draw_to_read(&scene).unwrap();
+
+        let changed = canvas.changed().to_vec();
+
+        below
+            .fill(TEXELS.width as u32 * 4, |bytes| {
+                bytes.fill(u8::MAX);
+                Ok(())
+            })
+            .unwrap();
+        changed
+    };
+
+    shown(true);
+
+    assert_eq!(shown(true), []);
+    assert_ne!(shown(false), []);
+    assert_ne!(shown(false), []);
+}
