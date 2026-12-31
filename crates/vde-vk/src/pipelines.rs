@@ -304,8 +304,15 @@ pub struct Glass {
     pub from: [f32; 2],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightKept {
+    InTheWorkingSpace,
+    InThePlainCorners,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Correction {
+    pub light: LightKept,
     pub rows: [[f32; 3]; 3],
     pub curve: Curve,
     pub glass: Option<Glass>,
@@ -355,6 +362,7 @@ pub(crate) struct Look {
     turn: u32,
     enlarged: f32,
     enlarged_from: [f32; 2],
+    keeps_plain_light: u32,
 }
 
 impl Look {
@@ -395,6 +403,7 @@ impl Look {
             },
             enlarged,
             enlarged_from,
+            keeps_plain_light: matches!(correction.light, LightKept::InThePlainCorners) as u32,
         }
     }
 

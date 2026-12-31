@@ -3,27 +3,16 @@ use std::{collections::VecDeque, ops::Deref, sync::LazyLock};
 use crate::{Pixels, Size};
 
 const STEPS: usize = 4096;
+const GAMMA_OF_A_REFERENCE_DISPLAY: f32 = 2.2;
 
 static INTO_LIGHT: LazyLock<[f32; 256]> = LazyLock::new(|| {
-    std::array::from_fn(|value| {
-        let value = value as f32 / 255.0;
-
-        if value <= 0.040_45 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    })
+    std::array::from_fn(|value| (value as f32 / 255.0).powf(GAMMA_OF_A_REFERENCE_DISPLAY))
 });
-static FROM_LIGHT: LazyLock<Vec<u8>> = LazyLock::new(|| {
+static FROM_THE_ROOT_OF_LIGHT: LazyLock<Vec<u8>> = LazyLock::new(|| {
     (0..=STEPS)
         .map(|step| {
-            let light = step as f32 / STEPS as f32;
-            let value = if light <= 0.003_130_8 {
-                light * 12.92
-            } else {
-                1.055 * light.powf(1.0 / 2.4) - 0.055
-            };
+            let root = step as f32 / STEPS as f32;
+            let value = root.powf(2.0 / GAMMA_OF_A_REFERENCE_DISPLAY);
 
             (value * 255.0).round() as u8
         })
@@ -282,9 +271,9 @@ fn shown([blue, green, red, alpha]: Light) -> [u8; 4] {
     }
 
     let value = |light: f32| {
-        let step = (light / alpha).clamp(0.0, 1.0) * STEPS as f32;
+        let step = (light / alpha).clamp(0.0, 1.0).sqrt() * STEPS as f32;
 
-        (f32::from(FROM_LIGHT[step.round() as usize]) * alpha).round() as u8
+        (f32::from(FROM_THE_ROOT_OF_LIGHT[step.round() as usize]) * alpha).round() as u8
     };
 
     [
@@ -322,7 +311,7 @@ mod tests {
         let small = scaled(&pixels(8, &checked), size(2, 2));
 
         for pixel in small.bytes.chunks(4) {
-            assert!(pixel[0].abs_diff(188) <= 3, "{pixel:?}");
+            assert!(pixel[0].abs_diff(186) <= 3, "{pixel:?}");
             assert_eq!(pixel[3], 255);
         }
     }
@@ -342,6 +331,15 @@ mod tests {
                     .all(|(a, b)| a.abs_diff(b) <= 1)),
                 "{to:?}"
             );
+        }
+    }
+
+    #[test]
+    fn every_grey_stays_the_very_same_when_it_is_made_smaller() {
+        for grey in 0..=u8::MAX {
+            let same = pixels(4, &[[grey, grey, grey, 255]; 16]);
+
+            assert_eq!(scaled(&same, size(1, 1)).bytes, [grey, grey, grey, 255]);
         }
     }
 

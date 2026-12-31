@@ -6,7 +6,7 @@ use crate::{
     matrix::Matrix,
     primaries::{Chromaticity, Primaries, UNTINTED_KELVIN},
     sight::Filter,
-    transfer::{Encoding, Transfer},
+    transfer::{Encoding, GAMMA_OF_A_REFERENCE_DISPLAY, Transfer},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,7 +22,7 @@ pub struct Display {
 impl Display {
     pub const SRGB: Self = Self {
         primaries: Primaries::BT709,
-        transfer: Transfer::Srgb,
+        transfer: Transfer::REFERENCE,
         most_nits: Self::NITS_WITHOUT_HDR,
         least_nits: Self::DARKEST_WITHOUT_HDR,
         panel: Primaries::BT709,
@@ -80,16 +80,20 @@ impl Display {
             white,
         };
 
-        if primaries.are_near(&Primaries::BT709) && gamma.is_none_or(is_the_gamma_of_srgb) {
-            return Some(Self::SRGB);
-        }
+        let transfer = gamma
+            .filter(|gamma| !is_that_of_a_reference_display(*gamma))
+            .map_or(Transfer::REFERENCE, Transfer::Gamma);
 
         primaries
             .are_plausible()
-            .then(|| Self::sdr(primaries, gamma.map_or(Transfer::Srgb, Transfer::Gamma)))
+            .then(|| Self::sdr(primaries, transfer))
     }
 
-    pub(crate) const fn sdr(primaries: Primaries, transfer: Transfer) -> Self {
+    pub(crate) fn sdr(primaries: Primaries, transfer: Transfer) -> Self {
+        if transfer == Transfer::REFERENCE && primaries.are_near(&Primaries::BT709) {
+            return Self::SRGB;
+        }
+
         Self {
             primaries,
             transfer,
@@ -254,11 +258,10 @@ fn untouched(length: usize) -> Vec<[u16; 3]> {
         .collect()
 }
 
-fn is_the_gamma_of_srgb(gamma: f64) -> bool {
-    const USUAL: f64 = 2.2;
+fn is_that_of_a_reference_display(gamma: f64) -> bool {
     const AS_TOLD: f64 = 0.005;
 
-    (gamma - USUAL).abs() < AS_TOLD
+    (gamma - GAMMA_OF_A_REFERENCE_DISPLAY).abs() < AS_TOLD
 }
 
 #[cfg(test)]
@@ -266,7 +269,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::Display;
-    use crate::{Calibration, Chromaticity, Encoding, Filter, Matrix, Primaries, Signal, Transfer};
+    use crate::{
+        Calibration, Chromaticity, Described, Encoding, Filter, Matrix, Primaries, Signal, Transfer,
+    };
 
     const WHITE_NITS: f64 = 203.0;
     const LENGTH: usize = 1024;
@@ -387,8 +392,58 @@ mod tests {
         let steeper = Display::told(told(Primaries::BT709), Some(2.4)).unwrap();
         let wider = Display::told(told(Primaries::DISPLAY_P3), Some(2.2)).unwrap();
 
+        assert_eq!(
+            Display::told(told(Primaries::BT709), None),
+            Some(Display::SRGB)
+        );
         assert_eq!(steeper.transfer, Transfer::Gamma(2.4));
+        assert_eq!(wider.transfer, Transfer::REFERENCE);
+        assert_eq!(
+            Display::told(told(Primaries::DISPLAY_P3), None),
+            Some(wider.clone())
+        );
         assert_ne!(wider.primaries, Primaries::BT709);
+    }
+
+    #[test]
+    fn a_dark_grey_that_says_nothing_is_the_same_light_on_every_screen() {
+        let told = |primaries: Primaries| {
+            let corners = [
+                primaries.red,
+                primaries.green,
+                primaries.blue,
+                primaries.white,
+            ];
+
+            Display::told(corners, Some(2.2)).unwrap()
+        };
+        let by_its_gamma = |signal: f64| signal.powf(2.2);
+        let by_pq = |signal: f64| Transfer::Pq { white_nits: 1.0 }.decoded(signal) / WHITE_NITS;
+
+        let screens: [(Display, &dyn Fn(f64) -> f64); 3] = [
+            (told(Primaries::BT709), &by_its_gamma),
+            (told(Primaries::DISPLAY_P3), &by_its_gamma),
+            (displays()[2].clone(), &by_pq),
+        ];
+
+        for grey in [5, 20, 128] {
+            let signal = f64::from(grey) / 255.0;
+            let working = Described::SRGB
+                .into_light()
+                .unwrap()
+                .applied_to(Described::SRGB.signal.decoded([signal; 3]));
+
+            for (screen, shows) in &screens {
+                for light in screen.correction().unwrap().applied_to(working) {
+                    let shown = shows(screen.transfer.encoded(light));
+
+                    assert!(
+                        (shown / signal.powf(2.2) - 1.0).abs() < 1e-6,
+                        "{grey} on {screen:?}: {shown}"
+                    );
+                }
+            }
+        }
     }
 
     fn chromaticity_on(display: &Display, [red, green, blue]: [f64; 3]) -> Chromaticity {

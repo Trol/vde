@@ -60,6 +60,7 @@ members = [
     "crates/vde-sums",
     "crates/vde-supervisor",
     "crates/vde-syntax",
+    "crates/vde-tasks",
     "crates/vde-text",
     "crates/vde-theme",
     "crates/vde-toolkit",
@@ -193,6 +194,7 @@ vde-greet = { version = "0.1.0", path = "crates/vde-greet" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kin = { version = "0.1.0", path = "crates/vde-kin" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
+vde-load = { version = "0.1.0", path = "crates/vde-load" }
 vde-nested = { version = "0.1.0", path = "crates/vde-nested" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
 vde-packing = { version = "0.1.0", path = "crates/vde-packing" }

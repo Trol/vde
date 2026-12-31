@@ -1,4 +1,4 @@
-use std::{array, fmt};
+use std::{array, fmt, slice};
 
 use crate::{
     calibration::{self, Calibration},
@@ -162,6 +162,15 @@ impl<E: std::error::Error + 'static> std::error::Error for ReadError<E> {
         match self {
             Self::Io(error) => Some(error),
             Self::Profile(error) => Some(error),
+        }
+    }
+}
+
+impl Space {
+    pub fn is_in_the_two_pieces_of_srgb(&self) -> bool {
+        match self {
+            Self::Grey(curve) => are_the_two_pieces_of_srgb(slice::from_ref(curve)),
+            Self::Rgb(rgb) => are_the_two_pieces_of_srgb(&rgb.curves),
         }
     }
 }
@@ -831,11 +840,12 @@ fn read_calibration<E>(
 }
 
 pub(crate) fn quick_transfer(curves: &[Curve; 3]) -> Option<Transfer> {
-    if curves
-        .iter()
-        .all(|curve| is_close_to(curve, |signal| Transfer::Srgb.decoded(signal)))
-    {
+    if are_the_two_pieces_of_srgb(curves) {
         return Some(Transfer::Srgb);
+    }
+
+    if are_those_of_a_reference_display(curves) {
+        return Some(Transfer::REFERENCE);
     }
 
     let exact = curves
@@ -860,16 +870,29 @@ pub(crate) fn nearest_gamma(curves: &[Curve; 3]) -> Option<f64> {
     Some(fitted / 3.0)
 }
 
+fn are_the_two_pieces_of_srgb(curves: &[Curve]) -> bool {
+    curves
+        .iter()
+        .all(|curve| is_close_to(curve, |signal| Transfer::Srgb.decoded(signal)))
+}
+
+fn are_those_of_a_reference_display(curves: &[Curve; 3]) -> bool {
+    curves
+        .iter()
+        .all(|curve| is_close_to(curve, |signal| Transfer::REFERENCE.decoded(signal)))
+}
+
 fn signal_of(curves: &[Curve; 3]) -> Result<Signal, Error> {
     if !curves.iter().all(Curve::is_valid) {
         return Err(Error::InvalidCurve);
     }
 
-    if curves
-        .iter()
-        .all(|curve| is_close_to(curve, |signal| Transfer::Srgb.decoded(signal)))
-    {
+    if are_the_two_pieces_of_srgb(curves) {
         return Ok(Signal::Srgb);
+    }
+
+    if are_those_of_a_reference_display(curves) {
+        return Ok(Signal::REFERENCE);
     }
 
     if curves
@@ -1206,7 +1229,7 @@ pub(crate) mod tests {
 
             assert_eq!(described.signal, Signal::Srgb);
             assert_eq!(described.nits, Signal::Srgb.usual_nits());
-            assert!(described.is_written_like(&Described::SRGB));
+            assert!(!described.is_written_like(&Described::SRGB));
         }
 
         for (major, class, with_chad) in [(2, b"mntr", false), (4, b"spac", true)] {
@@ -1243,7 +1266,7 @@ pub(crate) mod tests {
 
             assert_primaries_near(described.primaries, Primaries::ADOBE_RGB);
 
-            assert_eq!(described.signal, Signal::Gamma(563.0 / 256.0));
+            assert_eq!(described.signal, Signal::REFERENCE);
             assert_eq!(described.nits, Signal::Srgb.usual_nits());
         }
 
@@ -1260,11 +1283,8 @@ pub(crate) mod tests {
             .described()
             .unwrap();
 
-        assert!(
-            matches!(described.signal, Signal::Gamma(gamma) if (gamma - 2.2).abs() < 1e-3),
-            "{:?}",
-            described.signal
-        );
+        assert_eq!(described.signal, Signal::REFERENCE);
+        assert!(described.is_written_like(&Described::SRGB));
     }
 
     #[test]

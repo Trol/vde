@@ -160,7 +160,7 @@ impl Arrived {
         assert_eq!(self.told.colours.range, Range::Full);
 
         match self.told.colours.curve {
-            Curve::Srgb => Transfer::Srgb.decoded(signal) * self.white,
+            Curve::Srgb => Transfer::REFERENCE.decoded(signal) * self.white,
             Curve::Linear => signal * self.white,
             Curve::Pq => Transfer::Pq { white_nits: 1.0 }.decoded(signal),
             Curve::Bt709 => unreachable!("only films in YUV are told in it"),
@@ -169,7 +169,7 @@ impl Arrived {
 
     fn signal_of(&self, light: f64) -> f64 {
         match self.told.colours.curve {
-            Curve::Srgb => Transfer::Srgb.encoded(light / self.white),
+            Curve::Srgb => Transfer::REFERENCE.encoded(light / self.white),
             Curve::Linear => light / self.white,
             Curve::Pq => Transfer::Pq { white_nits: 1.0 }.encoded(light),
             Curve::Bt709 => unreachable!("only films in YUV are told in it"),

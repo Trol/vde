@@ -3708,6 +3708,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-tasks"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "rustix",
+ "thiserror 2.0.28",
+ "vde-core",
+ "vde-dates",
+ "vde-load",
+ "vde-picture",
+ "vde-programs",
+ "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
+ "zbus",
+]
+
+[[package]]
 name = "vde-text"
 version = "0.1.0"
 dependencies = [

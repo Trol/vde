@@ -1,0 +1,230 @@
+use vde_load::Process;
+use vde_toolkit::{
+    Area, Element, Ground, Tone, Way,
+    widgets::{Icon, Size},
+};
+use vde_words::common;
+
+use super::{processes, warning};
+use crate::{
+    app::{Message, Tasks, victim_of_a_task},
+    graph::{Curve, most_of, small as small_graph},
+    naming::{Resource, began_at},
+    parts::{View, button, card, dangerous, fill, picture_of, small, text, title},
+    roster::{Key, Pane, Task},
+    tree::rows_of,
+    words,
+};
+
+pub fn view(app: &Tasks, task: &Task) -> View {
+    let mut all = vec![head(app, task)];
+
+    if task.is_hung() && !app.is_waited_for(&task.key) {
+        all.push(warning(
+            "hung",
+            words::hung_title(task.name.clone()),
+            words::hung_body().to_owned(),
+            vec![
+                button(None, words::wait(), Some(Message::Waits(task.key.clone()))),
+                dangerous(
+                    "end-it",
+                    words::end_it(),
+                    task.can_be_ended()
+                        .then(|| Message::Ends(victim_of_a_task(task))),
+                ),
+            ],
+        ));
+    }
+
+    all.push(tiles(app, task));
+
+    if !task.panes.is_empty() {
+        all.push(Element::close(vec![
+            Element::label(words::windows()),
+            card(
+                "windows",
+                task.panes.iter().map(|pane| window(task, pane)).collect(),
+            ),
+        ]));
+    }
+
+    if !task.processes.is_empty() {
+        all.push(table(app, task));
+    }
+
+    Element::column(all)
+}
+
+fn head(app: &Tasks, task: &Task) -> View {
+    let mut about = Vec::new();
+
+    if !task.panes.is_empty() {
+        about.push(words::windows_count(task.panes.len() as u64));
+    }
+
+    if !task.processes.is_empty() {
+        about.push(words::processes_count(task.processes.len() as u64));
+    }
+
+    about.extend(
+        task.began()
+            .map(|began| words::since(began_at(began, app.seen.on_for, &app.dates))),
+    );
+
+    let mut row = vec![
+        picture_of(task, 36.0),
+        fill(
+            "program-head",
+            Element::Several(
+                Way::Flush,
+                vec![
+                    title(&task.name),
+                    small(about.join(" \u{b7} "), Tone::Faint),
+                ],
+            ),
+        ),
+    ];
+
+    if matches!(task.key, Key::Program(_)) {
+        row.push(button(
+            None,
+            common::close(),
+            Some(Message::Closes(task.key.clone())),
+        ));
+        row.push(dangerous(
+            "end-program",
+            words::end(),
+            task.can_be_ended()
+                .then(|| Message::AsksToEnd(victim_of_a_task(task))),
+        ));
+    }
+
+    Element::row(row)
+}
+
+fn tiles(app: &Tasks, task: &Task) -> View {
+    const TALL: f32 = 24.0;
+
+    let long = app.span.long();
+    let past = app
+        .pasts
+        .get(&task.key)
+        .map(|past| past.of_the_last(long, app.seen.at))
+        .unwrap_or_default();
+    let whole = app.seen.machine.memory.total as f32;
+
+    let tiles = [
+        Resource::Processor,
+        Resource::Memory,
+        Resource::Graphics,
+        Resource::Disk,
+    ]
+    .into_iter()
+    .filter(|resource| *resource != Resource::Graphics || app.seen.machine.graphics.is_some())
+    .map(|resource| {
+        let curve = Curve::of(&past, resource, long);
+        let most = match resource {
+            Resource::Memory => (curve.highest() * 1.4).min(whole),
+            _ => most_of(resource, &curve, whole),
+        };
+        let number = if app.seen.is_measured {
+            resource.told(resource.of(&task.numbers))
+        } else {
+            String::new()
+        };
+
+        Area {
+            ground: Ground::Card,
+            around: (12.0, 8.0),
+            least: 78.0,
+            ..Area::of(
+                format!("tile:{resource:?}"),
+                Element::Several(
+                    Way::Flush,
+                    vec![
+                        small(resource.name(), Tone::Faint),
+                        text(number, Size::Plain, Tone::Plain, true),
+                        Element::gap(4.0),
+                        small_graph(curve, most, TALL, false),
+                    ],
+                ),
+            )
+        }
+        .into()
+    })
+    .collect();
+
+    Element::row(tiles)
+}
+
+fn window(task: &Task, pane: &Pane) -> View {
+    let title = [&pane.title, &task.name]
+        .into_iter()
+        .find(|title| !title.trim().is_empty())
+        .cloned()
+        .unwrap_or_default();
+    let mut row = vec![
+        picture_of(task, 16.0),
+        fill(
+            format!("window-title:{}", pane.identifier),
+            Element::text(title),
+        ),
+    ];
+
+    if pane.is_hung {
+        row.push(small(words::does_not_answer(), Tone::Warning));
+    }
+
+    row.push(small(
+        pane.desk.map_or_else(
+            || words::on_all_desktops().to_owned(),
+            |desk| words::on_desktop(desk.to_string()),
+        ),
+        Tone::Faint,
+    ));
+    row.push(button(
+        Some(Icon::Open),
+        words::show(),
+        Some(Message::Shows(pane.identifier.clone())),
+    ));
+
+    Area {
+        around: (14.0, 3.0),
+        least: 36.0,
+        ..Area::of(format!("window:{}", pane.identifier), Element::row(row))
+    }
+    .into()
+}
+
+fn table(app: &Tasks, task: &Task) -> View {
+    let own: Vec<&Process> = task.processes.iter().collect();
+    let rows = rows_of(&own, &app.ranks, &app.folded, "");
+
+    let mut all = vec![
+        Element::label(words::processes()),
+        processes::heads(app, processes::Columns::Few),
+    ];
+    let mut table = Vec::with_capacity(rows.len());
+
+    for row in &rows {
+        let Some(process) = app.seen.process(row.who) else {
+            continue;
+        };
+
+        table.push(processes::row(app, process, row, processes::Columns::Few));
+
+        if app.laid_open == Some(row.who) {
+            table.push(processes::details(app, process, Ground::Well));
+        }
+    }
+
+    all.push(
+        Area {
+            ground: Ground::Card,
+            around: (4.0, 4.0),
+            ..Area::of("table", Element::stacked(table))
+        }
+        .into(),
+    );
+    Element::close(all)
+}

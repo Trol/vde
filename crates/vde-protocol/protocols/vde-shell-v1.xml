@@ -337,7 +337,7 @@
       <entry name="nits" value="3" summary="the nits are out of bounds"/>
     </enum>
     <enum name="curve">
-      <entry name="srgb" value="0" summary="sRGB"/>
+      <entry name="srgb" value="0" summary="sRGB as its reference display shows it, gamma 2.2"/>
       <entry name="pq" value="1" summary="SMPTE ST 2084 PQ"/>
       <entry name="linear" value="2" summary="linear light with white at 1.0"/>
     </enum>
@@ -810,6 +810,12 @@
     <event name="identifier">
       <description summary="says once under which name the window is found in ext_foreign_toplevel_list_v1"/>
       <arg name="identifier" type="string"/>
+    </event>
+    <event name="process">
+      <description summary="says once which process the window is of, where that is known">
+        A window of X11 is of the X server as far as the compositor sees, so nothing is said of it.
+      </description>
+      <arg name="number" type="uint"/>
     </event>
     <event name="menu">
       <description summary="asks a panel to open the menu of the window"/>

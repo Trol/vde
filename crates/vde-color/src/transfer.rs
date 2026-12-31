@@ -3,6 +3,7 @@ use std::{array, sync::Arc};
 use crate::{calibration::Calibration, described::Signal};
 
 pub const ENCODING_POINTS: usize = 256;
+pub(crate) const GAMMA_OF_A_REFERENCE_DISPLAY: f64 = 2.2;
 const LIGHT_POINTS: usize = 1024;
 const ALMOST_STRAIGHT: f64 = 2.4;
 const HALVINGS: usize = 40;
@@ -30,6 +31,8 @@ pub struct Encoding {
 }
 
 impl Transfer {
+    pub const REFERENCE: Self = Self::Gamma(GAMMA_OF_A_REFERENCE_DISPLAY);
+
     pub fn encoded(&self, light: f64) -> f64 {
         self.encoded_in(0, light)
     }

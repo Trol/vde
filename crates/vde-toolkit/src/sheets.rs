@@ -174,7 +174,7 @@ mod tests {
         const WIDE_AT: (i32, i32) = (24, 24);
         const P3_RED: [u8; 4] = [0, 0, 255, 255];
         const P3_ORANGE: [u8; 4] = [50, 100, 200, 255];
-        const ORANGE_CLIPPED: [u8; 4] = [31, 93, 215, 255];
+        const ORANGE_CLIPPED: [u8; 4] = [36, 93, 214, 255];
 
         fn picture_of(halves: [[u8; 4]; 2], colours: Option<Colours>) -> Picture {
             let bytes: Vec<u8> = (0..SIDE * SIDE)
@@ -291,6 +291,15 @@ mod tests {
             eight[at..at + 4].try_into().unwrap()
         }
 
+        fn is_hardly_other(found: f64, wanted: f64) -> bool {
+            const LEFT_BY_HALF_FLOATS: f64 = 2e-4;
+
+            let light = |level: f64| Transfer::REFERENCE.decoded(level / 255.0);
+
+            (found - wanted).abs() <= 1.0
+                || (light(found) - light(wanted)).abs() <= LEFT_BY_HALF_FLOATS
+        }
+
         fn as_srgb_shows([red, green, blue, alpha]: [f64; 4]) -> [f64; 4] {
             if alpha <= 0.0 {
                 return [0.0; 4];
@@ -299,7 +308,7 @@ mod tests {
             let into_srgb = Primaries::BT2020.conversion_to(&Primaries::BT709).unwrap();
             let [red, green, blue] = into_srgb
                 .applied_to([red / alpha, green / alpha, blue / alpha])
-                .map(|light| Transfer::Srgb.encoded(light.clamp(0.0, 1.0)) * alpha * 255.0);
+                .map(|light| Transfer::REFERENCE.encoded(light.clamp(0.0, 1.0)) * alpha * 255.0);
 
             [blue, green, red, alpha * 255.0]
         }
@@ -356,7 +365,7 @@ mod tests {
                         found
                             .into_iter()
                             .zip(wanted)
-                            .all(|(found, wanted)| (found - f64::from(wanted)).abs() <= 1.0),
+                            .all(|(found, wanted)| is_hardly_other(found, f64::from(wanted))),
                         "at {x} {y}: {found:?} for {wanted:?}"
                     );
                 }

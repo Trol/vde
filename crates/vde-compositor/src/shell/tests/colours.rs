@@ -370,6 +370,7 @@ fn a_program_is_told_what_its_screen_shows_and_when_that_changes() {
     desk.talk(&mut program);
 
     assert_eq!(program.heard.coloured.named, [Named::Srgb]);
+    assert_eq!(program.heard.coloured.curved, [TransferFunction::Gamma22]);
     assert_eq!(program.heard.coloured.luminances, [(2000, 80, 80)]);
 
     let bright = Panel::hdr(Primaries::DISPLAY_P3, 250.0, 0.05, 600.0).described();
@@ -481,6 +482,83 @@ fn a_picture_is_shown_as_it_is_only_where_its_colours_are_the_screens_own() {
     assert!(film.is_written_like(&screen));
     assert!(!brighter.is_written_like(&screen));
     assert!(!Described::SRGB.is_written_like(&screen));
+}
+
+#[test]
+fn a_picture_that_says_nothing_or_srgb_is_for_a_reference_display_and_two_pieces_are_named() {
+    let of_a_plain_screen = Panel::SRGB.described();
+    let ways = [
+        (1, TransferFunction::Srgb, Signal::REFERENCE),
+        (1, TransferFunction::Gamma22, Signal::REFERENCE),
+        (1, TransferFunction::ExtSrgb, Signal::Srgb),
+        (2, TransferFunction::Gamma22, Signal::REFERENCE),
+        (2, TransferFunction::CompoundPower24, Signal::Srgb),
+    ];
+
+    for (version, named, signal) in ways {
+        let mut desk = Desk::new();
+
+        let mut program = desk.enter();
+
+        let pane = program.opened(&mut desk, 10, 10);
+        let colours: WpColorManagerV1 = program.older(version);
+
+        let coloured = colours.get_surface(&pane.surface, &program.handle, ());
+        let creator = colours.create_parametric_creator(&program.handle, ());
+
+        assert!(
+            desk.shell.placed()[0]
+                .colours
+                .is_written_like(&of_a_plain_screen)
+        );
+
+        creator.set_tf_named(named);
+        creator.set_primaries_named(Named::Srgb);
+        coloured.set_image_description(
+            &creator.create(&program.handle, ()),
+            RenderIntent::Perceptual,
+        );
+        pane.surface.commit();
+        desk.talk(&mut program);
+
+        let shown = desk.shell.placed()[0].colours;
+
+        assert_eq!(shown.signal, signal, "{named:?} in {version}");
+        assert_eq!(
+            shown.is_written_like(&of_a_plain_screen),
+            signal == Signal::REFERENCE,
+            "{named:?} in {version}"
+        );
+    }
+}
+
+#[test]
+fn a_screen_with_the_curve_in_two_pieces_is_told_by_a_name_that_means_it() {
+    for (version, named) in [
+        (1, TransferFunction::ExtSrgb),
+        (2, TransferFunction::CompoundPower24),
+    ] {
+        let mut desk = Desk::new();
+
+        let mut program = desk.enter();
+
+        let colours: WpColorManagerV1 = program.older(version);
+        let screen = colours.get_output(&program.global(), &program.handle, ());
+
+        desk.shell.shows_colours(
+            "DP-1",
+            Described {
+                signal: Signal::Srgb,
+                ..Described::SRGB
+            },
+        );
+        screen
+            .get_image_description(&program.handle, ())
+            .get_information(&program.handle, ());
+        desk.talk(&mut program);
+
+        assert_eq!(program.heard.coloured.curved, [named], "{version}");
+    }
 }
 
 fn fixed_bytes(value: f64) -> [u8; 4] {

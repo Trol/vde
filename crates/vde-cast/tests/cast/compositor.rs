@@ -97,7 +97,7 @@ pub fn patches() -> Vec<Patch> {
         grey("white", 1.0),
         grey(
             "mid grey",
-            vde_color::Transfer::Srgb.decoded(f64::from(GREY) / 255.0),
+            vde_color::Transfer::REFERENCE.decoded(f64::from(GREY) / 255.0),
         ),
     ];
 

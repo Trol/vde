@@ -16,8 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] The same dark colours look different on two screens and with HDR: a picture that says nothing is always decoded by the curve of sRGB in two
-  pieces, while a screen of BT.709 shows it by its own gamma of 2.2. Black text on dark grey is lifted on a screen of Display P3 and in PQ.
 - [S] A film made smaller for its viewer (`film.slang`) mixes its texels before they are decoded, so fine detail comes out too dark in it.
 
 ## 2. What programs may do
@@ -260,9 +258,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-disks`: partitions moved to another place, a drive erased by its own command, the thorough self-test offered beside the short one, and the
   numbers of a drive kept over the months, so that one that gets worse is told of.
 - [S] `vde-drives`: how fast a drive writes, measured in a file on it. A stick for Windows whose setup is packed as one piece larger than 4 GiB (`.esd`).
-- [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
-  over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
-  What it shows is read by `vde-load` already; the network of each program and the window, in the design that is chosen, are left.
+- [M] `vde-tasks`: the network of each program, which the kernel tells nobody but root, so a helper has to count it.
+- [M] `vde-tasks`: processes and services of the system and of others ended and turned with the administrator's password, by way of `vde-helper`.
+- [S] `vde-tasks`: the threads of a process, the log of a service within the window instead of in a terminal, and a window narrower than 720.
 - [M] `vde-view` on a screen with more light or colours than sRGB: HDR pictures and those of ten bits and more keep their light, and colours go from the profile in the file to that of
   the screen.
 - [S] `vde-view`: an animated PNG turned, and a GIF with a block of plain text, which are refused now.

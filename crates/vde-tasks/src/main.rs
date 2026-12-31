@@ -1,0 +1,42 @@
+mod acting;
+mod app;
+mod error;
+mod faces;
+mod graph;
+mod naming;
+mod parts;
+#[cfg(test)]
+mod pictures;
+mod roster;
+mod services;
+#[cfg(test)]
+mod tests;
+mod tree;
+mod view;
+mod watch;
+mod words;
+
+use std::process::ExitCode;
+
+use vde_toolkit::Started;
+
+use crate::{app::Tasks, error::Result};
+
+fn main() -> ExitCode {
+    vde_toolkit::config::speak();
+    vde_core::outcome("vde-tasks", done())
+}
+
+fn done() -> Result<()> {
+    let alone = match Started::as_the_only("vde-tasks", "") {
+        Ok(Started::Already) => return Ok(()),
+        Ok(Started::Alone(alone)) => Some(alone),
+
+        Err(error) => {
+            eprintln!("vde-tasks: nobody knows whether it is open already: {error}");
+            None
+        }
+    };
+
+    Ok(vde_toolkit::run(Tasks::the_only(alone))?)
+}

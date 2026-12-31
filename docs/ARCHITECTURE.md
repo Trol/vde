@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks and vde-view
+vde-editor, vde-files           applications like any other, as are vde-settings, vde-keyring, vde-disks, vde-tasks and vde-view
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 vde-film                        started for each film of the screen
@@ -503,7 +503,10 @@ belongs by descriptor, each folder after all it holds, so that nothing can be sw
 
 **A picture is read the way it is meant** (`vde-picture`). It stands as the camera was held, and what a matrix profile,
 `cICP`, `gAMA` or `cHRM` says of its colours is brought into sRGB, clipped where sRGB ends; a profile of another kind is left
-aside, and one that says sRGB costs nothing. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
+aside. sRGB here is the signal of its reference display, a gamma of 2.2, so a picture that says nothing, sRGB or that gamma costs
+nothing. An ICC profile that holds sRGB's curve in two pieces, in whatever corners, is read as that gamma as well: nearly every
+camera and editor writes such a one to say sRGB or Display P3, their pictures were made by eye on the same displays, and a photo has to look like
+itself without its profile. Any other curve is taken as it is. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
 holds the file, the picture as it stands and what the last frame has to put back. A broken one is played as far as it goes.
 The frames of a moving WebP are put together here and decoded as still pictures, as the decoder's own animation trusts sizes
 that a file may lie about. Turning a file (`turn_the_file`) writes the orientation into the EXIF of a JPEG or WebP, so nothing
@@ -671,7 +674,7 @@ the window, which `vde-shot` takes of the window alone, whatever lies over it.
 So is the menu of the bare desktop, which a right click beside all windows asks for: it stands above them, and is there whatever
 program draws the wallpaper. A wallpaper of another kind (`wlr-layer-shell`) hears the click itself.
 
-**The task manager is another program for now.** It is an installed one that names itself `Monitor` and `System`, else
+**The task manager is `vde-tasks` unless another is chosen.** Where it is missing it is an installed one that names itself `Monitor` and `System`, else
 `btop`, `htop` or `top` in the person's terminal, or the one chosen among the default programs (`task-manager` in the settings).
 The panel looks for them where it looks for icons, never where it draws. Ctrl+Shift+Esc reaches the panel as the keys of any
 program do, by the knobs, under the name `vde:task-manager`.
@@ -885,6 +888,11 @@ there is a change to see, no sooner than the other wants one, and a still screen
 `vde-stream` speaks its protocol, and drives the graph so that who looks is woken by the picture and not by a clock. Its records
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
 ends it.
+
+**A picture taken of the screen holds the codes that were drawn.** What is written in sRGB, in files and in films, is the signal for
+gamma 2.2, so a window that says nothing is captured code for code, and a file made of it says nothing either and is shown as it was.
+In PipeWire it is told as sRGB, as there is no viewer that would know it by another name; one that takes it apart and puts it together by
+the same curve ends at the same codes. PQ and linear light hold the light itself.
 
 **What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in
 looks, best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its
@@ -1153,17 +1161,26 @@ whether there is anything to show at all, so that a name, a number or a word one
 
 ## What runs
 
-`vde-load` reads what each process uses, for `vde-tasks` *(open)*. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
+`vde-load` reads what each process uses, for `vde-tasks`. One look at 700 processes takes about 13 ms on a thread of its own, once a second while somebody looks.
 
 - **A program is where it was begun**: the scope or service of systemd its processes are in, which `vde-begin`, Flatpak and other desktops name after it. What is in none
   goes with the first program above it, or stands for itself.
-- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others, and **disk** is told for the person's
+- **Processor** is a share of the whole machine, **memory** is what a process has for itself, without what it shares with others and with
+  what of it was swapped out, and **disk** is told for the person's
   own processes alone, as the kernel keeps the rest to itself.
 - **Graphics** come from the `drm-` lines of `fdinfo`: the busiest engine of a card counts. Which files of a process are a card is looked up a moment after it is first
   seen and every 16th time after, as that is the slow part. NVIDIA's own driver tells nothing there.
 - **A process is a number and when it began.** It is ended, paused and given a priority through a pidfd that was opened and then compared with that, so a number
   that was given to another process is never hit.
 - **The past** is kept by the second for five minutes and by twelve seconds for an hour.
+- **The window never reads.** A thread looks (`watch.rs` of `vde-tasks`) and hands over what it saw, services are asked for on one of their own, and icons are
+  looked for on another, so that it opens and is moved at once on a machine that hardly answers. Nothing is read while the window is put away.
+- **A program is known by its windows too.** The compositor says which process a window is of (`process` of `vde_window_v1`, never for one of X11, whose
+  process would be Xwayland), and `vde-tasks` hears of windows as a program of the shell does (`vde_lookout_v1`). What has a window is a program, the rest works in the background,
+  and the parts of VDE and of the system are one row each.
+- **"Close" asks the windows to close, "End" stops every process of a program** at once and says first that work is lost. Neither is offered for the desktop itself
+  or for what belongs to somebody else.
+- **Services** are those of the person's own systemd. One that failed is said first.
 
 ## Drawing
 
@@ -1521,15 +1538,29 @@ keys from the keyboard.
 ## Colour
 
 - **Work is done in linear BT.2020, D65**, which holds every gamut a screen is likely to have. Nothing is
-  narrowed or clamped before the last step.
-- **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
-  nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
-  so that white is 1 in all of them. A plain sRGB picture takes a shorter way through the shader.
+  narrowed or clamped before the last step. What is drawn for corners near BT.709 keeps the same light in those of BT.709
+  instead (`LightKept`), with less than 0 for what lies past them. A pure gamma is so steep at black that what a half float rounds off
+  a bright red, spread over the other two channels by going to BT.2020 and back, would be three codes of green. In its own corners an
+  empty channel stays empty, so a plain desktop is drawn to the very code a plane would show, and no matrix is needed for it. How far
+  light is rolled off is still found in BT.2020, as the measurement does. A canvas that goes to other corners draws all of its light anew.
+- **Every surface has a colour space**: what the client says over `color-management-v1`, that of an sRGB
+  reference display where it says nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
+  so that white is 1 in all of them. Such a plain picture takes a shorter way through the shader.
+- **A picture that says nothing is what a reference display shows: gamma 2.2** (`Signal::REFERENCE`, `Described::SRGB`), VDE's own
+  colours among them. IEC 61966-2-1 has a curve in two pieces to write sRGB and a reference display of gamma 2.2 to look at it, and
+  `color-management-v1` lists that display under `gamma22`. Pictures are made by eye on such screens. Taken apart by the
+  two pieces, code 5 would be seven times as bright, so black text on dark grey was lifted wherever the screen did not undo it: on
+  Display P3 and in PQ. Now the same grey is the same light on every screen, held by tests of `vde-color` and by drawn ones.
+  `srgb` of the first version of the protocol, which calls it ambiguous, means the same. The curve in two pieces
+  (`Signal::Srgb`) is for who names it: `compound_power_2_4`, `ext_srgb` of the first version, and ICC profiles that hold it, given by a program over the protocol
+  or measured of a screen. In the file of a picture such a profile only says sRGB, and `vde-picture` reads it as gamma 2.2. A
+  screen is told as `gamma22`, or by one of those two names where its measured profile holds the pieces.
 - **Colours of programs can also come from an ICC profile** (`icc_v2_v4`). One reader in `vde-color` serves both the
-  compositor and `vde-picture`: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
+  compositor and `vde-picture`, which takes sRGB's two pieces for gamma 2.2: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
   and `para`), undoing the `chad` matrix or Bradford from `wtpt` back to the profile's true white and corners. Curves
-  within half an eight-bit step of sRGB, linear or a pure gamma take those quick paths so direct scanout and the short
-  shader still apply; other parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
+  within half an eight-bit step of sRGB's two pieces, linear or a pure gamma take those quick paths. Those within it of gamma 2.2 are
+  exactly that, so direct scanout and the short shader still apply on a plain screen, where the two pieces are drawn; other
+  parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
   error against the profile is checked) are drawn per channel through the shader's quad buffer, and profiles whose
   curves cannot be met closely enough or that carry only lookup tables are refused with `failed(unsupported)`. A
   client's file is checked to be a readable, seekable regular file, never mapped, and read on a worker thread with
@@ -1546,7 +1577,8 @@ keys from the keyboard.
   by numbers, and a half-float layout that both the GPU draws and the compositor takes. Otherwise the GPU brings the picture
   to sRGB as it draws, clipped. A buffer says that it is in linear light (`Buffer::in_linear_light`), and the surface is
   described or no longer described in the commit that attaches it, so no frame has the wrong colours. The same shapes drawn
-  either way look alike within an eight-bit step, which a drawn test holds.
+  either way look alike within an eight-bit step, or within the 0.02 % of white that half floats leave in a dark channel beside a
+  bright one, which a drawn test holds.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it
@@ -1560,7 +1592,7 @@ keys from the keyboard.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
   brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and what is darker
-  is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
+  is left alone. A capture session uses the same pass: sRGB (its signal for gamma 2.2) and PQ are encoded and dithered for eight or ten bits, while
   linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
   that refuses the signal goes on without it.
   A screen is told its brightest light as the brightest of a picture (MaxCLL), and as the brightest frame on average (MaxFALL)
@@ -1602,7 +1634,8 @@ keys from the keyboard.
   or a measured profile gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display
   hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
-  could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
+  could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it. One that says no gamma
+  has 2.2.
   What a screen says of HDR and of variable refresh in the blocks of CTA-861 is read from its CTA extension and from
   those that DisplayID 2 carries in a block of its own (0x81); where both say something, the extension goes first.
 - **White is the panel's own, unless a white is chosen.** The panel's white point is adapted to by Bradford, so white
@@ -1621,7 +1654,7 @@ keys from the keyboard.
   name that holds something else. A copy says so in its name (`panel.copy.icc`). One that a change leaves named by no
   screen is removed, unless a trial of the screens may still give it back; a file put there by hand is never removed.
   The chosen white is apart from all this: it holds with HDR and with colours uncorrected.
-- **A screen's curves are met by the short way or by a table.** Where all three meet sRGB or one pure gamma within
+- **A screen's curves are met by the short way or by a table.** Where all three meet the two pieces of sRGB or one pure gamma within
   half an eight-bit step, `Transfer` stays that. Otherwise each channel has 256 points from light to signal, even over
   light to the power of 1/2.4 and linear between them, within half a ten-bit step of the exact inverse (sampled over
   sRGB-encoded light, whose toe is straight, a pure gamma would miss black by many steps). The last pass reads them

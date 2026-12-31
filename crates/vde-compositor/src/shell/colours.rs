@@ -831,13 +831,13 @@ fn curves(version: u32) -> impl Iterator<Item = (TransferFunction, (Signal, Nits
         &[(TransferFunction::CompoundPower24, Signal::Srgb)]
     } else {
         &[
-            (TransferFunction::Srgb, Signal::Srgb),
+            (TransferFunction::Srgb, Signal::REFERENCE),
             (TransferFunction::ExtSrgb, Signal::Srgb),
         ]
     };
 
     [
-        (TransferFunction::Gamma22, Signal::Gamma(2.2)),
+        (TransferFunction::Gamma22, Signal::REFERENCE),
         (TransferFunction::Gamma28, Signal::Gamma(2.8)),
         (TransferFunction::ExtLinear, Signal::Linear),
         (TransferFunction::St2084Pq, Signal::Pq),
@@ -886,10 +886,10 @@ fn tell_all(information: &WpImageDescriptionInfoV1, described: &Described) {
         Signal::Gamma(gamma) => {
             information.tf_power((gamma * TEN_THOUSANDTHS).round() as u32);
 
-            (gamma == 2.2).then_some(TransferFunction::Gamma22)
+            (described.signal == Signal::REFERENCE).then_some(TransferFunction::Gamma22)
         }
 
-        Signal::Srgb if information.version() < CLEAR_SRGB_SINCE => Some(TransferFunction::Srgb),
+        Signal::Srgb if information.version() < CLEAR_SRGB_SINCE => Some(TransferFunction::ExtSrgb),
         Signal::Srgb => Some(TransferFunction::CompoundPower24),
         Signal::Linear => Some(TransferFunction::ExtLinear),
         Signal::Pq => Some(TransferFunction::St2084Pq),

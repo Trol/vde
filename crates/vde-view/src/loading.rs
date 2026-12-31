@@ -726,7 +726,7 @@ mod tests {
 
         vde_picture::makes_pictures_by(
             move || match started.fetch_add(1, Ordering::Relaxed) {
-                0 => shell("kill -SEGV $$"),
+                0 => shell("kill -KILL $$"),
                 1 => shell("exec sleep 30"),
                 2 => shell(&told),
                 _ => well_behaved(),

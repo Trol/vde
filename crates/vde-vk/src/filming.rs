@@ -191,7 +191,8 @@ mod tests {
 
     use super::{Filmer, part_of};
     use crate::{
-        Correction, Curve, Cut, Depth, Half, Instance, Onto, Painter, Pipelines, Quad, Stroke,
+        Correction, Curve, Cut, Depth, Half, Instance, LightKept, Onto, Painter, Pipelines, Quad,
+        Stroke,
     };
 
     const SCREEN: Size = Size {
@@ -201,6 +202,7 @@ mod tests {
 
     fn films(part: Rect, pictures: usize) -> Option<(Size, Vec<Vec<u8>>, Vec<u8>)> {
         const AS_IT_IS: Correction = Correction {
+            light: LightKept::InTheWorkingSpace,
             rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             curve: Curve::Srgb,
             glass: None,

@@ -40,6 +40,7 @@ pub struct Told {
     is_maximized: bool,
     stays_on_top: bool,
     is_kept_from_captures: bool,
+    process: Option<u32>,
     menus: Vec<(String, i32, i32)>,
 }
 
@@ -92,6 +93,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 is_maximized: false,
                 stays_on_top: false,
                 is_kept_from_captures: false,
+                process: None,
                 menus: Vec::new(),
             }),
 
@@ -170,6 +172,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
                 told.is_kept_from_captures = is_kept == 1;
             }
 
+            vde_window_v1::Event::Process { number } => told.process = Some(number),
             vde_window_v1::Event::Size { width, height } => told.size = (width, height),
 
             vde_window_v1::Event::Maximized { is_maximized } => {
@@ -445,7 +448,15 @@ fn what_the_shell_starts_is_told_of_the_windows_without_being_a_part_of_it() {
             .any(|(_, offered, _)| offered == interface)
     };
 
+    let processes: Vec<_> = helper
+        .heard
+        .windows
+        .iter()
+        .map(|told| told.process)
+        .collect();
+
     assert_eq!(titles, ["First", "Second"]);
+    assert_eq!(processes, [Some(std::process::id()); 2]);
     assert_eq!(helper.heard.seen.len(), 2);
     assert!(!is_offered(&helper, VdeShellV1::interface().name));
     assert!(!is_offered(&program, VdeLookoutV1::interface().name));

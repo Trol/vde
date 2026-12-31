@@ -2,11 +2,11 @@ use std::{array, iter};
 
 use vde_color::{
     Colours, Matrix, Primaries, Signal, Transfer,
-    icc::{Profile, Space},
+    icc::{Curve, Profile, Space},
     is_past_srgb,
 };
 
-const STEPS_OF_LIGHT: usize = 1 << 14;
+const STEPS_TO_FULL_LIGHT: usize = 1 << 12;
 const SRGB_UNDER_D50: Matrix = Matrix([
     [0.436_066, 0.385_147, 0.143_066],
     [0.222_488, 0.716_873, 0.060_608],
@@ -25,20 +25,35 @@ pub(crate) struct Correction {
     wider: Option<Colours>,
     light: Box<[[f32; 256]; 3]>,
     matrix: [[f32; 3]; 3],
-    signal: Box<[u8; STEPS_OF_LIGHT]>,
+    signal: Box<[u8; STEPS_TO_FULL_LIGHT]>,
 }
 
 impl Correction {
     pub(crate) fn of_a_profile(profile: &[u8]) -> Option<Self> {
         let profile = Profile::from_bytes(profile).ok()?;
+        let is_for_a_reference_display = profile.space.is_in_the_two_pieces_of_srgb();
+
         let said = profile.described().ok().map(|described| Colours {
             primaries: described.primaries,
-            signal: described.signal,
+            signal: if is_for_a_reference_display {
+                Signal::REFERENCE
+            } else {
+                described.signal
+            },
         });
+        let lit_by = |curve: Curve| {
+            lit(|signal| {
+                if is_for_a_reference_display {
+                    Transfer::REFERENCE.decoded(signal)
+                } else {
+                    curve.light(signal)
+                }
+            })
+        };
 
         let correction = match profile.space {
             Space::Grey(curve) => {
-                let light = lit(|signal| curve.light(signal));
+                let light = lit_by(curve);
 
                 Self::new([light; 3], Matrix::diagonal([1.0; 3]), Suits::Grey)
             }
@@ -49,7 +64,7 @@ impl Correction {
                 let to_connection = Matrix([0, 1, 2].map(|row| [red[row], green[row], blue[row]]));
 
                 Self::new(
-                    rgb.curves.map(|curve| lit(|signal| curve.light(signal))),
+                    rgb.curves.map(lit_by),
                     SRGB_UNDER_D50.inverse()? * to_connection,
                     Suits::Colour,
                 )
@@ -72,8 +87,7 @@ impl Correction {
             _ => return None,
         };
         let curve = match transfer {
-            1 | 6 | 13 | 14 | 15 => Transfer::Srgb,
-            4 => Transfer::Gamma(2.2),
+            1 | 4 | 6 | 13 | 14 | 15 => Transfer::REFERENCE,
             5 => Transfer::Gamma(2.8),
             8 => Transfer::Gamma(1.0),
             _ => return None,
@@ -94,7 +108,7 @@ impl Correction {
                 Transfer::Gamma(1.0 / gamma)
             }
 
-            _ => Transfer::Srgb,
+            _ => Transfer::REFERENCE,
         };
         let primaries = primaries
             .filter(Primaries::are_plausible)
@@ -123,11 +137,11 @@ impl Correction {
     }
 
     fn new(light: [[f32; 256]; 3], matrix: Matrix, suits: Suits) -> Option<Self> {
-        let signal: Box<[u8]> = (0..STEPS_OF_LIGHT)
+        let signal: Box<[u8]> = (0..STEPS_TO_FULL_LIGHT)
             .map(|step| {
-                let light = step as f64 / (STEPS_OF_LIGHT - 1) as f64;
+                let root = step as f64 / (STEPS_TO_FULL_LIGHT - 1) as f64;
 
-                (Transfer::Srgb.encoded(light) * 255.0).round() as u8
+                (Transfer::REFERENCE.encoded(root * root) * 255.0).round() as u8
             })
             .collect();
         let correction = Self {
@@ -151,6 +165,9 @@ impl Correction {
 
     fn changes_nothing(&self) -> bool {
         const SAMPLED: [u8; 9] = [0, 8, 32, 64, 96, 128, 176, 224, 255];
+        const LEFT_BY_ROUNDED_CORNERS: f32 = 4.5e-4;
+
+        let plain = lit(|signal| Transfer::REFERENCE.decoded(signal));
 
         let greys = (0..=u8::MAX).map(|grey| [grey; 3]);
         let colours = SAMPLED.into_iter().flat_map(|red| {
@@ -161,7 +178,12 @@ impl Correction {
         let colours = colours.filter(|_| self.suits(false));
 
         greys.chain(colours).all(|colour| {
-            iter::zip(self.corrected(colour), colour).all(|(new, old)| new.abs_diff(old) <= 1)
+            let seen = iter::zip(self.corrected(colour), self.in_srgb_light(colour));
+
+            iter::zip(seen, colour).all(|((new, light), old)| {
+                new.abs_diff(old) <= 1
+                    || (light - plain[usize::from(old)]).abs() <= LEFT_BY_ROUNDED_CORNERS
+            })
         })
     }
 
@@ -183,12 +205,12 @@ impl Correction {
 
     #[inline]
     pub(crate) fn corrected(&self, [red, green, blue]: [u8; 3]) -> [u8; 3] {
-        const LAST: f32 = (STEPS_OF_LIGHT - 1) as f32;
+        const LAST: f32 = (STEPS_TO_FULL_LIGHT - 1) as f32;
 
         self.in_srgb_light([red, green, blue]).map(|light| {
-            let step = (light * LAST + 0.5).clamp(0.0, LAST) as usize;
+            let step = (light.max(0.0).sqrt() * LAST + 0.5).min(LAST) as usize;
 
-            self.signal[step % STEPS_OF_LIGHT]
+            self.signal[step % STEPS_TO_FULL_LIGHT]
         })
     }
 }
@@ -209,7 +231,7 @@ fn lit(light: impl Fn(f64) -> f64) -> [f32; 256] {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use vde_color::{Primaries, Transfer};
+    use vde_color::{Primaries, Signal, Transfer};
 
     use super::Correction;
 
@@ -324,20 +346,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_profile_that_says_srgb_in_any_way_costs_nothing() {
-        let srgb_light = |signal: f64| {
-            if signal <= 0.040_45 {
-                signal / 12.92
-            } else {
-                ((signal + 0.055) / 1.055).powf(2.4)
-            }
-        };
-
-        for curve in [srgb_curve(), table_curve(srgb_light)] {
-            let profile = matrix_profile(SRGB_COLORANTS, curve.clone());
-
+    fn a_picture_for_a_reference_display_costs_nothing_however_it_says_so() {
+        for profile in [
+            matrix_profile(SRGB_COLORANTS, gamma_curve(2.2)),
+            grey_profile(gamma_curve(2.2)),
+        ] {
             assert!(Correction::of_a_profile(&profile).is_none());
-            assert!(Correction::of_a_profile(&grey_profile(curve)).is_none());
         }
 
         assert!(Correction::of_code_points(1, 13).is_none());
@@ -345,6 +359,32 @@ pub(crate) mod tests {
         assert!(
             Correction::of_gamma_and_primaries(Some(0.454_55), Some(Primaries::BT709)).is_none()
         );
+    }
+
+    #[test]
+    fn a_profile_that_holds_the_two_pieces_is_for_a_reference_display_too() {
+        let sampled = table_curve(|signal| Transfer::Srgb.decoded(signal));
+
+        for curve in [srgb_curve(), sampled] {
+            let plain = matrix_profile(SRGB_COLORANTS, curve.clone());
+
+            assert!(Correction::of_a_profile(&plain).is_none());
+            assert!(Correction::of_a_profile(&grey_profile(curve)).is_none());
+        }
+
+        let said = Correction::of_a_profile(&p3_profile_that_says_what_it_is()).unwrap();
+        let by_points = Correction::of_code_points(12, 13).unwrap();
+
+        for correction in [&said, &by_points] {
+            assert_eq!(
+                correction.wider_colours().unwrap().signal,
+                Signal::REFERENCE
+            );
+        }
+
+        for colour in [[5; 3], [20; 3], [128; 3], [200, 100, 50], [40, 60, 30]] {
+            assert_eq!(said.corrected(colour), by_points.corrected(colour));
+        }
     }
 
     #[test]
@@ -378,9 +418,9 @@ pub(crate) mod tests {
             for green in levels.clone() {
                 for blue in levels.clone() {
                     let light = [red, green, blue]
-                        .map(|level| Transfer::Srgb.decoded(f64::from(level) / 255.0));
+                        .map(|level| Transfer::REFERENCE.decoded(f64::from(level) / 255.0));
                     let [red, green, blue] = into_p3.applied_to(light).map(|light| {
-                        (Transfer::Srgb.encoded(light.clamp(0.0, 1.0)) * 255.0).round() as u8
+                        (Transfer::REFERENCE.encoded(light.clamp(0.0, 1.0)) * 255.0).round() as u8
                     });
 
                     assert!(!p3.is_past_srgb([red, green, blue]), "{red} {green} {blue}");
@@ -399,12 +439,12 @@ pub(crate) mod tests {
         assert_eq!(p3.corrected([255, 255, 255]), [255, 255, 255]);
         assert_eq!(p3.corrected([0, 0, 0]), [0, 0, 0]);
         assert_eq!(p3.corrected([128, 128, 128]), [128, 128, 128]);
-        assert_eq!(p3.corrected([200, 100, 50]), [215, 93, 31]);
+        assert_eq!(p3.corrected([200, 100, 50]), [215, 93, 30]);
         assert_eq!(p3.corrected([255, 0, 0]), [255, 0, 0]);
 
         let by_code_points = Correction::of_code_points(12, 13).unwrap();
 
-        assert_eq!(by_code_points.corrected([200, 100, 50]), [215, 93, 31]);
+        assert_eq!(by_code_points.corrected([200, 100, 50]), [215, 93, 30]);
     }
 
     #[test]
@@ -414,8 +454,8 @@ pub(crate) mod tests {
 
         assert!(grey.suits(true) && !grey.suits(false));
         assert!(linear.suits(true) && linear.suits(false));
-        assert_eq!(grey.corrected([128; 3]), [188; 3]);
-        assert_eq!(linear.corrected([128, 0, 255]), [188, 0, 255]);
+        assert_eq!(grey.corrected([128; 3]), [186; 3]);
+        assert_eq!(linear.corrected([128, 0, 255]), [186, 0, 255]);
     }
 
     #[test]

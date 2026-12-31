@@ -26,8 +26,8 @@ pub use crate::{
     pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
-        Alpha, Colours, Correction, Curve, Cut, ENCODING_POINTS, Glass, Paint, Parametric,
-        Pipelines, Quad, Round, Signal, Stored, Yuv,
+        Alpha, Colours, Correction, Curve, Cut, ENCODING_POINTS, Glass, LightKept, Paint,
+        Parametric, Pipelines, Quad, Round, Signal, Stored, Yuv,
     },
     priority::{Priority, Standing},
     texture::Texture,

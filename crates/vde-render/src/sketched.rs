@@ -8,7 +8,7 @@ use vde_vk::{Colours, Paint, Quad, Stroke};
 use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word};
 
 use crate::{
-    canvas::light_of,
+    canvas::{light_of, plain_light_of},
     letters::{Mark, pixels_of, voice_of},
     picture::Picture,
     pictures::Sent,
@@ -302,17 +302,17 @@ impl<'a> Drawing<'_, 'a> {
     }
 
     fn ink(&self, tint: Tint, behind: Rgb) -> Ink {
-        const BRIGHTNESS: [f32; 3] = [0.2627, 0.6780, 0.0593];
+        const BRIGHTNESS_OF_PLAIN_LIGHT: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-        let light = light_of(self.into_light, Rgba::from(behind));
+        let light = plain_light_of(Rgba::from(behind));
 
         Ink {
             colour: self.light(tint),
             behind: light
                 .iter()
-                .zip(BRIGHTNESS)
+                .zip(BRIGHTNESS_OF_PLAIN_LIGHT)
                 .map(|(part, share)| part * share)
-                .sum(),
+                .sum::<f64>() as f32,
         }
     }
 

@@ -22,6 +22,7 @@ struct Look
     uint turn;
     float enlarged;
     float2 enlarged_from;
+    uint keeps_plain_light;
 };
 
 static const float3 BRIGHTNESS = float3(0.2627, 0.6780, 0.0593);
@@ -49,6 +50,7 @@ static const uint TABLE_POINTS = 33;
 static const uint ENCODED_BY_TABLE = 4;
 static const uint ENCODING_POINTS = 256;
 static const float ALMOST_STRAIGHT = 2.4;
+static const float GAMMA_OF_A_REFERENCE_DISPLAY = 2.2;
 
 [[vk::push_constant]]
 ConstantBuffer<Look> look;
@@ -226,11 +228,25 @@ float3 decoded(float3 signal, uint kind, float parameter, uint extra, float cove
         * select(bare <= 0.04045, bare / 12.92, pow((bare + 0.055) / 1.055, 2.4)) / covered;
 }
 
+float3 widened(float3 plain)
+{
+    return float3(
+        dot(float3(0.6274039, 0.3292830, 0.0433131), plain),
+        dot(float3(0.0690973, 0.9195404, 0.0113623), plain),
+        dot(float3(0.0163914, 0.0880133, 0.8955953), plain));
+}
+
+float3 working_light(float3 kept)
+{
+    return look.keeps_plain_light != 0 ? widened(kept) : kept;
+}
+
 float3 rolled_off(float3 light, float from, float to)
 {
     static const float TO_FRACTIONS = NITS_OF_A_WHITE / PQ_PEAK_NITS;
 
-    float brightest = max(light.r, max(light.g, light.b));
+    float3 working = working_light(light);
+    float brightest = max(working.r, max(working.g, working.b));
     float most = to / from;
     float knee = max(1.5 * most - 0.5, 0.0);
     float signal = min(pq_encoded(brightest * TO_FRACTIONS) / from, 1.0);
@@ -252,23 +268,18 @@ float3 light_as_described(float3 signal, uint at, float covered)
     Quad colours = quads[at];
     float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, at + 1, covered);
     float3 row = float3(colours.across_and_down.xyz);
-    float3 working = float3(
+    float3 kept = float3(
         dot(colours.area.xyz, light), dot(colours.colour.xyz, light), dot(row, light));
     float from = colours.across_and_down.w;
 
-    return from > 0.0 ? rolled_off(working, from, colours.origin.x) : working;
+    return from > 0.0 ? rolled_off(kept, from, colours.origin.x) : kept;
 }
 
-float3 working_light(float3 shown)
+float3 untold_light(float3 shown)
 {
-    float3 low = shown / 12.92;
-    float3 high = pow((shown + 0.055) / 1.055, 2.4);
-    float3 light = select(shown <= 0.04045, low, high);
+    float3 plain = pow(shown, GAMMA_OF_A_REFERENCE_DISPLAY);
 
-    return float3(
-        dot(float3(0.6274039, 0.3292830, 0.0433131), light),
-        dot(float3(0.0690973, 0.9195404, 0.0113623), light),
-        dot(float3(0.0163914, 0.0880133, 0.8955953), light));
+    return look.keeps_plain_light != 0 ? plain : widened(plain);
 }
 
 float within_box(float2 pixel, float2 at, float2 size, float corner)
@@ -298,12 +309,12 @@ float opacity_of(uint round)
 
 float as_seen(float light)
 {
-    return light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1.0 / 2.4) - 0.055;
+    return pow(max(light, 0.0), 1.0 / GAMMA_OF_A_REFERENCE_DISPLAY);
 }
 
 float as_light(float seen)
 {
-    return seen <= 0.04045 ? seen / 12.92 : pow((seen + 0.055) / 1.055, 2.4);
+    return pow(seen, GAMMA_OF_A_REFERENCE_DISPLAY);
 }
 
 float evened(float covered, float letter, float behind)
@@ -496,7 +507,7 @@ float3 light_of_a_signal(float3 signal, float covered, Quad quad)
     uint colours = uint(quad.corner);
 
     return colours > 0 ? light_as_described(signal, colours, covered)
-                       : working_light(saturate(signal)) / covered;
+                       : untold_light(saturate(signal)) / covered;
 }
 
 float4 shown_over(float3 light, float alpha, float2 pixel, Quad quad)
@@ -716,7 +727,7 @@ float4 letter_pixel(Corner corner) : SV_Target
     float2 across = quad.across_and_down.xy;
     float2 down = quad.across_and_down.zw;
     float covered = picture.SampleLevel(quad.origin + place.x * across + place.y * down, 0.0).a;
-    float shown = evened(covered, dot(quad.colour.rgb, BRIGHTNESS), quad.corner);
+    float shown = evened(covered, dot(working_light(quad.colour.rgb), BRIGHTNESS), quad.corner);
 
     uint round = uint(quad.round);
 

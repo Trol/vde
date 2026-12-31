@@ -1353,7 +1353,7 @@ mod tests {
     fn a_picture_that_reaches_past_srgb_is_handed_over_as_written_with_its_colours_beside() {
         const P3_RED: [u8; 3] = [255, 0, 0];
         const WITHIN_SRGB: [u8; 3] = [200, 100, 50];
-        const WITHIN_SRGB_BROUGHT_IN: [u8; 4] = [31, 93, 215, 255];
+        const WITHIN_SRGB_BROUGHT_IN: [u8; 4] = [30, 93, 215, 255];
 
         let folder = folder("wider");
         let profile = p3_profile_that_says_what_it_is();
@@ -1537,7 +1537,7 @@ mod tests {
 
         let lies = [
             "exit 3".to_owned(),
-            "kill -SEGV $$".to_owned(),
+            "kill -KILL $$".to_owned(),
             format!("cat {} >&0; exec sleep 30", lie.display()),
         ];
         let answers = [

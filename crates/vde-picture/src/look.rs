@@ -168,7 +168,7 @@ mod tests {
     };
 
     const COLOUR: [u8; 3] = [200, 100, 50];
-    const IN_SRGB: [u8; 4] = [31, 93, 215, 255];
+    const IN_SRGB: [u8; 4] = [30, 93, 215, 255];
     const AS_STORED: [u8; 4] = [50, 100, 200, 255];
 
     fn looked_at(bytes: &[u8], side: u32) -> crate::Result<Looked> {
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(pixel(&[srgb, linear.clone()]), AS_STORED);
         assert_eq!(pixel(std::slice::from_ref(&usual)), AS_STORED);
         assert_eq!(pixel(&[(*b"cHRM", wide.clone()), usual]), IN_SRGB);
-        assert_eq!(pixel(&[linear]), [122, 168, 229, 255]);
+        assert_eq!(pixel(&[linear]), [122, 167, 228, 255]);
     }
 
     #[test]
@@ -357,7 +357,7 @@ mod tests {
         let linear = grey((*b"gAMA", 100_000_u32.to_be_bytes().to_vec()));
         let coloured = grey(iccp(&p3()));
 
-        assert_eq!(linear, [188, 188, 188, 255]);
+        assert_eq!(linear, [186, 186, 186, 255]);
         assert_eq!(coloured, [128, 128, 128, 255]);
     }
 
@@ -413,7 +413,7 @@ mod tests {
         let linear = grey(&profile_segments(&grey_profile(gamma_curve(1.0)), 1));
         let coloured = grey(&profile_segments(&p3(), 1));
 
-        assert_eq!(linear, [188, 188, 188, 255]);
+        assert_eq!(linear, [186, 186, 186, 255]);
         assert_eq!(coloured, [128, 128, 128, 255]);
     }
 

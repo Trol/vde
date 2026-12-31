@@ -5,11 +5,9 @@ use crate::{
     described::Signal,
     display::Display,
     icc::{self, Class, Error, Profile, ReadError, Space},
-    primaries::Primaries,
-    transfer::{Encoding, Transfer},
+    transfer::{Encoding, GAMMA_OF_A_REFERENCE_DISPLAY, Transfer},
 };
 
-const USUAL_GAMMA: f64 = 2.2;
 const TOLD_GAMMAS: (f64, f64) = (1.0, 10.0);
 const BLACKEST_OF_A_WHITE: f64 = 0.1;
 const DIMMEST_WHITE: f64 = 0.9;
@@ -82,8 +80,9 @@ fn display_of(profile: &Profile) -> Result<Display, Error> {
     let transfer = icc::quick_transfer(&rgb.curves).unwrap_or_else(|| {
         let (least, most) = TOLD_GAMMAS;
 
-        let told =
-            icc::nearest_gamma(&rgb.curves).map_or(USUAL_GAMMA, |gamma| gamma.clamp(least, most));
+        let told = icc::nearest_gamma(&rgb.curves).map_or(GAMMA_OF_A_REFERENCE_DISPLAY, |gamma| {
+            gamma.clamp(least, most)
+        });
 
         Transfer::Table(Arc::new(Encoding::of(
             |channel, signal| rgb.curves[channel].light(signal),
@@ -91,13 +90,7 @@ fn display_of(profile: &Profile) -> Result<Display, Error> {
         )))
     });
 
-    Ok(
-        if transfer == Transfer::Srgb && primaries.are_near(&Primaries::BT709) {
-            Display::SRGB
-        } else {
-            Display::sdr(primaries, transfer)
-        },
-    )
+    Ok(Display::sdr(primaries, transfer))
 }
 
 #[cfg(test)]
@@ -167,15 +160,19 @@ mod tests {
 
     #[test]
     fn curves_that_are_srgb_or_one_gamma_take_the_quick_way() {
-        let srgb = Measured::from_bytes(&profile(SRGB_D50, all(srgb_para()))).unwrap();
+        let in_two_pieces = Measured::from_bytes(&profile(SRGB_D50, all(srgb_para()))).unwrap();
 
-        assert_eq!(srgb.display, Display::SRGB);
-        assert_eq!(srgb.calibration, None);
+        assert_eq!(in_two_pieces.display.transfer, Transfer::Srgb);
+        assert_eq!(in_two_pieces.calibration, None);
 
         let sampled = table_curv(1024, |signal| Transfer::Srgb.decoded(signal));
         let sampled = Measured::from_bytes(&profile(SRGB_D50, all(sampled))).unwrap();
 
-        assert_eq!(sampled.display, Display::SRGB);
+        assert_eq!(sampled.display.transfer, Transfer::Srgb);
+
+        let reference = Measured::from_bytes(&profile(SRGB_D50, all(gamma_curv(2.2)))).unwrap();
+
+        assert_eq!(reference.display, Display::SRGB);
 
         let steeper = Measured::from_bytes(&profile(SRGB_D50, all(gamma_curv(2.4)))).unwrap();
 
@@ -186,9 +183,7 @@ mod tests {
         let nearly = [2.2, 2.203, 2.197].map(|gamma| table_curv(1024, |signal| signal.powf(gamma)));
         let nearly = Measured::from_bytes(&profile(SRGB_D50, nearly)).unwrap();
 
-        assert!(
-            matches!(nearly.display.transfer, Transfer::Gamma(gamma) if (gamma - 2.2).abs() < 2e-3)
-        );
+        assert_eq!(nearly.display, Display::SRGB);
     }
 
     #[test]
@@ -284,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_calibration_of_the_card_is_read_beside_the_curves_and_a_hostile_one_refused() {
-        let plain = profile(SRGB_D50, all(srgb_para()));
+        let plain = profile(SRGB_D50, all(gamma_curv(2.2)));
 
         let calibrated =
             Measured::from_bytes(&with_tag(plain.clone(), b"vcgt", &halving_blue())).unwrap();
