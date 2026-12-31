@@ -150,6 +150,8 @@ struct OlderFilm {
 pub struct Captures {
     pub(super) version: Version,
     pub(super) films: u32,
+    pub(super) has_something_new: bool,
+    pub(super) paced: Option<Duration>,
     pub(super) awaited: Vec<(ZwlrScreencopyFrameV1, Framed)>,
     older: Vec<OlderFilm>,
     device: Option<u64>,
@@ -195,9 +197,21 @@ impl Captures {
     }
 
     pub(super) fn watches(&self, window: WindowId) -> bool {
+        self.watched_windows().any(|watched| watched == window)
+    }
+
+    pub(super) fn watches_a_window(&self) -> bool {
+        self.watched_windows().next().is_some()
+    }
+
+    fn watched_windows(&self) -> impl Iterator<Item = WindowId> {
         self.sessions
             .iter()
-            .any(|session| !session.awaits_leave && session.source == Some(Source::Window(window)))
+            .filter(|session| !session.awaits_leave)
+            .filter_map(|session| match session.source {
+                Some(Source::Window(window)) => Some(window),
+                _ => None,
+            })
     }
 
     pub fn older_films_end_at(&self) -> Option<Duration> {

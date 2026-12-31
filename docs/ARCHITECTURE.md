@@ -288,6 +288,15 @@ or take the half millisecond by which stamps jitter. With variable refresh the n
 drawn, so the picture is looked at again that long before its time. No picture is held for
 longer than a fifth of a second by a screen that shows nothing.
 
+**A screen that shows a surface gives its beat** (`shell/beating.rs`): of those it is on, one that is lit and not filled by
+something else, the fastest, and of two alike the one it came to first. Its frame callbacks, presentation feedback and what
+follows a beat are answered by that screen alone, which is drawn anew when it takes this over from another. Under something of
+its own window that fills a screen, as below a film on a surface of its own, it keeps that screen's beat. Where no screen is
+left, as for what is put away, on another desktop, below another window that fills the screen or on dark screens only, none
+paces it. A window that is filmed alone then has its beat from the film, 60 times a second, as the compositor is not told the
+film's own rate, and each picture it hands over counts as new for the film without spoiling a screen. Its presentation
+feedback is discarded. Nothing is woken for this unless something waits, and nothing while the session is locked.
+
 **Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit, or a program that is
 still there asked `vde-portal` for it, over its portal or as of a screen saver. A locked session heeds neither. Programs
 outside a sandbox may also darken or wake single screens over `wlr-output-power-management-v1`, even while locked. Nothing is drawn
@@ -318,7 +327,7 @@ also hears which program keeps the screens lit.
 is to be seen (`vde_miniatures_v1`), taken up with its next commit, and the compositor draws the window there from the buffers it
 holds already: nothing is captured, copied or asked for again, and they come, glide and go with the popup they lie on. They are no
 part of the surface to the pointer or to a capture of the window, and none is drawn while the session is locked. A screen with such
-a surface is drawn anew when a window seen on it draws, and one that is out of sight otherwise is asked for a picture twice a second.
+a surface is drawn anew when a window seen on it draws, and one that no screen paces otherwise is asked for a picture twice a second.
 
 **A window lies in one of four ways**: where it was put, as a `Tile` of half or a quarter of what is free, maximized, or over the
 whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is

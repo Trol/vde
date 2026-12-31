@@ -99,12 +99,7 @@ impl Shell {
     }
 
     fn due_of(&mut self, screen: &str, is_meant: impl Fn(&Surface) -> bool) -> Due {
-        let put_away: Vec<SurfaceId> = self
-            .surfaces
-            .keys()
-            .copied()
-            .filter(|id| self.is_put_away(*id))
-            .collect();
+        let elsewhere = self.waiting_for_other_screens_than(screen);
         let outputs = self
             .screens
             .iter()
@@ -114,9 +109,7 @@ impl Shell {
         let mut due = Due::default();
 
         for (id, surface) in &mut self.surfaces {
-            let is_elsewhere = surface.on.first().is_some_and(|first| first != screen);
-
-            if is_elsewhere || put_away.contains(id) || !is_meant(surface) {
+            if elsewhere.contains(id) || !is_meant(surface) {
                 continue;
             }
 

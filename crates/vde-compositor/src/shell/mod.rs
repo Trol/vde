@@ -1,5 +1,6 @@
 mod answering;
 mod asked_keys;
+mod beating;
 mod blurring;
 mod buffer;
 mod capture;
@@ -688,7 +689,11 @@ impl Shell {
             self.set_in_motion();
         }
 
-        if self.is_stale || self.stale != Stale::Nowhere {
+        self.hand_on_what_waits();
+
+        let is_filmed_anew = mem::take(&mut self.captures.has_something_new);
+
+        if self.is_stale || self.stale != Stale::Nowhere || is_filmed_anew {
             self.captures.version.pictures += 1;
             self.tell_the_captures();
             self.advise_what_fills();
@@ -740,7 +745,11 @@ impl Shell {
     }
 
     pub fn placed_of(&self, subject: Subject) -> Vec<Placed> {
-        let mut placed = self.placed();
+        let mut placed = match subject {
+            Subject::Window(window) => self.placed_off_show(window),
+            Subject::AllAsItMoves | Subject::AllAtRest => None,
+        }
+        .unwrap_or_else(|| self.placed());
 
         if let Subject::Window(window) = subject {
             placed.retain(|placed| {
@@ -749,6 +758,19 @@ impl Shell {
         }
 
         placed
+    }
+
+    fn placed_off_show(&self, id: WindowId) -> Option<Vec<Placed>> {
+        let window = self
+            .desktop
+            .window(id)
+            .filter(|window| !self.is_locked() && !self.desktop.is_seen(window))?;
+        let mut cast = Cast::default();
+
+        self.cast_a_window(window, &mut cast);
+        cast.placed.retain(|placed| !placed.is_a_miniature);
+
+        Some(cast.placed)
     }
 
     fn placed(&self) -> Vec<Placed> {
@@ -1243,6 +1265,10 @@ impl Shell {
         self.is_stale |= matches!(role, Some(Role::Toplevel { .. } | Role::ShellPart))
             && self.size_of(id) != former;
         self.stale.join(stale);
+        self.captures.has_something_new |= !self.is_locked()
+            && self
+                .window_of(id)
+                .is_some_and(|window| self.captures.watches(window));
 
         if covered.is_some_and(|(window, before)| self.cover_of(window) != before) {
             self.look_who_is_seen();

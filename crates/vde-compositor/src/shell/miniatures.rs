@@ -6,11 +6,9 @@ use vde_wm::{Window, WindowId};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
 
 use super::{
-    Placed, Round, Shell, frames::Piece, overview::clipped, presented::discard, surface::SurfaceId,
+    Placed, Round, Shell, frames::Piece, overview::clipped, surface::SurfaceId,
     switching::as_large_as_fits, toplevels::identifier_of,
 };
-
-const BETWEEN_PICTURES_OF_WHAT_IS_OUT_OF_SIGHT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Miniature {
@@ -28,7 +26,7 @@ pub struct Miniatured {
 pub struct Miniatures {
     on: Vec<SurfaceId>,
     seen: Vec<WindowId>,
-    paced: Option<Duration>,
+    pub(super) paced: Option<Duration>,
 }
 
 impl Miniatures {
@@ -222,58 +220,6 @@ impl Shell {
         if seen != self.miniatures.seen {
             self.miniatures.seen = seen;
             self.look_who_is_seen();
-        }
-    }
-
-    fn waits_out_of_sight(&self) -> impl Iterator<Item = SurfaceId> {
-        let are_shown = !self.miniatures.seen.is_empty() && !self.is_locked();
-
-        are_shown
-            .then_some(&self.surfaces)
-            .into_iter()
-            .flatten()
-            .filter(|(id, surface)| {
-                !surface.callbacks.is_empty()
-                    && self.is_put_away(**id)
-                    && self
-                        .window_of(**id)
-                        .is_some_and(|window| self.miniatures.seen.contains(&window))
-            })
-            .map(|(id, _)| *id)
-    }
-
-    pub(super) fn paces_what_is_out_of_sight_next(&self) -> Option<Duration> {
-        self.waits_out_of_sight().next()?;
-
-        Some(self.miniatures.paced.map_or(self.now, |paced| {
-            paced + BETWEEN_PICTURES_OF_WHAT_IS_OUT_OF_SIGHT
-        }))
-    }
-
-    pub(super) fn pace_what_is_out_of_sight(&mut self) {
-        if self
-            .paces_what_is_out_of_sight_next()
-            .is_none_or(|due| due > self.now)
-        {
-            return;
-        }
-
-        let waiting: Vec<SurfaceId> = self.waits_out_of_sight().collect();
-        let now = self.now.as_millis() as u32;
-
-        self.miniatures.paced = Some(self.now);
-
-        for id in waiting {
-            let Some(surface) = self.surfaces.get_mut(&id) else {
-                continue;
-            };
-
-            surface.awaits_a_beat = None;
-            discard(surface.feedbacks.drain(..));
-
-            for callback in surface.callbacks.drain(..) {
-                callback.done(now);
-            }
         }
     }
 }
