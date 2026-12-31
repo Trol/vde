@@ -36,12 +36,18 @@ pub struct Round {
     pub corner: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Order {
+    pub are_buttons_first: bool,
+    pub is_leftward: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Bars {
     pub measure: Measure,
     pub thickness: Thickness,
     pub shows_icons: bool,
-    pub are_buttons_first: bool,
+    pub order: Order,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,21 +111,31 @@ impl Placed {
     }
 }
 
+impl Order {
+    pub fn of_the_parts(self, chrome: Chrome) -> Chrome {
+        let chrome = if self.are_buttons_first {
+            chrome.with_its_buttons_first()
+        } else {
+            chrome
+        };
+
+        if self.is_leftward {
+            chrome.read_leftward()
+        } else {
+            chrome
+        }
+    }
+}
+
 impl Bars {
     fn chrome(&self, frame: &Frame) -> Chrome {
         let Size { width, height } = frame.size;
 
-        let chrome = Chrome::titled(
+        self.order.of_the_parts(Chrome::titled(
             vde_widgets::Rect::new(0.0, 0.0, width as f32, height as f32),
             &self.measure,
             frame.look,
-        );
-
-        if self.are_buttons_first {
-            chrome.with_its_buttons_first()
-        } else {
-            chrome
-        }
+        ))
     }
 
     pub fn height(&self) -> i32 {

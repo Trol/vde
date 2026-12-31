@@ -52,3 +52,4 @@ items =
 silence = Silence { $name }
 notification-settings = Notification settings
 clear = Clear
+brightness = Brightness

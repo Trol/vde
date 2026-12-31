@@ -232,7 +232,7 @@ pub use self::{
     capture::{Capture, Subject, View},
     drawn::{Drawn, Gpu},
     filling::Stale,
-    frames::{Bars, Frame, Piece, Round},
+    frames::{Bars, Frame, Order, Piece, Round},
     gamma::Table,
     heads::{Head, HeadMode, HeadShown},
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},

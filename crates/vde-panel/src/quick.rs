@@ -15,7 +15,7 @@ use vde_connections::{
     sound::{self, Fold},
 };
 use vde_dates::{Dates, Place, is_warm_at, warmth_changes_after};
-use vde_status::{Battery, Light, Link, Network, Of, Playing, PowerProfiles, Sound};
+use vde_status::{Battery, Light, LightsShown, Link, Network, Of, Playing, PowerProfiles, Sound};
 use vde_toolkit::{
     Chip, Element, Heed, Lead, Leaf, Post, Quick as Part, Slider, Switch,
     config::{Aeroplane, NightLight},
@@ -97,8 +97,7 @@ pub struct Quick {
     paused_here: Option<String>,
     sought: Option<Sought>,
     wifi_wanted: Option<bool>,
-    lights: Vec<Light>,
-    brightened: Option<Instant>,
+    lights: LightsShown,
     ticks: Option<Arc<AtomicBool>>,
 }
 
@@ -195,22 +194,11 @@ impl Quick {
     }
 
     pub fn lit(&mut self, lights: Vec<Light>) {
-        const STILL_IN_HAND: Duration = Duration::from_millis(400);
-
-        let is_in_hand = self
-            .brightened
-            .is_some_and(|at| at.elapsed() < STILL_IN_HAND);
-
-        if !is_in_hand || lights.len() != self.lights.len() {
-            self.lights = lights;
-        }
+        self.lights.become_known(lights);
     }
 
     pub fn brighten(&mut self, screen: &str, share: f32) {
-        if let Some(light) = self.lights.iter_mut().find(|light| light.screen == screen) {
-            light.set_to(share);
-            self.brightened = Some(Instant::now());
-        }
+        self.lights.put(screen, share);
     }
 
     pub fn current<'a>(&self, playing: &'a [Playing]) -> Option<&'a Playing> {
@@ -463,9 +451,9 @@ impl Quick {
             })
             .into()
         });
-        let are_several = self.lights.len() > 1;
+        let are_several = self.lights.all().len() > 1;
         let keeps_room = volume.is_some();
-        let brightness = self.lights.iter().map(|light| {
+        let brightness = self.lights.all().iter().map(|light| {
             let share = light.share();
             let screen = light.screen.clone();
             let lead = if are_several {
@@ -990,7 +978,7 @@ mod tests {
         let mut quick = Quick::default();
         let two = |share| vec![Light::of("DP-1", share), Light::of("DP-2", 1.0)];
         let shares =
-            |quick: &Quick| -> Vec<f32> { quick.lights.iter().map(Light::share).collect() };
+            |quick: &Quick| -> Vec<f32> { quick.lights.all().iter().map(Light::share).collect() };
 
         quick.lit(two(0.4));
         quick.brighten("DP-1", 0.7);

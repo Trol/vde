@@ -38,7 +38,11 @@ use super::{
     screen,
     watcher::watching,
 };
-use crate::shell::{density::Density, frames::Bars, surface::SurfaceId};
+use crate::shell::{
+    density::Density,
+    frames::{Bars, Order},
+    surface::SurfaceId,
+};
 
 const SERIAL: u32 = 7;
 
@@ -186,7 +190,7 @@ impl Old {
             measure: Measure::like(1.0, 8.0, 17.0),
             thickness: Thickness::Usual,
             shows_icons: true,
-            are_buttons_first: false,
+            order: Order::default(),
         });
         Self::on(desk)
     }

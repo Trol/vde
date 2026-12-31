@@ -47,7 +47,7 @@ use crate::{
     },
     rules::Rules,
     shapes::Pointers,
-    shell::{Bars, Stale, Unread},
+    shell::{Bars, Order, Stale, Unread},
     stage::Stage,
     titles::Letterhead,
     wayland::Wayland,
@@ -1065,7 +1065,7 @@ impl Server {
                     TitleBars::Large => Thickness::Large,
                 },
                 shows_icons: self.settings.windows.shows_icons,
-                are_buttons_first: self.settings.windows.buttons == TitleButtons::Left,
+                order: order_of(&self.settings),
             });
         }
 
@@ -1627,13 +1627,20 @@ fn wishes_of(settings: &Settings) -> Wishes {
         head: Letterhead {
             wear,
             writing: writing_of(settings),
-            are_buttons_first: settings.windows.buttons == TitleButtons::Left,
+            order: order_of(settings),
         },
         ground: wear.floor.into(),
         accent: wear.accent.into(),
         pointer: Pointers::wished_for(settings.pointer.worn(), settings.pointer.size),
         screens: settings.screens.clone(),
         lights_all: false,
+    }
+}
+
+fn order_of(settings: &Settings) -> Order {
+    Order {
+        are_buttons_first: settings.windows.buttons == TitleButtons::Left,
+        is_leftward: vde_words::spoken().is_leftward(),
     }
 }
 

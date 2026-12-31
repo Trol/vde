@@ -49,7 +49,6 @@ may-be-busy = Może tylko jest zajęty. Po zakończeniu niezapisane dane przepad
 end-it = Zakończ
 wait = Czekaj
 built-in-screen = Wbudowany ekran
-brightness = Jasność
 fill-screen = Wypełnij ekran
 unfill-screen = Jak przed wypełnieniem ekranu
 minimize = Minimalizuj

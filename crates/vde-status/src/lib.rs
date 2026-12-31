@@ -40,7 +40,7 @@ pub use crate::{
     around::{Around, Lock, Nearby, NotJoined, Tunnel},
     battery::{Battery, Power, has_a_lid},
     bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},
-    brightness::{Light, Lights},
+    brightness::{Light, Lights, LightsShown, is_built_in},
     chime::{Clip, play},
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},

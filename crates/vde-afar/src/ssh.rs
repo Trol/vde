@@ -85,12 +85,18 @@ impl Ssh {
                     .and_then(|said| said.recv_timeout(Duration::from_secs(2)).ok())
                     .unwrap_or_default();
 
+                let said = String::from_utf8_lossy(&said);
+                let is_garbled = error.kind() == io::ErrorKind::InvalidData;
+
                 ends(&child);
-                Err(why(
-                    &String::from_utf8_lossy(&said),
-                    error.kind() == io::ErrorKind::InvalidData,
-                    host(),
-                ))
+
+                let why = why(&said, is_garbled, host());
+
+                if matches!(why, Unreached::NotReached { .. }) {
+                    eprintln!("vde-afar: ssh ended ({error}): {}", said.trim());
+                }
+
+                Err(why)
             }
 
             None => {

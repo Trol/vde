@@ -49,7 +49,6 @@ may-be-busy = It may only be busy. What it has not saved is lost if it is ended.
 end-it = End it
 wait = Wait
 built-in-screen = Built-in screen
-brightness = Brightness
 fill-screen = Fill the screen
 unfill-screen = As it was before it filled the screen
 minimize = Minimize

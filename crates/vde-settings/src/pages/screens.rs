@@ -1,13 +1,16 @@
 use std::{fs, rc::Rc, thread, time::Duration};
 
 use vde_config::{Screen, Settings, Stands, Varies, WishedMode, X11Scale, repeated_by};
+use vde_connections::sound;
 use vde_core::{Point, Rect as Area, Size as Covered, Turn};
 use vde_edid::Edid;
+use vde_status::{Light, Lights, LightsShown};
 use vde_toolkit::{
     Drawn, Drops, Element, Post, Setting, Stroke, Tone,
     wayland::{ModeHere, ScreenHere, screens_here},
     widgets::{Entry, Icon, Ink, Rect, Size, Sketch, mixed},
 };
+use vde_words::common;
 
 use crate::{
     Message, SettingsApp,
@@ -37,6 +40,8 @@ pub struct Screens {
     pub here: Vec<Known>,
     picked: Option<String>,
     held: Option<Held>,
+    pub lights: LightsShown,
+    lit_by: Option<Lights>,
 }
 
 #[derive(Clone, Debug)]
@@ -110,6 +115,37 @@ fn takes_hdr(name: &str) -> bool {
 }
 
 impl Screens {
+    pub fn look_at_the_lights(&mut self, post: &Post<Message>) {
+        if let Some(lights) = &self.lit_by {
+            lights.look_again();
+            return;
+        }
+
+        let lights = Lights::watched(|| {
+            let here = screens_here().unwrap_or_default().into_iter();
+
+            here.filter(|screen| screen.is_on)
+                .map(|screen| screen.name)
+                .collect()
+        });
+        let post = post.clone();
+
+        lights.tell(move |lights| post.send(Message::Lit(lights.to_vec())));
+        self.lit_by = Some(lights);
+    }
+
+    pub fn brighten(&mut self, screen: String, share: f32) {
+        self.lights.put(&screen, share);
+
+        if let Some(lights) = &self.lit_by {
+            lights.put(screen, share);
+        }
+    }
+
+    fn light_of(&self, screen: &str) -> Option<&Light> {
+        self.lights.all().iter().find(|light| light.is_of(screen))
+    }
+
     pub fn pick(&mut self, name: String) {
         self.picked = Some(name);
     }
@@ -665,6 +701,8 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
         ));
     }
 
+    rows.extend(app.screens.light_of(name).map(brightness));
+
     let mode = sheet.now(of_the_screen(name, |screen| &mut screen.mode));
     let current = known.here.current.unwrap_or_default();
 
@@ -696,6 +734,24 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
     }
 
     rows
+}
+
+fn brightness(light: &Light) -> Row {
+    let screen = light.screen.clone();
+
+    Row::of(
+        common::brightness(),
+        "",
+        Element::setting(
+            common::brightness(),
+            "",
+            Setting::Slider {
+                number: sound::number_of(light.share()),
+                slid: Rc::new(move |share| Message::Brighten(screen.clone(), share as f32)),
+            },
+            None,
+        ),
+    )
 }
 
 fn what_it_shows(sheet: &mut Sheet, app: &SettingsApp, picked: usize) -> Row {
@@ -957,7 +1013,7 @@ mod tests {
         wayland::{ModeHere, ScreenHere},
     };
 
-    use super::{Known, Screens, beside, mode_of};
+    use super::{Known, Light, Screens, beside, mode_of};
 
     fn screens() -> Screens {
         let known = |name: &str, x, width, height| Known {
@@ -983,6 +1039,22 @@ mod tests {
             ],
             ..Screens::default()
         }
+    }
+
+    #[test]
+    fn each_screen_that_can_be_dimmed_has_a_light_of_its_own() {
+        let mut screens = screens();
+
+        screens
+            .lights
+            .become_known(vec![Light::of("DP-1", 0.8), Light::of("DP-2", 0.4)]);
+        screens.brighten("DP-2".to_owned(), 0.5);
+
+        let share = |name| screens.light_of(name).map(Light::share);
+
+        assert_eq!(share("DP-1"), Some(0.8));
+        assert_eq!(share("DP-2"), Some(0.5));
+        assert_eq!(share("HDMI-A-1"), None);
     }
 
     #[test]

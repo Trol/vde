@@ -8,13 +8,13 @@ use vde_render::{Letters, Round as Cut, Scene, Sketched, Writing};
 use vde_theme::Wear;
 use vde_widgets::{Chrome, Measure, Moment, Mover, Shape, Sketch, Stand, Tiles};
 
-use crate::shell::{Frame, Piece, Placed, Round, Shell, SurfaceId};
+use crate::shell::{Frame, Order, Piece, Placed, Round, Shell, SurfaceId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Letterhead {
     pub wear: Wear,
     pub writing: Writing,
-    pub are_buttons_first: bool,
+    pub order: Order,
 }
 
 struct Titled {
@@ -162,12 +162,10 @@ impl Titles {
             ..Rect::default()
         }));
 
-        let titled = Chrome::titled(window, measure, frame.look);
-        let chrome = if self.head.are_buttons_first {
-            titled.with_its_buttons_first()
-        } else {
-            titled
-        };
+        let chrome = self
+            .head
+            .order
+            .of_the_parts(Chrome::titled(window, measure, frame.look));
         let mut on = Sketch::new(&self.head.wear, measure);
 
         on.fill(

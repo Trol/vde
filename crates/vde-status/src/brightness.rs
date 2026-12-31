@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, Sender, channel},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use i2cdev::{core::I2CDevice, linux::LinuxI2CDevice};
@@ -32,6 +32,12 @@ pub struct Light {
     lamp: Lamp,
     now: u32,
     most: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LightsShown {
+    all: Vec<Light>,
+    touched: Option<Instant>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -118,6 +124,14 @@ impl Light {
         matches!(self.lamp, Lamp::BuiltIn(_))
     }
 
+    pub fn is_of(&self, screen: &str) -> bool {
+        if self.is_built_in() {
+            is_built_in(screen)
+        } else {
+            self.screen == screen
+        }
+    }
+
     pub fn set_to(&mut self, share: f32) {
         const DARKEST: f32 = 0.01;
 
@@ -148,6 +162,29 @@ impl Light {
     }
 }
 
+impl LightsShown {
+    pub fn all(&self) -> &[Light] {
+        &self.all
+    }
+
+    pub fn become_known(&mut self, lights: Vec<Light>) {
+        const STILL_IN_HAND: Duration = Duration::from_millis(400);
+
+        let is_in_hand = self.touched.is_some_and(|at| at.elapsed() < STILL_IN_HAND);
+
+        if !is_in_hand || lights.len() != self.all.len() {
+            self.all = lights;
+        }
+    }
+
+    pub fn put(&mut self, screen: &str, share: f32) {
+        if let Some(light) = self.all.iter_mut().find(|light| light.screen == screen) {
+            light.set_to(share);
+            self.touched = Some(Instant::now());
+        }
+    }
+}
+
 impl OnACable {
     fn all(cards: &Path) -> Vec<Self> {
         let mut found: Vec<Self> = fs::read_dir(cards)
@@ -162,13 +199,11 @@ impl OnACable {
     }
 
     fn at(connector: &Path) -> Option<Self> {
-        const BUILT_IN: [&str; 3] = ["eDP", "LVDS", "DSI"];
-
         let (_, screen) = connector.file_name()?.to_str()?.split_once('-')?;
         let is_plugged_in = fs::read_to_string(connector.join("status"))
             .is_ok_and(|status| status.trim() == "connected");
 
-        if !is_plugged_in || BUILT_IN.iter().any(|kind| screen.starts_with(kind)) {
+        if !is_plugged_in || is_built_in(screen) {
             return None;
         }
 
@@ -286,11 +321,14 @@ impl Keeper {
             if has_to_look {
                 let shown = (self.shown)();
 
-                self.finds(built_in(Path::new(LIGHTS)), on_cables(&shown));
+                self.finds(built_in_light(Path::new(LIGHTS)), on_cables(&shown));
             } else if looks_at_the_built_in {
                 let on_cables = self.lights.iter().filter(|light| !light.is_built_in());
 
-                self.finds(built_in(Path::new(LIGHTS)), on_cables.cloned().collect());
+                self.finds(
+                    built_in_light(Path::new(LIGHTS)),
+                    on_cables.cloned().collect(),
+                );
             }
         }
     }
@@ -337,6 +375,12 @@ impl Keeper {
     fn tells(&mut self) {
         self.told.retain(|told| told(&self.lights));
     }
+}
+
+pub fn is_built_in(screen: &str) -> bool {
+    ["eDP", "LVDS", "DSI"]
+        .iter()
+        .any(|kind| screen.starts_with(kind))
 }
 
 async fn ask_logind(name: &str, now: u32) -> zbus::Result<()> {
@@ -414,7 +458,7 @@ fn bus_of(connector: &Path) -> Option<OsString> {
     over_display_port.or_else(over_its_own_wires)
 }
 
-fn built_in(lights: &Path) -> Option<Light> {
+fn built_in_light(lights: &Path) -> Option<Light> {
     let rank = |at: &Path| match fs::read_to_string(at.join("type"))
         .as_deref()
         .map(str::trim)
@@ -457,7 +501,7 @@ mod tests {
         time::Duration,
     };
 
-    use super::{Asked, Keeper, Light, OnACable, built_in};
+    use super::{Asked, Keeper, Light, OnACable, built_in_light, is_built_in};
 
     fn scratch(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("vde-{name}-{}", process::id()));
@@ -479,11 +523,13 @@ mod tests {
             fs::write(at.join("max_brightness"), format!("{most}\n")).unwrap();
         }
 
-        let mut found = built_in(&lights).unwrap();
+        let mut found = built_in_light(&lights).unwrap();
 
         fs::remove_dir_all(&lights).unwrap();
 
         assert_eq!((found.now, found.most), (480, 1000));
+
+        assert!(is_built_in("eDP-1") && found.is_of("eDP-1") && !found.is_of("DP-1"));
 
         for (share, now) in [(0.53, 530), (7.0, 1000), (-1.0, 10)] {
             found.set_to(share);
@@ -491,7 +537,7 @@ mod tests {
             assert_eq!(found.now, now);
         }
 
-        assert_eq!(built_in(&lights), None);
+        assert_eq!(built_in_light(&lights), None);
     }
 
     #[test]

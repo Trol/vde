@@ -2,6 +2,7 @@ use std::{env, process::Command as Process, rc::Rc, thread};
 
 use vde_config::{Lock, Settings, repeated_by};
 use vde_core::{Chord, Key, Modifiers};
+use vde_status::is_built_in;
 use vde_toolkit::{
     Alone, App, Command, Desk, Element, Place, Shown, Started, Tone,
     wayland::{ScreenHere, screens_here},
@@ -106,10 +107,6 @@ impl Shows {
 
 impl Here {
     fn of(screens: &[ScreenHere], settings: &Settings) -> Self {
-        const BUILT_IN: [&str; 3] = ["eDP", "LVDS", "DSI"];
-
-        let is_built_in =
-            |screen: &ScreenHere| BUILT_IN.iter().any(|kind| screen.name.starts_with(kind));
         let is_main = |screen: &ScreenHere| {
             settings
                 .screens
@@ -121,7 +118,7 @@ impl Here {
             names: screens.iter().map(|screen| screen.name.clone()).collect(),
             first: screens
                 .iter()
-                .position(is_built_in)
+                .position(|screen| is_built_in(&screen.name))
                 .or_else(|| screens.iter().position(is_main))
                 .unwrap_or(0),
         }

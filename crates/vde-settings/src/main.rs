@@ -32,7 +32,7 @@ use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_dates::Place;
 use vde_programs::{Dress, SoundTheme, own_icons};
-use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
+use vde_status::{Battery, Leaving, Light, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
     Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Item, Leaf, Resting, Spot,
@@ -139,6 +139,8 @@ pub enum Message {
     PickAScreen(String),
     Stroke(Stroke),
     Screens(Vec<Known>),
+    Lit(Vec<Light>),
+    Brighten(String, f32),
     ShowTheNumbers,
     ChooseAWallpaper,
     ChooseAFolderForPictures,
@@ -402,6 +404,7 @@ impl SettingsApp {
             Page::Language => self.regions.look(&desk.post()),
             Page::People => self.people.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
+            Page::Screens if self.is_kept => self.screens.look_at_the_lights(&desk.post()),
             _ => {}
         }
 
@@ -817,6 +820,10 @@ impl App for SettingsApp {
                     self.date_and_time.look(&desk.post());
                     self.regions.look(&desk.post());
                     self.people.look(&desk.post());
+
+                    if self.is_kept {
+                        self.screens.look_at_the_lights(&desk.post());
+                    }
                 }
 
                 self.sought = sought;
@@ -862,6 +869,8 @@ impl App for SettingsApp {
             }
 
             Message::Screens(here) => self.screens.here = here,
+            Message::Lit(lights) => self.screens.lights.become_known(lights),
+            Message::Brighten(screen, share) => self.screens.brighten(screen, share),
             Message::ShowTheNumbers => self.show_the_numbers(desk),
 
             Message::ChooseAWallpaper => {

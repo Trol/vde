@@ -100,6 +100,8 @@ editor or a picture, keeps it and only changes place.
   What only shows where things really stand, as the card of the second screen does, makes one by itself.
 - **What lies over islands** says so with `Sketch::mainland`, as dialogs, the palette and what floats over a canvas do. Otherwise the pointer is
   taken for one in the island beneath.
+- **The compositor** turns the title bars it draws around other programs, and the names under windows seen from above, by itself (`Order`), as it knows nothing of
+  the toolkit.
 - **A drag stays on the ground it began on**, inside an island or outside, wherever it goes.
 - **Left and Right change places** where they move among elements, with Shift and Control too. They do not where text is typed, on a canvas, or with Alt or Super.
 - **An icon that points along the line of reading** has its opposite in `mirror::icon`. Signs of playing stay as they are.

@@ -32,7 +32,7 @@ use wayland_protocols::xdg::{
 };
 
 use super::{Desk, Heard, LEFT, Look, MENU, Pane, Program, watcher::watching};
-use crate::shell::{Bars, Guest, Piece, Placed, Shape};
+use crate::shell::{Bars, Guest, Order, Piece, Placed, Shape};
 
 const HIGH: i32 = 40;
 
@@ -85,7 +85,7 @@ fn with_bars() -> (Desk, i32) {
         measure: Measure::like(1.0, 8.0, 17.0),
         thickness: Thickness::Usual,
         shows_icons: true,
-        are_buttons_first: false,
+        order: Order::default(),
     });
 
     let bar = desk.shell.height_of_a_bar();
@@ -227,7 +227,7 @@ fn a_window_with_a_bar_is_told_the_room_below_it() {
         measure: Measure::like(1.0, 8.0, 17.0),
         thickness: Thickness::Small,
         shows_icons: true,
-        are_buttons_first: false,
+        order: Order::default(),
     };
 
     assert_eq!(

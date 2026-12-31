@@ -13,8 +13,9 @@ use vde_toolkit::{
     config::Settings,
     wayland::{Knob, Knobs, OpenWindow, SeenWindow, Struck, windows_seen},
 };
+use vde_words::common;
 
-use crate::{Message, words};
+use crate::Message;
 
 const WAITS: Duration = Duration::from_millis(400);
 const BETWEEN: Duration = Duration::from_millis(60);
@@ -149,7 +150,7 @@ fn shot(arguments: impl IntoIterator<Item = String>) -> io::Result<Command> {
 pub fn said_of_the_light(share: f32) -> Said {
     Said {
         icon: "display-brightness",
-        text: words::brightness().to_owned(),
+        text: common::brightness().to_owned(),
         share,
     }
 }

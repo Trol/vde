@@ -962,7 +962,7 @@ mod tests {
     use vde_theme::Wear;
 
     use super::{Blamed, Letterhead, Monitor, Patience, Pointers, Then, Wishes};
-    use crate::screen::best_mode;
+    use crate::{screen::best_mode, shell::Order};
 
     #[test]
     fn a_screen_that_was_lit_costs_nothing_until_it_was_refused_three_times_in_a_row() {
@@ -999,7 +999,7 @@ mod tests {
                             fixed_font: None,
                             share: 1.0,
                         },
-                        are_buttons_first: false,
+                        order: Order::default(),
                     },
                     ground: Rgba::opaque(0, 0, 0),
                     accent: Rgba::opaque(0, 0, 0),

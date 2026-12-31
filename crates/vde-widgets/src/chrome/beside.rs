@@ -102,6 +102,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
             held: None,
             awaited: None,
             divider,
+            is_leftward: false,
         };
     }
 
@@ -160,6 +161,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
         tabs: placed,
         parts,
         divider,
+        is_leftward: false,
     }
 }
 

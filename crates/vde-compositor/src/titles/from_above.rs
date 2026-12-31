@@ -223,23 +223,23 @@ impl Titles {
 
         let pill = whole.centered((wide + around).ceil(), whole.height);
         let start = pill.x + on.of(ASIDE);
+        let (icon_at, title_at) = if self.head.order.is_leftward {
+            (pill.right() - on.of(ASIDE) - side, start)
+        } else {
+            (start, start + before)
+        };
 
         on.fill(pill, wear.bar, on.of(CORNER_OF_A_DESK as f32));
         on.border(pill, wear.line, on.of(CORNER_OF_A_DESK as f32), on.thin());
 
         if let Some(icon) = icon {
-            let within = vde_widgets::Rect::new(start, 0.0, side, whole.height);
+            let within = vde_widgets::Rect::new(icon_at, 0.0, side, whole.height);
 
             on.picture_amid(within, side, icon);
         }
 
         on.left(
-            vde_widgets::Rect::new(
-                start + before,
-                0.0,
-                (wide - before).ceil() + 1.0,
-                whole.height,
-            ),
+            vde_widgets::Rect::new(title_at, 0.0, (wide - before).ceil() + 1.0, whole.height),
             title,
             Ink::of(wear.text, wear.bar),
         );

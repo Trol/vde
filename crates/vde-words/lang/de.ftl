@@ -52,3 +52,4 @@ items =
 silence = { $name } stummschalten
 notification-settings = Einstellungen für Benachrichtigungen
 clear = Entfernen
+brightness = Helligkeit

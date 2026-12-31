@@ -49,7 +49,6 @@ may-be-busy = ربما هو مشغول فقط. إذا أُنهي ضاع ما ل�
 end-it = إنهاء
 wait = انتظار
 built-in-screen = الشاشة المدمجة
-brightness = السطوع
 fill-screen = ملء الشاشة
 unfill-screen = كما كانت قبل ملء الشاشة
 minimize = تصغير

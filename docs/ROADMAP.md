@@ -102,7 +102,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [S] The range of colours over HDMI chosen where a television gets it wrong.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [S] Settings → Screens: how bright a screen is, which the quick settings and the keys change now.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
 - [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
   `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
@@ -177,7 +176,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
-- [M] What the compositor draws itself, its title bars and menus among it, laid out from right to left where the language is.
 - [S] Settings → Sound: resampling chosen for a program that only records. A program's own settings reach what it plays, and only that.
 - [S] Settings → Sound: the codec of a Bluetooth device, which decides the bits and the rate it is played at.
 - [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and

@@ -49,7 +49,6 @@ may-be-busy = Vielleicht ist es nur beschäftigt. Wird es beendet, geht Ungespei
 end-it = Beenden
 wait = Warten
 built-in-screen = Eingebauter Bildschirm
-brightness = Helligkeit
 fill-screen = Bildschirm ausfüllen
 unfill-screen = Wie vor dem Ausfüllen
 minimize = Minimieren

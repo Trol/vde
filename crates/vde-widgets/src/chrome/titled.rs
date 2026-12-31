@@ -48,6 +48,7 @@ impl Chrome {
             held: None,
             awaited: None,
             divider,
+            is_leftward: false,
         }
     }
 
@@ -67,7 +68,13 @@ impl Chrome {
         };
 
         on.fill(self.whole, ground, 0.0);
-        on.left(self.strip, title, Ink::of(colour, ground).bold());
+        let ink = Ink::of(colour, ground).bold();
+
+        if self.is_leftward {
+            on.right(self.strip, title, ink);
+        } else {
+            on.left(self.strip, title, ink);
+        }
 
         for (part, rect) in self.buttons() {
             draw_button(
@@ -151,6 +158,30 @@ mod tests {
         assert!(turned.strip.x >= turned.part_rect(Part::Icon).unwrap().right());
         assert!(turned.strip.right() <= left_of(Part::Own(0)));
         assert!(turned.part_rect(Part::Own(1)).unwrap().right() <= window.right());
+    }
+
+    #[test]
+    fn a_window_read_from_the_right_begins_there_with_its_icon_and_is_closed_at_the_left() {
+        let look = ChromeLook {
+            can_maximize: true,
+            has_an_icon: true,
+            ..ChromeLook::default()
+        };
+        let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+        let usual = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
+        let turned = usual.clone().read_leftward();
+
+        for part in [Part::Icon, Part::Maximize, Part::Close] {
+            let (before, after) = (
+                usual.part_rect(part).unwrap(),
+                turned.part_rect(part).unwrap(),
+            );
+
+            assert_eq!(after.x, window.right() - before.right());
+        }
+
+        assert_eq!(turned.part_at(15.0, 15.0), Some(Part::Close));
+        assert_eq!(turned.part_at(200.0, 15.0), Some(Part::Empty));
     }
 
     #[test]

@@ -88,6 +88,7 @@ pub struct Chrome {
     held: Option<TabId>,
     awaited: Option<TabId>,
     divider: Option<Rect>,
+    is_leftward: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -248,6 +249,18 @@ impl Chrome {
             rect.x += taken;
         }
 
+        self
+    }
+
+    #[must_use]
+    pub fn read_leftward(mut self) -> Self {
+        let whole = self.whole;
+        let turn = |rect: &mut Rect| rect.x = whole.x + whole.right() - rect.right();
+
+        self.parts.iter_mut().for_each(|(_, rect)| turn(rect));
+        self.divider.iter_mut().for_each(turn);
+        turn(&mut self.strip);
+        self.is_leftward = true;
         self
     }
 
