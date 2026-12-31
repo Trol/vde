@@ -475,7 +475,7 @@ mod tests {
                     (Icon::Windows, "Show all windows", "super+w".to_owned()),
                 ],
                 vec![
-                    (Icon::Edit, "Customise the taskbar", String::new()),
+                    (Icon::Edit, "Customize the taskbar", String::new()),
                     (Icon::Blank, "Size", "Medium \u{203a}".to_owned()),
                     (Icon::Blank, "Hide by itself", String::new()),
                     (Icon::Check, "Floats", String::new()),

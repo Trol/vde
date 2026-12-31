@@ -124,7 +124,11 @@ group-drives = Dyski
 
 folder-none-found = Nie ma tu nic o takiej nazwie
 folder-empty = Ten folder jest pusty
+folder-empty-about = Przeciągnij tu pliki albo utwórz coś prawym przyciskiem
+bin-empty = Kosz jest pusty
+bin-empty-about = To, co wyrzucisz, czeka tu, aż go opróżnisz
 folder-only-hidden = Ten folder zawiera tylko ukryte pliki
+folder-only-hidden-about = Ctrl+H je pokazuje
 folder-reading = Odczytywanie…
 
 kind-broken-link = Uszkodzone dowiązanie

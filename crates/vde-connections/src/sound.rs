@@ -362,7 +362,11 @@ pub fn view<M: Clone + From<Asked> + 'static>(
     picture_of: impl Fn(&Player) -> Option<Picture>,
 ) -> Element<M> {
     let Some(sound) = sound else {
-        return Element::toned(words::no_sound_server(), Tone::Faint);
+        return Element::Hollow(
+            Icon::Silent,
+            words::no_sound_server().to_owned(),
+            words::no_sound_server_about().to_owned(),
+        );
     };
     let mut parts = devices(&sound.outputs, &Kind::OUTPUT);
 

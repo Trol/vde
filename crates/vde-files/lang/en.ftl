@@ -124,7 +124,11 @@ group-drives = Drives
 
 folder-none-found = Nothing here is called that
 folder-empty = This folder is empty
+folder-empty-about = Drag files here, or make something with a right click
+bin-empty = The bin is empty
+bin-empty-about = What you throw away waits here until you empty it
 folder-only-hidden = This folder holds only hidden files
+folder-only-hidden-about = Ctrl+H shows them
 folder-reading = Reading…
 
 kind-broken-link = Broken link

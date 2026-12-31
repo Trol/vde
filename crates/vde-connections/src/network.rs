@@ -521,7 +521,11 @@ impl Air {
 
     fn found<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Element<M> {
         let Some(network) = network else {
-            return Element::toned(words::networkmanager_off(), Tone::Faint);
+            return Element::Hollow(
+                Icon::Network,
+                words::networkmanager_off().to_owned(),
+                words::networkmanager_off_about().to_owned(),
+            );
         };
         let mut parts = Vec::new();
 

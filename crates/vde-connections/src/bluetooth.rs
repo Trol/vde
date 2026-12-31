@@ -557,7 +557,11 @@ impl Teeth {
 
     fn found<M: Clone + From<Asked> + 'static>(&self) -> Element<M> {
         let Some(state) = &self.state else {
-            return Element::toned(words::no_bluetooth(), Tone::Faint);
+            return Element::Hollow(
+                Icon::NoBluetooth,
+                words::no_bluetooth().to_owned(),
+                words::no_bluetooth_about().to_owned(),
+            );
         };
         let failed = self
             .failed

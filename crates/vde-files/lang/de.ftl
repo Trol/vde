@@ -124,7 +124,11 @@ group-drives = Laufwerke
 
 folder-none-found = Hier heißt nichts so
 folder-empty = Dieser Ordner ist leer
+folder-empty-about = Ziehe Dateien hierher oder lege etwas mit einem Rechtsklick an
+bin-empty = Der Papierkorb ist leer
+bin-empty-about = Was du wegwirfst, wartet hier, bis du ihn leerst
 folder-only-hidden = Dieser Ordner enthält nur versteckte Dateien
+folder-only-hidden-about = Strg+H zeigt sie
 folder-reading = Lese …
 
 kind-broken-link = Defekte Verknüpfung

@@ -124,7 +124,11 @@ group-drives = الأقراص
 
 folder-none-found = لا يوجد هنا شيء بهذا الاسم
 folder-empty = هذا المجلد فارغ
+folder-empty-about = اسحب الملفات إلى هنا، أو أنشئ شيئًا بنقرة يمنى
+bin-empty = سلة المهملات فارغة
+bin-empty-about = ما ترميه ينتظر هنا حتى تفرغها
 folder-only-hidden = يحتوي هذا المجلد على ملفات مخفية فقط
+folder-only-hidden-about = Ctrl+H يظهرها
 folder-reading = جارٍ القراءة…
 
 kind-broken-link = رابط معطوب

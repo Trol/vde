@@ -786,6 +786,35 @@ fn heads(files: &Files, side: Side) -> Element<Message> {
     )
 }
 
+fn instead_of_files(files: &Files, side: Side) -> Element<Message> {
+    let seen = &files.seen[&side.id];
+    let folder = &seen.listing.folder;
+
+    let (icon, title, about) = match (&seen.asked, &seen.sought) {
+        (Some(_), _) => return Element::Spread,
+        (None, Some(_)) => (Icon::Search, none_found(files, side), ""),
+
+        (None, None) if !folder.entries.is_empty() => (
+            Icon::Folder,
+            words::folder_only_hidden(),
+            words::folder_only_hidden_about(),
+        ),
+
+        (None, None) if folder.is_a_bin() => {
+            (Icon::Trash, words::bin_empty(), words::bin_empty_about())
+        }
+
+        (None, None) if files.chooser.is_some() => (Icon::Folder, words::folder_empty(), ""),
+        (None, None) => (
+            Icon::Folder,
+            words::folder_empty(),
+            words::folder_empty_about(),
+        ),
+    };
+
+    Element::Hollow(icon, title.to_owned(), about.to_owned())
+}
+
 fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<Message> {
     const AROUND_A_ROW: f32 = 16.0;
     const AROUND: f32 = 22.0;
@@ -803,13 +832,6 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
     );
 
     if seen.listing.order.is_empty() {
-        let told = match (&seen.asked, &seen.sought) {
-            (Some(_), _) => "",
-            (None, Some(_)) => none_found(files, side),
-            (None, None) if seen.listing.folder.entries.is_empty() => words::folder_empty(),
-            (None, None) => words::folder_only_hidden(),
-        };
-
         return Element::scrolled(
             key,
             Element::close(vec![
@@ -829,11 +851,7 @@ fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<M
                     naming: None,
                 })
                 .takes(drops),
-                Element::around(
-                    beside,
-                    ABOVE_THE_WORDS,
-                    Element::middle(Element::toned(told, Tone::Faint)),
-                ),
+                Element::around(beside, ABOVE_THE_WORDS, instead_of_files(files, side)),
             ]),
         );
     }
