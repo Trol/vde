@@ -1140,7 +1140,8 @@ row, as Intel's media driver counts its place in rows. Modifiers that ask for a 
 
 **No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
-wait behind it. A window waits for the parts that were committed before it.
+wait behind it. A window waits for the parts that were committed before it. A fence is waited for no longer once it is
+reached, even while its picture waits for a beat or a time, as a reached fence stays readable and would keep the loop awake.
 
 **Places and sizes are the same on every screen**, and `Scale` turns them into pixels last. It is kept in parts of
 120, as programs are told it. A window is as many pixels large wherever it is, so what a program drew for its scale

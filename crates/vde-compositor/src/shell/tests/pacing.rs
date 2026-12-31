@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{io::Write, os::unix::net::UnixStream, time::Duration};
 
 use wayland_client::{Proxy, delegate_noop};
 use wayland_protocols::wp::{
@@ -21,7 +21,10 @@ use wayland_protocols::wp::{
 };
 
 use super::{Desk, Heard};
-use crate::shell::pacing::{Beat, Haste};
+use crate::shell::{
+    buffer::Fence,
+    pacing::{Beat, Haste},
+};
 
 const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -98,6 +101,43 @@ fn a_beat_that_never_comes_is_not_waited_for_forever() {
     desk.shell.let_through_what_is_drawn();
 
     assert_eq!(desk.sizes(), [(12, 12)]);
+}
+
+#[test]
+fn a_fence_that_is_reached_is_waited_for_no_longer_though_its_picture_waits() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 10, 10);
+    let surface = desk.shell.placed()[0].surface;
+    let fifo = program
+        .global::<WpFifoManagerV1>()
+        .get_fifo(&pane.surface, &program.handle, ());
+
+    fifo.set_barrier();
+    program.show(&pane, 11, 11);
+    fifo.wait_barrier();
+    program.show(&pane, 12, 12);
+    desk.talk(&mut program);
+
+    let [(reached, mut draws), (unreached, _still_draws)] =
+        [(); 2].map(|()| UnixStream::pair().unwrap());
+
+    draws.write_all(b"drawn").unwrap();
+
+    let held = desk.shell.surfaces.get_mut(&surface).unwrap();
+
+    held.queued
+        .front_mut()
+        .unwrap()
+        .fences
+        .extend([reached, unreached].map(|fence| Fence(fence.into())));
+
+    desk.shell.let_through_what_is_drawn();
+
+    assert_eq!(desk.sizes(), [(11, 11)]);
+    assert_eq!(desk.shell.fences().count(), 1);
 }
 
 #[test]

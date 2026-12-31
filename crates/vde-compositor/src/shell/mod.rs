@@ -1078,6 +1078,14 @@ impl Shell {
     }
 
     fn may_pass(&mut self, id: SurfaceId) -> bool {
+        if let Some(first) = self
+            .surfaces
+            .get_mut(&id)
+            .and_then(|surface| surface.queued.front_mut())
+        {
+            first.fences.retain(|fence| !fence.is_reached());
+        }
+
         if self.is_held(id) {
             return false;
         }
@@ -1085,11 +1093,9 @@ impl Shell {
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return false;
         };
-        let Some(first) = surface.queued.front_mut() else {
+        let Some(first) = surface.queued.front() else {
             return false;
         };
-
-        first.fences.retain(|fence| !fence.is_reached());
 
         if !first.fences.is_empty() {
             return false;
