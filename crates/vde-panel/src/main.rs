@@ -6,6 +6,7 @@ mod error;
 mod faces;
 mod flight;
 mod hung;
+mod keeping;
 mod knobs;
 mod menus;
 mod missed;
@@ -46,7 +47,8 @@ use vde_status::{
 use vde_toolkit::{
     App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
-        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, Settings, THE_TASK_MANAGER,
+        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
+        THE_TASK_MANAGER,
     },
     theme::Appearance,
     wayland::{
@@ -63,6 +65,7 @@ use crate::{
     faces::{Drawing, Faces, Found, Known, Memory},
     flight::Antenna,
     hung::Hung,
+    keeping::Keeping,
     knobs::Turning,
     menus::{menu_of_a_window, menu_of_the_panel},
     missed::Basket,
@@ -117,6 +120,14 @@ struct Panel {
     stands: Option<OnEarth>,
     night: Night,
     task_managers: Vec<Program>,
+    dragged: Option<Dragged>,
+    keeping: Keeping,
+}
+
+struct Dragged {
+    id: String,
+    taskbar: Taskbar,
+    was_unfolded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +168,7 @@ enum Message {
     HasNotBegun(String),
     Unfold(bool),
     PutAway(String, bool),
+    DraggedAnIcon(String, Shuffle),
     Pin(String, bool),
     Shuffled(String, usize, Shuffle),
     PinToTheMenu(String, bool),
@@ -506,6 +518,8 @@ impl Panel {
             stands: None,
             night: Night::default(),
             task_managers: Vec::new(),
+            dragged: None,
+            keeping: Keeping::default(),
         }
     }
 
@@ -701,6 +715,88 @@ impl Panel {
                 post.send(Message::Failed(error.to_string()));
             }
         });
+    }
+
+    fn drag_an_icon(&mut self, id: &str, place: usize) {
+        let Some(dragged) = &mut self.dragged else {
+            self.dragged = Some(Dragged {
+                id: id.to_owned(),
+                taskbar: self.settings.panel.clone(),
+                was_unfolded: self.is_unfolded,
+            });
+            return;
+        };
+
+        self.shelf
+            .dragged_to(&mut dragged.taskbar, id, place, self.is_unfolded);
+        self.is_unfolded |= dragged.taskbar.shows(id) == Shows::BehindTheArrow;
+    }
+
+    fn let_go_of_an_icon(&mut self, desk: &mut Desk<Message>) {
+        let Some(Dragged {
+            taskbar,
+            was_unfolded,
+            ..
+        }) = self.dragged.take()
+        else {
+            return;
+        };
+
+        self.is_unfolded = was_unfolded;
+        self.change(
+            |settings| {
+                settings.panel.put_away = taskbar.put_away;
+                settings.panel.never_shown = taskbar.never_shown;
+                settings.panel.icon_order = taskbar.icon_order;
+            },
+            desk,
+        );
+        self.fold_if_nothing_is_behind();
+    }
+
+    fn forget_what_was_dragged_away(&mut self) {
+        let is_gone = |dragged: &Dragged| {
+            self.shelf
+                .all()
+                .all(|(emblem, _)| emblem.id != dragged.id || emblem.is_hidden)
+        };
+
+        if self.dragged.as_ref().is_some_and(is_gone) {
+            let was_unfolded = self
+                .dragged
+                .take()
+                .is_some_and(|dragged| dragged.was_unfolded);
+
+            self.is_unfolded = was_unfolded;
+        }
+    }
+
+    fn fold_if_nothing_is_behind(&mut self) {
+        self.is_unfolded &= !self.settings.panel.put_away.is_empty();
+    }
+
+    fn remember_the_icons(&mut self) {
+        if !self.seat.as_ref().is_some_and(Seat::is_the_first) {
+            return;
+        }
+
+        let faces = self.faces.as_ref();
+        let here = self
+            .shelf
+            .all()
+            .filter(|(emblem, _)| !emblem.id.is_empty())
+            .map(|(emblem, picture)| {
+                let drawn = emblems::drawing_of(emblem).and_then(|drawing| faces?.drawn(&drawing));
+                let seen = SeenIcon {
+                    id: emblem.id.clone(),
+                    name: emblem.name.clone(),
+                };
+
+                (seen, drawn.or_else(|| picture.cloned()))
+            })
+            .collect();
+
+        self.keeping.keep(here);
     }
 
     fn run(command: String, desk: &mut Desk<Message>) {
@@ -959,6 +1055,8 @@ impl Panel {
                 if let Some(faces) = &mut self.faces {
                     faces.learn_a_drawing(drawing, picture);
                 }
+
+                self.remember_the_icons();
             }
 
             Message::Playing(playing) => {
@@ -978,13 +1076,15 @@ impl Panel {
 
             Message::Emblems(OfEmblems::All(all)) => {
                 self.shelf.learn(all);
+                self.forget_what_was_dragged_away();
                 self.look_for_faces();
+                self.remember_the_icons();
             }
 
             Message::Tallied => self.look_at_the_tallies(),
 
             Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => {
-                desk.offer(self.shelf.menu_of(&key, &self.settings.panel.put_away));
+                desk.offer(self.shelf.menu_of(&key, &self.settings.panel));
             }
 
             Message::Emblem(asked) => {
@@ -1116,13 +1216,18 @@ impl Panel {
             Message::Unfold(is_unfolded) => self.is_unfolded = is_unfolded,
 
             Message::PutAway(id, is_put_away) => {
-                self.keep(
-                    |settings| &mut settings.panel.put_away,
-                    &id,
-                    is_put_away,
-                    desk,
-                );
+                let shows = if is_put_away {
+                    Shows::BehindTheArrow
+                } else {
+                    Shows::Always
+                };
+
+                self.change(|settings| settings.panel.show(&id, shows), desk);
+                self.fold_if_nothing_is_behind();
             }
+
+            Message::DraggedAnIcon(id, Shuffle::To(place)) => self.drag_an_icon(&id, place),
+            Message::DraggedAnIcon(_, Shuffle::LetGo) => self.let_go_of_an_icon(desk),
 
             Message::HasNotBegun(program) => {
                 self.beginning.remove(&program);
@@ -1591,13 +1696,105 @@ fn watch_for_the_menu(crew: Crew<Message>) {
 mod tests {
     use vde_connections::{bluetooth, network};
     use vde_core::Edge;
-    use vde_status::{Answer, Asking, Bluetooth, Lock, Nearby, Question, Told};
+    use vde_status::{Answer, Asking, Bluetooth, Emblem, Lock, Nearby, Question, Told};
     use vde_toolkit::{
-        App, Desk, Place,
+        App, Desk, Offscreen, Place,
         config::{Buttons, Part, Settings},
+        wayland::{Pointed, PointerButton},
+        widgets::Measure,
     };
 
     use super::{Crew, Message, Panel, first_said, place_for, quick};
+
+    fn a_bar_with_three_programs() -> Offscreen<Panel> {
+        let settings = Settings::default();
+        let mut panel = Panel::new(settings.clone(), Crew::default(), None, None, None);
+
+        panel.shelf.learn(
+            ["Parley", "Cloud", "Jukebox"]
+                .map(|name| Emblem {
+                    key: name.to_owned(),
+                    id: name.to_owned(),
+                    name: name.to_owned(),
+                    ..Emblem::default()
+                })
+                .into(),
+        );
+
+        let mut bar = Offscreen::of(panel, &settings, Measure::like(1.0, 8.0, 17.0));
+
+        bar.is_sized(900, 48);
+        bar
+    }
+
+    fn middle_of(bar: &Offscreen<Panel>, told: &str) -> (f64, f64) {
+        let at = bar.lies_at(told).unwrap();
+
+        (
+            f64::from(at.x + at.width / 2.0),
+            f64::from(at.y + at.height / 2.0),
+        )
+    }
+
+    #[test]
+    fn an_icon_is_dragged_onto_the_arrow_that_comes_for_it_and_back_out() {
+        const ARROW: &str = "Show the icons that are put away";
+        const OPEN_ARROW: &str = "Put them away again";
+
+        let mut bar = a_bar_with_three_programs();
+        let at = |bar: &mut Offscreen<Panel>, (x, y)| bar.points(Pointed::Moved { x, y });
+        let behind = |bar: &Offscreen<Panel>| bar.app().taskbar().put_away.clone();
+
+        assert!(bar.lies_at(ARROW).is_none());
+
+        let (x, y) = middle_of(&bar, "Cloud");
+
+        at(&mut bar, (x, y));
+        bar.points(Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        });
+        at(&mut bar, (x - 10.0, y));
+
+        assert!(bar.lies_at(ARROW).is_some());
+        assert!(behind(&bar).is_empty());
+
+        let onto_the_arrow = middle_of(&bar, ARROW);
+
+        at(&mut bar, onto_the_arrow);
+
+        assert_eq!(behind(&bar), ["Cloud"]);
+        assert!(middle_of(&bar, "Cloud").0 < middle_of(&bar, OPEN_ARROW).0);
+
+        let beside_the_last = middle_of(&bar, "Jukebox");
+
+        at(&mut bar, (beside_the_last.0 + 10.0, beside_the_last.1));
+
+        assert!(behind(&bar).is_empty());
+        assert_eq!(
+            bar.app().taskbar().icon_order,
+            ["Parley", "Jukebox", "Cloud"]
+        );
+    }
+
+    #[test]
+    fn a_locked_bar_lets_no_icon_be_dragged() {
+        let mut bar = a_bar_with_three_programs();
+
+        bar.app_mut().settings.panel.is_locked = true;
+        bar.says(Message::Tallied);
+
+        let (x, y) = middle_of(&bar, "Cloud");
+
+        bar.points(Pointed::Moved { x, y });
+        bar.points(Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        });
+        bar.points(Pointed::Moved { x: x - 60.0, y });
+
+        assert!(bar.app().dragged.is_none());
+    }
 
     #[test]
     fn a_window_without_a_title_is_named_after_its_program() {

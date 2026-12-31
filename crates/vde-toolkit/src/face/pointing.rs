@@ -927,12 +927,14 @@ impl<A: App> Face<A> {
             return;
         };
 
-        *has_moved |= (x - from.0).hypot(y - from.1) >= far;
+        let has_begun = !*has_moved && (x - from.0).hypot(y - from.1) >= far;
+
+        *has_moved |= has_begun;
 
         let now_at = self.page.place_in_the_order(*who, (x, y));
 
-        if *has_moved && *place != now_at {
-            *place = now_at;
+        if *has_moved && (*place != now_at || has_begun) {
+            *place = if has_begun { usize::MAX } else { now_at };
 
             let who = *who;
 

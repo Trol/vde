@@ -11,7 +11,7 @@ pub mod keyboard;
 mod language;
 mod night_light;
 mod notifications;
-mod panel;
+pub mod panel;
 pub mod people;
 pub mod picker;
 pub mod pictures;

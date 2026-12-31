@@ -157,6 +157,14 @@ impl Settings {
                 unless_usual(&self.panel.put_away, &usual.panel.put_away),
             ),
             (
+                ["panel", "never-shown"],
+                unless_usual(&self.panel.never_shown, &usual.panel.never_shown),
+            ),
+            (
+                ["panel", "icon-order"],
+                unless_usual(&self.panel.icon_order, &usual.panel.icon_order),
+            ),
+            (
                 ["panel", "parts"],
                 unless_usual(&self.panel.parts, &usual.panel.parts),
             ),
@@ -1235,6 +1243,8 @@ mod tests {
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],
                 put_away: vec!["tray-program".to_owned()],
+                never_shown: vec!["vde:clipboard".to_owned()],
+                icon_order: vec!["tray-program".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
                 is_locked: true,
             },

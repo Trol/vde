@@ -3,9 +3,9 @@ use vde_widgets::{
     Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Tint, mixed, named,
 };
 
-use super::{Deed, Pen, shuffled};
+use super::{Among, Deed, Pen, shuffled};
 use crate::{
-    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Small, Tile, Told},
+    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Ordered, Small, Tile, Told},
     element::{Tone, Turned},
 };
 
@@ -58,6 +58,11 @@ struct Run {
 struct Segment {
     start: f32,
     length: f32,
+}
+
+enum InTheHand<'a, M> {
+    Program(&'a Tile<M>),
+    Small(&'a Small<M>),
 }
 
 impl Fit {
@@ -197,8 +202,8 @@ impl<M: Clone> Pen<'_, '_, M> {
                     let held = self.look.shuffled.filter(|(held, _)| *held == who);
 
                     if let Some((_, at)) = held {
-                        self.draw_the_slot(segment, run, &fit);
-                        in_the_hand = Some((tile, at, segment));
+                        self.draw_the_slot(run.at(segment), &fit);
+                        in_the_hand = Some((InTheHand::Program(tile), at, segment));
                     } else {
                         let mark = self.draw_a_program(tile, segment, dock.edge, run, &fit);
 
@@ -206,7 +211,22 @@ impl<M: Clone> Pen<'_, '_, M> {
                     }
                 }
 
-                Docked::Small(small) => self.draw_a_small(small, segment, run, &fit),
+                Docked::Small(small) => {
+                    let held = self.look.shuffled.filter(|(held, _)| {
+                        *held == who_of_a_small(small)
+                            && matches!(small.order, Some(Ordered::Taken(_)))
+                    });
+
+                    if let Some((_, at)) = held {
+                        let slot = run.centered(segment, self.on.of(fit.small));
+
+                        self.draw_the_slot(slot, &fit);
+                        in_the_hand = Some((InTheHand::Small(small), at, segment));
+                    } else {
+                        self.draw_a_small(small, segment, run, &fit);
+                    }
+                }
+
                 Docked::Music(music) => self.draw_the_music(music, segment, run, &fit),
                 Docked::Halves(halves) => self.draw_the_halves(halves, place, segment, run, &fit),
             }
@@ -232,8 +252,8 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.entered();
         }
 
-        if let Some((tile, at, segment)) = in_the_hand {
-            self.draw_in_the_hand(tile, at, segment, dock.edge, run, &fit);
+        if let Some((part, at, segment)) = in_the_hand {
+            self.draw_in_the_hand(part, at, segment, dock.edge, run, &fit);
         }
     }
 
@@ -379,11 +399,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn draw_the_slot(&mut self, segment: Segment, run: Run, fit: &Fit) {
+    fn draw_the_slot(&mut self, slot: Rect, fit: &Fit) {
         const TINTED: f32 = 0.1;
 
         let wear = *self.on.wear;
-        let (slot, radius, thin) = (run.at(segment), self.on.of(fit.round), self.on.thin());
+        let (radius, thin) = (self.on.of(fit.round), self.on.thin());
         let ground = mixed(self.behind, wear.accent, TINTED);
 
         self.on.fill(slot, ground, radius);
@@ -393,7 +413,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn draw_in_the_hand(
         &mut self,
-        tile: &Tile<M>,
+        part: InTheHand<'_, M>,
         (x, y): (f32, f32),
         segment: Segment,
         edge: Edge,
@@ -408,18 +428,26 @@ impl<M: Clone> Pen<'_, '_, M> {
             start: start.clamp(run.start(), most),
             ..segment
         };
-        let (slot, radius) = (run.at(held), self.on.of(fit.round));
+        let slot = match part {
+            InTheHand::Program(_) => run.at(held),
+            InTheHand::Small(_) => run.centered(held, self.on.of(fit.small)),
+        };
+        let radius = self.on.of(fit.round);
         let raised = self.on.wear.raised;
         let behind = std::mem::replace(&mut self.behind, raised);
 
         self.on.card(slot, raised, radius);
 
-        let mark = self.draw_what_a_program_is(tile, held, edge, run, fit);
+        match part {
+            InTheHand::Program(tile) => {
+                if let Some(mark) = self.draw_what_a_program_is(tile, held, edge, run, fit) {
+                    let accent = self.on.wear.accent;
 
-        if let Some(mark) = mark {
-            let accent = self.on.wear.accent;
+                    self.on.fill(mark, accent, 1.0);
+                }
+            }
 
-            self.on.fill(mark, accent, 1.0);
+            InTheHand::Small(small) => self.draw_what_a_small_is(small, held, run, fit),
         }
 
         self.behind = behind;
@@ -708,9 +736,17 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_a_small(&mut self, small: &Small<M>, segment: Segment, run: Run, fit: &Fit) {
+        let tile = run.centered(segment, self.on.of(fit.small));
+
+        self.come_along(&small.key, tile, run);
+        self.draw_what_a_small_is(small, segment, run, fit);
+        self.on.entered();
+    }
+
+    fn draw_what_a_small_is(&mut self, small: &Small<M>, segment: Segment, run: Run, fit: &Fit) {
         let wear = *self.on.wear;
         let sign = &small.sign;
-        let who = named(("small", &small.key));
+        let who = who_of_a_small(small);
         let side = self.on.of(fit.small);
         let (tile, radius) = (run.centered(segment, side), self.on.of(fit.round.min(8.0)));
         let reach = self.reach(segment, run);
@@ -737,8 +773,6 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             self.colour_of(sign.tone)
         };
-
-        self.come_along(&small.key, tile, run);
 
         if rest != self.behind {
             self.on.fill(tile, rest, radius);
@@ -770,12 +804,22 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
         }
 
-        self.on.entered();
         self.target(who, reach, deed, sign.menu.clone());
         self.told(&small.told);
 
         if let Some(target) = self.targets.last_mut() {
             target.wheeled.clone_from(&sign.wheeled);
+
+            if let Some(order) = &small.order {
+                target.among = Some(Among {
+                    group: named("icons of the bar"),
+                    is_upright: run.is_upright,
+                });
+                target.shuffled = match order {
+                    Ordered::Taken(said) => Some(said.clone()),
+                    Ordered::Passed => None,
+                };
+            }
         }
 
         self.ring_in(who, tile, radius);
@@ -1431,6 +1475,10 @@ fn wide_of_a_count(count: &str, measure: &Measure) -> f32 {
 
 fn who_of<M>(tile: &Tile<M>) -> u64 {
     shuffled(&tile.key)
+}
+
+fn who_of_a_small<M>(small: &Small<M>) -> u64 {
+    named(("small", &small.key))
 }
 
 #[cfg(test)]

@@ -114,6 +114,24 @@ pub enum Hiding {
     Always,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shows {
+    #[default]
+    Always,
+    BehindTheArrow,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnSign {
+    Clipboard,
+    Bluetooth,
+    Network,
+    Sound,
+    Power,
+    Notifications,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Panel {
@@ -136,6 +154,8 @@ pub struct Panel {
     pub is_stacked: bool,
     pub pinned: Vec<String>,
     pub put_away: Vec<String>,
+    pub never_shown: Vec<String>,
+    pub icon_order: Vec<String>,
     pub parts: Vec<Part>,
     #[serde(rename = "locked")]
     pub is_locked: bool,
@@ -771,6 +791,8 @@ impl Default for Panel {
             is_stacked: false,
             pinned: Vec::new(),
             put_away: Vec::new(),
+            never_shown: Vec::new(),
+            icon_order: Vec::new(),
             parts: vec![
                 Part::Start,
                 Part::Windows,
@@ -798,12 +820,59 @@ impl Part {
     ];
 }
 
+impl OwnSign {
+    pub const ALL: [Self; 6] = [
+        Self::Clipboard,
+        Self::Bluetooth,
+        Self::Network,
+        Self::Sound,
+        Self::Power,
+        Self::Notifications,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Clipboard => "vde:clipboard",
+            Self::Bluetooth => "vde:bluetooth",
+            Self::Network => "vde:network",
+            Self::Sound => "vde:sound",
+            Self::Power => "vde:power",
+            Self::Notifications => "vde:notifications",
+        }
+    }
+}
+
 impl Panel {
     pub const THINNEST: u32 = 32;
     pub const THICKEST: u32 = 96;
 
     pub fn thick(&self) -> u32 {
         self.thickness.clamp(Self::THINNEST, Self::THICKEST)
+    }
+
+    pub fn shows(&self, id: &str) -> Shows {
+        let holds = |kept: &[String]| kept.iter().any(|known| known == id);
+
+        if holds(&self.never_shown) {
+            Shows::Never
+        } else if holds(&self.put_away) {
+            Shows::BehindTheArrow
+        } else {
+            Shows::Always
+        }
+    }
+
+    pub fn show(&mut self, id: &str, shows: Shows) {
+        for (kept, holds) in [
+            (&mut self.put_away, Shows::BehindTheArrow),
+            (&mut self.never_shown, Shows::Never),
+        ] {
+            if shows != holds {
+                kept.retain(|known| known != id);
+            } else if !kept.iter().any(|known| known == id) {
+                kept.push(id.to_owned());
+            }
+        }
     }
 
     pub fn turn(&mut self, part: Part) {
@@ -1098,8 +1167,8 @@ mod tests {
     use vde_theme::Appearance;
 
     use super::{
-        Buttons, Day, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Text, VERSION, Wall,
-        WhenEmpty,
+        Buttons, Day, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Shows, Text, VERSION,
+        Wall, WhenEmpty,
     };
     use crate::Error;
 
@@ -1151,6 +1220,25 @@ mod tests {
             panel.turn(part);
 
             assert_eq!(panel.parts, usual);
+        }
+    }
+
+    #[test]
+    fn an_icon_is_shown_always_behind_the_arrow_or_never_and_only_one_of_them() {
+        let mut panel = Panel::default();
+
+        for shows in [
+            Shows::BehindTheArrow,
+            Shows::Never,
+            Shows::Never,
+            Shows::BehindTheArrow,
+            Shows::Always,
+        ] {
+            panel.show("chat", shows);
+
+            assert_eq!(panel.shows("chat"), shows);
+            assert_eq!(panel.shows("mail"), Shows::Always);
+            assert!(panel.put_away.len() + panel.never_shown.len() <= 1);
         }
     }
 

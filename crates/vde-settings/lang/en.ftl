@@ -241,6 +241,11 @@ panel-locked = Lock the taskbar
 panel-locked-about = What is on it stays where it is
 panel-what-is-on-it = What is on it
 panel-windows-on-it = Windows on it
+panel-icons-on-the-right = Icons on the right
+panel-icon-always = Always
+panel-icon-behind = Behind the arrow
+panel-icon-never = Never
+panel-icon-power = Battery and power
 
 delay-2s = 2 s
 delay-3s = 3 s

@@ -6,6 +6,8 @@ mod keeping;
 mod numbers;
 mod pages;
 mod password;
+#[cfg(test)]
+mod pictures;
 mod places;
 mod sheet;
 mod words;
@@ -50,6 +52,7 @@ use crate::{
         date_and_time::{self, DateAndTime},
         defaults::{self, Defaults},
         icon_of, keyboard,
+        panel::{self, Remembered},
         people::{self, People},
         picker::{self, Own},
         region::{self, Regions, Written},
@@ -87,6 +90,7 @@ pub struct SettingsApp {
     people: People,
     about: About,
     notifiers: Notifiers,
+    remembered: Vec<Remembered>,
     connections: Connections,
     settings: Settings,
     administrator: Arc<Administrator>,
@@ -154,6 +158,7 @@ pub enum Message {
     About(Box<About>),
     CopyAbout,
     Notifiers(Notifiers),
+    Remembered(Vec<Remembered>),
     PowerProfiles(Option<PowerProfiles>),
     ChooseProfile(String),
     CanHibernate(bool),
@@ -620,6 +625,7 @@ impl App for SettingsApp {
         }
 
         Self::follow_the_administrator(desk);
+        panel::follow_the_icons(desk.post());
         Self::look_for_what_is_here(desk);
 
         self.has_a_battery = Battery::is_here();
@@ -925,6 +931,7 @@ impl App for SettingsApp {
             }
 
             Message::Notifiers(notifiers) => self.notifiers = notifiers,
+            Message::Remembered(remembered) => self.remembered = remembered,
 
             Message::PowerProfiles(profiles) => self.power_profiles = profiles,
 

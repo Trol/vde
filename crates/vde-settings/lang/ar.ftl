@@ -245,6 +245,11 @@ panel-locked = قفل الشريط
 panel-locked-about = ما عليه يبقى في مكانه
 panel-what-is-on-it = ما يظهر عليه
 panel-windows-on-it = النوافذ عليه
+panel-icons-on-the-right = أيقونات طرف الشريط
+panel-icon-always = دائمًا
+panel-icon-behind = خلف السهم
+panel-icon-never = أبدًا
+panel-icon-power = البطارية والطاقة
 
 delay-2s = 2 ث
 delay-3s = 3 ث

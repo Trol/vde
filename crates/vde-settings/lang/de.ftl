@@ -241,6 +241,11 @@ panel-locked = Leiste sperren
 panel-locked-about = Was darauf ist, bleibt, wo es ist
 panel-what-is-on-it = Was darauf ist
 panel-windows-on-it = Fenster darauf
+panel-icons-on-the-right = Symbole rechts
+panel-icon-always = Immer
+panel-icon-behind = Hinter dem Pfeil
+panel-icon-never = Nie
+panel-icon-power = Akku und Energie
 
 delay-2s = 2 s
 delay-3s = 3 s

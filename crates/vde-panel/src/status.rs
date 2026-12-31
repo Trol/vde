@@ -1,6 +1,6 @@
 use vde_connections::{network, sound};
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, PowerProfiles, Profiles, Sound};
-use vde_toolkit::{Post, Sign, Small, Told, Tone, widgets::Icon};
+use vde_toolkit::{Post, Sign, Small, Told, Tone, config::OwnSign, widgets::Icon};
 use vde_words::common;
 
 use crate::{Message, quick, words};
@@ -81,7 +81,11 @@ impl Status {
         }
     }
 
-    pub fn signs(&self, bluetooth: Option<(Sign<Message>, String)>) -> Vec<Told<Message>> {
+    pub fn signs(
+        &self,
+        bluetooth: Option<(Sign<Message>, String)>,
+        is_shown: impl Fn(OwnSign, bool) -> bool,
+    ) -> Vec<Told<Message>> {
         let network = self
             .network
             .as_ref()
@@ -92,11 +96,19 @@ impl Status {
             .and_then(Sound::output)
             .map(|output| (sign_of_the_sound(output), told_of_the_sound(output)));
 
-        let mut signs: Vec<Told<Message>> = [bluetooth, network, sound, self.power_sign()]
-            .into_iter()
-            .flatten()
-            .map(|(sign, told)| Told::Sign(sign, told))
-            .collect();
+        let mut signs: Vec<Told<Message>> = [
+            (OwnSign::Bluetooth, bluetooth),
+            (OwnSign::Network, network),
+            (OwnSign::Sound, sound),
+            (OwnSign::Power, self.power_sign()),
+        ]
+        .into_iter()
+        .filter_map(|(own, sign)| Some((own, sign?)))
+        .filter(|(own, (sign, _))| {
+            is_shown(*own, matches!(sign.tone, Tone::Warning | Tone::Danger))
+        })
+        .map(|(_, (sign, told))| Told::Sign(sign, told))
+        .collect();
 
         if signs.is_empty() {
             signs.push(Told::Sign(
@@ -138,7 +150,12 @@ impl Status {
             },
             told,
             leaf: Some(quick::NAME),
+            order: None,
         })
+    }
+
+    pub fn has_a_sign_of_power(&self) -> bool {
+        self.power_sign().is_some()
     }
 
     fn power_sign(&self) -> Option<(Sign<Message>, String)> {

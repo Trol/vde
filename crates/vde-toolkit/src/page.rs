@@ -217,6 +217,12 @@ pub enum Deed<M> {
     Nothing,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Among {
+    pub group: u64,
+    pub is_upright: bool,
+}
+
 #[derive(Clone)]
 pub struct Target<M> {
     pub who: u64,
@@ -228,6 +234,7 @@ pub struct Target<M> {
     pub takes: Option<Takes<M>>,
     pub opens: Option<M>,
     pub shuffled: Option<Turned<M, Shuffle>>,
+    pub among: Option<Among>,
     pub is_a_link: bool,
     pub region: Option<usize>,
 }
@@ -551,6 +558,7 @@ impl<M: Clone> Page<M> {
             takes: None,
             opens: None,
             shuffled: None,
+            among: None,
             is_a_link: false,
             region: Some(self.regions.len() - 1),
         });
@@ -613,11 +621,22 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn place_in_the_order(&self, who: u64, (x, y): (f32, f32)) -> usize {
+        let among = self.of(who).and_then(|target| target.among);
         let others: Vec<(f32, f32)> = self
             .targets
             .iter()
-            .filter(|target| target.shuffled.is_some() && target.who != who)
-            .map(|Target { rect, .. }| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0))
+            .filter(|target| {
+                target.who != who
+                    && target.among == among
+                    && (target.shuffled.is_some() || among.is_some())
+            })
+            .map(|Target { rect, shuffled, .. }| {
+                if shuffled.is_some() {
+                    (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+                } else {
+                    (rect.right(), rect.bottom())
+                }
+            })
             .collect();
         let reach = |of: fn(&(f32, f32)) -> f32| {
             let all = || others.iter().map(of);
@@ -625,9 +644,10 @@ impl<M: Clone> Page<M> {
             all().fold(f32::MIN, f32::max) - all().fold(f32::MAX, f32::min)
         };
 
-        let is_across = match &others[..] {
-            [(other_x, other_y)] => (other_x - x).abs() > (other_y - y).abs(),
-            _ => reach(|at| at.0) > reach(|at| at.1),
+        let is_across = match (among, &others[..]) {
+            (Some(among), _) => !among.is_upright,
+            (None, [(other_x, other_y)]) => (other_x - x).abs() > (other_y - y).abs(),
+            (None, _) => reach(|at| at.0) > reach(|at| at.1),
         };
 
         others
@@ -1172,6 +1192,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             takes: None,
             opens: None,
             shuffled: None,
+            among: None,
             is_a_link: false,
             region: self.region,
         });
@@ -1727,6 +1748,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             takes: None,
             opens: None,
             shuffled: None,
+            among: None,
             is_a_link: false,
             region: self.region,
         });

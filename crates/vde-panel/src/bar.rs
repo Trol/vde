@@ -1,8 +1,9 @@
 use std::{collections::HashMap, rc::Rc};
 
+use vde_status::Sound;
 use vde_toolkit::{
     DeskTile, Dock, Docked, Half, Knob, Shuffle, Sign, Small, Tile, Told, Tone, Turned,
-    config::{Buttons, Part},
+    config::{Buttons, OwnSign, Panel as Taskbar, Part, Shows},
     wayland::{Desks, OpenWindow},
     widgets::Icon,
 };
@@ -51,21 +52,24 @@ impl Panel {
 
                 Part::Space => docked.push(Docked::Space),
                 Part::Clipboard if following.first() == Some(&Part::Signs) => {}
-                Part::Clipboard => docked.push(clipboard()),
+                Part::Clipboard => {
+                    let arrow = self.arrow();
+                    let is_alone_behind = !parts.contains(&Part::Signs)
+                        && arrow.taskbar.shows(OwnSign::Clipboard.id()) == Shows::BehindTheArrow;
+
+                    docked.extend(is_alone_behind.then(|| arrow.sign()));
+                    docked.extend(arrow.shows(OwnSign::Clipboard.id(), false).then(clipboard));
+                }
 
                 Part::Signs => {
                     let clocks = how_many_clocks(following);
                     let clock = self.clock(&following[..clocks]);
-                    let has_the_clipboard =
-                        place > 0 && parts.get(place - 1) == Some(&Part::Clipboard);
+                    let arrow = self.arrow();
+                    let has_the_clipboard = place > 0
+                        && parts.get(place - 1) == Some(&Part::Clipboard)
+                        && arrow.shows(OwnSign::Clipboard.id(), false);
 
                     docked.extend(self.alerts());
-                    let arrow = Arrow {
-                        put_away: &self.settings.panel.put_away,
-                        is_unfolded: self.is_unfolded,
-                        is_upright: is_upright(&self.settings),
-                    };
-
                     docked.extend(
                         self.shelf
                             .signs(&arrow, |drawing| self.faces.as_ref()?.drawn(drawing)),
@@ -100,6 +104,40 @@ impl Panel {
         }
     }
 
+    pub fn taskbar(&self) -> &Taskbar {
+        self.dragged
+            .as_ref()
+            .map_or(&self.settings.panel, |dragged| &dragged.taskbar)
+    }
+
+    fn arrow(&self) -> Arrow<'_> {
+        let taskbar = self.taskbar();
+
+        Arrow {
+            taskbar,
+            is_unfolded: self.is_unfolded,
+            is_upright: is_upright(&self.settings),
+            is_dragging: self.dragged.is_some(),
+            has_own_signs_behind: OwnSign::ALL.into_iter().any(|sign| {
+                taskbar.shows(sign.id()) == Shows::BehindTheArrow && self.has_the_sign(sign)
+            }),
+        }
+    }
+
+    fn has_the_sign(&self, sign: OwnSign) -> bool {
+        let parts = &self.settings.panel.parts;
+        let has_signs = parts.contains(&Part::Signs);
+
+        match sign {
+            OwnSign::Clipboard => parts.contains(&Part::Clipboard),
+            OwnSign::Bluetooth => has_signs && self.teeth.sign::<Message>().is_some(),
+            OwnSign::Network => has_signs && self.status.network().is_some(),
+            OwnSign::Sound => has_signs && self.status.sound().and_then(Sound::output).is_some(),
+            OwnSign::Power => has_signs && self.status.has_a_sign_of_power(),
+            OwnSign::Notifications => has_signs && !self.basket.signs(self.is_quiet()).is_empty(),
+        }
+    }
+
     fn alerts(&self) -> impl Iterator<Item = Docked<Message>> {
         [
             self.what_is_filmed(),
@@ -121,13 +159,22 @@ impl Panel {
     }
 
     fn halves(&self, clock: Option<Told<Message>>) -> Vec<Half<Message>> {
+        let arrow = self.arrow();
         let status = Half {
             leaf: crate::quick::NAME,
-            parts: self.status.signs(self.teeth.sign()),
+            parts: self
+                .status
+                .signs(self.teeth.sign(), |sign, asks| arrow.shows(sign.id(), asks)),
         };
 
         let waiting = self.basket.signs(self.is_quiet());
-        let told: Vec<Told<Message>> = waiting.into_iter().chain(clock).collect();
+        let has_missed = waiting
+            .iter()
+            .any(|told| matches!(told, Told::Count { .. }));
+        let waiting = waiting
+            .into_iter()
+            .filter(|_| arrow.shows(OwnSign::Notifications.id(), has_missed && !self.is_quiet()));
+        let told: Vec<Told<Message>> = waiting.chain(clock).collect();
         let clock = (!told.is_empty()).then_some(Half {
             leaf: missed::NAME,
             parts: told,
@@ -273,6 +320,7 @@ impl Panel {
             },
             told: words::being_filmed().to_owned(),
             leaf: None,
+            order: None,
         })
     }
 
@@ -290,6 +338,7 @@ impl Panel {
             },
             told: words::keeps_lit(name),
             leaf: None,
+            order: None,
         })
     }
 
@@ -308,6 +357,7 @@ fn clipboard() -> Docked<Message> {
         },
         told: words::what_you_copied().to_owned(),
         leaf: None,
+        order: None,
     }))
 }
 

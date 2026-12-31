@@ -3,11 +3,20 @@ use std::{rc::Rc, thread};
 use vde_core::Picture;
 use vde_status::{Emblem, Emblems, MenuLine, OfEmblems};
 use vde_toolkit::{
-    Docked, Menus, Sign, Small, Tone,
+    Docked, Menus, Ordered, Sign, Small, Tone,
+    config::{Panel as Taskbar, Shows},
     widgets::{Entry, Icon},
 };
 
-use crate::{Message, faces::Drawing, missed::picture_of, words};
+use crate::{
+    Message,
+    faces::Drawing,
+    menus::{entry, settings_of_the_taskbar},
+    missed::picture_of,
+    words,
+};
+
+type Pictured = (Emblem, Option<Picture>);
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -18,18 +27,28 @@ pub enum Asked {
 }
 
 pub struct Arrow<'a> {
-    pub put_away: &'a [String],
+    pub taskbar: &'a Taskbar,
     pub is_unfolded: bool,
     pub is_upright: bool,
+    pub is_dragging: bool,
+    pub has_own_signs_behind: bool,
 }
 
 pub struct Shelf {
     source: Option<Emblems>,
-    all: Vec<(Emblem, Option<Picture>)>,
+    all: Vec<Pictured>,
 }
 
 impl Arrow<'_> {
-    fn sign(&self) -> Docked<Message> {
+    pub fn shows(&self, id: &str, asks_to_be_seen: bool) -> bool {
+        match self.taskbar.shows(id) {
+            Shows::Always => true,
+            Shows::BehindTheArrow => self.is_unfolded || asks_to_be_seen,
+            Shows::Never => false,
+        }
+    }
+
+    pub fn sign(&self) -> Docked<Message> {
         let icon = match (self.is_upright, self.is_unfolded) {
             (false, false) => Icon::Left,
             (false, true) => Icon::Right,
@@ -51,6 +70,7 @@ impl Arrow<'_> {
             },
             told: told.to_owned(),
             leaf: None,
+            order: (!self.taskbar.is_locked).then_some(Ordered::Passed),
         }))
     }
 }
@@ -113,16 +133,22 @@ impl Shelf {
         None
     }
 
-    pub fn menu_of(&self, key: &str, put_away: &[String]) -> Vec<Vec<Entry<Message>>> {
+    pub fn menu_of(&self, key: &str, taskbar: &Taskbar) -> Vec<Vec<Entry<Message>>> {
         self.all
             .iter()
             .find(|(emblem, _)| emblem.key == key)
             .map(|(emblem, _)| {
-                let is_put_away = put_away.contains(&emblem.id);
+                let is_put_away = taskbar.shows(&emblem.id) == Shows::BehindTheArrow;
 
                 with_a_way_behind_the_arrow(entries(key, &emblem.menu), &emblem.id, is_put_away)
             })
             .unwrap_or_default()
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = (&Emblem, Option<&Picture>)> {
+        self.all
+            .iter()
+            .map(|(emblem, picture)| (emblem, picture.as_ref()))
     }
 
     pub fn signs(
@@ -130,40 +156,100 @@ impl Shelf {
         arrow: &Arrow<'_>,
         drawn: impl Fn(&Drawing) -> Option<Picture>,
     ) -> Vec<Docked<Message>> {
-        let is_put_away = |emblem: &Emblem| arrow.put_away.contains(&emblem.id);
-        let there = || self.all.iter().filter(|(emblem, _)| !emblem.is_hidden);
-        let sign = |(emblem, picture): &(Emblem, Option<Picture>)| {
+        let (behind, kept) = self.either_side(arrow.taskbar);
+        let has_some = !behind.is_empty() || arrow.has_own_signs_behind || arrow.is_dragging;
+        let sign = |(emblem, picture): &&Pictured| {
             let picture = drawing_of(emblem)
                 .and_then(|drawing| drawn(&drawing))
                 .or_else(|| picture.clone());
 
-            self.sign_of(emblem, is_put_away(emblem), picture)
+            self.sign_of(emblem, arrow.taskbar, picture)
         };
 
-        let behind = there().filter(|(emblem, _)| is_put_away(emblem));
-        let kept = there().filter(|(emblem, _)| !is_put_away(emblem));
-        let has_some = behind.clone().next().is_some();
-
-        has_some
-            .then(|| arrow.sign())
-            .into_iter()
-            .chain(
-                behind
-                    .filter(|(emblem, _)| arrow.is_unfolded || emblem.asks_to_be_seen)
-                    .map(sign),
-            )
-            .chain(kept.map(sign))
+        behind
+            .iter()
+            .filter(|(emblem, _)| arrow.shows(&emblem.id, emblem.asks_to_be_seen))
+            .map(sign)
+            .chain(has_some.then(|| arrow.sign()))
+            .chain(kept.iter().map(sign))
             .collect()
+    }
+
+    pub fn dragged_to(&self, taskbar: &mut Taskbar, id: &str, place: usize, is_unfolded: bool) {
+        let (behind, kept) = self.either_side(taskbar);
+        let others = |side: &[&Pictured]| -> Vec<String> {
+            side.iter()
+                .map(|(emblem, _)| emblem.id.clone())
+                .filter(|other| other != id && !other.is_empty())
+                .collect()
+        };
+        let seen: Vec<String> = behind
+            .iter()
+            .filter(|(emblem, _)| is_unfolded || emblem.asks_to_be_seen)
+            .map(|(emblem, _)| emblem.id.clone())
+            .filter(|other| other != id)
+            .collect();
+        let (mut behind, mut kept) = (others(&behind), others(&kept));
+
+        let shows = if place <= seen.len() {
+            let at = seen
+                .get(place)
+                .and_then(|next| behind.iter().position(|known| known == next))
+                .unwrap_or(behind.len());
+
+            behind.insert(at, id.to_owned());
+            Shows::BehindTheArrow
+        } else {
+            let at = (place - seen.len() - 1).min(kept.len());
+
+            kept.insert(at, id.to_owned());
+            Shows::Always
+        };
+        let mut order = behind;
+
+        order.extend(kept);
+
+        let gone: Vec<String> = taskbar
+            .icon_order
+            .iter()
+            .filter(|known| !order.contains(known))
+            .cloned()
+            .collect();
+
+        order.extend(gone);
+        taskbar.icon_order = order;
+        taskbar.show(id, shows);
+    }
+
+    fn either_side(&self, taskbar: &Taskbar) -> (Vec<&Pictured>, Vec<&Pictured>) {
+        let place_of = |id: &str| {
+            taskbar
+                .icon_order
+                .iter()
+                .position(|known| known == id)
+                .unwrap_or(taskbar.icon_order.len())
+        };
+        let mut there: Vec<&Pictured> = self
+            .all
+            .iter()
+            .filter(|(emblem, _)| !emblem.is_hidden && taskbar.shows(&emblem.id) != Shows::Never)
+            .collect();
+
+        there.sort_by_key(|(emblem, _)| place_of(&emblem.id));
+        there
+            .into_iter()
+            .partition(|(emblem, _)| taskbar.shows(&emblem.id) == Shows::BehindTheArrow)
     }
 
     fn sign_of(
         &self,
         emblem: &Emblem,
-        is_put_away: bool,
+        taskbar: &Taskbar,
         picture: Option<Picture>,
     ) -> Docked<Message> {
         let (key, lines, source) = (emblem.key.clone(), emblem.menu.clone(), self.source.clone());
         let id = emblem.id.clone();
+        let is_put_away = taskbar.shows(&id) == Shows::BehindTheArrow;
 
         let menu: Menus<Message> = Rc::new(move || {
             if let Some(source) = &source {
@@ -173,6 +259,14 @@ impl Shelf {
             with_a_way_behind_the_arrow(entries(&key, &lines), &id, is_put_away)
         });
         let turned = emblem.key.clone();
+        let is_free = !taskbar.is_locked && !emblem.id.is_empty();
+        let order = is_free.then(|| {
+            let id = emblem.id.clone();
+
+            Ordered::Taken(Rc::new(move |shuffle| {
+                Message::DraggedAnIcon(id.clone(), shuffle)
+            }))
+        });
 
         let sign = Sign {
             picture,
@@ -194,6 +288,7 @@ impl Shelf {
             sign,
             told: emblem.name.clone(),
             leaf: None,
+            order,
         }))
     }
 }
@@ -211,7 +306,7 @@ fn token() -> Option<String> {
         .map(|(_, token)| token)
 }
 
-fn drawing_of(emblem: &Emblem) -> Option<Drawing> {
+pub fn drawing_of(emblem: &Emblem) -> Option<Drawing> {
     Some(Drawing {
         name: emblem.icon.clone()?,
         folder: emblem.icons_at.clone(),
@@ -241,14 +336,14 @@ fn with_a_way_behind_the_arrow(
         (Icon::EyeShut, words::put_behind_the_arrow())
     };
 
-    menu.push(vec![Entry {
-        means: Message::PutAway(id.to_owned(), !is_put_away),
-        icon,
-        text: text.to_owned(),
-        about: String::new(),
-        chords: Vec::new(),
-        marked: None,
-    }]);
+    menu.push(vec![
+        entry(
+            icon,
+            text.to_owned(),
+            Message::PutAway(id.to_owned(), !is_put_away),
+        ),
+        settings_of_the_taskbar(),
+    ]);
     menu
 }
 
@@ -281,56 +376,139 @@ fn entry_of(key: &str, line: &MenuLine) -> Entry<Message> {
 #[cfg(test)]
 mod tests {
     use vde_status::{Emblem, MenuLine};
-    use vde_toolkit::{Docked, widgets::Icon};
+    use vde_toolkit::{
+        Docked,
+        config::{Panel as Taskbar, Shows},
+        widgets::Icon,
+    };
 
     use super::{Arrow, Asked, Shelf, entries};
     use crate::Message;
 
-    #[test]
-    fn what_is_put_away_is_behind_the_arrow_unless_it_asks_to_be_seen() {
-        let emblem = |id: &str| Emblem {
+    fn emblem(id: &str) -> Emblem {
+        Emblem {
             key: id.to_owned(),
             id: id.to_owned(),
             ..Emblem::default()
+        }
+    }
+
+    fn shelf_of(ids: &[&str]) -> Shelf {
+        let mut shelf = Shelf::of(None);
+
+        shelf.learn(ids.iter().map(|id| emblem(id)).collect());
+        shelf
+    }
+
+    fn shown(shelf: &Shelf, taskbar: &Taskbar, is_unfolded: bool) -> Vec<String> {
+        let arrow = Arrow {
+            taskbar,
+            is_unfolded,
+            is_upright: false,
+            is_dragging: false,
+            has_own_signs_behind: false,
         };
-        let shown = |all: Vec<Emblem>, is_unfolded| {
-            let mut shelf = Shelf::of(None);
 
-            shelf.learn(all);
+        shelf
+            .signs(&arrow, |_| None)
+            .into_iter()
+            .map(|docked| match docked {
+                Docked::Small(small) => small.key,
+                _ => String::new(),
+            })
+            .collect()
+    }
 
-            let arrow = Arrow {
-                put_away: &["mail".to_owned()],
-                is_unfolded,
-                is_upright: false,
-            };
+    #[test]
+    fn what_is_put_away_is_behind_the_arrow_unless_it_asks_to_be_seen() {
+        let mut taskbar = Taskbar::default();
 
-            shelf
-                .signs(&arrow, |_| None)
-                .into_iter()
-                .map(|docked| match docked {
-                    Docked::Small(small) => small.key,
-                    _ => String::new(),
-                })
-                .collect::<Vec<_>>()
-        };
-        let asking = Emblem {
+        taskbar.show("mail", Shows::BehindTheArrow);
+
+        let mut shelf = shelf_of(&["chat"]);
+
+        assert_eq!(shown(&shelf, &taskbar, false), ["chat"]);
+
+        shelf.learn(vec![emblem("chat"), emblem("mail")]);
+
+        assert_eq!(shown(&shelf, &taskbar, false), ["arrow", "chat"]);
+        assert_eq!(shown(&shelf, &taskbar, true), ["mail", "arrow", "chat"]);
+
+        shelf.learn(vec![
+            emblem("chat"),
+            Emblem {
+                asks_to_be_seen: true,
+                ..emblem("mail")
+            },
+        ]);
+
+        assert_eq!(shown(&shelf, &taskbar, false), ["mail", "arrow", "chat"]);
+    }
+
+    #[test]
+    fn what_is_never_shown_is_not_even_when_it_asks_and_takes_no_arrow() {
+        let mut taskbar = Taskbar::default();
+        let mut shelf = Shelf::of(None);
+
+        taskbar.show("mail", Shows::Never);
+        shelf.learn(vec![Emblem {
             asks_to_be_seen: true,
             ..emblem("mail")
+        }]);
+
+        assert!(shown(&shelf, &taskbar, true).is_empty());
+    }
+
+    #[test]
+    fn an_icon_is_dragged_behind_the_arrow_out_of_it_and_among_the_others() {
+        let shelf = shelf_of(&["chat", "sync", "music"]);
+        let mut taskbar = Taskbar::default();
+
+        shelf.dragged_to(&mut taskbar, "sync", 0, false);
+
+        assert_eq!(taskbar.put_away, ["sync"]);
+        assert_eq!(
+            shown(&shelf, &taskbar, true),
+            ["sync", "arrow", "chat", "music"]
+        );
+
+        shelf.dragged_to(&mut taskbar, "music", 0, true);
+
+        assert_eq!(
+            shown(&shelf, &taskbar, true),
+            ["music", "sync", "arrow", "chat"]
+        );
+
+        shelf.dragged_to(&mut taskbar, "sync", 3, true);
+
+        assert_eq!(taskbar.put_away, ["music"]);
+        assert_eq!(
+            shown(&shelf, &taskbar, true),
+            ["music", "arrow", "chat", "sync"]
+        );
+
+        shelf.dragged_to(&mut taskbar, "sync", 2, true);
+
+        assert_eq!(
+            shown(&shelf, &taskbar, true),
+            ["music", "arrow", "sync", "chat"]
+        );
+        assert_eq!(taskbar.icon_order, ["music", "sync", "chat"]);
+    }
+
+    #[test]
+    fn the_order_of_a_program_that_is_not_running_is_kept() {
+        let shelf = shelf_of(&["chat", "sync"]);
+        let mut taskbar = Taskbar {
+            icon_order: vec!["gone".to_owned(), "sync".to_owned(), "chat".to_owned()],
+            ..Taskbar::default()
         };
 
-        assert_eq!(shown(vec![emblem("chat")], false), ["chat"]);
-        assert_eq!(
-            shown(vec![emblem("chat"), emblem("mail")], false),
-            ["arrow", "chat"]
-        );
-        assert_eq!(
-            shown(vec![emblem("chat"), emblem("mail")], true),
-            ["arrow", "mail", "chat"]
-        );
-        assert_eq!(
-            shown(vec![emblem("chat"), asking], false),
-            ["arrow", "mail", "chat"]
-        );
+        assert_eq!(shown(&shelf, &taskbar, false), ["sync", "chat"]);
+
+        shelf.dragged_to(&mut taskbar, "chat", 1, false);
+
+        assert_eq!(taskbar.icon_order, ["chat", "sync", "gone"]);
     }
 
     #[test]

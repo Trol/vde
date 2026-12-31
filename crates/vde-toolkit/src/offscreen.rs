@@ -57,13 +57,22 @@ impl<A: App> Offscreen<A> {
         self.face.settle(Instant::now());
     }
 
+    pub fn lies_at(&self, told: &str) -> Option<Rect> {
+        self.face
+            .page
+            .targets
+            .iter()
+            .find(|target| target.told.as_deref() == Some(told))
+            .map(|target| target.rect)
+    }
+
     pub const fn raises_what_opens(&mut self) {
         self.face.raises_menus = true;
     }
 
     pub fn raised(&self) -> Option<Rect> {
         let card = self.face.to_raise()?.card;
-        let width = self.face.extent.window().width as f32;
+        let width = self.face.extent.window().width;
 
         Some(if mirror::is_leftward_now() {
             Rect {

@@ -242,6 +242,11 @@ panel-locked = Zablokuj panel
 panel-locked-about = To, co na nim jest, zostaje na swoim miejscu
 panel-what-is-on-it = Co jest na nim
 panel-windows-on-it = Okna na nim
+panel-icons-on-the-right = Ikony po prawej
+panel-icon-always = Zawsze
+panel-icon-behind = Za strzałką
+panel-icon-never = Nigdy
+panel-icon-power = Bateria i zasilanie
 
 delay-2s = 2 s
 delay-3s = 3 s

@@ -397,6 +397,11 @@ the window, which `vde-shot` takes of the window alone, whatever lies over it.
 The panel looks for them where it looks for icons, never where it draws. Ctrl+Shift+Esc reaches the panel as the keys of any
 program do, by the knobs, under the name `vde:task-manager`.
 
+**An icon at the end of the panel is shown always, behind the arrow or never**, a program's and one of our own alike, by a name of
+its own in the settings (`put-away`, `never-shown`, `icon-order`). One that is dragged is taken out of and put behind the arrow as
+it goes, and written down once it is let go. Only the panel sees which programs have an icon, so it keeps their names and pictures
+in the state folder (`taskbar-icons`), where `vde-settings` reads them while they are not running.
+
 **What moves comes from where it belongs.** The panel says where the button of each window lies on it, and a window put away
 shrinks into that and comes back out of it. The place a dragged window would take grows out of the window, glides from one to the
 next and is gone while the window glides there. An overlay covers a whole screen and says where its card lies, so that only the

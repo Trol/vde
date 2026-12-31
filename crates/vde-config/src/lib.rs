@@ -17,6 +17,7 @@ mod pointers;
 mod powers;
 mod protocols;
 mod screens;
+mod seen;
 mod settings;
 mod trial;
 mod watch;
@@ -43,12 +44,13 @@ pub use crate::{
     powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
+    seen::SeenIcon,
     settings::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,
-        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnText, Pace,
-        Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings, Sorted, Start,
-        Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wall, Wallpaper, WhenEmpty, Windows,
-        X11Scale, speak,
+        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnSign,
+        OwnText, Pace, Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings,
+        Shows, Sorted, Start, Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wall, Wallpaper,
+        WhenEmpty, Windows, X11Scale, speak,
     },
     trial::Trial,
     watch::Watch,

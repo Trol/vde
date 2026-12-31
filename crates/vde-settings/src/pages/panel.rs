@@ -1,14 +1,29 @@
-use vde_config::{Buttons, Hiding, Panel, Part};
-use vde_core::Edge;
-use vde_toolkit::{Element, Setting, widgets::Icon};
+use std::{path::Path, rc::Rc, thread};
+
+use vde_config::{Buttons, Hiding, OwnSign, Page, Panel, Part, SeenIcon, Shows, Watch};
+use vde_core::{Edge, Picture};
+use vde_toolkit::{Drawn, Element, Post, Setting, widgets::Icon};
+use vde_words::common;
 
 use crate::{
-    SettingsApp,
+    Message, SettingsApp,
     sheet::{Change, Reach, Row, Sheet},
     words,
 };
 
 type Said = fn() -> &'static str;
+
+#[derive(Clone, Debug)]
+pub struct Remembered {
+    pub seen: SeenIcon,
+    pub picture: Option<Picture>,
+}
+
+#[derive(Clone)]
+enum Face {
+    Sign(Icon),
+    Program(Picture),
+}
 
 const PARTS: [(Part, Said, Said); 8] = [
     (Part::Start, words::panel_part_start, || ""),
@@ -159,9 +174,140 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     let parts = parts_of(&app.settings.panel.parts);
 
+    let icons = icons_of(&app.settings.panel, &app.remembered);
+
     sheet.group(words::place(), place);
     sheet.group(words::panel_what_is_on_it(), parts);
+    sheet.group(words::panel_icons_on_the_right(), icons);
     sheet.group(words::panel_windows_on_it(), windows);
+}
+
+pub fn follow_the_icons(post: Post<Message>) {
+    let Some(list) = SeenIcon::place() else {
+        return;
+    };
+
+    thread::spawn(move || {
+        let watch = Watch::over(list.clone());
+
+        post.send(Message::Remembered(remembered(&list)));
+
+        match watch {
+            Ok(watch) => {
+                while watch.wait().is_ok() {
+                    post.send(Message::Remembered(remembered(&list)));
+                }
+            }
+
+            Err(error) => {
+                eprintln!("vde-settings: new icons of the taskbar are not seen: {error}");
+            }
+        }
+    });
+}
+
+fn remembered(list: &Path) -> Vec<Remembered> {
+    const SIDE: u32 = 48;
+
+    SeenIcon::load_from(list)
+        .into_iter()
+        .map(|seen| {
+            let picture = vde_picture::read(&SeenIcon::picture_beside(list, &seen.id), SIDE)
+                .ok()
+                .map(Picture::from);
+
+            Remembered { seen, picture }
+        })
+        .collect()
+}
+
+fn icons_of(taskbar: &Panel, remembered: &[Remembered]) -> Vec<Row> {
+    let own = OwnSign::ALL.into_iter().map(|sign| {
+        let (name, icon) = match sign {
+            OwnSign::Clipboard => (words::clipboard(), Icon::Paste),
+            OwnSign::Bluetooth => (Page::Bluetooth.name(), Icon::Bluetooth),
+            OwnSign::Network => (Page::Network.name(), Icon::Strong),
+            OwnSign::Sound => (Page::Sound.name(), Icon::Loud),
+            OwnSign::Power => (words::panel_icon_power(), Icon::Full),
+            OwnSign::Notifications => (common::notifications(), Icon::Bell),
+        };
+
+        row_of_an_icon(taskbar, sign.id(), name, Face::Sign(icon))
+    });
+    let mut programs: Vec<&Remembered> = remembered.iter().collect();
+
+    programs.sort_by_key(|program| {
+        let place = taskbar
+            .icon_order
+            .iter()
+            .position(|id| *id == program.seen.id)
+            .unwrap_or(taskbar.icon_order.len());
+
+        (place, program.seen.name.to_lowercase())
+    });
+
+    programs
+        .into_iter()
+        .map(|program| {
+            let face = program
+                .picture
+                .clone()
+                .map_or(Face::Sign(Icon::Window), Face::Program);
+
+            row_of_an_icon(taskbar, &program.seen.id, &program.seen.name, face)
+        })
+        .chain(own)
+        .collect()
+}
+
+fn row_of_an_icon(taskbar: &Panel, id: &str, name: &str, face: Face) -> Row {
+    let choices = [
+        (words::panel_icon_always(), Shows::Always),
+        (words::panel_icon_behind(), Shows::BehindTheArrow),
+        (words::panel_icon_never(), Shows::Never),
+    ];
+    let shows = taskbar.shows(id);
+    let shown_as = |shows: Shows| {
+        let id = id.to_owned();
+
+        Change::by(move |settings| settings.panel.show(&id, shows)).into()
+    };
+    let control = Setting::Choice {
+        chosen: choices.iter().position(|(_, known)| *known == shows),
+        options: choices
+            .iter()
+            .map(|(text, choice)| ((*text).to_owned(), shown_as(*choice)))
+            .collect(),
+    };
+    let undo = (shows != Shows::Always).then(|| shown_as(Shows::Always));
+
+    Row::of(
+        name,
+        "",
+        Element::row(vec![
+            drawn_face(face),
+            Element::setting(name, "", control, undo),
+        ]),
+    )
+}
+
+fn drawn_face(face: Face) -> Element<Message> {
+    const SIDE: f32 = 20.0;
+    const SIGN: f32 = 16.0;
+
+    Element::Drawn(Drawn {
+        wide: Some(SIDE),
+        tall: SIDE,
+        draw: Rc::new(move |rect, on| match &face {
+            Face::Sign(icon) => {
+                let wear = *on.wear;
+
+                on.icon_within(rect, SIGN, *icon, wear.text, wear.ground);
+            }
+
+            Face::Program(picture) => on.picture_amid(rect, on.of(SIDE), picture),
+        }),
+    })
 }
 
 fn parts_of(shown: &[Part]) -> Vec<Row> {
@@ -224,4 +370,62 @@ fn row_of(part: Part, shown: &[Part]) -> Row {
             switch,
         ]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_config::{SeenIcon, Settings, Shows};
+
+    use super::{Remembered, fill};
+    use crate::{
+        SettingsApp,
+        sheet::{Body, Sheet},
+    };
+
+    #[test]
+    fn every_icon_there_is_or_was_has_a_row_in_the_order_of_the_taskbar() {
+        let remembered = |id: &str, name: &str| Remembered {
+            seen: SeenIcon {
+                id: id.to_owned(),
+                name: name.to_owned(),
+            },
+            picture: None,
+        };
+        let mut app = SettingsApp {
+            remembered: vec![remembered("chat", "Parley"), remembered("sync", "Cloud")],
+            ..SettingsApp::default()
+        };
+
+        app.settings.panel.icon_order = vec!["chat".to_owned()];
+        app.settings.panel.show("sync", Shows::Never);
+
+        let mut sheet = Sheet::of(&Settings::default());
+
+        fill(&mut sheet, &app);
+
+        let group = sheet
+            .groups
+            .iter()
+            .find(|group| group.name == "Icons on the right")
+            .unwrap();
+        let rows = match &group.body {
+            Body::Rows(rows) => rows,
+            Body::Free(_) => panic!("icons must be searchable rows"),
+        };
+        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+
+        assert_eq!(
+            names,
+            [
+                "Parley",
+                "Cloud",
+                "Clipboard",
+                "Bluetooth",
+                "Network",
+                "Sound",
+                "Battery and power",
+                "Notifications",
+            ]
+        );
+    }
 }

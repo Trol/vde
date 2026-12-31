@@ -8,14 +8,14 @@ use vde_picture::write_a_png;
 use vde_status::{Battery, Device, Emblem, Image, Link, Missed, Network, Power, Radios, Sound};
 use vde_toolkit::{
     BESIDE_WHAT_IS_RAISED, Crew, Offscreen,
-    config::Settings,
+    config::{Settings, Shows},
     render::Renderer,
     theme::Appearance,
     wayland::{Pointed, PointerButton},
 };
 use vde_words::Language;
 
-use crate::{Message, Panel, missed, status::News};
+use crate::{Message, Panel, missed, status::News, words};
 
 const INTO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/h/pictures");
 const LONG: u32 = 900;
@@ -158,6 +158,51 @@ impl Stage<'_> {
         });
         self.takes("menu", &mut bar);
     }
+
+    fn takes_the_shelf(&self) {
+        let mut settings = self.settings();
+
+        settings.panel.show("sync", Shows::BehindTheArrow);
+
+        let mut bar = self.bar(settings.clone());
+
+        self.takes("shelf-shut", &mut bar);
+        bar.says(Message::Unfold(true));
+        self.takes("shelf-open", &mut bar);
+
+        let mut bar = self.bar(settings);
+        let at = bar.lies_at("Parley").unwrap();
+        let (x, y) = (
+            f64::from(at.x + at.width / 2.0),
+            f64::from(at.y + at.height / 2.0),
+        );
+        let along = |by: f64| {
+            if self.is_upright() {
+                (x, y + by)
+            } else {
+                (x + by, y)
+            }
+        };
+        let points = |bar: &mut Offscreen<Panel>, (x, y)| bar.points(Pointed::Moved { x, y });
+
+        points(&mut bar, (x, y));
+        bar.points(Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        });
+        points(&mut bar, along(12.0));
+
+        let arrow = bar.lies_at(words::show_what_is_put_away()).unwrap();
+
+        points(
+            &mut bar,
+            (
+                f64::from(arrow.x + arrow.width / 2.0),
+                f64::from(arrow.y + arrow.height / 2.0),
+            ),
+        );
+        self.takes("shelf-dragging", &mut bar);
+    }
 }
 
 fn square(colour: [u8; 3]) -> Image {
@@ -287,5 +332,6 @@ fn the_taskbar_is_drawn_in_every_look() {
         };
 
         stage.takes_the_menu();
+        stage.takes_the_shelf();
     }
 }

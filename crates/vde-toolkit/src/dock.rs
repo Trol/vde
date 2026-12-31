@@ -65,6 +65,13 @@ pub struct Small<M> {
     pub sign: Sign<M>,
     pub told: String,
     pub leaf: Option<&'static str>,
+    pub order: Option<Ordered<M>>,
+}
+
+#[derive(Clone)]
+pub enum Ordered<M> {
+    Taken(Turned<M, Shuffle>),
+    Passed,
 }
 
 #[derive(Clone)]

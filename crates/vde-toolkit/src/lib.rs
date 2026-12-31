@@ -48,7 +48,7 @@ pub use crate::{
     },
     crew::{Crew, Seat},
     desk::{Desk, Keys, Post, Wish},
-    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Small, Tile, Told},
+    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Ordered, Small, Tile, Told},
     element::{
         Afloat, Area, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
         Drops, Editor, Element, End, Frame, Ground, Head, Item, Leads, Leaf, Lettered, Line, Many,
