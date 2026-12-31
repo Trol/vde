@@ -97,8 +97,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
 - [S] The compositor seen to go before other programs on a busy machine: with `rtkit` installed, and with a card that grants a queue of high priority.
   AMD's driver grants it only with `CAP_SYS_NICE`.
-- [M] What lies wholly behind something opaque is neither laid nor drawn anew when it changes. All windows on a screen are drawn on top of one another now,
-  unless one fills it.
 - [M] Frames that take longer than a beat are shown at the rate the card can keep up, by a third image drawn while the second still waits, and only
   as long as that lasts. A screen has two now, so a frame of 1.1 beats halves the rate.
 - [S] A picture that fills the screen in another size, as that of a game in a lower resolution, is laid on the screen's own plane and scaled there, where the
@@ -111,6 +109,8 @@ the settings say so. For one in a sandbox it is a wall.
   pointer's plane moves, and what they say written down.
 - [M] SDR drawn in ten bits where the screen and the card take it, so the night light and a measured profile, which lie in a table behind the picture,
   leave no bands. It has eight now.
+- [M] A picture drawn in part is not always the same as one drawn whole where something is blurred: single pixels are one level off. What a blur
+  spoils reaches 2 pixels too little (`Blur::spoiled_by`), and at least one more cause is left (84 of 48,000 made-up pictures).
 - [S] The overview measured on integrated graphics with large windows: pictures made smaller are mixed in light, which takes about three times as long
   as before (six windows of 4K: 1.6 ms on an RX 9070 XT, 0.6 before).
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
