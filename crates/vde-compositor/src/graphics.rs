@@ -36,6 +36,7 @@ use crate::{
     },
     stage::Stage,
     titles::{Titles, cut_of},
+    trouble::Trouble,
 };
 
 const MOST_TRIES: usize = 4;
@@ -58,6 +59,15 @@ struct Kept {
 enum PictureKind {
     Written { size: Size, has_alpha: bool },
     Drawn { size: Size, format: u32 },
+}
+
+#[derive(Debug)]
+enum Fate {
+    Drawn,
+    TakenAway,
+    Dark(kms::Error),
+    DeviceLost,
+    Missed(Error),
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +101,7 @@ pub struct Graphics {
     last_number: u64,
     is_lost: bool,
     missed: HashMap<SurfaceId, Rc<Attached>>,
+    failed_with: Option<Error>,
 }
 
 impl PictureKind {
@@ -110,6 +121,18 @@ impl PictureKind {
     const fn size(self) -> Size {
         match self {
             Self::Written { size, .. } | Self::Drawn { size, .. } => size,
+        }
+    }
+}
+
+impl Fate {
+    fn of(drawn: Result<()>) -> Self {
+        match drawn {
+            Ok(()) => Self::Drawn,
+            Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => Self::TakenAway,
+            Err(Error::Kms(error)) => Self::Dark(error),
+            Err(error) if error.is_of_a_lost_device() => Self::DeviceLost,
+            Err(error) => Self::Missed(error),
         }
     }
 }
@@ -152,6 +175,7 @@ impl Graphics {
         self.darkened.clear();
 
         for monitor in &mut self.monitors {
+            monitor.trouble = Trouble::default();
             monitor.was_taken_away();
         }
     }
@@ -171,6 +195,7 @@ impl Graphics {
 
             if wants_dark && !was_dark {
                 self.darkened.insert(name);
+                monitor.trouble = Trouble::default();
 
                 if let Err(error) = monitor.darken() {
                     tracing::warn!(
@@ -208,8 +233,14 @@ impl Graphics {
                 }
 
                 let turns = monitor.shapes.changes_at();
+                let sharpens = monitor.trouble.blurs_again_at();
 
-                monitor.rhythm.starts(now).into_iter().chain(turns).min()
+                monitor
+                    .starts(now)
+                    .into_iter()
+                    .chain(turns)
+                    .chain(sharpens)
+                    .min()
             })
             .chain(settles)
             .min()
@@ -452,19 +483,26 @@ impl Graphics {
         let renderer = self.renderer.opened_anew(Some(self.card.number()?))?;
 
         std::mem::take(&mut self.captures).fail();
+        self.is_lost = false;
         self.imported.clear();
         self.former.clear();
         self.as_they_are.clear();
         self.to_raise.clear();
         self.titles = self.titles.written_with(renderer.letters());
         self.lights = lights_of(&renderer);
+        self.renderer = renderer;
 
         for monitor in &mut self.monitors {
-            monitor.is_drawn_by(&renderer)?;
+            if let Err(error) = monitor.is_drawn_by(&self.renderer) {
+                self.is_lost |= error.is_of_a_lost_device();
+                monitor.waits_for_an_easel();
+                tracing::warn!(
+                    screen = monitor.name(),
+                    error = &error as &dyn std::error::Error,
+                    "a screen is not drawn anew yet"
+                );
+            }
         }
-
-        self.renderer = renderer;
-        self.is_lost = false;
 
         let missed = std::mem::take(&mut self.missed);
 
@@ -574,11 +612,22 @@ impl Graphics {
         self.renderer.letters().measure(1.0)
     }
 
-    pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
+    pub fn troubles(&self) -> impl Iterator<Item = &Trouble> {
+        self.monitors
+            .iter()
+            .filter(|monitor| self.is_ours && !self.darkened.contains(monitor.name()))
+            .map(|monitor| &monitor.trouble)
+    }
+
+    pub fn takes_the_failure(&mut self) -> Option<Error> {
+        self.failed_with.take()
+    }
+
+    pub fn draw(&mut self, shell: &mut Shell, now: Duration) {
         self.hear_of_the_light(shell, now);
 
         if !self.is_ours {
-            return Ok(());
+            return;
         }
 
         let before = self.monitors.len();
@@ -590,10 +639,11 @@ impl Graphics {
                 continue;
             }
 
-            let is_due = monitor
-                .rhythm
-                .starts(now)
-                .is_some_and(|starts| starts <= now);
+            if monitor.trouble.blurs_again(now) {
+                monitor.has_changed();
+            }
+
+            let is_due = monitor.starts(now).is_some_and(|starts| starts <= now);
 
             let drawn = if is_due {
                 let pointed = self.pointed_on(&mut monitor, shell, now);
@@ -613,15 +663,21 @@ impl Graphics {
                 self.take_a_picture(&mut monitor, shell, now);
             }
 
-            match drawn {
-                Ok(()) => kept.push(monitor),
+            match Fate::of(drawn) {
+                Fate::Drawn => {
+                    if is_due && monitor.trouble.succeeded(now) {
+                        tracing::info!(screen = monitor.name(), "a screen is drawn again");
+                    }
 
-                Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => {
+                    kept.push(monitor);
+                }
+
+                Fate::TakenAway => {
                     self.is_ours = false;
                     kept.push(monitor);
                 }
 
-                Err(Error::Kms(error)) => {
+                Fate::Dark(error) => {
                     let mode = monitor.output().mode();
 
                     tracing::warn!(
@@ -650,12 +706,23 @@ impl Graphics {
                     self.looks_again = true;
                 }
 
-                Err(error) if error.is_of_a_lost_device() => {
+                Fate::DeviceLost => {
                     self.is_lost = true;
                     kept.push(monitor);
                 }
 
-                Err(error) => return Err(error),
+                Fate::Missed(error) => {
+                    if monitor.missed_a_frame(now) {
+                        tracing::warn!(
+                            screen = monitor.name(),
+                            error = &error as &dyn std::error::Error,
+                            "a screen cannot be drawn and is tried again"
+                        );
+                    }
+
+                    self.failed_with = Some(error);
+                    kept.push(monitor);
+                }
             }
         }
 
@@ -667,8 +734,6 @@ impl Graphics {
             self.clear_tries = 0;
             self.clear();
         }
-
-        Ok(())
     }
 
     fn hear_of_the_light(&mut self, shell: &Shell, now: Duration) {
@@ -740,6 +805,10 @@ impl Graphics {
         pointed: Option<&Pointed>,
         now: Duration,
     ) -> Result<()> {
+        if monitor.is_without_an_easel() {
+            monitor.is_drawn_by(&self.renderer)?;
+        }
+
         let needs_the_whole = monitor.needs_the_whole(pointed);
 
         if !needs_the_whole
@@ -1113,7 +1182,8 @@ impl Graphics {
             } else if let Some(kept) = self.kept.get(&surface) {
                 let is_blurred_behind = !matches!(view.subject, Subject::Window(_))
                     && !placed.is_a_miniature
-                    && !placed.is_former;
+                    && !placed.is_former
+                    && !monitor.trouble.is_without_blur();
 
                 if is_blurred_behind {
                     let blurred = shell.blurred_behind(surface);
@@ -1401,6 +1471,7 @@ impl Graphics {
             last_number: 0,
             is_lost: false,
             missed: HashMap::new(),
+            failed_with: None,
         };
 
         if taken.is_active {
@@ -1609,7 +1680,16 @@ mod tests {
 
     use vde_kms::Error;
 
-    use super::{AfterClear, Failures, MOST_TRIES, after_clear};
+    use super::{AfterClear, Failures, Fate, MOST_TRIES, after_clear};
+    use crate::error::Error as Failed;
+
+    #[test]
+    fn a_frame_that_cannot_be_drawn_is_missed_and_ends_nothing() {
+        let drawn = Err(Failed::Render(vde_render::Error::NoCorrection));
+
+        assert!(matches!(Fate::of(drawn), Fate::Missed(_)));
+        assert!(matches!(Fate::of(Ok(())), Fate::Drawn));
+    }
 
     #[test]
     fn a_screen_that_fails_again_and_again_is_not_lit_the_same_way_without_end() {

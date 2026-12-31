@@ -68,6 +68,11 @@ neither the GPU, nor Wayland, nor the toolkit.
   (`linux-dmabuf` feedback): programs of the toolkit open it anew and draw all they show, even those that had nothing new to show, and
   others may make new pictures by it. Fonts and measures stay as they were, so no text is laid out again. A program that does not
   handle a reset itself is not helped by this.
+- **A frame that cannot be drawn is a missed frame.** Where the card has no memory left for it, or Vulkan fails in any other
+  way but a lost device, the screen is kept, with what waits for its frame, and is tried again after 100 ms, then twice as long each
+  time up to two seconds; the other screens go on. The tries after the first are drawn without blur, which takes the most memory, and
+  so are the frames until five seconds have gone well. A screen that was built anew after a reset and could not get its own buffers
+  asks for them again the same way. The compositor ends only when every lit screen has failed for half a minute without one frame.
 
 **A program finds its windows where they were**, after it was started again and after logging in again, where it asks by
 `xdg-session-management-v1`. Place, size, desktop and how a window lay are kept under a name of 128 bits drawn by chance, which only

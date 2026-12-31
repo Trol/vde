@@ -182,6 +182,12 @@ impl Rhythm {
         self.step = Step::Fresh;
     }
 
+    pub const fn had_a_failed_frame(&mut self) {
+        if let Step::Planned { .. } = self.step {
+            self.step = Step::Stale { can_wait: false };
+        }
+    }
+
     pub fn was_drawn(&mut self, now: Duration) -> Option<Duration> {
         let cost = now.saturating_sub(self.began.take()?);
 
@@ -246,6 +252,18 @@ mod tests {
 
         assert_eq!(rhythm.was_shown(ms(110)), Some(Haste::AtTheBeat));
         assert_eq!(rhythm.starts(ms(500)), None);
+    }
+
+    #[test]
+    fn a_frame_that_failed_is_planned_anew_when_it_is_tried_again() {
+        let mut rhythm = rhythm();
+
+        assert_eq!(rhythm.starts(ms(100)), Some(ms(100)));
+
+        rhythm.had_a_failed_frame();
+
+        assert!(!rhythm.is_at_rest());
+        assert_eq!(rhythm.starts(ms(700)), Some(ms(700)));
     }
 
     #[test]

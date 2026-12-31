@@ -26,6 +26,7 @@ use crate::{
     shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
     titles::Letterhead,
+    trouble::Trouble,
 };
 
 pub struct Wishes {
@@ -199,7 +200,9 @@ pub struct Monitor {
     pub stage: Stage,
     pub scale: Scale,
     pub shapes: Shapes,
+    pub trouble: Trouble,
     easel: Easel,
+    is_without_an_easel: bool,
     turn: Turn,
     was_ever_lit: bool,
     stands: Option<Stands>,
@@ -341,7 +344,9 @@ impl Monitor {
             scale,
             stage,
             shapes: Shapes::of(&wishes.pointer, scale),
+            trouble: Trouble::default(),
             easel,
+            is_without_an_easel: false,
             turn,
             was_ever_lit: false,
             stands: wished.stands,
@@ -438,6 +443,7 @@ impl Monitor {
 
         self.darken()?;
         self.easel = easel;
+        self.is_without_an_easel = false;
         self.front = Half::default();
         self.above = above;
         self.above_at_rest = None;
@@ -449,6 +455,29 @@ impl Monitor {
 
         self.has_changed();
         Ok(())
+    }
+
+    pub const fn is_without_an_easel(&self) -> bool {
+        self.is_without_an_easel
+    }
+
+    pub fn waits_for_an_easel(&mut self) {
+        self.is_without_an_easel = true;
+        self.has_changed();
+    }
+
+    pub fn starts(&mut self, now: Duration) -> Option<Duration> {
+        match self.trouble.waits_until(now) {
+            Some(tries_at) => (!self.rhythm.is_at_rest()).then_some(tries_at),
+            None => self.rhythm.starts(now),
+        }
+    }
+
+    pub fn missed_a_frame(&mut self, now: Duration) -> bool {
+        self.follows_what_was_drawn = false;
+        self.is_stale = true;
+        self.rhythm.had_a_failed_frame();
+        self.trouble.failed(now)
     }
 
     pub fn goes_without_hdr(&mut self, renderer: &Renderer) -> bool {

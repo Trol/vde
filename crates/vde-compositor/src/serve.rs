@@ -54,6 +54,7 @@ use crate::{
     shell::{Bars, Order, Stale, Unread},
     stage::Stage,
     titles::Letterhead,
+    trouble,
     wayland::Wayland,
 };
 
@@ -668,7 +669,7 @@ impl Server {
         let mut was_lost = false;
 
         for graphics in &mut self.graphics {
-            graphics.draw(&mut self.wayland.shell, now)?;
+            graphics.draw(&mut self.wayland.shell, now);
             graphics.hand_over_pictures();
 
             if graphics.has_to_draw_anew() {
@@ -676,6 +677,17 @@ impl Server {
                 graphics.draw_anew()?;
                 was_lost = true;
             }
+        }
+
+        let screens = self.graphics.iter().flat_map(Graphics::troubles);
+
+        if trouble::are_all_hopeless(screens, now)
+            && let Some(error) = self
+                .graphics
+                .iter_mut()
+                .find_map(Graphics::takes_the_failure)
+        {
+            return Err(error);
         }
 
         if was_lost {
