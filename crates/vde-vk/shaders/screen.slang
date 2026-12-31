@@ -315,6 +315,9 @@ float4 filtered_straight(float2 place, float2 texels, float black, float stretch
 [shader("fragment")]
 float4 picture_pixel(Corner corner) : SV_Target
 {
+    static const float TEXELS_IN_A_LOOK = 2.0;
+    static const float MOST_LOOKS = 8.0;
+
     Quad quad = quads[corner.quad];
     float2 across = quad.across_and_down.xy;
     float2 down = quad.across_and_down.zw;
@@ -322,23 +325,40 @@ float4 picture_pixel(Corner corner) : SV_Target
 
     picture.GetDimensions(texels.x, texels.y);
 
-    float2 half_a_texel = min(0.5 / float2(length(across * texels), length(down * texels)), 0.5);
-    float2 place = clamp((corner.pixel - quad.area.xy) / quad.area.zw, half_a_texel, 1.0 - half_a_texel);
-    float2 at = quad.origin + place.x * across + place.y * down;
+    float2 seen = float2(length(across * texels), length(down * texels));
+    float2 half_a_texel = min(0.5 / seen, 0.5);
+    float2 texels_in_a_pixel = seen / quad.area.zw;
+    uint2 looks = uint2(clamp(ceil(texels_in_a_pixel / TEXELS_IN_A_LOOK), 1.0, MOST_LOOKS));
     uint alpha = uint(quad.colour.x);
     float black = quad.colour.y;
     float stretch = quad.colour.z;
-    float4 found;
+    float4 found = float4(0.0);
 
-    if (alpha == STRAIGHT)
+    for (uint row = 0; row < looks.y; row++)
     {
-        found = filtered_straight(at, texels, black, stretch);
+        for (uint column = 0; column < looks.x; column++)
+        {
+            float2 beside = (float2(column, row) + 0.5) / float2(looks) - 0.5;
+            float2 place = clamp(
+                (corner.pixel + beside - quad.area.xy) / quad.area.zw,
+                half_a_texel,
+                1.0 - half_a_texel);
+            float2 at = quad.origin + place.x * across + place.y * down;
+
+            if (alpha == STRAIGHT)
+            {
+                found += filtered_straight(at, texels, black, stretch);
+            }
+            else
+            {
+                float4 texel = picture.SampleLevel(at, 0.0);
+
+                found += float4((texel.rgb - black) * stretch, texel.a);
+            }
+        }
     }
-    else
-    {
-        found = picture.SampleLevel(at, 0.0);
-        found.rgb = (found.rgb - black) * stretch;
-    }
+
+    found /= float(looks.x * looks.y);
 
     if (found.a <= 0.0)
         return float4(0.0);

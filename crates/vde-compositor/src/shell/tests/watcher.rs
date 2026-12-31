@@ -33,6 +33,7 @@ pub struct Told {
     screen: String,
     desk: (u32, bool),
     state: State,
+    size: (i32, i32),
     is_hung: bool,
     asks_to_be_seen: bool,
     is_maximized: bool,
@@ -83,6 +84,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 screen: String::new(),
                 desk: (0, true),
                 state: State::Behind,
+                size: (0, 0),
                 is_hung: false,
                 asks_to_be_seen: false,
                 is_maximized: false,
@@ -154,6 +156,8 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::OnTop { stays_on_top } => told.stays_on_top = stays_on_top == 1,
+
+            vde_window_v1::Event::Size { width, height } => told.size = (width, height),
 
             vde_window_v1::Event::Maximized { is_maximized } => {
                 told.is_maximized = is_maximized == 1;
@@ -564,6 +568,41 @@ fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
         panel.told(),
         [("First", State::Behind), ("Second", State::Active)]
     );
+}
+
+#[test]
+fn the_size_of_a_window_is_told_once_it_is_no_longer_resized() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+    let pane = program.named(&mut desk, "Only");
+
+    program.show(&pane, 300, 200);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.windows[0].size, (300, 200));
+
+    let resizes = |desk: &mut Desk, is_resized| {
+        for toplevel in desk.shell.toplevels.values_mut() {
+            toplevel.is_resized = is_resized;
+        }
+    };
+
+    resizes(&mut desk, true);
+    program.show(&pane, 340, 220);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.windows[0].size, (300, 200));
+
+    resizes(&mut desk, false);
+    program.show(&pane, 350, 230);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.windows[0].size, (350, 230));
 }
 
 #[test]

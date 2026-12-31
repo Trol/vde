@@ -634,6 +634,11 @@
       <arg name="number" type="uint" summary="1 for the first, 0 where it is on all of them"/>
       <arg name="is_here" type="uint" summary="1 where that one is shown"/>
     </event>
+    <event name="size">
+      <description summary="says how large the window is, with its title bar, once nobody is resizing it"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
     <event name="maximized">
       <description summary="says whether the window is as large as it can be, which it is not until told otherwise"/>
       <arg name="is_maximized" type="uint"/>

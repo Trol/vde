@@ -4,7 +4,7 @@ use vde_widgets::{Icon, Ink, Measure, Rect, mixed, named};
 use super::{Deed, Pen};
 use crate::previews::{
     AROUND, AROUND_ROWS, BETWEEN, BETWEEN_ROWS, HEAD, INSIDE, Preview, Previews, ROW, Spread,
-    tall_of_a_picture,
+    card_around,
 };
 
 const CORNER: f32 = 9.0;
@@ -17,44 +17,47 @@ const BEFORE_THE_NAME: f32 = 8.0;
 impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_the_previews(&mut self, previews: &Previews<M>, rect: Rect) {
         match previews.spread() {
-            Spread::Cards { wide } => self.draw_the_cards_of_windows(previews, rect, wide),
+            Spread::Cards { share } => self.draw_the_cards_of_windows(previews, rect, share),
             Spread::Rows => self.draw_the_rows_of_windows(previews, rect),
         }
     }
 
-    fn draw_the_cards_of_windows(&mut self, previews: &Previews<M>, rect: Rect, wide: f32) {
-        let (width, gap, around) = (self.on.of(wide), self.on.of(BETWEEN), self.on.of(AROUND));
-        let picture = self.on.of(tall_of_a_picture(wide));
-        let tall = self.on.of(INSIDE + HEAD + INSIDE) + picture;
+    fn draw_the_cards_of_windows(&mut self, previews: &Previews<M>, rect: Rect, share: f32) {
+        let around = self.on.of(AROUND);
+        let mut at = (rect.x + around, rect.y + around);
 
-        for (at, window) in previews.windows.iter().enumerate() {
-            let step = at as f32;
-            let (across, down) = if previews.is_upright {
-                (0.0, step * (tall + gap))
-            } else {
-                (step * (width + gap), 0.0)
-            };
+        for (window, picture) in previews.windows.iter().zip(previews.pictures(share)) {
+            let (wide, tall) = card_around(picture);
             let card = Rect::new(
-                (rect.x + around + across).round(),
-                (rect.y + around + down).round(),
-                width.round(),
-                tall.round(),
+                at.0.round(),
+                at.1.round(),
+                self.on.of(wide).round(),
+                self.on.of(tall).round(),
             );
 
-            self.draw_the_card_of_a_window(window, card, picture);
+            self.draw_the_card_of_a_window(window, card);
+
+            if previews.is_upright {
+                at.1 += self.on.of(tall + BETWEEN);
+            } else {
+                at.0 += self.on.of(wide + BETWEEN);
+            }
         }
     }
 
-    fn draw_the_card_of_a_window(&mut self, window: &Preview<M>, card: Rect, picture: f32) {
+    fn draw_the_card_of_a_window(&mut self, window: &Preview<M>, card: Rect) {
         let wear = *self.on.wear;
-        let inside = self.on.of(INSIDE);
-        let head = Rect::new(
-            card.x + inside,
-            card.y + inside,
-            card.width - 2.0 * inside,
-            self.on.of(HEAD),
-        );
-        let slot = Rect::new(head.x, head.bottom(), head.width, picture);
+        let within = card.inset(self.on.of(INSIDE));
+        let head = Rect {
+            height: self.on.of(HEAD),
+            ..within
+        };
+        let below = self.on.of(HEAD + INSIDE);
+        let slot = Rect {
+            y: within.y + below,
+            height: within.height - below,
+            ..within
+        };
         let radius = self.on.of(CORNER);
 
         let behind = self.draw_under_a_window(window, card, wear.raised, radius);
@@ -136,21 +139,22 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn draw_the_head_of_a_window(&mut self, window: &Preview<M>, head: Rect, behind: Rgb) {
         const SIDE_OF_AN_ICON: f32 = 16.0;
-        const BEFORE_AN_ICON: f32 = 2.0;
         const SIDE_OF_A_CROSS: f32 = 14.0;
+        const AROUND_A_CROSS: f32 = 4.0;
 
         let wear = *self.on.wear;
         let who = named(("closes", &window.window));
         let icon = Rect {
-            x: head.x + self.on.of(BEFORE_AN_ICON),
             width: self.on.of(SIDE_OF_AN_ICON),
             ..head
         };
-        let cross = Rect {
-            x: head.right() - head.height,
-            width: head.height,
-            ..head
+        let sign = Rect {
+            x: head.right() - self.on.of(SIDE_OF_A_CROSS),
+            y: head.y + self.on.of((HEAD - SIDE_OF_A_CROSS) / 2.0),
+            width: self.on.of(SIDE_OF_A_CROSS),
+            height: self.on.of(SIDE_OF_A_CROSS),
         };
+        let cross = sign.inset(-self.on.of(AROUND_A_CROSS));
 
         if let Some(picture) = &window.picture {
             self.on
@@ -185,10 +189,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.fill(cross, ground, self.on.of(CORNER_OF_A_ROW));
         }
 
-        let sign = if is_pointed { wear.text } else { wear.faint };
+        let ink = if is_pointed { wear.text } else { wear.faint };
 
         self.on
-            .icon_within(cross, SIDE_OF_A_CROSS, Icon::Close, sign, ground);
+            .icon_within(cross, SIDE_OF_A_CROSS, Icon::Close, ink, ground);
         self.target(who, cross, Deed::Say(window.closed.clone()), None);
         self.told(vde_words::common::close());
 

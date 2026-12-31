@@ -5,7 +5,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{Picture, Pixels, Point, Rect};
+use vde_core::{Picture, Pixels, Point, Rect, Size};
 use vde_protocol::server::{
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
@@ -29,6 +29,7 @@ struct Said {
     screen: String,
     desk: (u32, bool),
     state: State,
+    size: Size,
     is_maximized: bool,
     is_filling: bool,
     stays_on_top: bool,
@@ -99,6 +100,10 @@ impl Known {
 
         if self.said.state != now.state {
             self.raw.state(now.state);
+        }
+
+        if self.said.size != now.size {
+            self.raw.size(now.size.width, now.size.height);
         }
 
         if self.said.is_maximized != now.is_maximized {
@@ -230,6 +235,7 @@ impl Watcher {
         made.screen(now.screen.clone());
         made.desk(now.desk.0, now.desk.1.into());
         made.state(now.state);
+        made.size(now.size.width, now.size.height);
 
         if now.is_maximized {
             made.maximized(1);
@@ -432,6 +438,7 @@ impl Shell {
                         ),
                         screen: screen.map_or_else(String::new, |screen| screen.shown.name.clone()),
                         state,
+                        size: toplevel.rests_at,
                         is_maximized: window.placement == Placement::Maximized,
                         is_filling: window.placement == Placement::Fullscreen,
                         stays_on_top: window.stays_on_top,

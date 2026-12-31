@@ -231,6 +231,13 @@ impl Shell {
         } else {
             told
         };
+
+        let rests_at = toplevel.geometry.map_or(size, |geometry| geometry.size);
+
+        if !toplevel.is_resized && toplevel.rests_at != rests_at {
+            toplevel.rests_at = rests_at;
+            self.tell_the_watchers();
+        }
     }
 
     pub(super) fn where_a_window_lies(&self, window: &Window) -> Option<Rect> {

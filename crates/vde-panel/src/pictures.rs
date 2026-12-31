@@ -102,6 +102,21 @@ impl App for Taskbar {
     }
 
     fn leaf(&self, _: &str) -> Option<Leaf<()>> {
+        const SIZES_OF_WINDOWS: [Size; 3] = [
+            Size {
+                width: 1096,
+                height: 712,
+            },
+            Size {
+                width: 1920,
+                height: 1032,
+            },
+            Size {
+                width: 560,
+                height: 640,
+            },
+        ];
+
         let windows = self
             .titles
             .iter()
@@ -109,6 +124,7 @@ impl App for Taskbar {
             .map(|(at, title)| Preview {
                 window: at.to_string(),
                 title: (*title).to_owned(),
+                size: SIZES_OF_WINDOWS[at % SIZES_OF_WINDOWS.len()],
                 picture: Some(picture_of(&square([0x4c, 0xa8, 0x73]))),
                 is_in_front: at == 0,
                 is_put_away: at == 2,

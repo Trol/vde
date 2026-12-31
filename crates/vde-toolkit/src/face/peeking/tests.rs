@@ -4,7 +4,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{Edge, Key, KeyEvent, Modifiers};
+use vde_core::{Edge, Key, KeyEvent, Modifiers, Size};
 use vde_wayland::{Bearing, Pointed, PointerButton, States};
 use vde_widgets::{Entry, Icon, Measure, Rect};
 
@@ -147,6 +147,7 @@ impl App for Bar {
                     .map(|window| Preview {
                         window: window.clone(),
                         title: window.clone(),
+                        size: Size::default(),
                         picture: None,
                         is_in_front: window == "pictures",
                         is_put_away: false,

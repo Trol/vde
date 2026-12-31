@@ -32,6 +32,7 @@ pub struct OpenWindow {
     pub screen: String,
     pub desk: Option<u32>,
     pub is_here: bool,
+    pub size: Size,
     pub is_active: bool,
     pub is_minimized: bool,
     pub is_maximized: bool,
@@ -294,6 +295,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 screen: String::new(),
                 desk: None,
                 is_here: true,
+                size: Size::default(),
                 is_active: false,
                 is_minimized: false,
                 is_maximized: false,
@@ -387,6 +389,8 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 
             vde_window_v1::Event::Answers { is_answering } => window.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => window.asks_to_be_seen = is_asking == 1,
+
+            vde_window_v1::Event::Size { width, height } => window.size = Size { width, height },
 
             vde_window_v1::Event::Maximized { is_maximized } => {
                 window.is_maximized = is_maximized == 1;

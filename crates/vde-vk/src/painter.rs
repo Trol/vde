@@ -1320,6 +1320,62 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU"]
+    fn a_picture_shrunk_far_shows_all_it_covers_and_not_only_some_of_its_dots() {
+        const SIDE: Size = Size {
+            width: 64,
+            height: 64,
+        };
+        const ONE_IN: usize = 8;
+
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+
+        let mut painter = painter_with(&device, &pipelines);
+        let columns: Vec<u8> = (0..64)
+            .flat_map(|at| [if at % ONE_IN == 0 { 255 } else { 0 }; 4])
+            .collect();
+        let shrunk = [false, true].map(|has_alpha| {
+            let texture = Texture::new(&pipelines, SIDE, has_alpha).unwrap();
+
+            texture
+                .fill(SIDE.width as u32 * 4, |bytes| {
+                    bytes.copy_from_slice(&columns.repeat(SIDE.height as usize));
+                    Ok(())
+                })
+                .unwrap();
+            Rc::new(texture)
+        });
+        let picture = |x, texture| Stroke::Picture {
+            area: [x, 0.0, 8.0, 8.0],
+            seen: Seen::WHOLE,
+            opacity: 1.0,
+            stored: Stored::AS_USUAL,
+            colours: None,
+            texture,
+            content: None,
+        };
+
+        painter
+            .paint(
+                &[picture(0.0, &shrunk[0]), picture(16.0, &shrunk[1])],
+                &AS_IT_IS,
+                &WHOLE,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let shares: Vec<u8> = (0..8).map(|x| pixel(&pixels, x, 4)[0]).collect();
+
+        assert!(
+            shares.iter().all(|share| (3..=5).contains(share)),
+            "{shares:?}"
+        );
+        assert!((16..24).all(|x| pixel(&pixels, x, 4)[0] > 0));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
     fn a_part_of_a_picture_is_shown_turned_without_what_is_beside_it() {
         const SIDE: Size = Size {
             width: 4,

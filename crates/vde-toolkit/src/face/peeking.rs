@@ -278,6 +278,7 @@ impl<A: App> Face<A> {
 
         let next = match event.key {
             Key::Escape => {
+                self.is_led_by_keys = false;
                 self.peeking.has_closed(now);
                 self.leave_what_is_raised();
                 return;
@@ -292,6 +293,7 @@ impl<A: App> Face<A> {
 
             Key::Enter | Key::Letter(' ') => {
                 if let Some((_, brought, _)) = at.and_then(|at| cards.get(at)) {
+                    self.is_led_by_keys = false;
                     self.say(brought.clone(), now);
                 }
 

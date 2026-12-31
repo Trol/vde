@@ -51,6 +51,7 @@ impl Panel {
         Preview {
             window: window.identifier.clone(),
             title: title_of(window).to_owned(),
+            size: window.size,
             picture: self.icon_of(window).or(of_the_program),
             is_in_front: window.is_active,
             is_put_away: window.is_minimized,

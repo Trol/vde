@@ -57,6 +57,7 @@ pub struct Toplevel {
     pub asked: Option<Size>,
     pub held: Option<(Edges, Rect)>,
     pub is_resized: bool,
+    pub rests_at: Size,
     pub sight: Sight,
     pub found: Option<Found>,
     pub title: String,
@@ -104,6 +105,10 @@ impl Toplevel {
             asked: None,
             held: None,
             is_resized: false,
+            rests_at: Size {
+                width: 0,
+                height: 0,
+            },
             sight: Sight::Seen,
             found: None,
             title: String::new(),
