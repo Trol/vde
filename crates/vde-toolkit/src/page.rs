@@ -16,7 +16,7 @@ mod sights;
 mod table;
 mod tools;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vde_core::{Chord, Rgb, Secret};
 use vde_widgets::{
@@ -274,6 +274,7 @@ struct Pen<'a, 'b, M> {
     opened: Option<u64>,
     region: Option<usize>,
     lies_from: f32,
+    known: HashSet<u64>,
     free_beside: f32,
     free_below: f32,
     regions: Vec<Region>,
@@ -378,6 +379,7 @@ impl<M: Clone> Page<M> {
             opened,
             region: None,
             lies_from: whole.y,
+            known: HashSet::new(),
             free_beside,
             free_below: 0.0,
             regions: Vec::new(),
@@ -1029,7 +1031,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Gliding(key, inner) => {
-                let who = named(("gliding", key));
+                let who = self.alone(named(("gliding", key)));
 
                 self.glides(who, rect);
                 self.draw(inner, rect, who);
@@ -1194,6 +1196,16 @@ impl<M: Clone> Pen<'_, '_, M> {
             (None, None, Some(_)) => Deed::OpenTheMenu,
             (None, None, None) => Deed::Nothing,
         }
+    }
+
+    fn alone(&mut self, who: u64) -> u64 {
+        let mut alone = who;
+
+        while !self.known.insert(alone) {
+            alone = named((alone, "again"));
+        }
+
+        alone
     }
 
     fn glides(&mut self, who: u64, rect: Rect) {

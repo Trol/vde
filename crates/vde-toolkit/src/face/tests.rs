@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -11,8 +12,8 @@ use vde_wayland::{
     Arrived, Bearing, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
 };
 use vde_widgets::{
-    Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
-    Shape, Tab, Tabs,
+    Asked, Book, Control, Entrance, Entry, Field, Icon, Measure, Moving, Pane, Part, Question,
+    Rect, Said, Section, Shape, Tab, Tabs,
 };
 
 use super::{Face, Over};
@@ -4074,6 +4075,63 @@ fn a_row_with_a_field_keeps_its_name_where_there_is_little_room() {
             .iter()
             .any(|shape| matches!(shape, Shape::Text { text, .. } if text == "Full name"))
     );
+}
+
+struct Alike {
+    opens: bool,
+}
+
+impl App for Alike {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Alike".to_owned()
+    }
+
+    fn view(&self) -> Element<u8> {
+        let row = |name: &str, about: &str| {
+            Element::setting(name, about, Setting::Said(Value::of("220 ms")), None)
+        };
+        let how_long = self.opens.then(|| row("How long", ""));
+
+        Element::Rows(
+            [Some(row("Opening", "Windows"))]
+                .into_iter()
+                .chain([how_long])
+                .chain([
+                    Some(row("Gliding", "Sizes")),
+                    Some(row("How long", "")),
+                    Some(row("Twice", "The same")),
+                    Some(row("Twice", "The same")),
+                ])
+                .flatten()
+                .collect(),
+        )
+    }
+
+    fn update(&mut self, _: u8, _: &mut Desk<u8>) {}
+}
+
+#[test]
+fn rows_with_the_same_name_are_known_apart_and_known_again() {
+    let who_comes = |opens: bool| -> Vec<Entrance> {
+        let mut face = face(Alike { opens });
+
+        face.settle(Instant::now());
+        face.shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Moving(Moving::Enter(coming)) => Some(coming.who),
+                _ => None,
+            })
+            .collect()
+    };
+    let all = who_comes(true);
+    let without_the_first = who_comes(false);
+    let apart: HashSet<Entrance> = all.iter().copied().collect();
+
+    assert_eq!((all.len(), apart.len()), (6, 6));
+    assert_eq!(without_the_first, [&all[..1], &all[2..]].concat(),);
 }
 
 struct Broad {

@@ -235,9 +235,12 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let lies_from = std::mem::replace(&mut self.lies_from, rect.y);
         let mut top = rect.y;
+        let mut above = None;
 
         for (place, element) in all.iter().enumerate() {
-            let who = named((who, "row", name_of_a_row(element).ok_or(place)));
+            let name = name_of_a_row(element);
+            let goes_with = above.filter(|_| says_only_its_name(element));
+            let who = self.alone(named((who, "row", goes_with, name.ok_or(place))));
             let width = (rect.width - 2.0 * beside).max(1.0);
             let inner = tall(element, width, self.on.measure);
             let height = tall_of_a_row(element, spacing, width, self.on.measure);
@@ -273,6 +276,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
             self.on.entered();
             top += height;
+            above = goes_with.or(name);
         }
 
         self.lies_from = lies_from;
@@ -600,6 +604,14 @@ fn name_of_a_row<M>(element: &Element<M>) -> Option<&str> {
             Some(name.as_str()).filter(|name| !name.is_empty())
         }
         _ => None,
+    }
+}
+
+fn says_only_its_name<M>(element: &Element<M>) -> bool {
+    match element.bare() {
+        Element::Area(area) => says_only_its_name(&area.inner),
+        Element::Setting { about, .. } => about.is_empty(),
+        _ => false,
     }
 }
 
