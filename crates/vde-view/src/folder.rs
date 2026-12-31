@@ -1,19 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use vde_programs::Mimes;
+use vde_programs::{Mimes, PICTURES_SHOWN};
 use vde_toolkit::config;
 use vde_work::{Folder, Orders, Sorting};
 
 use crate::error::{Error, Result};
-
-const LOOKED_AT: [&str; 6] = [
-    "image/png",
-    "image/apng",
-    "image/jpeg",
-    "image/webp",
-    "image/gif",
-    "image/svg+xml",
-];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
@@ -50,7 +41,7 @@ pub fn pictures_in(folder: &Path, order: &Order, mimes: &Mimes) -> Result<Vec<Li
         .order(&by, "")
         .into_iter()
         .map(|at| &folder.entries[at])
-        .filter(|entry| LOOKED_AT.contains(&entry.kind.as_str()))
+        .filter(|entry| PICTURES_SHOWN.contains(&entry.kind.as_str()))
         .map(|entry| Listed {
             path: folder.path.join(&entry.name),
             changed: entry.changed,
@@ -97,7 +88,7 @@ pub fn first_of_the_dropped(
     order: &Order,
     mimes: &Mimes,
 ) -> Result<Option<PathBuf>> {
-    let is_a_picture = |path: &&PathBuf| LOOKED_AT.contains(&mimes.of_a_file(path).as_str());
+    let is_a_picture = |path: &&PathBuf| PICTURES_SHOWN.contains(&mimes.of_a_file(path).as_str());
 
     if let Some(picture) = paths.iter().find(is_a_picture) {
         return Ok(Some(picture.clone()));

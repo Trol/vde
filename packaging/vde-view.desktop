@@ -16,5 +16,5 @@ Exec=/usr/lib/vde/vde-view %f
 TryExec=/usr/lib/vde/vde-view
 Icon=vde-view
 Categories=Graphics;Viewer;
-MimeType=image/png;image/apng;image/jpeg;image/webp;image/gif;image/svg+xml;
+MimeType=image/png;image/apng;image/jpeg;image/webp;image/gif;image/svg+xml;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-nikon-nrw;image/x-sony-arw;image/x-sony-sr2;image/x-adobe-dng;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw;image/x-panasonic-rw2;image/x-pentax-pef;image/x-samsung-srw;
 StartupNotify=true

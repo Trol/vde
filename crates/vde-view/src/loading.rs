@@ -19,6 +19,7 @@ pub struct Shown {
     pub is_see_through: bool,
     pub is_moving: bool,
     pub grid: Option<Grid>,
+    pub is_only_looked_at: bool,
     pub halvings: Arc<[Picture]>,
 }
 
@@ -249,6 +250,7 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
         pixels,
         is_moving,
         grid,
+        is_only_looked_at,
     }) = looked
     else {
         if hold(plan, path, before, Held::Broken) {
@@ -273,6 +275,7 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
         is_see_through: !levels[levels.len() - 1].is_opaque(),
         is_moving,
         grid,
+        is_only_looked_at,
         halvings: levels[left_out..].iter().cloned().collect(),
     };
     let is_whole = left_out == 0;

@@ -34,6 +34,7 @@ pause = Pause
 play = Play
 could-not-turn = The picture could not be turned
 cannot-be-turned = Pictures of this kind cannot be turned
+raw-is-only-looked-at = Raw files of a camera can only be looked at
 crop = Crop
 any-shape = Any shape
 shape-of-the-picture = Shape of the picture

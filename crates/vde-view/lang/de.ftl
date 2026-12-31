@@ -34,6 +34,7 @@ pause = Anhalten
 play = Abspielen
 could-not-turn = Das Bild konnte nicht gedreht werden
 cannot-be-turned = Bilder dieser Art lassen sich nicht drehen
+raw-is-only-looked-at = Rohdateien einer Kamera lassen sich nur ansehen
 crop = Zuschneiden
 any-shape = Beliebige Form
 shape-of-the-picture = Form des Bildes

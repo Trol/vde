@@ -168,6 +168,10 @@ impl<'a> Tiff<'a> {
         Some((tiff, tiff.long(4)?))
     }
 
+    pub(crate) fn ordered(bytes: &'a [u8], is_little: bool) -> Self {
+        Self { bytes, is_little }
+    }
+
     fn at<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
         self.bytes.get(at..at.checked_add(N)?)?.try_into().ok()
     }

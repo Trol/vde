@@ -7,6 +7,7 @@ use std::{
 
 use gif::{Encoder, Repeat};
 use vde_core::{Pixels, Size};
+use vde_picture::Format;
 
 pub struct Scratch(PathBuf);
 
@@ -30,6 +31,38 @@ impl Scratch {
         let path = self.at(name);
 
         written(&path, (width, height));
+        path
+    }
+
+    pub fn raw(&self, name: &str, (width, height): (i32, i32)) -> PathBuf {
+        const HEADER: u32 = 8;
+        const LONG: u16 = 4;
+
+        let path = self.at(name);
+        let jpeg = Format::Jpeg.encoded(&shaded((width, height))).unwrap();
+
+        let tag = |number: u16, value: u32| {
+            [
+                &number.to_le_bytes()[..],
+                &LONG.to_le_bytes(),
+                &1_u32.to_le_bytes(),
+                &value.to_le_bytes(),
+            ]
+            .concat()
+        };
+        let file = [
+            &b"II*\0"[..],
+            &(HEADER + jpeg.len() as u32).to_le_bytes(),
+            &jpeg,
+            &3_u16.to_le_bytes(),
+            &tag(0x0201, HEADER),
+            &tag(0x0202, jpeg.len() as u32),
+            &tag(0xc612, 1),
+            &[0; 4],
+        ]
+        .concat();
+
+        fs::write(&path, file).unwrap();
         path
     }
 
@@ -60,13 +93,15 @@ impl Drop for Scratch {
     }
 }
 
-fn written(path: &Path, (width, height): (i32, i32)) {
-    let pixels = Pixels {
+fn written(path: &Path, size: (i32, i32)) {
+    vde_picture::write_a_png(&shaded(size), File::create(path).unwrap()).unwrap();
+}
+
+fn shaded((width, height): (i32, i32)) -> Pixels {
+    Pixels {
         size: Size { width, height },
         bytes: (0..width * height)
             .flat_map(|at| [at as u8, (at / width) as u8, 80, 255])
             .collect(),
-    };
-
-    vde_picture::write_a_png(&pixels, File::create(path).unwrap()).unwrap();
+    }
 }

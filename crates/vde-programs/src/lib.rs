@@ -27,7 +27,9 @@ pub use crate::{
     mimes::{FOLDER, Mimes},
     monitors::{task_manager, task_managers},
     openers::Openers,
-    programs::{all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own},
+    programs::{
+        PICTURES_SHOWN, all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own,
+    },
     sounds::{SoundTheme, sound_themes},
     terminals::{choose_the_terminal, terminals},
     used::Used,

@@ -34,6 +34,7 @@ pause = Wstrzymaj
 play = Odtwórz
 could-not-turn = Nie udało się obrócić obrazu
 cannot-be-turned = Obrazów tego rodzaju nie można obracać
+raw-is-only-looked-at = Pliki RAW z aparatu można tylko oglądać
 crop = Przytnij
 any-shape = Dowolny kształt
 shape-of-the-picture = Kształt obrazu

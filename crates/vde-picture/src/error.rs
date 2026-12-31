@@ -89,6 +89,8 @@ pub enum Error {
         #[source]
         source: Box<seccompiler::Error>,
     },
+    #[error("{} carries no picture that can be shown", path.display())]
+    NoPictureCarried { path: PathBuf },
     #[error("{} was not made small", path.display())]
     NotMadeSmall { path: PathBuf },
     #[error("{} was changed by another program", path.display())]

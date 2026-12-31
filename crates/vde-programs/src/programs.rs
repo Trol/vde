@@ -17,6 +17,27 @@ use crate::{
 
 pub(crate) const ENDING: &str = ".desktop";
 pub(crate) const MARKS_PICTURES: &str = "vde-shot";
+pub const PICTURES_SHOWN: [&str; 19] = [
+    "image/png",
+    "image/apng",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/svg+xml",
+    "image/x-canon-cr2",
+    "image/x-canon-cr3",
+    "image/x-nikon-nef",
+    "image/x-nikon-nrw",
+    "image/x-sony-arw",
+    "image/x-sony-sr2",
+    "image/x-adobe-dng",
+    "image/x-fuji-raf",
+    "image/x-olympus-orf",
+    "image/x-panasonic-rw",
+    "image/x-panasonic-rw2",
+    "image/x-pentax-pef",
+    "image/x-samsung-srw",
+];
 
 struct Own {
     program: &'static str,
@@ -87,14 +108,7 @@ const OWN: [Own; 6] = [
         icon: own_icons::VIEW,
         kind: Kind::Other,
         group: Group::Pictures,
-        opens: &[
-            "image/png",
-            "image/apng",
-            "image/jpeg",
-            "image/webp",
-            "image/gif",
-            "image/svg+xml",
-        ],
+        opens: &PICTURES_SHOWN,
         files: "",
     },
 ];

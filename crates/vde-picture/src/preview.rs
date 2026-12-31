@@ -9,6 +9,7 @@ use vde_core::{Pixels, Size};
 
 use crate::{
     error::{Error, Result},
+    raw::{Raw, raw_in},
     read::{jpeg_size, of_a_jpeg, stored, whole},
     shot::{EXIF, Shot, Tiff, exactly, frame_size, is_a_frame, shot_in, walk_a_jpeg, whole_part},
     turn::Turn,
@@ -23,17 +24,18 @@ pub struct Small {
 }
 
 #[derive(Debug, Default)]
-struct Head {
-    size: Option<Size>,
-    turn: Turn,
-    thumbnail: Option<Vec<u8>>,
-    larger: Vec<Stored>,
+pub(crate) struct Head {
+    pub(crate) size: Option<Size>,
+    pub(crate) can_be_drawn: bool,
+    pub(crate) turn: Turn,
+    pub(crate) thumbnail: Option<Vec<u8>>,
+    pub(crate) larger: Vec<Stored>,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Stored {
-    at: u64,
-    length: u64,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stored {
+    pub(crate) at: u64,
+    pub(crate) length: u64,
 }
 
 pub fn preview_in(
@@ -47,6 +49,21 @@ pub fn preview_in(
     const MOST_BYTES_FAR_AWAY: u64 = 4 << 20;
 
     let mut most = MOST_BYTES;
+
+    if let Some(raw) = raw_in(&mut file) {
+        let most = if is_far_away {
+            MOST_BYTES_FAR_AWAY
+        } else {
+            MOST_BYTES
+        };
+
+        return preview_of_a_raw(&raw, &mut file, path, side, most);
+    }
+
+    file.rewind().map_err(|source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
 
     if is_far_away {
         if let Some(small) = embedded(&mut file, side) {
@@ -69,6 +86,19 @@ pub fn preview_in(
         whole: turn.size_of(stored.size),
         pixels: turn.applied(shrunk(stored, side)),
     })
+}
+
+fn preview_of_a_raw(
+    raw: &Raw,
+    file: &mut File,
+    path: &Path,
+    side: u32,
+    most: u64,
+) -> Result<Small> {
+    raw.preview(file, side, most)
+        .ok_or_else(|| Error::NoPictureCarried {
+            path: path.to_path_buf(),
+        })
 }
 
 fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
@@ -95,11 +125,12 @@ fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
     })
 }
 
-fn head_of(from: &mut (impl Read + Seek)) -> Option<Head> {
+pub(crate) fn head_of(from: &mut (impl Read + Seek)) -> Option<Head> {
     const EXIF_HOLDER: u8 = 0xe1;
     const MPF_HOLDER: u8 = 0xe2;
     const MPF: [u8; 4] = *b"MPF\0";
     const MOST_HEAD: u64 = 1 << 20;
+    const DRAWN: [u8; 3] = [0xc0, 0xc1, 0xc2];
 
     (exactly::<3>(from, 0)? == [0xff, 0xd8, 0xff]).then_some(())?;
 
@@ -112,6 +143,7 @@ fn head_of(from: &mut (impl Read + Seek)) -> Option<Head> {
         }
 
         if is_a_frame(kind) {
+            head.can_be_drawn = DRAWN.contains(&kind);
             head.size = frame_size(from, at)
                 .filter(|(width, height)| *width > 0 && *height > 0)
                 .map(|(width, height)| Size {
@@ -203,7 +235,7 @@ fn larger_in(mpf: &[u8], begins_at: u64) -> Vec<Stored> {
         .collect()
 }
 
-fn fitting(bytes: &[u8], of: Size, side: u32) -> Option<Pixels> {
+pub(crate) fn fitting(bytes: &[u8], of: Size, side: u32) -> Option<Pixels> {
     const MOST_ACROSS: i32 = 4096;
 
     let small = jpeg_size(bytes)?;
@@ -280,7 +312,7 @@ fn are_black(pixels: &Pixels, bars: Size) -> bool {
         })
 }
 
-fn shrunk(pixels: Pixels, side: u32) -> Pixels {
+pub(crate) fn shrunk(pixels: Pixels, side: u32) -> Pixels {
     let Size { width, height } = pixels.size;
 
     let longest = i64::from(width.max(height).max(1));

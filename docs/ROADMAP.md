@@ -203,7 +203,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
 - [S] `vde-files`: the bins of other drives in one.
 - [S] `vde-files`: previews of films and PDF documents that no other program made one of, which needs decoders of our own.
-- [M] `vde-files`: previews of the raw files of cameras, from the picture they carry.
+- [S] `vde-picture`: the raw files of cameras tried against ones that cameras wrote, as CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 and PEF
+  are read from their descriptions alone, and older ones such as CRW, 3FR and IIQ not at all.
+- [S] `vde-picture`: the picture a raw file carries in Adobe RGB, which is said by EXIF alone, shown in its own colours.
+- [S] `vde-files` and `vde-view`: what a camera wrote told of its raw files too, such as lens and exposure.
 - [S] `vde-files`: on a drive of the machine too, the small picture a camera wrote shown first, until the whole one is drawn.
 - [S] `vde-keyring`: a saved copy brought back over a file that cannot be read, which the keeper refuses now, and such a file told of
   before a password is tried.

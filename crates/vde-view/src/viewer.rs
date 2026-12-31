@@ -242,6 +242,18 @@ impl Viewer {
             .is_some_and(|path| matches!(self.loader.held(path), Some(Held::Broken)))
     }
 
+    fn refuses_to_change_a_raw_file(&self, desk: &mut Desk<Message>) -> bool {
+        let is_a_raw_file = self.shown().is_some_and(|path| {
+            matches!(self.loader.held(path), Some(Held::Shown(shown)) if shown.is_only_looked_at)
+        });
+
+        if is_a_raw_file {
+            desk.say(words::raw_is_only_looked_at());
+        }
+
+        is_a_raw_file
+    }
+
     fn watch_the_folder(&self) {
         if let (Some(watch), Some(folder)) =
             (&self.watch, self.shown().and_then(|path| path.parent()))
@@ -547,6 +559,10 @@ impl Viewer {
     }
 
     fn begin_to_crop(&mut self, desk: &mut Desk<Message>) {
+        if self.refuses_to_change_a_raw_file(desk) {
+            return;
+        }
+
         let Some(path) = self.shown().cloned() else {
             return;
         };
@@ -1387,7 +1403,9 @@ impl App for Viewer {
             Message::Look(look) => desk.look(self.canvas(), look),
 
             Message::Turn(side) => {
-                if let Some(path) = self.shown().cloned() {
+                if !self.refuses_to_change_a_raw_file(desk)
+                    && let Some(path) = self.shown().cloned()
+                {
                     self.turn(path, side, Why::Asked);
                 }
             }
@@ -1448,8 +1466,18 @@ impl App for Viewer {
                 }
             },
 
-            Message::HangUp => self.hang_up(desk),
-            Message::Mark => self.starts(programs::MARKS, "edit", desk),
+            Message::HangUp => {
+                if !self.refuses_to_change_a_raw_file(desk) {
+                    self.hang_up(desk);
+                }
+            }
+
+            Message::Mark => {
+                if !self.refuses_to_change_a_raw_file(desk) {
+                    self.starts(programs::MARKS, "edit", desk);
+                }
+            }
+
             Message::ShowInItsFolder => self.starts(programs::FILES, "--show", desk),
             Message::Facts => desk.raise(FACTS),
             Message::ToldFacts(facts) => self.facts = Some(facts),
@@ -1555,9 +1583,59 @@ fn window_for(picture: Option<(u32, u32)>, most: Size) -> Size {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::Size;
+    use std::{
+        fs, thread,
+        time::{Duration, Instant},
+    };
 
-    use super::window_for;
+    use vde_core::Size;
+    use vde_programs::Mimes;
+    use vde_toolkit::{App, Desk, config::Settings};
+
+    use super::{Message, Viewer, window_for};
+    use crate::{crop, loading::Held, scratch::Scratch, turning::Side};
+
+    #[test]
+    fn a_raw_file_is_looked_at_and_nothing_is_done_to_it() {
+        const PATIENCE: Duration = Duration::from_secs(20);
+
+        let scratch = Scratch::new("raw");
+        let path = scratch.raw("a.dng", (40, 30));
+        let before = fs::read(&path).unwrap();
+
+        let mut viewer = Viewer::of(path.clone(), Settings::default(), Mimes::load());
+        let mut desk = Desk::default();
+
+        viewer.loader.begin(|_| true);
+        viewer.turner.begin(|_| true);
+        viewer.loader.want(vec![path.clone()]);
+
+        let until = Instant::now() + PATIENCE;
+
+        while viewer.loader.held(&path).is_none() {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        viewer.update(Message::Turn(Side::Right), &mut desk);
+        viewer.update(Message::Crop(crop::Told::Begins), &mut desk);
+
+        let Some(Held::Shown(shown)) = viewer.loader.held(&path) else {
+            panic!("nothing is shown");
+        };
+
+        assert!(shown.is_only_looked_at);
+        assert_eq!(
+            shown.size,
+            Size {
+                width: 40,
+                height: 30
+            }
+        );
+        assert!(!viewer.turner.is_awaited(&path));
+        assert!(viewer.crop.is_none());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
 
     #[test]
     fn a_window_has_the_shape_of_its_picture_and_fits_the_screen() {

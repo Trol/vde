@@ -34,8 +34,10 @@ use crate::{
     bounds::may_only_reckon,
     error::{Error, Result},
     preview::{Small, preview_in},
+    raw::{MOST_CARRIED, Place, raw_in},
     read::{MOST_BYTES, decoded, opened, whole},
     round::in_a_circle,
+    turn::Turn,
 };
 
 const ASKED: &str = "--makes-pictures-small";
@@ -55,6 +57,7 @@ pub enum Cut {
 enum Shape {
     Whole { is_far_away: bool },
     Cut(Cut),
+    Carried,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +99,7 @@ impl Order {
             Shape::Whole { is_far_away: true } => 1,
             Shape::Cut(Cut::Round) => 2,
             Shape::Cut(Cut::Square) => 3,
+            Shape::Carried => 4,
         };
         let mut written = [0; Self::LENGTH];
 
@@ -115,6 +119,7 @@ impl Order {
                 1 => Shape::Whole { is_far_away: true },
                 2 => Shape::Cut(Cut::Round),
                 3 => Shape::Cut(Cut::Square),
+                4 => Shape::Carried,
                 _ => return None,
             },
             side: u32::from_ne_bytes(side),
@@ -138,6 +143,8 @@ impl Order {
                     pixels: cut.made_of(&decoded, self.side),
                 })
             }
+
+            Shape::Carried => Err(Error::Unknown),
         }
     }
 
@@ -147,6 +154,7 @@ impl Order {
         match self.shape {
             Shape::Whole { .. } => fits(size.width) && fits(size.height),
             Shape::Cut(_) => size == square(self.side),
+            Shape::Carried => false,
         }
     }
 }
@@ -251,6 +259,13 @@ fn serve(talk: &mut File) -> io::Result<()> {
             return Ok(());
         };
 
+        if order.shape == Shape::Carried {
+            let mut file = file;
+
+            talk.write_all(&said_of_a_place(place_in(&mut file)))?;
+            continue;
+        }
+
         match order.made_of(file, Path::new("")) {
             Ok(made) => {
                 talk.write_all(&said_of(made.pixels.size, made.whole))?;
@@ -291,6 +306,66 @@ fn asked(
     Ok(Some(Small {
         pixels: Pixels { size, bytes },
         whole,
+    }))
+}
+
+fn asked_where(
+    talk: &UnixStream,
+    order: Order,
+    file: &File,
+    until: Instant,
+) -> io::Result<Option<Option<Place>>> {
+    hand_over(talk, &order.written(), file)?;
+
+    let mut told = [0; 16];
+
+    hears(talk, &mut told, until)?;
+    place_told(told, order.length).map(Some)
+}
+
+fn place_in(file: &mut File) -> Option<Place> {
+    raw_in(file)?.largest()
+}
+
+fn said_of_a_place(place: Option<Place>) -> [u8; 16] {
+    let mut said = [0; 16];
+
+    if let Some(Place { at, length, turn }) = place {
+        said[..8].copy_from_slice(&at.to_ne_bytes());
+        said[8..12].copy_from_slice(&u32::try_from(length).unwrap_or_default().to_ne_bytes());
+        said[12..].copy_from_slice(&u32::from(turn.orientation()).to_ne_bytes());
+    }
+
+    said
+}
+
+fn place_told(told: [u8; 16], file_length: u64) -> io::Result<Option<Place>> {
+    let [at @ .., _, _, _, _, _, _, _, _] = told;
+    let [_, _, _, _, _, _, _, _, length @ .., _, _, _, _] = told;
+    let [.., a, b, c, d] = told;
+
+    let (at, length) = (
+        u64::from_ne_bytes(at),
+        u64::from(u32::from_ne_bytes(length)),
+    );
+    let orientation = u32::from_ne_bytes([a, b, c, d]);
+
+    if length == 0 {
+        return Ok(None);
+    }
+
+    let lies_within = at
+        .checked_add(length)
+        .is_some_and(|ends| ends <= file_length);
+
+    if !lies_within || length > MOST_CARRIED || !(1..=8).contains(&orientation) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+
+    Ok(Some(Place {
+        at,
+        length,
+        turn: Turn::of(orientation),
     }))
 }
 
@@ -388,6 +463,30 @@ fn taken(talk: &File) -> io::Result<Option<(Order, File)>> {
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
+pub(crate) fn carried_picture(path: &Path, file: &File, length: u64) -> Result<Option<Place>> {
+    let given = || {
+        let file = file.try_clone().map_err(|source| Error::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+
+        Ok((
+            Order {
+                shape: Shape::Carried,
+                side: 0,
+                length,
+            },
+            file,
+        ))
+    };
+
+    if CAN_BE_STARTED_ANEW.load(Ordering::Relaxed) {
+        made_by(this_program, path, given, asked_where)
+    } else {
+        Ok(place_in(&mut given()?.1))
+    }
+}
+
 pub fn made_small_outside(path: &Path, side: u32, cut: Cut) -> Result<Pixels> {
     made(path, side, Shape::Cut(cut)).map(|small| small.pixels)
 }
@@ -445,7 +544,7 @@ fn made_from(
     };
 
     if CAN_BE_STARTED_ANEW.load(Ordering::Relaxed) {
-        made_by(this_program, path, given)
+        made_by(this_program, path, given, asked)
     } else {
         let (order, file) = given()?;
 
@@ -460,11 +559,12 @@ fn this_program() -> Command {
     program
 }
 
-fn made_by(
+fn made_by<T>(
     program: impl Fn() -> Command,
     path: &Path,
     given: impl Fn() -> Result<(Order, File)>,
-) -> Result<Small> {
+    asked: impl Fn(&UnixStream, Order, &File, Instant) -> io::Result<Option<T>>,
+) -> Result<T> {
     const PATIENCE: Duration = Duration::from_secs(20);
 
     let not_made = || Error::NotMadeSmall {
@@ -516,6 +616,7 @@ mod tests {
     use std::{
         env,
         fs::{self, File},
+        net::Shutdown,
         os::unix::net::UnixStream,
         path::{Path, PathBuf},
         process::{self, Command},
@@ -526,11 +627,14 @@ mod tests {
     use vde_core::{Pixels, Size};
 
     use super::{
-        AT_REST, Cut, Order, Shape, Small, asked, made_by, made_until_left, opened, serve,
+        AT_REST, Cut, Order, Shape, Small, asked, asked_where, made_by, made_until_left, opened,
+        place_told, said_of_a_place, serve,
     };
     use crate::{
         bounds::may_only_reckon,
         error::Error,
+        raw::{MOST_CARRIED, Place, tests::a_raw_file},
+        turn::Turn,
         written::{Format, write_a_png},
     };
 
@@ -577,13 +681,18 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let file = File::open("/dev/null").unwrap();
 
-        thread::spawn(move || {
+        let held = thread::spawn(move || {
             use std::io::Write;
 
             (&theirs).write_all(told).unwrap();
+            theirs.shutdown(Shutdown::Write).unwrap();
+            theirs
         });
 
-        asked(&ours, order, &file, Instant::now() + PATIENCE)
+        let answered = asked(&ours, order, &file, Instant::now() + PATIENCE);
+
+        drop(held.join().unwrap());
+        answered
     }
 
     #[test]
@@ -603,6 +712,7 @@ mod tests {
             Shape::Whole { is_far_away: true },
             Shape::Cut(Cut::Round),
             Shape::Cut(Cut::Square),
+            Shape::Carried,
         ] {
             let order = order(shape, 0x0102_0304, 0x0102_0304_0506_0708);
 
@@ -683,6 +793,74 @@ mod tests {
     }
 
     #[test]
+    fn where_a_raw_file_carries_its_picture_is_found_by_who_may_open_nothing() {
+        let folder = folder("raw");
+        let (raw, plain) = (folder.join("raw"), folder.join("plain"));
+
+        fs::write(&raw, a_raw_file()).unwrap();
+        fs::write(&plain, "no picture").unwrap();
+
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let held = thread::spawn(move || {
+            let mut talk = File::from(std::os::fd::OwnedFd::from(theirs));
+
+            may_only_reckon().unwrap();
+            serve(&mut talk).unwrap();
+        });
+        let found = |path: &Path, shape| {
+            let (file, length) = opened(path).unwrap();
+
+            (file, order(shape, 64, length))
+        };
+
+        let (file, wanted) = found(&raw, Shape::Carried);
+        let place = asked_where(&ours, wanted, &file, Instant::now() + PATIENCE)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+
+        let (file, wanted) = found(&plain, Shape::Carried);
+        let nowhere = asked_where(&ours, wanted, &file, Instant::now() + PATIENCE).unwrap();
+
+        let (file, wanted) = found(&raw, Shape::Whole { is_far_away: false });
+        let small = asked(&ours, wanted, &file, Instant::now() + PATIENCE)
+            .unwrap()
+            .unwrap();
+
+        drop(ours);
+        held.join().unwrap();
+
+        let bytes = fs::read(&raw).unwrap();
+
+        fs::remove_dir_all(folder).unwrap();
+
+        assert_eq!(bytes[place.at as usize..][..3], [0xff, 0xd8, 0xff]);
+        assert_eq!(place.turn, Turn::of(6));
+        assert_eq!(nowhere, Some(None));
+        assert_eq!(
+            (small.pixels.size.width, small.pixels.size.height),
+            (48, 64)
+        );
+    }
+
+    #[test]
+    fn a_place_outside_the_file_is_not_believed() {
+        let said = |at, length| {
+            said_of_a_place(Some(Place {
+                at,
+                length,
+                turn: Turn::default(),
+            }))
+        };
+
+        assert!(place_told(said(8, 12), 20).unwrap().is_some());
+        assert!(place_told(said(9, 12), 20).is_err());
+        assert!(place_told(said(u64::MAX, 12), 20).is_err());
+        assert!(place_told(said(0, MOST_CARRIED + 1), u64::MAX).is_err());
+        assert!(place_told([0; 16], 20).unwrap().is_none());
+    }
+
+    #[test]
     fn no_more_is_believed_than_was_asked_for() {
         const FOUR_BY_FOUR: [u8; 80] = {
             let mut told = [7; 80];
@@ -734,11 +912,16 @@ mod tests {
             program
         };
         let made = |path: &Path| {
-            made_by(helper, path, || {
-                let (file, length) = opened(path)?;
+            made_by(
+                helper,
+                path,
+                || {
+                    let (file, length) = opened(path)?;
 
-                Ok((order(Shape::Cut(Cut::Square), 8, length), file))
-            })
+                    Ok((order(Shape::Cut(Cut::Square), 8, length), file))
+                },
+                asked,
+            )
         };
         let at_rest = || AT_REST.lock().iter().map(process_of).collect::<Vec<_>>();
 

@@ -34,6 +34,7 @@ pause = إيقاف مؤقت
 play = تشغيل
 could-not-turn = تعذّر تدوير الصورة
 cannot-be-turned = لا يمكن تدوير الصور من هذا النوع
+raw-is-only-looked-at = الملفات الخام من الكاميرا للعرض فقط
 crop = قص
 any-shape = أي شكل
 shape-of-the-picture = شكل الصورة

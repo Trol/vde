@@ -11,6 +11,7 @@ mod moving;
 mod outside;
 mod parts;
 mod preview;
+mod raw;
 mod read;
 mod round;
 mod shot;

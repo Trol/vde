@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::{fs::File, os::unix::fs::FileExt, path::Path, sync::Arc};
 
 use vde_core::Pixels;
 
@@ -6,7 +6,9 @@ use crate::{
     cutting::{Grid, grid_of_a_jpeg},
     error::{Error, Result},
     moving::{self, Moving},
-    read::{MOST_BYTES, decoded, opened, whole},
+    outside::carried_picture,
+    raw::{Place, may_be_a_raw},
+    read::{MOST_BYTES, decoded, of_a_jpeg, opened, whole},
 };
 
 #[derive(Debug)]
@@ -14,13 +16,41 @@ pub struct Looked {
     pub pixels: Pixels,
     pub is_moving: bool,
     pub grid: Option<Grid>,
+    pub is_only_looked_at: bool,
 }
 
 pub fn look(path: &Path, side: u32) -> Result<Looked> {
     let (file, size) = opened(path)?;
+
+    if may_be_a_raw(&file)
+        && let Some(place) = carried_picture(path, &file, size)?
+    {
+        return looked_at_the_carried(&file, path, place);
+    }
+
     let bytes = whole(file, path, size, MOST_BYTES)?;
 
     looked_at(&bytes, side)
+}
+
+fn looked_at_the_carried(file: &File, path: &Path, place: Place) -> Result<Looked> {
+    let failed = |source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    };
+    let length = usize::try_from(place.length).map_err(|_| Error::NoPictureCarried {
+        path: path.to_path_buf(),
+    })?;
+    let mut bytes = vec![0; length];
+
+    file.read_exact_at(&mut bytes, place.at).map_err(failed)?;
+
+    Ok(Looked {
+        pixels: place.turn.applied(of_a_jpeg(&bytes)?),
+        is_moving: false,
+        grid: None,
+        is_only_looked_at: true,
+    })
 }
 
 fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
@@ -29,6 +59,7 @@ fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
             pixels: decoded(bytes, side)?,
             is_moving: false,
             grid: grid_of_a_jpeg(bytes),
+            is_only_looked_at: false,
         });
     }
 
@@ -39,6 +70,7 @@ fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
         pixels: first.pixels,
         is_moving: true,
         grid: None,
+        is_only_looked_at: false,
     })
 }
 

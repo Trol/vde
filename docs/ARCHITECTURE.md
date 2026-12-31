@@ -228,6 +228,12 @@ left over from before a crop has not, and is large enough for the size shown. Bl
 off first. Otherwise the preview is made of
 the whole picture, and only up to 4 MiB of it. Either is turned as the camera was held.
 
+**A raw file of a camera is shown by a picture it carries** (`raw.rs` of `vde-picture`), never developed. The directories of
+TIFF-like files and the notes of their makers, the boxes of a CR3 and the head of a RAF say where JPEGs lie, and no more is read
+than leads to the one taken: for a preview the smallest that is large enough, to look at the largest. The walk is made in the
+process that may open nothing, and `vde-view` is told only where the picture lies and how it is held. Such a file is never written
+to, and a TIFF picture that no sensor wrote is not taken for one.
+
 **What hangs holds up only itself.** Previews and counts are queued apart for each filesystem (`apart.rs` of `vde-files`), each
 with threads of its own, three for previews and one for counts, so a share that stops answering keeps those waiting and no
 others, and none are added while it does. Which filesystem a path is on is looked up in `/proc/self/mountinfo` (`Mounts` of
