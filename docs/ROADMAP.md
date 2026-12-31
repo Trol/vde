@@ -84,6 +84,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The window below the pointer typed into without a click, as a choice.
 - [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a left click, and text there marked by dragging. Only keys do that
   now.
+- [S] `vde-toolkit`: a tab pulled off its window by a finger, which stays where it was now, as a finger cannot start that drag.
+- [S] Tabs dragged out of Files, the editor, Firefox and Chromium tried in a real session, on a scaled screen and on two screens.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
 
 ## 4. Nothing brings it down
