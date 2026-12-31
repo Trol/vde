@@ -209,6 +209,63 @@ impl Ruled {
 }
 
 impl Rule {
+    pub fn keeping_from_captures(
+        rules: &[Self],
+        (program, title): (&str, &str),
+        is_kept: bool,
+    ) -> Option<Vec<Self>> {
+        let meets = [false, true].map(|is_a_dialog| Meets {
+            program,
+            title,
+            is_a_dialog,
+        });
+        let is_in_force = |rule: &Self| meets.iter().any(|window| rule.is_for(*window));
+        let is_of_all = |rule: &Self| rule.title.is_empty() && rule.windows == Kinds::All;
+        let decides = rules
+            .iter()
+            .rfind(|rule| is_in_force(rule) && rule.ruled.hidden_from_captures.is_some());
+
+        if decides.is_some_and(|rule| !is_of_all(rule)) {
+            return None;
+        }
+
+        let mut changed = rules.to_vec();
+
+        if is_kept {
+            let known = changed
+                .iter()
+                .rposition(|rule| is_in_force(rule) && is_of_all(rule));
+            let place = known.unwrap_or_else(|| {
+                changed.push(Self {
+                    program: program.to_owned(),
+                    ..Self::default()
+                });
+                changed.len() - 1
+            });
+
+            changed[place].ruled.hidden_from_captures = Some(true);
+        } else {
+            changed.retain_mut(|rule| {
+                let is_meant = is_in_force(rule)
+                    && is_of_all(rule)
+                    && rule
+                        .ruled
+                        .hidden_from_captures
+                        .take_if(|is_on| *is_on)
+                        .is_some();
+
+                !is_meant || !rule.ruled.is_empty()
+            });
+        }
+
+        meets
+            .iter()
+            .all(|window| {
+                (Ruled::of(&changed, *window).hidden_from_captures == Some(true)) == is_kept
+            })
+            .then_some(changed)
+    }
+
     pub fn is_of_program(&self, program: &str) -> bool {
         is_the_same(&self.program, program)
     }
@@ -375,5 +432,88 @@ mod tests {
         assert_eq!(ruled.is_seen_through(true), 0.3);
         assert_eq!(ruled.is_seen_through(false), 0.5);
         assert_eq!(Ruled::default().is_seen_through(false), 1.0);
+    }
+
+    fn kept(program: &str) -> Rule {
+        Rule {
+            program: program.to_owned(),
+            ruled: Ruled {
+                hidden_from_captures: Some(true),
+                ..Ruled::default()
+            },
+            ..Rule::default()
+        }
+    }
+
+    #[test]
+    fn a_program_is_kept_from_captures_and_let_go_without_a_trace() {
+        let news = ("org.mozilla.firefox", "News");
+        let on = Rule::keeping_from_captures(&[], news, true).unwrap();
+
+        assert_eq!(on, [kept("org.mozilla.firefox")]);
+        assert_eq!(Rule::keeping_from_captures(&on, news, false), Some(vec![]));
+        assert_eq!(Rule::keeping_from_captures(&on, news, true), Some(on));
+    }
+
+    #[test]
+    fn keeping_a_program_from_captures_leaves_all_else_its_rules_say() {
+        let on_top = Rule {
+            program: "org.mozilla.Firefox.desktop".to_owned(),
+            ruled: Ruled {
+                stays_on_top: Some(true),
+                ..Ruled::default()
+            },
+            ..Rule::default()
+        };
+        let films = Rule {
+            title: "picture".to_owned(),
+            ..on_top.clone()
+        };
+        let off = Rule {
+            is_on: false,
+            ..kept("org.mozilla.firefox")
+        };
+        let rules = [on_top, films, off, kept("mpv")];
+        let news = ("org.mozilla.firefox", "News");
+
+        let on = Rule::keeping_from_captures(&rules, news, true).unwrap();
+
+        assert_eq!(on[0].ruled.stays_on_top, Some(true));
+        assert_eq!(on[0].ruled.hidden_from_captures, Some(true));
+        assert_eq!(on[1..], rules[1..]);
+        assert_eq!(
+            Rule::keeping_from_captures(&on, news, false).unwrap(),
+            rules
+        );
+    }
+
+    #[test]
+    fn what_a_narrower_rule_says_of_captures_is_not_overruled() {
+        let narrow = |title: &str, windows, is_kept| Rule {
+            title: title.to_owned(),
+            windows,
+            ruled: Ruled {
+                hidden_from_captures: Some(is_kept),
+                ..Ruled::default()
+            },
+            ..kept("org.mozilla.firefox")
+        };
+        let bank = ("org.mozilla.firefox", "My bank");
+
+        for (rule, is_kept) in [
+            (narrow("bank", Kinds::All, true), false),
+            (narrow("bank", Kinds::All, false), true),
+            (narrow("", Kinds::Dialogs, true), false),
+        ] {
+            let rules = [kept("org.mozilla.firefox"), rule];
+
+            assert_eq!(Rule::keeping_from_captures(&rules, bank, is_kept), None);
+        }
+
+        let elsewhere = [narrow("bank", Kinds::All, false)];
+        let news = ("org.mozilla.firefox", "News");
+        let on = Rule::keeping_from_captures(&elsewhere, news, true).unwrap();
+
+        assert_eq!(on[1], kept("org.mozilla.firefox"));
     }
 }

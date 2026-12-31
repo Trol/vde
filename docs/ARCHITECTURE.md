@@ -691,6 +691,8 @@ says some of what may be said of a window; the later of two has the last word on
 it is called something else, belongs to another or the rules change, never while it is drawn. How it opens is settled before it is told its first size, so that
 its first picture is right. A window kept from captures is black in every picture and film that leaves the compositor, with its title, its menus and the
 small pictures of it. A window that gets all keys gives them back by the keys that always do that.
+The menu of its title bar turns that on and off, which writes the rule for all windows of the program and shows what the compositor says of it. Where a rule for
+one title or kind of window decides, the page of rules opens instead.
 
 The page of the settings changes the rules where they are written: each rule keeps its own table, so that what a person wrote beside it, and keys the page
 does not know, stay with it. The settings are a helper and no part of the shell, so they learn of the open windows through `vde_lookout_v1`. "Pick a window" is a

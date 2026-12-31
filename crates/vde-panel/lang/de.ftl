@@ -57,6 +57,7 @@ as-it-was = Wie vorher
 stays-on-top = Bleibt im Vordergrund
 stay-on-top = Im Vordergrund halten
 take-a-picture = Bildschirmfoto davon aufnehmen
+black-in-captures = Schwarz auf Bildschirmfotos und beim Teilen
 rules-menu = Regeln für dieses Programm …
 place-it = Anordnen
 to-another-screen = Auf einen anderen Bildschirm

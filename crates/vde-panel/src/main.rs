@@ -51,7 +51,7 @@ use vde_status::{
 use vde_toolkit::{
     App, Crew, Desk, Element, Heeded, Input, Keys, Leaf, Place, Ready, Seat, Shuffle, Stretches,
     config::{
-        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, SeenIcon, Settings, Shows,
+        self, Aeroplane, Arranged, Hiding, Panel as Taskbar, Part, Rule, SeenIcon, Settings, Shows,
         THE_SECOND_SCREEN, THE_TASK_MANAGER,
     },
     theme::Appearance,
@@ -177,6 +177,7 @@ enum Message {
     Fill(OpenWindow),
     StayOnTop(OpenWindow),
     TakeAPicture(OpenWindow),
+    KeepFromCaptures(OpenWindow),
     RulesFor(String),
     Put(OpenWindow, &'static str),
     MoveTo(OpenWindow, String),
@@ -839,6 +840,30 @@ impl Panel {
         }
     }
 
+    fn keep_from_captures(&mut self, window: &OpenWindow, desk: &mut Desk<Message>) {
+        let changed = |rules: &[Rule]| {
+            Rule::keeping_from_captures(
+                rules,
+                (&window.app_id, &window.title),
+                !window.is_kept_from_captures,
+            )
+        };
+
+        if changed(&self.settings.rules).is_none() {
+            open_the_rules_for(&window.identifier, desk);
+            return;
+        }
+
+        self.change(
+            |settings| {
+                if let Some(rules) = changed(&settings.rules) {
+                    settings.rules = rules;
+                }
+            },
+            desk,
+        );
+    }
+
     fn warn(&self, of: String, desk: &mut Desk<Message>) {
         match self.basket.says() {
             Some(says) => says.warn(of),
@@ -1298,13 +1323,8 @@ impl Panel {
             Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
             Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
 
-            Message::RulesFor(identifier) => {
-                let page = config::Page::WindowRules.id();
-
-                if let Some(settings) = vde_search::settings_of_a_window(page, &identifier) {
-                    begin_the(settings, desk);
-                }
-            }
+            Message::KeepFromCaptures(window) => self.keep_from_captures(&window, desk),
+            Message::RulesFor(identifier) => open_the_rules_for(&identifier, desk),
 
             Message::Put(window, tile) => window.put(tile),
             Message::MoveTo(window, screen) => window.move_to(&screen),
@@ -1754,6 +1774,14 @@ fn read_what_was_used(post: vde_toolkit::Post<Message>) {
 
 fn read_who_is_here(post: vde_toolkit::Post<Message>) {
     thread::spawn(move || post.send(Message::Start(Asked::Who(Who::here()))));
+}
+
+fn open_the_rules_for(identifier: &str, desk: &mut Desk<Message>) {
+    let page = config::Page::WindowRules.id();
+
+    if let Some(settings) = vde_search::settings_of_a_window(page, identifier) {
+        begin_the(settings, desk);
+    }
 }
 
 fn begin_the(program: Program, desk: &mut Desk<Message>) {

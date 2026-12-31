@@ -33,7 +33,7 @@ fn ruled_by(ruled: Ruled) -> Desk {
 }
 
 impl Program {
-    fn opened_as(&mut self, desk: &mut Desk, (app_id, title): (&str, &str)) -> Pane {
+    pub fn opened_as(&mut self, desk: &mut Desk, (app_id, title): (&str, &str)) -> Pane {
         let surface = self.surface();
         let shell = self
             .global::<XdgWmBase>()

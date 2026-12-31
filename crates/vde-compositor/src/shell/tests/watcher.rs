@@ -39,6 +39,7 @@ pub struct Told {
     asks_to_be_seen: bool,
     is_maximized: bool,
     stays_on_top: bool,
+    is_kept_from_captures: bool,
     menus: Vec<(String, i32, i32)>,
 }
 
@@ -90,6 +91,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 asks_to_be_seen: false,
                 is_maximized: false,
                 stays_on_top: false,
+                is_kept_from_captures: false,
                 menus: Vec::new(),
             }),
 
@@ -163,6 +165,10 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::OnTop { stays_on_top } => told.stays_on_top = stays_on_top == 1,
+
+            vde_window_v1::Event::KeptFromCaptures { is_kept } => {
+                told.is_kept_from_captures = is_kept == 1;
+            }
 
             vde_window_v1::Event::Size { width, height } => told.size = (width, height),
 
@@ -651,6 +657,48 @@ fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
         panel.told(),
         [("First", State::Behind), ("Second", State::Active)]
     );
+}
+
+#[test]
+fn the_panel_is_told_which_windows_are_kept_from_captures_whoever_ruled_it() {
+    let kept = |is_kept| vde_config::Rule {
+        program: "org.example.Vault".to_owned(),
+        ruled: vde_config::Ruled {
+            hidden_from_captures: Some(is_kept),
+            ..vde_config::Ruled::default()
+        },
+        ..vde_config::Rule::default()
+    };
+    let told = |panel: &Program| {
+        panel
+            .heard
+            .windows
+            .iter()
+            .map(|told| told.is_kept_from_captures)
+            .collect::<Vec<_>>()
+    };
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+
+    program.opened_as(&mut desk, ("org.example.Vault", ""));
+    program.opened_as(&mut desk, ("org.example.Notes", ""));
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [false, false]);
+
+    desk.shell.is_ruled_by(&[kept(true)]);
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [true, false]);
+
+    let mut later = watching(&mut desk);
+
+    desk.talk(&mut later);
+    assert_eq!(told(&later), [true, false]);
+
+    desk.shell.is_ruled_by(&[]);
+    desk.talk(&mut panel);
+    assert_eq!(told(&panel), [false, false]);
 }
 
 #[test]

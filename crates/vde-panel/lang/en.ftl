@@ -57,6 +57,7 @@ as-it-was = As it was
 stays-on-top = Stays on top
 stay-on-top = Stay on top
 take-a-picture = Take a picture of it
+black-in-captures = Black in screenshots and sharing
 rules-menu = Rules for this program…
 place-it = Place it
 to-another-screen = To another screen

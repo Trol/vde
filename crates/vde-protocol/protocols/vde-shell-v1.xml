@@ -796,6 +796,10 @@
       <description summary="says whether the window stays on top, which it does not until told otherwise"/>
       <arg name="stays_on_top" type="uint"/>
     </event>
+    <event name="kept_from_captures">
+      <description summary="says whether the window is black in pictures, films and shared screens, which it is not until told otherwise"/>
+      <arg name="is_kept" type="uint"/>
+    </event>
     <event name="identifier">
       <description summary="says once under which name the window is found in ext_foreign_toplevel_list_v1"/>
       <arg name="identifier" type="string"/>

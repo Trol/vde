@@ -36,6 +36,7 @@ struct Said {
     is_maximized: bool,
     is_filling: bool,
     stays_on_top: bool,
+    is_kept_from_captures: bool,
     is_hung: bool,
     asks_to_be_seen: bool,
 }
@@ -119,6 +120,11 @@ impl Known {
 
         if self.said.stays_on_top != now.stays_on_top {
             self.raw.on_top(now.stays_on_top.into());
+        }
+
+        if self.said.is_kept_from_captures != now.is_kept_from_captures {
+            self.raw
+                .kept_from_captures(now.is_kept_from_captures.into());
         }
 
         if self.said.is_hung != now.is_hung {
@@ -250,6 +256,10 @@ impl Watcher {
 
         if now.stays_on_top {
             made.on_top(1);
+        }
+
+        if now.is_kept_from_captures {
+            made.kept_from_captures(1);
         }
 
         if now.is_hung {
@@ -474,6 +484,7 @@ impl Shell {
                         is_maximized: window.placement == Placement::Maximized,
                         is_filling: window.placement == Placement::Fullscreen,
                         stays_on_top: window.stays_on_top,
+                        is_kept_from_captures: self.is_kept_from_captures(toplevel.surface),
                         is_hung,
                         asks_to_be_seen: toplevel.asks_to_be_seen,
                     },

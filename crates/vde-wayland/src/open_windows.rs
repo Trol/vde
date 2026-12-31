@@ -40,6 +40,7 @@ pub struct OpenWindow {
     pub is_maximized: bool,
     pub is_filling: bool,
     pub stays_on_top: bool,
+    pub is_kept_from_captures: bool,
     pub is_hung: bool,
     pub asks_to_be_seen: bool,
     raw: VdeWindowV1,
@@ -326,6 +327,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 is_maximized: false,
                 is_filling: false,
                 stays_on_top: false,
+                is_kept_from_captures: false,
                 is_hung: false,
                 asks_to_be_seen: false,
                 raw: id,
@@ -433,6 +435,10 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 
             vde_window_v1::Event::OnTop { stays_on_top } => {
                 window.stays_on_top = stays_on_top == 1;
+            }
+
+            vde_window_v1::Event::KeptFromCaptures { is_kept } => {
+                window.is_kept_from_captures = is_kept == 1;
             }
 
             vde_window_v1::Event::Identifier { identifier } => window.identifier = identifier,
