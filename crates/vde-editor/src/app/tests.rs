@@ -1647,6 +1647,25 @@ fn a_text_that_is_being_written_stays_until_it_is_done() {
 }
 
 #[test]
+fn a_text_that_waits_for_a_name_stays_until_the_chooser_answers() {
+    let mut trial = Trial::new();
+
+    trial.typed("nameless");
+
+    let tab = trial.tab(0);
+
+    trial.editor.handle(Message::Save, &mut trial.desk);
+
+    assert!(!trial.editor.may_move(tab));
+
+    trial
+        .editor
+        .handle(Message::ToSaveAs(tab, None), &mut trial.desk);
+
+    assert!(trial.editor.may_move(tab));
+}
+
+#[test]
 fn the_picture_of_a_tab_shows_its_first_lines_that_say_something() {
     let folder = Folder::new("glimpse");
     let path = folder.holds("a.txt", "\n\talpha\n\nbeta\ngamma\ndelta\nepsilon\n");

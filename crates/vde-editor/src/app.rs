@@ -283,6 +283,7 @@ pub struct Editor {
     opening: Vec<PathBuf>,
     is_leaving: bool,
     is_choosing: bool,
+    being_named: Option<TabId>,
     untitled: u32,
     watch: Option<Watch>,
     seeker: Option<Seeker>,
@@ -533,6 +534,7 @@ impl Editor {
             opening: paths,
             is_leaving: false,
             is_choosing: false,
+            being_named: None,
             untitled: 1,
             watch: None,
             seeker: None,
@@ -1150,6 +1152,7 @@ impl Editor {
         };
 
         self.is_choosing = true;
+        self.being_named = Some(tab);
         self.jobs.push(Job::ChooseToSave {
             tab,
             folder: self.folder_to_choose_in(),
@@ -1588,6 +1591,7 @@ impl Editor {
 
             Message::ToSaveAs(tab, path) => {
                 self.is_choosing = false;
+                self.being_named = None;
 
                 match path {
                     Some(path) => self.write(tab, path, None),
@@ -1604,6 +1608,7 @@ impl Editor {
 
             Message::NotChosen(error) => {
                 self.is_choosing = false;
+                self.being_named = None;
                 self.is_leaving = false;
                 desk.say(words::no_file_chosen(error));
             }

@@ -92,6 +92,7 @@ impl Editor {
     pub(super) fn may_move(&self, tab: TabId) -> bool {
         !self.is_at_the_start()
             && !self.is_leaving
+            && self.being_named != Some(tab)
             && self.sheets.get(&tab).is_some_and(|sheet| !sheet.is_saving)
     }
 
