@@ -139,7 +139,7 @@ impl Sender {
         let image = image.raw;
         let read = (
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            opened.stages_that_read_pictures(),
             vk::AccessFlags2::SHADER_SAMPLED_READ,
             opened.family,
         );

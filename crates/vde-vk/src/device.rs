@@ -129,6 +129,16 @@ impl Opened {
         self.sharing.as_ref().ok_or(Error::NotOpenedToShare)
     }
 
+    pub fn stages_that_read_pictures(&self) -> vk::PipelineStageFlags2 {
+        let drawing = vk::PipelineStageFlags2::FRAGMENT_SHADER;
+
+        if self.computes {
+            drawing | vk::PipelineStageFlags2::COMPUTE_SHADER
+        } else {
+            drawing
+        }
+    }
+
     pub fn allocated(
         &self,
         needs: vk::MemoryRequirements,

@@ -1144,6 +1144,11 @@ The state of windows, `Shell`, knows of no GPU, and is tested by a client in the
 **What a program drew with the GPU is shown from where it is**, without a copy, and is lent: the program has it
 back once no frame that shows it is under way. The layouts offered are those the first card's GPU can read.
 
+Two screens, or a screen and the measuring of light, may read one such picture in submissions that do not wait for each
+other. Taking it from the foreign queue and giving it back therefore name the stages that read it, the fragment shader and,
+on a queue that computes, the compute shader (`stages_that_read_pictures`), so that each change of its layout comes after the
+reads before it. An upload names both as its readers, and what is copied for the processor to read is made visible to it.
+
 **A film in YUV is two pictures over one memory**: its luma and its colour at half the size (`R8` and `RG8`, or `R16` and
 `RG16`), each with its own barriers, and drawn by a pipeline of its own, so that RGB takes no longer way. Vulkan's own
 conversion is not used, as no test could hold it to `vde-color`. Offered are the modifiers both planes can be read in with
