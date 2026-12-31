@@ -89,10 +89,8 @@ the settings say so. For one in a sandbox it is a wall.
   colours. `vde-picture` hands a picture over with its colours beside it where they reach past sRGB. While one is
   shown, and only then, on a screen that shows more than sRGB, the window is drawn in half floats, as ten bits leave
   two for its shadow; the rest of the window looks as before.
-- [L] Films in YUV (NV12 and P010) taken from programs as they are and converted by the shader, their coefficients,
-  range and the place of their colour told by `color-representation-v1`, which so far says only how RGB pictures are
-  written. The two planes are two textures, without Vulkan's own conversion, so that `vde-color` can be held against
-  the shader. Planes that lie are refused.
+- [S] Films in YUV (NV12 and P010) taken from real decoders: `mpv` on NVIDIA, whose planes come in two files, and on Mesa
+  and Intel, with the validation layers of Vulkan on.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
