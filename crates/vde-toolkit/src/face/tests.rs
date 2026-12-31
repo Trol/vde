@@ -22,9 +22,9 @@ use crate::{
     desk::{Desk, Wish},
     dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
-        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Halves, Hand, Head,
-        Item, Leads, Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign,
-        Stretches, Stroke, Tone, Typing, Zoom,
+        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Footed, Frame, Halves,
+        Hand, Head, Item, Leads, Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle,
+        Sign, Stepper, Stretches, Stroke, Tone, Typing, Zoom,
     },
     extent::Extent,
     mirror::Mirror,
@@ -5599,4 +5599,316 @@ fn a_menu_that_is_larger_than_the_leaf_takes_its_place() {
 
     assert!(!face.app.is_open);
     assert!(matches!(face.over, Some(Over::Menu(_))));
+}
+
+fn sized<A: App>(mut face: Face<A>, width: u32, height: u32) -> Face<A> {
+    let extent = Extent {
+        width,
+        height,
+        states: States {
+            is_full_screen: true,
+            ..States::default()
+        },
+        ..face.extent
+    };
+
+    face.fits(extent, None);
+    face.settle(Instant::now());
+    face
+}
+
+#[derive(Default)]
+struct Times {
+    notched: Vec<i32>,
+    is_opened: bool,
+}
+
+impl App for Times {
+    type Message = i32;
+
+    fn title(&self) -> String {
+        "Times".to_owned()
+    }
+
+    fn view(&self) -> Element<i32> {
+        let stepper = Stepper {
+            name: "Light from".to_owned(),
+            text: "07:00".to_owned(),
+            leaf: "time",
+            wheeled: Rc::new(|notches| notches),
+        };
+
+        Element::column(vec![
+            Element::setting("", "", Setting::Stepped(stepper), None),
+            Element::button("Elsewhere", 100),
+        ])
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<i32>> {
+        (name == "time").then(|| Leaf {
+            view: Element::text("Times of day"),
+            wide: 200.0,
+            tallest: 100.0,
+        })
+    }
+
+    fn leaf_turned(&mut self, _: &'static str, is_open: bool, _: &mut Desk<i32>) {
+        self.is_opened = is_open;
+    }
+
+    fn update(&mut self, notches: i32, _: &mut Desk<i32>) {
+        self.notched.push(notches);
+    }
+}
+
+fn parts_of_the_stepper(face: &Face<Times>) -> [Rect; 3] {
+    let lies = |wanted: fn(&Deed<i32>) -> bool| {
+        face.page
+            .targets
+            .iter()
+            .find(|target| wanted(&target.deed))
+            .unwrap()
+            .rect
+    };
+
+    [
+        lies(|deed| matches!(deed, Deed::Repeat(1))),
+        lies(|deed| matches!(deed, Deed::Spin { .. })),
+        lies(|deed| matches!(deed, Deed::Repeat(-1))),
+    ]
+}
+
+#[test]
+fn a_sign_of_a_stepper_steps_when_it_is_pressed_and_again_and_again_while_it_is_held() {
+    let mut face = face(Times::default());
+    let [_, _, later] = parts_of_the_stepper(&face);
+    let now = Instant::now();
+    let after = |millis| now + Duration::from_millis(millis);
+    let button = PointerButton::Left;
+
+    point(&mut face, middle(later));
+    face.point(Pointed::Pressed { button, at: 0 }, now);
+
+    assert_eq!(face.app.notched, [-1]);
+
+    face.go_on(after(399));
+
+    assert_eq!(face.app.notched, [-1]);
+
+    face.go_on(after(400));
+    face.go_on(after(500));
+
+    assert_eq!(face.app.notched, [-1; 3]);
+
+    point(&mut face, (later.right() + 200.0, later.y));
+    face.go_on(after(600));
+
+    assert_eq!(face.app.notched, [-1; 3]);
+
+    point(&mut face, middle(later));
+    face.go_on(after(700));
+    face.point(Pointed::Released { button }, after(750));
+    face.go_on(after(2000));
+
+    assert_eq!(face.app.notched, [-1; 4]);
+}
+
+#[test]
+fn a_time_is_one_stop_that_the_arrows_and_the_wheel_step_and_that_opens_its_leaf() {
+    let mut face = face(Times::default());
+    let [earlier, value, later] = parts_of_the_stepper(&face);
+
+    assert!(earlier.right() <= value.x && value.right() <= later.x);
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    press(&mut face, Key::Up, Modifiers::NONE);
+    press(&mut face, Key::Down, Modifiers::NONE);
+
+    assert_eq!(face.app.notched, [-1, 1]);
+    assert!(!face.app.is_opened);
+
+    point(&mut face, middle(value));
+    face.point(
+        Pointed::Scrolled {
+            across: 0.0,
+            down: -LINES_A_NOTCH,
+            is_smooth: false,
+        },
+        Instant::now(),
+    );
+
+    assert_eq!(face.app.notched, [-1, 1, -1]);
+
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert!(face.app.is_opened);
+
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert!(!face.app.is_opened);
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.notched.last(), Some(&100));
+}
+
+#[derive(Default)]
+struct Pictured {
+    said: Vec<u8>,
+    lit: usize,
+    is_wordy: bool,
+}
+
+impl App for Pictured {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Pictured".to_owned()
+    }
+
+    fn view(&self) -> Element<u8> {
+        let card = |place: u8| Footed {
+            picture: Rc::new(|_, _| {}),
+            tall: 100.0,
+            icon: Icon::Sun,
+            name: format!("Card {place}"),
+            is_lit: usize::from(place) == self.lit,
+            chip: None,
+            word: self.is_wordy.then(|| format!("Always {place}")),
+            means: place,
+            foot: None,
+        };
+
+        Element::Footed(vec![card(0), card(1)])
+    }
+
+    fn update(&mut self, place: u8, _: &mut Desk<u8>) {
+        self.said.push(place);
+        self.lit = usize::from(place);
+    }
+}
+
+fn pictures_of(face: &Face<Pictured>) -> Vec<Rect> {
+    face.page
+        .targets
+        .iter()
+        .filter(|target| matches!(target.deed, Deed::Say(_)) && !target.is_passed_by_keys)
+        .map(|target| target.rect)
+        .collect()
+}
+
+#[test]
+fn picture_cards_stand_side_by_side_and_one_above_the_other_where_there_is_little_room() {
+    let wide = sized(face(Pictured::default()), 700, 600);
+    let narrow = sized(face(Pictured::default()), 500, 600);
+
+    let [first, second] = pictures_of(&wide)[..] else {
+        panic!("two pictures");
+    };
+    let [above, below] = pictures_of(&narrow)[..] else {
+        panic!("two pictures");
+    };
+
+    assert_eq!(first.y, second.y);
+    assert!(second.x >= first.right() + 10.0);
+    assert_eq!(above.x, below.x);
+    assert!(below.y > above.bottom());
+}
+
+#[test]
+fn a_picture_is_chosen_by_a_press_on_it_and_by_the_arrows_and_the_foot_is_no_part_of_it() {
+    let mut face = sized(face(Pictured::default()), 700, 600);
+    let [first, second] = pictures_of(&face)[..] else {
+        panic!("two pictures");
+    };
+    let button = PointerButton::Left;
+    let press_at = |face: &mut Face<Pictured>, at| {
+        point(face, at);
+        face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+        face.point(Pointed::Released { button }, Instant::now());
+        face.settle(Instant::now());
+    };
+
+    press_at(&mut face, middle(second));
+    press_at(
+        &mut face,
+        (first.x + first.width / 2.0, first.bottom() + 10.0),
+    );
+
+    assert_eq!(face.app.said, [1]);
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+    press(&mut face, Key::Right, Modifiers::NONE);
+    press(&mut face, Key::Letter(' '), Modifiers::NONE);
+    press(&mut face, Key::Left, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.said, [1, 0, 1, 0]);
+}
+
+#[test]
+fn what_a_press_on_a_picture_would_do_is_said_over_it_while_it_is_pointed_at() {
+    let mut face = sized(
+        face(Pictured {
+            is_wordy: true,
+            ..Pictured::default()
+        }),
+        700,
+        600,
+    );
+    let [first, _] = pictures_of(&face)[..] else {
+        panic!("two pictures");
+    };
+    let is_told = |face: &mut Face<Pictured>| {
+        face.settle(Instant::now());
+        face.shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text { text, .. } if text == "Always 0"))
+    };
+
+    assert!(!is_told(&mut face));
+
+    point(&mut face, middle(first));
+
+    assert!(is_told(&mut face));
+}
+
+struct Tiled(usize);
+
+impl App for Tiled {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Tiled".to_owned()
+    }
+
+    fn view(&self) -> Element<u8> {
+        let all = (0..self.0).map(|place| Element::button("tile", place as u8));
+
+        Element::Wrapped(6, 100.0, all.collect())
+    }
+
+    fn update(&mut self, _: u8, _: &mut Desk<u8>) {}
+}
+
+#[test]
+fn tiles_go_on_in_a_line_below_once_they_would_get_too_narrow() {
+    let lines = |width| {
+        let face = sized(face(Tiled(5)), width, 600);
+        let top = face.page.targets[0].rect.y;
+        let in_the_first = face
+            .page
+            .targets
+            .iter()
+            .filter(|target| target.rect.y == top)
+            .count();
+
+        (in_the_first, face.page.targets[4].rect.y > top)
+    };
+
+    assert_eq!(lines(800), (5, false));
+    assert_eq!(lines(360), (3, true));
+    assert_eq!(lines(150), (1, true));
 }

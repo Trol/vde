@@ -1,17 +1,20 @@
 use std::{
     fs::{self, File},
     path::Path,
+    thread,
+    time::Duration,
 };
 
 use vde_config::{
-    Depth, DeviceSound, Page, ProgramSound, Resampling, SeenIcon, Settings, Shows,
-    Sound as SoundSettings,
+    Depth, DeviceSound, OfDay, Page, ProgramSound, Resampling, ScreenWallpaper, SeenIcon, Settings,
+    Shows, Sound as SoundSettings, Turns,
 };
 use vde_connections::{
     joining::{Field, Told},
     network::Asked,
 };
 use vde_core::{Picture, Pixels, Secret, Size};
+use vde_dates::Place;
 use vde_picture::write_a_png;
 use vde_programs::{Entry, Group, Kind};
 use vde_status::{
@@ -25,6 +28,7 @@ use vde_words::Language;
 use crate::{
     Message, SettingsApp,
     pages::{
+        appearance::Part,
         connections::Heard,
         networks::{self, Networks, VpnLine},
         panel::Remembered,
@@ -519,13 +523,199 @@ fn the_page_of_the_network_is_drawn_in_every_look() {
     }
 }
 
+fn a_city() -> Option<Place> {
+    Place::of_the_zone("Europe/Lisbon")
+}
+
+fn appearance_of(settings: &Settings, part: Part) -> SettingsApp {
+    let mut app = SettingsApp {
+        page: Page::Appearance,
+        part,
+        place: a_city(),
+        settings: settings.clone(),
+        ..SettingsApp::default()
+    };
+
+    app.screens.here = Vec::new();
+    app.choices.usual_font = "Inter".to_owned();
+    app.choices.usual_fixed_font = "JetBrains Mono".to_owned();
+    app.choices.usual_pointer = "VDE".to_owned();
+    app.choices.icon_themes = ["Papirus", "Qogir", "breeze"].map(str::to_owned).into();
+    for (theme, shades) in [
+        (
+            "Papirus",
+            [[0x7e, 0x57, 0xc2], [0xf5, 0x7c, 0x00], [0x1a, 0x53, 0xa8]],
+        ),
+        (
+            "Qogir",
+            [[0x6c, 0xa4, 0xe8], [0xe6, 0x4a, 0x19], [0x45, 0x45, 0x48]],
+        ),
+        (
+            "breeze",
+            [[0x3d, 0xae, 0xe9], [0xf0, 0xf0, 0xf2], [0x1d, 0x99, 0xf3]],
+        ),
+    ] {
+        let mut pictures: Vec<Picture> = shades.into_iter().map(square).collect();
+
+        pictures.push(square([0xf2, 0xa9, 0x3b]));
+        app.packs.learn(theme.to_owned(), pictures);
+    }
+
+    app
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_page_of_the_appearance_is_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+
+    for (look, appearance, language, (width, height), text) in [
+        (
+            "dark",
+            Appearance::Dark,
+            Language::English,
+            (1060, 760),
+            1.0,
+        ),
+        (
+            "light",
+            Appearance::Light,
+            Language::English,
+            (1060, 760),
+            1.0,
+        ),
+        (
+            "arabic",
+            Appearance::Dark,
+            Language::Arabic,
+            (1060, 760),
+            1.0,
+        ),
+        (
+            "german",
+            Appearance::Dark,
+            Language::German,
+            (1060, 760),
+            1.0,
+        ),
+        (
+            "polish",
+            Appearance::Light,
+            Language::Polish,
+            (1060, 760),
+            1.0,
+        ),
+        (
+            "narrow",
+            Appearance::Dark,
+            Language::English,
+            (640, 1300),
+            1.0,
+        ),
+        (
+            "narrow-light-arabic",
+            Appearance::Light,
+            Language::Arabic,
+            (640, 1300),
+            1.0,
+        ),
+        (
+            "narrow-german",
+            Appearance::Light,
+            Language::German,
+            (640, 1300),
+            1.0,
+        ),
+        (
+            "large",
+            Appearance::Dark,
+            Language::German,
+            (1060, 1100),
+            1.5,
+        ),
+    ] {
+        let mut settings = Settings {
+            appearance,
+            language: Some(language),
+            ..Settings::default()
+        };
+
+        settings.text.size = text;
+        vde_words::settle(settings.language);
+
+        let now = jiff::ZonedDateTime::now();
+        let is_light = appearance == Appearance::Light;
+        let hours = |follows, when| {
+            let mut settings = settings.clone();
+
+            settings.day.follows = follows;
+            settings.day.when = when;
+
+            if follows && vde_dates::is_light_at(&settings.day, a_city().as_ref(), &now) != is_light
+            {
+                let this_hour = OfDay::at(now.hour().unsigned_abs().into(), 0);
+
+                if is_light {
+                    settings.day.light_from = this_hour;
+                } else {
+                    settings.day.dark_from = this_hour;
+                }
+            }
+
+            settings
+        };
+
+        let mut two_screens = hours(true, Turns::Times);
+
+        two_screens.wallpaper.screens = ["DP-1", "HDMI-A-1"]
+            .map(|name| (name.to_owned(), ScreenWallpaper::default()))
+            .into();
+
+        for (scene, part, settings) in [
+            ("chosen-hours", Part::Look, hours(true, Turns::Times)),
+            ("two-screens", Part::Look, two_screens),
+            ("with-the-sun", Part::Look, hours(true, Turns::Sun)),
+            ("never", Part::Look, hours(false, Turns::Times)),
+            ("text", Part::TextAndIcons, settings.clone()),
+            ("windows", Part::Windows, settings.clone()),
+        ] {
+            let mut app = appearance_of(&settings, part);
+
+            app.walls.look(&settings, None, &Desk::default().post());
+            thread::sleep(Duration::from_millis(1500));
+
+            let measure = Offscreen::<Drawing>::measure_of(&renderer, &settings);
+            let mut window = Offscreen::of(Drawing(app), &settings, measure);
+
+            window.is_sized(width, height);
+            window.says(Message::Ready);
+            window.waits(Duration::from_secs(2));
+
+            let pixels = window.pictured(&renderer).unwrap();
+            let path = Path::new(INTO).join(format!("{look}-appearance-{scene}.png"));
+
+            write_a_png(&pixels, File::create(path).unwrap()).unwrap();
+        }
+    }
+}
+
 #[test]
 fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
-    let settings = Settings::default();
+    let mut settings = Settings::default();
 
-    for page in Page::all() {
+    settings.day.follows = true;
+
+    let parts = Page::all().flat_map(|page| match page {
+        Page::Appearance => Part::ALL.map(|part| (page, part)).to_vec(),
+        _ => vec![(page, Part::default())],
+    });
+
+    for (page, part) in parts {
         let app = SettingsApp {
             page,
+            part,
             settings: settings.clone(),
             ..SettingsApp::default()
         };
@@ -535,9 +725,10 @@ fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
         window.is_sized(1100, 2400);
 
         let walked = window.walks_by_keys();
+        let shown = format!("{} {part:?}", page.id());
 
-        assert!(walked.stops > 20, "{}: {walked:#?}", page.id());
-        assert_eq!(walked.nameless, Vec::<String>::new(), "{}", page.id());
-        assert_eq!(walked.unreached, Vec::<String>::new(), "{}", page.id());
+        assert!(walked.stops > 20, "{shown}: {walked:#?}");
+        assert_eq!(walked.nameless, Vec::<String>::new(), "{shown}");
+        assert_eq!(walked.unreached, Vec::<String>::new(), "{shown}");
     }
 }

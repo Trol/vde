@@ -562,63 +562,15 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    pub(super) fn draw_colours(
+    pub(super) fn draw_what_drops(
         &mut self,
-        options: &[(Rgb, M)],
-        chosen: Option<usize>,
+        (dot, text): (Option<Rgb>, &str),
         rect: Rect,
         who: u64,
-    ) -> Deed<M> {
-        const SIDE: f32 = 20.0;
-        const RING: f32 = 3.0;
-
-        let side = self.on.of(SIDE);
-        let ring = self.on.of(RING);
-        let thick = self.on.of(2.0);
-        let wear = *self.on.wear;
-
-        for (place, ((colour, _), part)) in options
-            .iter()
-            .zip(options_in(options.len(), rect))
-            .enumerate()
-        {
-            let circle = Rect::new(
-                (part.x + (part.width - side) / 2.0).round(),
-                (part.y + (part.height - side) / 2.0).round(),
-                side,
-                side,
-            );
-            let around = circle.inset(-ring - thick);
-            let is_chosen = Some(place) == chosen;
-            let is_pointed = self.is_pointed(part) && !is_chosen;
-
-            self.on.glow(
-                ("colour", who, place),
-                around,
-                wear.lifted,
-                around.width / 2.0,
-                is_pointed,
-            );
-
-            if is_chosen {
-                self.on.border(around, wear.text, around.width / 2.0, thick);
-            }
-
-            let (rim, thin) = (mixed(*colour, wear.text, 0.25), self.on.thin());
-
-            self.on.fill(circle, *colour, side / 2.0);
-            self.on.border(circle, rim, side / 2.0, thin);
-        }
-
-        Deed::Choose {
-            means: options.iter().map(|(_, means)| means.clone()).collect(),
-            chosen,
-            parts: options_in(options.len(), rect),
-        }
-    }
-
-    pub(super) fn draw_what_drops(&mut self, text: &str, rect: Rect, who: u64) {
+    ) {
         const CHEVRON: f32 = 12.0;
+        const DOT: f32 = 10.0;
+        const AFTER_THE_DOT: f32 = 8.0;
 
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
@@ -640,10 +592,25 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .icon_within(mark, CHEVRON, Icon::Down, wear.faint, behind);
+
+        let mut left = rect.x + aside;
+
+        if let Some(colour) = dot {
+            let side = self.on.of(DOT);
+            let within = Rect {
+                x: left,
+                width: side,
+                ..rect
+            };
+
+            self.on.dot(within, DOT, colour);
+            left += side + self.on.of(AFTER_THE_DOT);
+        }
+
         self.on.left(
             Rect {
-                x: rect.x + aside,
-                width: (mark.x - rect.x - 2.0 * aside).max(0.0),
+                x: left,
+                width: (mark.x - left - aside).max(0.0),
                 ..rect
             },
             text,

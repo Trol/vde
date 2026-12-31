@@ -149,6 +149,13 @@ thin rails, and lie flat.
 - **A drop-down** is for one choice among a few names. Fonts are shown in themselves, colours as dots, places as small pictures.
 - **A dialog** asks one question. What can be undone is done without asking, with a way to undo it.
 - **Settings** of a program are a page of its own (`OwnSettings`), which follows the system until something in it is changed. A changed row has an arrow back.
+- **A page with parts** names them side by side at its head, where it has too much for one view. Ctrl with Page Up and Page Down goes from one to the next,
+  and what is searched for opens the part it lies on.
+- **A choice that is best seen** is a row of large pictures (`Element::Footed`), one above the other where there is no room. A press on a picture chooses it, and says
+  what it will do while it is pointed at. What belongs to one of them stands at its foot. Small pictures go on in a line below (`Element::Wrapped`).
+- **A time** is stepped by a quarter of an hour (`Setting::Stepped`): −, the time and +. The arrows and the wheel step it too, and a press on the time opens
+  the finer choice.
+- **A colour** is picked from dots in one row, those made from a picture or by the person parted from the ready ones.
 - **Nothing here yet**: an icon, a bold line, and a quiet one that says what will come here or what to do.
 - **A message** of a program stands at the foot of its window, in the middle, over nothing that is pressed. A click on it puts it away.
 - **What went wrong** is said where it happened, in one sentence and with what to do, and leaves what was typed as it was.

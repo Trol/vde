@@ -16,6 +16,7 @@ mod words;
 mod writing;
 
 use std::{
+    cmp::Ordering,
     env,
     io::stdout,
     path::PathBuf,
@@ -29,14 +30,16 @@ use vde_config::{
     ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Settings, Watch,
 };
 use vde_connections::{bluetooth, network, sound};
-use vde_core::{Chord, Picture, Size};
+use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_dates::Place;
 use vde_programs::{Dress, SoundTheme, own_icons};
 use vde_status::{Battery, Leaving, Light, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Item, Leaf, Resting, Spot,
-    Started, Stroke, Text, Tone, render::Fonts, widgets,
+    Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Heeded, Input, Item, Leaf,
+    Resting, Spot, Started, Stroke, Text, Tone,
+    render::Fonts,
+    widgets::{self, Measure, Rect},
 };
 use vde_words::common;
 use vde_work::{Asked, Choosing, OneSetting, Rule, Sort};
@@ -47,7 +50,7 @@ use crate::{
     pages::{
         about::About,
         accent,
-        appearance::{self, Packs, Walls},
+        appearance::{self, Packs, Part, Walls, Wanted as Listed},
         beginning::{self, Beginning},
         connection_of,
         connections::{Connection, Connections, Heard},
@@ -65,7 +68,7 @@ use crate::{
         sound_quality::{self, Quality},
         times::Moment,
     },
-    sheet::{Body, Change, Group},
+    sheet::{Body, Change, Group, Sheet},
     writing::{Write, end, writing},
 };
 
@@ -87,6 +90,8 @@ pub struct SettingsApp {
     page: Page,
     marked: Option<String>,
     shown_first: String,
+    part: Part,
+    turned_from: f32,
     sought: String,
     sought_in_the_leaf: String,
     beginning: Beginning,
@@ -130,6 +135,8 @@ pub struct SettingsApp {
 #[derive(Clone, Debug)]
 pub enum Message {
     Turn(Page),
+    Part(Part),
+    FoundIn(Part),
     Widen(Option<f32>),
     Seek(String),
     SeekInTheLeaf(String),
@@ -396,6 +403,7 @@ impl SettingsApp {
         }
 
         self.page = page;
+        self.turned_from = 0.0;
         self.marked = None;
         self.sought.clear();
 
@@ -425,8 +433,35 @@ impl SettingsApp {
 
         if let Some(marked) = marked {
             self.marked = Some(marked.to_owned());
+            self.turn_to_the_part_of(marked);
             desk.bring_into_view(sheet::MARKED);
         }
+    }
+
+    fn turn_to_the_part_of(&mut self, marked: &str) {
+        let Some((of, name)) = marked.split_once('\t') else {
+            return;
+        };
+
+        if self.page == Page::Appearance
+            && let Some(part) =
+                appearance::part_with(self, |group, row| group == of && row.name == name)
+        {
+            self.part = part;
+        }
+    }
+
+    fn turn_the_part(&mut self, part: Part) {
+        const FROM_THE_SIDE: f32 = 24.0;
+
+        match part.cmp(&self.part) {
+            Ordering::Less => self.turned_from = -FROM_THE_SIDE,
+            Ordering::Greater => self.turned_from = FROM_THE_SIDE,
+            Ordering::Equal => {}
+        }
+
+        self.part = part;
+        self.marked = None;
     }
 
     fn all_single_settings(&self) -> Vec<OneSetting> {
@@ -493,12 +528,17 @@ impl SettingsApp {
     }
 
     fn body(&self) -> Element<Message> {
-        let head = [
-            large(self.page.name()),
-            Element::prose(self.page.about(), Tone::Faint),
-        ];
+        let is_in_parts = self.page == Page::Appearance;
+        let sheet = if is_in_parts {
+            let mut sheet = Sheet::of(&self.settings);
+
+            appearance::fill_part(&mut sheet, self, self.part, Listed::OnThePage);
+            sheet
+        } else {
+            sheet_of(self.page, self)
+        };
         let marked = self.marked.as_deref().and_then(|id| id.split_once('\t'));
-        let groups = sheet_of(self.page, self)
+        let groups = sheet
             .groups
             .into_iter()
             .map(|group| match marked {
@@ -506,8 +546,19 @@ impl SettingsApp {
                 _ => group,
             })
             .map(Group::view);
+        let mut parts = vec![large(self.page.name())];
 
-        Element::column(head.into_iter().chain(groups).collect())
+        if is_in_parts {
+            let shown = Element::column(groups.collect());
+
+            parts.push(appearance::parts(self.part));
+            parts.push(Element::turning(self.part.key(), self.turned_from, shown));
+        } else {
+            parts.push(Element::prose(self.page.about(), Tone::Faint));
+            parts.extend(groups);
+        }
+
+        Element::column(parts)
     }
 
     fn found(&self, sought: &[String]) -> Element<Message> {
@@ -538,11 +589,15 @@ impl SettingsApp {
             }
 
             let is_told_apart = groups.len() > 1;
+            let found_in = (page == Page::Appearance)
+                .then(|| appearance::part_with(self, |_, row| row.is_about(sought)))
+                .flatten();
+            let leads_there = found_in.map_or(Message::Turn(page), Message::FoundIn);
 
             parts.push(Element::Spot(Spot::of(
                 icon_of(page),
                 page.name(),
-                Message::Turn(page),
+                leads_there,
             )));
 
             for (group, rows) in groups {
@@ -638,6 +693,32 @@ impl App for SettingsApp {
             width: 1060,
             height: 760,
         }
+    }
+
+    fn least_size(&self) -> Size {
+        Size {
+            width: 640,
+            height: 480,
+        }
+    }
+
+    fn hears(&mut self, input: Input<'_>, _: Rect, _: &Measure, _: &mut Desk<Message>) -> Heeded {
+        let Input::Key(event) = input else {
+            return Heeded::Not;
+        };
+        let by = match event.key {
+            Key::PageUp => -1,
+            Key::PageDown => 1,
+            _ => return Heeded::Not,
+        };
+        let is_in_parts = self.page == Page::Appearance && self.sought.trim().is_empty();
+
+        if !is_in_parts || event.modifiers.without_locks() != Modifiers::CONTROL {
+            return Heeded::Not;
+        }
+
+        self.turn_the_part(self.part.beside(by));
+        Heeded::Anew
     }
 
     fn appearance(&self) -> Option<Appearance> {
@@ -805,6 +886,12 @@ impl App for SettingsApp {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Turn(page) => self.turn_to(page, desk),
+            Message::Part(part) => self.turn_the_part(part),
+
+            Message::FoundIn(part) => {
+                self.turn_to(Page::Appearance, desk);
+                self.part = part;
+            }
 
             Message::AskedAgain(AskedAgain { said, token }) => {
                 self.show(&said, desk);

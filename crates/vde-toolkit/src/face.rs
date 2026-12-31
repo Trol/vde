@@ -87,6 +87,7 @@ enum Over<M> {
 enum Holding {
     Target(u64),
     Slider(u64),
+    Repeat(u64),
     Stroke(u64),
     Letters(u64),
     PanelSlider,
@@ -565,9 +566,12 @@ impl<A: App> Face<A> {
 
     const fn held(&self) -> Option<u64> {
         match self.holding {
-            Some(Holding::Target(who) | Holding::Slider(who) | Holding::Shuffled { who, .. }) => {
-                Some(who)
-            }
+            Some(
+                Holding::Target(who)
+                | Holding::Slider(who)
+                | Holding::Repeat(who)
+                | Holding::Shuffled { who, .. },
+            ) => Some(who),
 
             _ => None,
         }

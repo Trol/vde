@@ -161,6 +161,9 @@ of squares no smaller than a set size, and what is blurred by those means run sm
 finer than that is left in the file. The toolkit's `Canvas` is what shows it: it fits the picture, zooms it by Ctrl and
 the wheel, and tells where it was drawn on in shares of the picture.
 
+**A page of the settings may show one part at a time.** All its parts are written into one `Sheet`, from which the search of the settings and of the launcher take
+their rows, so a setting is found whichever part is shown, and leads to it.
+
 **Settings are open once.** `vde-settings` holds a lock in `$XDG_RUNTIME_DIR` and listens at a socket beside it, one for each
 session. Started again, it says there which page is wanted and hands over the token that lets a window come to the front,
 and ends as soon as the first has heard it, before anything is loaded. `Started::as_the_only` of the toolkit does it for any program.

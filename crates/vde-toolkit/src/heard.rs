@@ -348,6 +348,8 @@ fn role_of<M>(deed: &Deed<M>) -> Option<Role> {
         | Deed::Peek
         | Deed::Preview { .. }
         | Deed::Raise(_)
+        | Deed::Repeat(_)
+        | Deed::Spin { .. }
         | Deed::OpenTheMenu
         | Deed::Strike(_)
         | Deed::Zoom { .. }
@@ -459,6 +461,7 @@ fn node_of<M>(
 
     match &target.deed {
         Deed::Say(_)
+        | Deed::Repeat(_)
         | Deed::Peek
         | Deed::Preview { .. }
         | Deed::Strike(_)
@@ -466,7 +469,7 @@ fn node_of<M>(
         | Deed::Copy(_)
         | Deed::LeaveTheAbout => node.acts.press = true,
 
-        Deed::Raise(_) | Deed::OpenTheMenu => {
+        Deed::Raise(_) | Deed::Spin { .. } | Deed::OpenTheMenu => {
             node.acts.press = true;
             node.states = node.states.with(State::HasPopup);
         }

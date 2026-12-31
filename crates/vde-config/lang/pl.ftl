@@ -1,3 +1,4 @@
+group-connections = Połączenia
 group-desktop = Pulpit
 group-devices = Urządzenia
 group-system = System

@@ -16,6 +16,7 @@ use crate::{
 const RESTS_AFTER: Duration = Duration::from_millis(600);
 const STEPS_AFTER: Duration = Duration::from_millis(400);
 const STEPS_EVERY: Duration = Duration::from_millis(45);
+const REPEATS_EVERY: Duration = Duration::from_millis(100);
 const REMEMBERED: Duration = Duration::from_millis(90);
 const AGAIN_WITHIN: u32 = 400;
 const HOLDS_FOR: Duration = Duration::from_millis(400);
@@ -889,7 +890,7 @@ impl<A: App> Face<A> {
             Holding::Text { .. } => self.drag_the_selection(now),
             Holding::Chosen { who, from, .. } => self.carry_the_text(who, from, (x, y)),
             Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
-            Holding::Target(_) | Holding::Part(_) => {}
+            Holding::Target(_) | Holding::Part(_) | Holding::Repeat(_) => {}
         }
 
         self.is_stale = true;
@@ -1585,7 +1586,7 @@ impl<A: App> Face<A> {
         let who = target.who;
         let opens = matches!(
             target.deed,
-            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_) | Deed::Peek
+            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_) | Deed::Spin { .. } | Deed::Peek
         );
 
         if button == PointerButton::Left && opens && self.has_just_closed(who, now) {
@@ -1628,6 +1629,14 @@ impl<A: App> Face<A> {
                 } else {
                     self.open_the_menu(who, (x, y), false);
                 }
+            }
+
+            (PointerButton::Left, Deed::Repeat(means)) => {
+                let means = means.clone();
+
+                self.holding = Some(Holding::Repeat(who));
+                self.steps_at = Some(now + STEPS_AFTER);
+                self.say(means, now);
             }
 
             (PointerButton::Left, Deed::Slide { .. }) => {
@@ -2006,6 +2015,7 @@ impl<A: App> Face<A> {
         match self.deed(who) {
             Some(
                 Deed::Say(means)
+                | Deed::Repeat(means)
                 | Deed::Preview { brought: means, .. }
                 | Deed::Card {
                     pressed: Some(means),
@@ -2033,7 +2043,7 @@ impl<A: App> Face<A> {
 
             Some(Deed::LeaveTheAbout) => self.leave_the_about(now),
 
-            Some(Deed::Raise(leaf)) => {
+            Some(Deed::Raise(leaf) | Deed::Spin { leaf, .. }) => {
                 if let Some(rect) = self.page.of(who).map(|target| target.rect) {
                     self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
                 }
@@ -2062,10 +2072,26 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if let Some(Holding::Repeat(who)) = self.holding {
+            self.repeat(who, now);
+            return;
+        }
+
         let has_stepped = self.with_the_panel(Panel::step_on) == Some(true);
 
         self.steps_at = has_stepped.then_some(now + STEPS_EVERY);
         self.is_stale |= has_stepped;
+    }
+
+    fn repeat(&mut self, who: u64, now: Instant) {
+        self.settle(now);
+        self.steps_at = Some(now + REPEATS_EVERY);
+
+        if self.under().1.is_some_and(|(under, _)| under == who)
+            && let Some(Deed::Repeat(means)) = self.deed(who)
+        {
+            self.say(means, now);
+        }
     }
 
     pub const fn pointed_at(&self) -> Option<(f32, f32)> {

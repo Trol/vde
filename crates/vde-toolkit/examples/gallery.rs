@@ -1,11 +1,12 @@
 use std::{process::ExitCode, rc::Rc, sync::Arc};
 
-use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Secret, Size};
+use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Rgb, Secret, Size};
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Button, Canvas, Cell, Choice, Chosen, Column, Command, Crumb, Desk, Dialog, Drawn,
-    Element, Face, Greeting, Guest, Head, Item, Line, Many, Offer, Offers, PasswordPill, Pick,
-    Picks, Piece, Said, SecretTyping, Setting, Stroke, Tag, Tone, Tried, Word,
+    Element, Face, Footed, Greeting, Guest, Head, Item, Line, Many, Offer, Offers, PasswordPill,
+    Pick, Picks, Piece, Said, SecretTyping, Setting, Stepper, Stroke, Swatch, Tag, Tone, Tried,
+    Word,
     document::{Action, Document},
     widgets::{Icon, Number, Question},
 };
@@ -29,6 +30,9 @@ struct Gallery {
     fruit: usize,
     is_unfolded: bool,
     days: [bool; 3],
+    tab: usize,
+    quarters: i32,
+    colour: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +54,9 @@ enum Message {
     Fruit(usize),
     Unfold,
     Day(usize),
+    Tab(usize),
+    Earlier(i32),
+    Colour(usize),
 }
 
 impl Gallery {
@@ -109,6 +116,75 @@ impl Gallery {
             }),
             naming: None,
         })
+    }
+
+    fn parts_of_a_page(&self) -> Element<Message> {
+        let choice = |place: usize, text: &str| Choice {
+            text: text.to_owned(),
+            tone: Tone::Plain,
+            means: Message::Tab(place),
+        };
+
+        Element::Segmented(vec![choice(0, "Look"), choice(1, "Words")], Some(self.tab))
+    }
+
+    fn time(&self) -> Setting<Message> {
+        let minutes = (19 * 60 + 15 * self.quarters).rem_euclid(24 * 60);
+
+        Setting::Stepped(Stepper {
+            name: "Dark from".to_owned(),
+            text: format!("{:02}:{:02}", minutes / 60, minutes % 60),
+            leaf: "time",
+            wheeled: Rc::new(Message::Earlier),
+        })
+    }
+
+    fn colours(&self) -> Setting<Message> {
+        const COLOURS: [Rgb; 3] = [
+            Rgb::new(196, 167, 231),
+            Rgb::new(140, 170, 238),
+            Rgb::new(166, 209, 137),
+        ];
+
+        Setting::Colours {
+            options: COLOURS
+                .into_iter()
+                .zip((0..).map(Message::Colour))
+                .collect(),
+            chosen: (self.colour < COLOURS.len()).then_some(self.colour),
+            more: vec![Swatch {
+                name: "Of the picture".to_owned(),
+                picture: self.picture.clone(),
+                sign: Some(Icon::Image),
+                is_chosen: self.colour == COLOURS.len(),
+                means: Some(Message::Colour(COLOURS.len())),
+                raises: None,
+            }],
+        }
+    }
+
+    fn cards(&self) -> Element<Message> {
+        let card = |appearance, icon, name: &str| {
+            let is_lit = self.appearance == appearance;
+            let picture = self.picture.clone();
+
+            Footed {
+                picture: Rc::new(move |rect, on| on.picture(rect, &picture)),
+                tall: 96.0,
+                icon,
+                name: name.to_owned(),
+                is_lit,
+                chip: is_lit.then(|| "On now".to_owned()),
+                word: Some(format!("Always {}", name.to_lowercase())),
+                means: Message::Look(appearance),
+                foot: None,
+            }
+        };
+
+        Element::Footed(vec![
+            card(Appearance::Light, Icon::Sun, "Light"),
+            card(Appearance::Dark, Icon::Moon, "Dark"),
+        ])
     }
 
     fn greeting(&self) -> Vec<Element<Message>> {
@@ -322,8 +398,21 @@ impl App for Gallery {
                 Element::switch("A switch", self.is_on, Message::Turn),
                 look,
                 level,
+                Element::setting("A time", "", self.time(), None),
+                Element::setting("A colour", "", self.colours(), None),
                 drawn,
             ])),
+            Element::heading("The parts of a page"),
+            self.parts_of_a_page(),
+            self.cards(),
+            Element::heading("Tiles that go on below"),
+            Element::Wrapped(
+                6,
+                120.0,
+                (1..=8)
+                    .map(|place| Element::button(format!("Tile {place}"), Message::Greet))
+                    .collect(),
+            ),
             Element::button("A dialog", Message::AskAbout(true)),
             Element::heading("A list"),
             item(Icon::Folder, "A folder", "today", false),
@@ -447,6 +536,9 @@ impl App for Gallery {
             Message::Fruit(fruit) => self.fruit = fruit,
             Message::Unfold => self.is_unfolded = !self.is_unfolded,
             Message::Day(place) => self.days[place] = !self.days[place],
+            Message::Tab(tab) => self.tab = tab,
+            Message::Earlier(notches) => self.quarters -= notches,
+            Message::Colour(colour) => self.colour = colour,
 
             Message::Greet => {
                 self.presses += 1;
@@ -494,6 +586,9 @@ fn main() -> ExitCode {
             fruit: 0,
             is_unfolded: false,
             days: [true, false, true],
+            tab: 0,
+            quarters: 0,
+            colour: 0,
         }),
     )
 }

@@ -1,3 +1,4 @@
+group-connections = الاتصالات
 group-desktop = سطح المكتب
 group-devices = الأجهزة
 group-system = النظام

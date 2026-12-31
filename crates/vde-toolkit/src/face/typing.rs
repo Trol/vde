@@ -475,6 +475,10 @@ impl<A: App> Face<A> {
 
         let held = event.modifiers.without_locks();
 
+        if self.steps_by_the_arrows(event.key, held, now) {
+            return;
+        }
+
         let by = match event.key {
             Key::Tab if held == Modifiers::SHIFT => -1,
             _ if !(held & !Modifiers::SHIFT).is_empty() => return,
@@ -509,6 +513,26 @@ impl<A: App> Face<A> {
             by => self.page.beside(self.focused, by),
         };
         self.goes_on_by_keys(now);
+    }
+
+    fn steps_by_the_arrows(&mut self, key: Key, held: Modifiers, now: Instant) -> bool {
+        let notches = match key {
+            Key::Up => -1,
+            Key::Down => 1,
+            _ => return false,
+        };
+
+        if !held.is_empty() {
+            return false;
+        }
+
+        let Some(Deed::Spin { wheeled, .. }) = self.focused.and_then(|who| self.deed(who)) else {
+            return false;
+        };
+
+        self.is_led_by_keys = true;
+        self.say(wheeled(notches), now);
+        true
     }
 
     pub(super) fn goes_on_by_keys(&mut self, now: Instant) {
@@ -594,6 +618,7 @@ impl<A: App> Face<A> {
                     | Deed::OpenTheMenu
                     | Deed::Offer(_)
                     | Deed::Raise(_)
+                    | Deed::Spin { .. }
                     | Deed::Strike(_)
                     | Deed::Zoom { .. }
                     | Deed::Look(_)

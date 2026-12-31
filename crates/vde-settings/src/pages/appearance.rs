@@ -1,21 +1,21 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
 use jiff::ZonedDateTime;
-use vde_config::{Fitting, Icons, Painted, Settings, Text, Turns, Wall, Wallpaper};
+use vde_config::{Day, Fitting, Icons, OfDay, Painted, Settings, Text, Turns, Wall, Wallpaper};
 use vde_core::{Edge, Picture, Rgb};
 use vde_dates::{Dates, Place, is_light_at, light_changes_after};
 use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
-use vde_theme::{Appearance, FOLDERS};
+use vde_theme::{Appearance, FOLDERS, Wear};
 use vde_toolkit::{
-    Desk, Drops, Element, Pen, Post, Setting, Shown,
+    Choice, Desk, Drops, Element, Footed, Pen, Post, Setting, Shown, Tone,
     widgets::{Entry, Icon, Ink, Rect, Sketch},
 };
 
 use crate::{
     Choices, Message, SettingsApp,
     pages::{accent, times::Moment, windows},
-    sheet::{Change, POINTS, Reach, Row, Sheet},
+    sheet::{Body, Change, POINTS, Reach, Row, Sheet},
     words,
 };
 
@@ -31,6 +31,27 @@ const WALLS: [Painted; 4] = [
     Painted::Lagoon,
     Painted::Ember,
 ];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    #[default]
+    Look,
+    TextAndIcons,
+    Windows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    OnThePage,
+    InASearch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Changes {
+    Never,
+    WithTheSun,
+    AtChosenHours,
+}
 
 #[derive(Clone, Copy)]
 struct Look {
@@ -49,6 +70,33 @@ pub struct Walls {
 #[derive(Default)]
 pub struct Packs {
     pictures: HashMap<String, Vec<Picture>>,
+}
+
+impl Part {
+    pub const ALL: [Self; 3] = [Self::Look, Self::TextAndIcons, Self::Windows];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Look => words::appearance_tab_look(),
+            Self::TextAndIcons => words::appearance_tab_text(),
+            Self::Windows => words::appearance_windows_and_pointer(),
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Look => "appearance look",
+            Self::TextAndIcons => "appearance text and icons",
+            Self::Windows => "appearance windows and pointer",
+        }
+    }
+
+    pub fn beside(self, by: isize) -> Self {
+        let last = Self::ALL.len() - 1;
+        let place = Self::ALL.iter().position(|part| *part == self).unwrap_or(0);
+
+        Self::ALL[place.saturating_add_signed(by).min(last)]
+    }
 }
 
 impl Look {
@@ -117,6 +165,95 @@ impl Look {
             self.bar,
             0.0,
         );
+    }
+
+    fn draw_a_window(self, within: Rect, accent: Rgb, on: &mut Sketch<'_>) {
+        const ABOVE: f32 = 34.0;
+        const BELOW: f32 = 22.0;
+        const TITLE: f32 = 16.0;
+        const ASIDE: f32 = 14.0;
+        const THICK: f32 = 5.0;
+        const BUTTON: (f32, f32) = (46.0, 14.0);
+
+        let radius = on.of(6.0);
+        let window = Rect::new(
+            (within.x + within.width * 0.14).round(),
+            within.y + on.of(ABOVE),
+            (within.width * 0.72).round(),
+            (within.height - on.of(ABOVE) - on.of(BELOW)).max(0.0),
+        );
+        let title = on.of(TITLE);
+        let aside = on.of(ASIDE);
+        let thick = on.of(THICK);
+        let thin = on.thin();
+
+        on.shade(window, on.of(14.0), 0.28);
+        on.fill(window, self.window, radius);
+        on.fill(
+            Rect {
+                height: title,
+                ..window
+            },
+            self.bar,
+            radius,
+        );
+        on.fill(
+            Rect {
+                y: window.y + title / 2.0,
+                height: title / 2.0,
+                ..window
+            },
+            self.bar,
+            0.0,
+        );
+        on.border(window, self.bar, radius, thin);
+
+        let mut top = window.y + title + on.of(10.0);
+
+        for share in [0.62, 0.44, 0.52] {
+            let line = Rect::new(
+                window.x + aside,
+                top,
+                ((window.width - 2.0 * aside) * share).round(),
+                thick,
+            );
+
+            on.fill(line, self.line, thick / 2.0);
+            top += thick + on.of(8.0);
+        }
+
+        let (wide, tall) = (on.of(BUTTON.0), on.of(BUTTON.1));
+        let button = Rect::new(
+            window.right() - on.of(10.0) - wide,
+            window.bottom() - on.of(8.0) - tall,
+            wide,
+            tall,
+        );
+
+        on.fill(button, accent, on.of(4.0));
+    }
+
+    fn draw_a_taskbar(self, within: Rect, accent: Rgb, on: &mut Sketch<'_>) {
+        const TALL: f32 = 14.0;
+        const SIGN: f32 = 6.0;
+        const APART: f32 = 5.0;
+
+        let bar = Rect {
+            y: within.bottom() - on.of(TALL),
+            height: on.of(TALL),
+            ..within
+        };
+        let side = on.of(SIGN);
+        let mut left = bar.x + on.of(8.0);
+
+        on.fill(bar, self.bar, 0.0);
+
+        for colour in [self.line, accent, self.line] {
+            let sign = Rect::new(left, bar.y + (bar.height - side) / 2.0, side, side);
+
+            on.fill(sign, colour, on.of(2.0));
+            left += side + on.of(APART);
+        }
     }
 }
 
@@ -232,76 +369,310 @@ fn packs_of(themes: &[String]) -> Vec<String> {
 }
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
-    let settings = &app.settings;
+    for part in Part::ALL {
+        fill_part(sheet, app, part, Wanted::InASearch);
+    }
+}
 
-    sheet.free("", looks(settings));
+pub fn fill_part(sheet: &mut Sheet, app: &SettingsApp, part: Part, wanted: Wanted) {
+    match part {
+        Part::Look => of_the_look(sheet, app, wanted),
 
-    if settings.day.follows {
-        let rows = of_the_day(sheet, app.place.as_ref(), &ZonedDateTime::now());
+        Part::TextAndIcons => {
+            sheet.free(words::icons(), packs(app));
 
-        sheet.group(words::appearance_day_and_night(), rows);
+            let icons = of_icons(sheet, app);
+            let text = of_text(sheet, &app.choices);
+
+            sheet.group("", icons);
+            sheet.group(words::appearance_text(), text);
+        }
+
+        Part::Windows => {
+            let windows = windows::title_bars(sheet)
+                .into_iter()
+                .chain(of_the_pointer(sheet, &app.choices))
+                .collect();
+            let others = sheet.switch(
+                words::appearance_dress_others(),
+                words::appearance_dress_others_about(),
+                |settings| &mut settings.dresses_others,
+            );
+
+            sheet.group("", windows);
+            sheet.group("", vec![others]);
+        }
+    }
+}
+
+pub fn part_with(app: &SettingsApp, is_it: impl Fn(&str, &Row) -> bool) -> Option<Part> {
+    Part::ALL.into_iter().find(|part| {
+        let mut sheet = Sheet::of(&app.settings);
+
+        fill_part(&mut sheet, app, *part, Wanted::InASearch);
+        sheet.groups.iter().any(|group| match &group.body {
+            Body::Rows(rows) => rows.iter().any(|row| is_it(&group.name, row)),
+            Body::Free(_) => false,
+        })
+    })
+}
+
+pub fn parts(shown: Part) -> Element<Message> {
+    let choices = Part::ALL
+        .map(|part| Choice {
+            text: part.name().to_owned(),
+            tone: Tone::Plain,
+            means: Message::Part(part),
+        })
+        .into();
+
+    Element::Segmented(choices, Part::ALL.iter().position(|part| *part == shown))
+}
+
+fn of_the_look(sheet: &mut Sheet, app: &SettingsApp, wanted: Wanted) {
+    let now = ZonedDateTime::now();
+    let lit = lit_at(&app.settings, app.place.as_ref(), &now);
+    let has_times = matches!(
+        changes_of(&app.settings.day, app.place.as_ref()),
+        Changes::AtChosenHours
+    );
+
+    if wanted == Wanted::OnThePage {
+        sheet.free("", cards(app, lit, &now));
     }
 
-    let mut colours = accent::rows(sheet, app);
+    let mut day = vec![changes_row(app, lit, &now)];
 
-    colours.push(sheet.switch(
-        words::appearance_dress_others(),
-        words::appearance_dress_others_about(),
-        |settings| &mut settings.dresses_others,
-    ));
+    if wanted == Wanted::InASearch && has_times {
+        day.extend(
+            [Moment::LightFrom, Moment::DarkFrom].map(|moment| moment.row(sheet, &app.settings)),
+        );
+    }
 
-    sheet.group("", colours);
+    let colours = accent::row(sheet, app, true);
+
+    sheet.group("", day);
+    sheet.group("", vec![colours]);
     sheet.free(words::appearance_wallpaper(), walls(app));
 
     let wallpaper = of_the_wallpaper(sheet, app);
 
     sheet.group("", wallpaper);
-    sheet.free(words::icons(), packs(app));
-
-    let icons = of_icons(sheet, app);
-    let text = of_text(sheet, &app.choices);
-    let windows = windows::title_bars(sheet)
-        .into_iter()
-        .chain(of_the_pointer(sheet, &app.choices))
-        .collect();
-
-    sheet.group("", icons);
-    sheet.group(words::appearance_text(), text);
-    sheet.group(words::appearance_windows_and_pointer(), windows);
 }
 
-fn of_the_day(sheet: &mut Sheet, place: Option<&Place>, now: &ZonedDateTime) -> Vec<Row> {
-    let day = sheet.now(|settings| &mut settings.day);
-    let hours = sheet.now(|settings| &mut settings.time.hours);
+fn changes_of(day: &Day, place: Option<&Place>) -> Changes {
+    match (day.follows, day.when, place) {
+        (false, ..) => Changes::Never,
+        (true, Turns::Sun, Some(_)) => Changes::WithTheSun,
+        (true, ..) => Changes::AtChosenHours,
+    }
+}
 
-    let next = light_changes_after(&day, place, now)
-        .map(|at| at.to_zoned_datetime(now.time_zone().clone()).time())
-        .map(|time| Dates::of_the_person(hours).time(time))
-        .map(|time| {
-            if is_light_at(&day, place, now) {
-                words::appearance_turns_dark(time)
-            } else {
-                words::appearance_turns_light(time)
-            }
-        })
-        .unwrap_or_default();
-    let mut options = vec![(words::night_light_chosen_hours(), Turns::Times)];
+fn lit_at(settings: &Settings, place: Option<&Place>, now: &ZonedDateTime) -> Appearance {
+    if !settings.day.follows {
+        settings.appearance
+    } else if is_light_at(&settings.day, place, now) {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    }
+}
 
-    if place.is_some() {
-        options.insert(0, (words::appearance_with_the_sun(), Turns::Sun));
+fn always(appearance: Appearance) -> Change {
+    Change::by(move |settings| {
+        settings.day.follows = false;
+        settings.appearance = appearance;
+    })
+}
+
+fn turning(when: Turns) -> Change {
+    Change::by(move |settings| {
+        settings.day.follows = true;
+        settings.day.when = when;
+    })
+}
+
+fn told_of_the_day(
+    settings: &Settings,
+    place: Option<&Place>,
+    lit: Appearance,
+    now: &ZonedDateTime,
+) -> String {
+    if !settings.day.follows {
+        return match lit {
+            Appearance::Dark => words::appearance_always_dark(),
+            Appearance::Light => words::appearance_always_light(),
+        }
+        .to_owned();
     }
 
-    let mut rows = vec![
-        sheet.choice(words::appearance_changes(), &next, &options, |settings| {
-            &mut settings.day.when
-        }),
+    let next = light_changes_after(&settings.day, place, now)
+        .map(|at| at.to_zoned_datetime(now.time_zone().clone()).time())
+        .map(|time| Dates::of_the_person(settings.time.hours).time(time));
+
+    match (lit, next) {
+        (Appearance::Dark, Some(time)) => words::appearance_dark_now_turns(time),
+        (Appearance::Light, Some(time)) => words::appearance_light_now_turns(time),
+        (Appearance::Dark, None) => words::appearance_dark_now().to_owned(),
+        (Appearance::Light, None) => words::appearance_light_now().to_owned(),
+    }
+}
+
+fn changes_row(app: &SettingsApp, lit: Appearance, now: &ZonedDateTime) -> Row {
+    let name = words::appearance_changes_by_itself();
+    let place = app.place.as_ref();
+
+    let told = told_of_the_day(&app.settings, place, lit, now);
+    let mut options = vec![
+        (words::appearance_never(), Changes::Never, always(lit)),
+        (
+            words::night_light_chosen_hours(),
+            Changes::AtChosenHours,
+            turning(Turns::Times),
+        ),
     ];
 
-    if day.when == Turns::Times || place.is_none() {
-        rows.extend([Moment::LightFrom, Moment::DarkFrom].map(|moment| moment.row(sheet)));
+    if place.is_some() {
+        let with_the_sun = (
+            words::appearance_with_the_sun(),
+            Changes::WithTheSun,
+            turning(Turns::Sun),
+        );
+
+        options.insert(1, with_the_sun);
     }
 
-    rows
+    let current = changes_of(&app.settings.day, place);
+    let chosen = options
+        .iter()
+        .position(|(_, changes, _)| *changes == current);
+    let options = options
+        .into_iter()
+        .map(|(name, _, change)| (name.to_owned(), change.into()))
+        .collect();
+    let sought = [words::appearance_light(), words::appearance_dark()].join(", ");
+
+    Row::of(
+        name,
+        &sought,
+        Element::setting(name, told, Setting::Choice { options, chosen }, None),
+    )
+}
+
+fn cards(app: &SettingsApp, lit: Appearance, now: &ZonedDateTime) -> Element<Message> {
+    const TALL: f32 = 146.0;
+
+    let settings = &app.settings;
+    let place = app.place.as_ref();
+    let changes = changes_of(&settings.day, place);
+    let sun = place
+        .filter(|_| changes == Changes::WithTheSun)
+        .map(|place| sun_of_the_day(place, now))
+        .unwrap_or_default();
+    let dates = Dates::of_the_person(settings.time.hours);
+
+    let card = |appearance: Appearance| {
+        let (icon, name, word, moment, look) = match appearance {
+            Appearance::Light => (
+                Icon::Sun,
+                words::appearance_light(),
+                words::appearance_always_light(),
+                Moment::LightFrom,
+                Look::LIGHT,
+            ),
+            Appearance::Dark => (
+                Icon::Moon,
+                words::appearance_dark(),
+                words::appearance_always_dark(),
+                Moment::DarkFrom,
+                Look::DARK,
+            ),
+        };
+        let is_lit = appearance == lit;
+        let foot = match changes {
+            Changes::Never => None,
+
+            Changes::AtChosenHours => Some(Element::row(vec![
+                Element::toned(words::from(), Tone::Faint),
+                Element::setting("", "", Setting::Stepped(moment.stepper(settings)), None),
+            ])),
+
+            Changes::WithTheSun => {
+                let told = match appearance {
+                    Appearance::Light => sun
+                        .0
+                        .map(|time| words::appearance_from_sunrise(dates.time_of_day(time))),
+                    Appearance::Dark => sun
+                        .1
+                        .map(|time| words::appearance_from_sunset(dates.time_of_day(time))),
+                };
+
+                Some(Element::toned(told.unwrap_or_default(), Tone::Faint))
+            }
+        };
+
+        Footed {
+            picture: a_desktop_in(Wear::of(settings.theme_in(appearance)), look),
+            tall: TALL,
+            icon,
+            name: name.to_owned(),
+            is_lit,
+            chip: (settings.day.follows && is_lit).then(|| words::appearance_on_now().to_owned()),
+            word: settings.day.follows.then(|| word.to_owned()),
+            means: always(appearance).into(),
+            foot,
+        }
+    };
+
+    Element::Footed(vec![card(Appearance::Light), card(Appearance::Dark)])
+}
+
+fn sun_of_the_day(place: &Place, now: &ZonedDateTime) -> (Option<OfDay>, Option<OfDay>) {
+    let day = Day {
+        follows: true,
+        when: Turns::Sun,
+        ..Day::default()
+    };
+    let mut times = (None, None);
+    let Ok(mut from) = now.start_of_day() else {
+        return times;
+    };
+
+    for _ in 0..2 {
+        let Some(at) = light_changes_after(&day, Some(place), &from) else {
+            break;
+        };
+
+        from = at.to_zoned_datetime(now.time_zone().clone());
+
+        if from.date() != now.date() {
+            break;
+        }
+
+        let time = OfDay::at(
+            u16::from(from.hour().unsigned_abs()),
+            u16::from(from.minute().unsigned_abs()),
+        );
+
+        if is_light_at(&day, Some(place), &from) {
+            times.0 = Some(time);
+        } else {
+            times.1 = Some(time);
+        }
+    }
+
+    times
+}
+
+fn a_desktop_in(wear: Wear, look: Look) -> Pen {
+    Rc::new(move |within, on| {
+        let mut hills = Sketch::new(&wear, on.measure);
+
+        Scenery::default().draw(within, &mut hills);
+        on.shapes.append(&mut hills.shapes);
+        look.draw_a_window(within, wear.accent, on);
+        look.draw_a_taskbar(within, wear.accent, on);
+    })
 }
 
 pub fn looks(settings: &Settings) -> Element<Message> {
@@ -416,6 +787,7 @@ pub fn desk_with_its_bar(edge: Edge, is_on_dark: bool) -> Pen {
 
 fn walls(app: &SettingsApp) -> Element<Message> {
     const TALL: f32 = 84.0;
+    const LEAST_WIDE: f32 = 96.0;
 
     let settings = &app.settings;
     let screen = app.wallpaper_screen.clone();
@@ -492,10 +864,14 @@ fn walls(app: &SettingsApp) -> Element<Message> {
     })
     .called(words::choose_wallpaper());
 
-    Element::row(painted.chain(own).chain([choose]).collect())
+    let tiles: Vec<Element<Message>> = painted.chain(own).chain([choose]).collect();
+
+    Element::Wrapped(tiles.len(), LEAST_WIDE, tiles)
 }
 
 fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
+    const SIDE_BY_SIDE: usize = 3;
+
     let fittings = [
         (words::fit_filled(), Fitting::Filled),
         (words::fit_fitted(), Fitting::Fitted),
@@ -526,25 +902,40 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             .find(|(_, value)| *value == current)
             .map(|(name, _)| name.clone())
             .unwrap_or_else(|| words::appearance_all_screens().to_owned());
-        let menu = Rc::new(move || {
-            let entries = options
-                .iter()
-                .map(|(name, value)| Entry {
-                    means: Message::WallpaperScreen(value.clone()),
-                    icon: if *value == current {
-                        Icon::Check
-                    } else {
-                        Icon::Blank
-                    },
-                    text: name.clone(),
-                    about: String::new(),
-                    chords: Vec::new(),
-                    marked: None,
-                })
-                .collect();
+        let control = if options.len() <= SIDE_BY_SIDE {
+            Setting::Choice {
+                chosen: options.iter().position(|(_, value)| *value == current),
+                options: options
+                    .into_iter()
+                    .map(|(name, value)| (name, Message::WallpaperScreen(value)))
+                    .collect(),
+            }
+        } else {
+            let menu = Rc::new(move || {
+                let entries = options
+                    .iter()
+                    .map(|(name, value)| Entry {
+                        means: Message::WallpaperScreen(value.clone()),
+                        icon: if *value == current {
+                            Icon::Check
+                        } else {
+                            Icon::Blank
+                        },
+                        text: name.clone(),
+                        about: String::new(),
+                        chords: Vec::new(),
+                        marked: None,
+                    })
+                    .collect();
 
-            vec![entries]
-        });
+                vec![entries]
+            });
+
+            Setting::Drops {
+                text,
+                drops: Drops::Menu(menu),
+            }
+        };
 
         rows.push(Row::of(
             words::screen(),
@@ -552,10 +943,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             Element::setting(
                 words::screen(),
                 words::appearance_wallpaper_screen_about(),
-                Setting::Drops {
-                    text,
-                    drops: Drops::Menu(menu),
-                },
+                control,
                 None,
             ),
         ));
@@ -655,6 +1043,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
 fn packs(app: &SettingsApp) -> Element<Message> {
     const TALL: f32 = 64.0;
     const IN_A_ROW: usize = 3;
+    const LEAST_WIDE: f32 = 150.0;
 
     let chosen = app.settings.icons.theme.clone();
     let shown = |theme: String| {
@@ -669,7 +1058,9 @@ fn packs(app: &SettingsApp) -> Element<Message> {
             name: capitalised(&theme),
             tall: TALL,
             draw: Rc::new(move |within, on| {
-                let side = on.of(34.0);
+                let count = pictures.len().max(1) as f32;
+                let room = within.width - on.of(16.0) - on.of(12.0) * (count - 1.0);
+                let side = on.of(34.0).min((room / count).floor());
                 let step = side + on.of(12.0);
                 let whole = step * pictures.len() as f32 - on.of(12.0);
                 let left = within.x + (within.width - whole) / 2.0;
@@ -694,16 +1085,12 @@ fn packs(app: &SettingsApp) -> Element<Message> {
             menu: None,
         })
     };
-    let all = packs_of(&app.choices.icon_themes);
+    let all = packs_of(&app.choices.icon_themes)
+        .into_iter()
+        .map(shown)
+        .collect();
 
-    let rows = all.chunks(IN_A_ROW).map(|packs| {
-        let missing = IN_A_ROW - packs.len();
-        let empty = (0..missing).map(|_| Element::Spread);
-
-        Element::row(packs.iter().cloned().map(shown).chain(empty).collect())
-    });
-
-    Element::column(rows.collect())
+    Element::Wrapped(IN_A_ROW, LEAST_WIDE, all)
 }
 
 fn capitalised(name: &str) -> String {
@@ -738,9 +1125,12 @@ fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
         .unwrap_or_else(|| PAPIRUS.to_owned());
 
     vec![
-        sheet.drops(words::appearance_folder_colour(), "", colours, |settings| {
-            &mut settings.icons.folders
-        }),
+        sheet.dotted_drops(
+            (words::appearance_folder_colour(), ""),
+            dot_of_the_folders(&app.settings),
+            colours,
+            |settings| &mut settings.icons.folders,
+        ),
         sheet.leaf(
             words::appearance_all_icons(),
             "",
@@ -748,6 +1138,19 @@ fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             |settings| &mut settings.icons.theme,
         ),
     ]
+}
+
+fn dot_of_the_folders(settings: &Settings) -> Option<Rgb> {
+    let folders = settings.icons.folders.as_str();
+
+    if folders == Icons::AS_THE_ACCENT {
+        return Some(settings.theme().accent);
+    }
+
+    FOLDERS
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(folders))
+        .map(|(_, colour)| *colour)
 }
 
 fn of_text(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
@@ -875,10 +1278,248 @@ fn name_of_a_painting(painted: Painted) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use vde_config::{Fitting, Painted, ScreenWallpaper, Settings};
+    use jiff::{ZonedDateTime, tz::TimeZone};
+    use vde_config::{Fitting, OfDay, Painted, ScreenWallpaper, Settings, Turns};
+    use vde_core::{Key, KeyEvent, Modifiers};
+    use vde_dates::Place;
+    use vde_theme::Appearance;
+    use vde_toolkit::{
+        App, Desk, Element, Footed, Heeded, Input, Setting,
+        widgets::{Measure, Rect},
+    };
 
-    use super::{of_the_wallpaper, packs_of};
-    use crate::{SettingsApp, sheet::Sheet};
+    use super::{
+        Part, cards, changes_row, of_the_wallpaper, packs_of, part_with, sun_of_the_day,
+        told_of_the_day,
+    };
+    use crate::{Message, SettingsApp, sheet::Sheet};
+
+    fn at_nine_in_the_evening() -> ZonedDateTime {
+        "2026-12-31T21:00:00Z"
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+            .to_zoned_datetime(TimeZone::UTC)
+    }
+
+    fn lisbon() -> Place {
+        Place::of_the_zone("Europe/Lisbon").unwrap()
+    }
+
+    fn following(when: Turns) -> SettingsApp {
+        let mut app = SettingsApp::default();
+
+        app.settings.day.follows = true;
+        app.settings.day.when = when;
+        app.place = Some(lisbon());
+        app
+    }
+
+    fn footed(app: &SettingsApp, lit: Appearance) -> Vec<Footed<Message>> {
+        match cards(app, lit, &at_nine_in_the_evening()) {
+            Element::Footed(all) => all,
+            other => panic!("no cards: {other:?}"),
+        }
+    }
+
+    fn made(app: &SettingsApp, message: &Message) -> Settings {
+        let mut settings = app.settings.clone();
+
+        match message {
+            Message::Change(change) => change.make(&mut settings),
+            other => panic!("no change: {other:?}"),
+        }
+
+        settings
+    }
+
+    #[test]
+    fn the_card_of_the_look_that_is_on_says_so_while_the_looks_change_by_themselves() {
+        let app = following(Turns::Times);
+        let [light, dark] = &footed(&app, Appearance::Dark)[..] else {
+            panic!("two cards");
+        };
+
+        assert!(!light.is_lit && dark.is_lit);
+        assert_eq!(light.chip, None);
+        assert_eq!(dark.chip.as_deref(), Some("On now"));
+        assert_eq!(light.word.as_deref(), Some("Always light"));
+        assert!(light.foot.is_some() && dark.foot.is_some());
+
+        let [light, dark] = &footed(&SettingsApp::default(), Appearance::Dark)[..] else {
+            panic!("two cards");
+        };
+
+        assert!(dark.is_lit);
+        assert_eq!((dark.chip.as_deref(), dark.word.as_deref()), (None, None));
+        assert!(light.foot.is_none() && dark.foot.is_none());
+    }
+
+    #[test]
+    fn a_press_on_a_picture_keeps_that_look_for_good() {
+        let app = following(Turns::Times);
+
+        let cards = footed(&app, Appearance::Dark);
+        let settings = made(&app, &cards[0].means);
+
+        assert!(!settings.day.follows);
+        assert_eq!(settings.appearance, Appearance::Light);
+    }
+
+    #[test]
+    fn never_keeps_the_look_that_is_on_and_the_others_let_it_change() {
+        let app = following(Turns::Times);
+        let row = changes_row(&app, Appearance::Light, &at_nine_in_the_evening());
+        let Element::Setting {
+            control: Setting::Choice { options, chosen },
+            ..
+        } = row.element
+        else {
+            panic!("no choice");
+        };
+        let names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
+
+        assert_eq!(names, ["Never", "With the sun", "Chosen hours"]);
+        assert_eq!(chosen, Some(2));
+
+        let never = made(&app, &options[0].1);
+        let sun = made(&app, &options[1].1);
+
+        assert!(!never.day.follows);
+        assert_eq!(never.appearance, Appearance::Light);
+        assert!(sun.day.follows);
+        assert_eq!(sun.day.when, Turns::Sun);
+    }
+
+    #[test]
+    fn what_is_on_and_when_it_turns_is_said_below_change_by_itself() {
+        let mut settings = following(Turns::Times).settings;
+        let now = at_nine_in_the_evening();
+
+        settings.time.hours = vde_config::Hours::TwentyFour;
+
+        assert_eq!(
+            told_of_the_day(&settings, None, Appearance::Dark, &now),
+            "Dark now. Turns light at 07:00"
+        );
+
+        settings.day.follows = false;
+
+        assert_eq!(
+            told_of_the_day(&settings, None, Appearance::Dark, &now),
+            "Always dark"
+        );
+
+        settings.day.follows = true;
+        settings.day.dark_from = settings.day.light_from;
+
+        assert_eq!(
+            told_of_the_day(&settings, None, Appearance::Dark, &now),
+            "Dark now"
+        );
+    }
+
+    #[test]
+    fn the_sun_rises_before_it_sets_where_the_time_zone_has_its_city() {
+        let (rise, set) = sun_of_the_day(&lisbon(), &at_nine_in_the_evening());
+        let (rise, set) = (rise.unwrap(), set.unwrap());
+
+        assert!(
+            rise.is_between(OfDay::at(7, 30), OfDay::at(8, 30)),
+            "{rise}"
+        );
+        assert!(set.is_between(OfDay::at(17, 0), OfDay::at(18, 0)), "{set}");
+    }
+
+    #[test]
+    fn every_setting_is_still_found_and_the_search_leads_into_its_part() {
+        let app = following(Turns::Times);
+        let found = |sought: &str| {
+            let sought: Vec<String> = sought.split_whitespace().map(str::to_owned).collect();
+
+            part_with(&app, |_, row| row.is_about(&sought))
+        };
+        let listed: Vec<String> = app
+            .all_single_settings()
+            .into_iter()
+            .filter(|setting| setting.page == "Appearance")
+            .map(|setting| setting.name)
+            .collect();
+
+        assert_eq!(
+            listed,
+            [
+                "Change by itself",
+                "Light from",
+                "Dark from",
+                "Accent colour",
+                "Fit",
+                "Folder colour",
+                "All icons",
+                "Font",
+                "Font for code",
+                "Text size",
+                "Title bar height",
+                "Window buttons",
+                "Program icon in the title bar",
+                "Pointer",
+                "Pointer size",
+                "Other programs in these colours",
+            ]
+        );
+        assert_eq!(found("accent colour"), Some(Part::Look));
+        assert_eq!(found("wallpaper"), Some(Part::Look));
+        assert_eq!(found("your own"), Some(Part::Look));
+        assert_eq!(found("light from"), Some(Part::Look));
+        assert_eq!(found("font"), Some(Part::TextAndIcons));
+        assert_eq!(found("folder"), Some(Part::TextAndIcons));
+        assert_eq!(found("pointer size"), Some(Part::Windows));
+        assert_eq!(found("other programs"), Some(Part::Windows));
+        assert_eq!(found("printer"), None);
+    }
+
+    #[test]
+    fn a_single_setting_asked_for_is_shown_in_its_part() {
+        let mut app = SettingsApp::default();
+        let mut desk = Desk::default();
+
+        app.show("Appearance\n\tPointer size", &mut desk);
+
+        assert_eq!(app.part, Part::Windows);
+
+        app.update(Message::FoundIn(Part::TextAndIcons), &mut desk);
+
+        assert_eq!(app.part, Part::TextAndIcons);
+    }
+
+    #[test]
+    fn control_with_page_up_and_page_down_goes_from_part_to_part_and_stops_at_the_ends() {
+        let mut app = SettingsApp::default();
+        let mut desk = Desk::default();
+        let measure = Measure::like(1.0, 8.0, 17.0);
+        let mut struck = |app: &mut SettingsApp, key, held| {
+            let event = KeyEvent::pressed(key, held);
+
+            app.hears(Input::Key(&event), Rect::default(), &measure, &mut desk)
+        };
+
+        assert_eq!(
+            struck(&mut app, Key::PageDown, Modifiers::CONTROL),
+            Heeded::Anew
+        );
+        assert_eq!(app.part, Part::TextAndIcons);
+
+        struck(&mut app, Key::PageDown, Modifiers::CONTROL);
+        struck(&mut app, Key::PageDown, Modifiers::CONTROL);
+
+        assert_eq!(app.part, Part::Windows);
+        assert!(app.turned_from > 0.0);
+
+        struck(&mut app, Key::PageUp, Modifiers::CONTROL);
+
+        assert_eq!(app.part, Part::TextAndIcons);
+        assert!(app.turned_from < 0.0);
+        assert_eq!(struck(&mut app, Key::PageUp, Modifiers::NONE), Heeded::Not);
+    }
 
     #[test]
     fn a_pack_is_offered_once_and_not_again_for_dark_and_light() {

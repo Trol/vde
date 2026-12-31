@@ -322,11 +322,7 @@ impl Welcome {
 
     fn looks(&self) -> Element<Message> {
         let mut sheet = Sheet::of(&self.app.settings);
-        let rows = accent::rows(&mut sheet, &self.app)
-            .into_iter()
-            .take(2)
-            .map(|row| row.element)
-            .collect();
+        let rows = vec![accent::row(&mut sheet, &self.app, false).element];
 
         Element::column(vec![
             Element::around(BESIDE_A_ROW, 0.0, appearance::looks(&self.app.settings)),

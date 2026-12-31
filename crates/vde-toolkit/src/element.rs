@@ -338,6 +338,7 @@ pub struct Sight<M> {
 #[derive(Clone)]
 pub enum Drops<M> {
     Menu(Menus<M>),
+    Dotted(Rgb, Menus<M>),
     Leaf(&'static str),
 }
 
@@ -418,6 +419,37 @@ pub struct Area<M> {
 }
 
 #[derive(Clone)]
+pub struct Stepper<M> {
+    pub name: String,
+    pub text: String,
+    pub leaf: &'static str,
+    pub wheeled: Turned<M, i32>,
+}
+
+#[derive(Clone)]
+pub struct Swatch<M> {
+    pub name: String,
+    pub picture: Picture,
+    pub sign: Option<Icon>,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub raises: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub struct Footed<M> {
+    pub picture: Pen,
+    pub tall: f32,
+    pub icon: Icon,
+    pub name: String,
+    pub is_lit: bool,
+    pub chip: Option<String>,
+    pub word: Option<String>,
+    pub means: M,
+    pub foot: Option<Element<M>>,
+}
+
+#[derive(Clone)]
 pub enum Setting<M> {
     Switch {
         is_on: bool,
@@ -441,7 +473,9 @@ pub enum Setting<M> {
     Colours {
         options: Vec<(Rgb, M)>,
         chosen: Option<usize>,
+        more: Vec<Swatch<M>>,
     },
+    Stepped(Stepper<M>),
     Drops {
         text: String,
         drops: Drops<M>,
@@ -713,6 +747,9 @@ pub enum Element<M> {
     Keyed(String, Box<Self>),
     Area(Box<Area<M>>),
     Brought(Brought<M>, Box<Self>),
+    Segmented(Vec<Choice<M>>, Option<usize>),
+    Footed(Vec<Footed<M>>),
+    Wrapped(usize, f32, Vec<Self>),
     Spread,
     Parting,
     Edge,
@@ -932,6 +969,12 @@ impl<M> fmt::Debug for Element<M> {
                 .field(&area.inner)
                 .finish(),
             Self::Brought(_, inner) => formatter.debug_tuple("Brought").field(inner).finish(),
+            Self::Segmented(choices, _) => formatter
+                .debug_tuple("Segmented")
+                .field(&choices.len())
+                .finish(),
+            Self::Footed(all) => formatter.debug_tuple("Footed").field(&all.len()).finish(),
+            Self::Wrapped(.., all) => formatter.debug_tuple("Wrapped").field(all).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
             Self::Edge => formatter.write_str("Edge"),
@@ -1326,7 +1369,13 @@ impl<M> Element<M> {
             | Self::Pile(Pile { all, .. })
             | Self::Rows(all)
             | Self::Snug(all)
+            | Self::Wrapped(.., all)
             | Self::Bar(all) => all.iter().for_each(|element| element.each_part(done)),
+
+            Self::Footed(all) => all
+                .iter()
+                .filter_map(|one| one.foot.as_ref())
+                .for_each(|element| element.each_part(done)),
 
             Self::Afloat(below, afloat) => {
                 below.each_part(done);

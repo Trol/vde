@@ -1,3 +1,4 @@
+group-connections = Verbindungen
 group-desktop = Oberfläche
 group-devices = Geräte
 group-system = System

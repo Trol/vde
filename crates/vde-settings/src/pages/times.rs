@@ -1,6 +1,8 @@
+use std::rc::Rc;
+
 use vde_config::{OfDay, Settings};
 use vde_dates::Dates;
-use vde_toolkit::{Element, Leaf, Tone, Typing};
+use vde_toolkit::{Element, Leaf, Stepper, Tone, Typing};
 
 use crate::{
     Message,
@@ -28,13 +30,33 @@ impl Moment {
         Self::ALL.into_iter().find(|moment| moment.leaf() == leaf)
     }
 
-    pub fn row(self, sheet: &mut Sheet) -> Row {
-        let lens = self.lens();
-        let hours = sheet.now(|settings| &mut settings.time.hours);
-        let time = sheet.now(lens);
-        let shown = Dates::of_the_person(hours).time_of_day(time);
+    pub fn row(self, sheet: &mut Sheet, settings: &Settings) -> Row {
+        sheet.stepped(self.name(), self.stepper(settings), self.lens())
+    }
 
-        sheet.leaf(self.name(), "", (shown, self.leaf()), lens)
+    pub fn stepper(self, settings: &Settings) -> Stepper<Message> {
+        let lens = self.lens();
+        let dates = Dates::of_the_person(settings.time.hours);
+        let now = *lens(&mut settings.clone());
+        let other = *self.other().lens()(&mut settings.clone());
+
+        Stepper {
+            name: self.name().to_owned(),
+            text: dates.time_of_day(now),
+            leaf: self.leaf(),
+            wheeled: Rc::new(move |down| {
+                Message::Change(Change::to(lens, stepped(now, -down, other)))
+            }),
+        }
+    }
+
+    const fn other(self) -> Self {
+        match self {
+            Self::LightFrom => Self::DarkFrom,
+            Self::DarkFrom => Self::LightFrom,
+            Self::WarmFrom => Self::WarmUntil,
+            Self::WarmUntil => Self::WarmFrom,
+        }
     }
 
     pub fn choices(self, settings: &Settings, sought: &str) -> Leaf<Message> {
@@ -106,6 +128,35 @@ impl Moment {
     }
 }
 
+fn stepped(from: OfDay, quarters: i32, other: OfDay) -> OfDay {
+    let is_later = quarters > 0;
+
+    (0..quarters.unsigned_abs()).fold(from, |time, _| {
+        let next = next_quarter(time, is_later);
+
+        if next == other {
+            next_quarter(next, is_later)
+        } else {
+            next
+        }
+    })
+}
+
+fn next_quarter(time: OfDay, is_later: bool) -> OfDay {
+    const A_DAY: u16 = 24 * 60;
+    const A_QUARTER: u16 = 15;
+
+    let past = time.minute() % A_QUARTER;
+
+    if is_later {
+        time.later_by(A_QUARTER - past)
+    } else {
+        let back = if past == 0 { A_QUARTER } else { past };
+
+        time.later_by(A_DAY - back)
+    }
+}
+
 fn offered(dates: &Dates, now: OfDay, sought: &str) -> Vec<OfDay> {
     const A_DAY: u16 = 24 * 60;
     const APART: u16 = 30;
@@ -137,7 +188,7 @@ mod tests {
     use vde_config::{Hours, OfDay};
     use vde_dates::Dates;
 
-    use super::{Moment, offered};
+    use super::{Moment, offered, stepped};
 
     fn shown(hours: Hours, now: OfDay, sought: &str) -> Vec<String> {
         let dates = Dates::in_the_region("en_GB", hours);
@@ -180,6 +231,29 @@ mod tests {
 
         assert_eq!(shown(Hours::Twelve, now, "7:20").len(), 2);
         assert_eq!(shown(Hours::Twelve, now, "7:20 pm").len(), 1);
+    }
+
+    #[test]
+    fn a_step_goes_to_the_next_quarter_of_an_hour_and_round_midnight() {
+        let elsewhere = OfDay::at(12, 0);
+
+        assert_eq!(stepped(OfDay::at(7, 23), 1, elsewhere), OfDay::at(7, 30));
+        assert_eq!(stepped(OfDay::at(7, 23), -1, elsewhere), OfDay::at(7, 15));
+        assert_eq!(stepped(OfDay::at(7, 30), 1, elsewhere), OfDay::at(7, 45));
+        assert_eq!(stepped(OfDay::at(7, 30), -1, elsewhere), OfDay::at(7, 15));
+        assert_eq!(stepped(OfDay::at(23, 50), 1, elsewhere), OfDay::at(0, 0));
+        assert_eq!(stepped(OfDay::at(0, 0), -1, elsewhere), OfDay::at(23, 45));
+        assert_eq!(stepped(OfDay::at(7, 0), 3, elsewhere), OfDay::at(7, 45));
+        assert_eq!(stepped(OfDay::at(7, 0), 0, elsewhere), OfDay::at(7, 0));
+    }
+
+    #[test]
+    fn a_step_goes_over_the_other_time_so_that_the_two_are_never_made_the_same() {
+        let other = OfDay::at(19, 0);
+
+        assert_eq!(stepped(OfDay::at(18, 45), 1, other), OfDay::at(19, 15));
+        assert_eq!(stepped(OfDay::at(19, 15), -1, other), OfDay::at(18, 45));
+        assert_eq!(stepped(OfDay::at(18, 30), 3, other), OfDay::at(19, 30));
     }
 
     #[test]

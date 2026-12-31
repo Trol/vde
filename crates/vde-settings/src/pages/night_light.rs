@@ -17,13 +17,14 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     )];
 
     if night.is_on {
-        rows.extend(of_the_night(sheet, night, app.place.as_ref()));
+        rows.extend(of_the_night(sheet, app));
     }
 
     sheet.group(words::night_light(), rows);
 }
 
-fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> Vec<Row> {
+fn of_the_night(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
+    let (night, place) = (app.settings.night_light, app.place.as_ref());
     let mut options = vec![(words::always(), When::Always)];
 
     if place.is_some() {
@@ -46,8 +47,8 @@ fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> 
     };
 
     if goes_by_hours {
-        rows.push(Moment::WarmFrom.row(sheet));
-        rows.push(Moment::WarmUntil.row(sheet));
+        rows.push(Moment::WarmFrom.row(sheet, &app.settings));
+        rows.push(Moment::WarmUntil.row(sheet, &app.settings));
     }
 
     rows.push(sheet.number(

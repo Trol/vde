@@ -31,7 +31,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GROUPS: [(Said, &[Self]); 3] = [
+    pub const GROUPS: [(Said, &[Self]); 4] = [
+        (words::group_connections, &[Self::Network, Self::Bluetooth]),
+        (
+            words::group_devices,
+            &[Self::Screens, Self::Sound, Self::Keyboard, Self::Pointing],
+        ),
         (
             words::group_desktop,
             &[
@@ -39,33 +44,22 @@ impl Page {
                 Self::Panel,
                 Self::Start,
                 Self::Windows,
-                Self::Animations,
                 Self::Notifications,
                 Self::Pictures,
-            ],
-        ),
-        (
-            words::group_devices,
-            &[
-                Self::Screens,
-                Self::Sound,
-                Self::Keyboard,
-                Self::Pointing,
-                Self::Bluetooth,
+                Self::Animations,
             ],
         ),
         (
             words::group_system,
             &[
-                Self::Network,
-                Self::Security,
                 Self::Rest,
+                Self::Security,
                 Self::People,
+                Self::Ease,
+                Self::Defaults,
+                Self::Beginning,
                 Self::DateAndTime,
                 Self::Language,
-                Self::Ease,
-                Self::Beginning,
-                Self::Defaults,
                 Self::Shortcuts,
                 Self::About,
             ],
@@ -162,5 +156,40 @@ mod tests {
         }
 
         assert_eq!(Page::named("Nothing"), None);
+    }
+
+    #[test]
+    fn the_pages_come_in_the_order_of_how_much_they_are_needed() {
+        let order: Vec<&str> = Page::all().map(Page::id).collect();
+
+        assert_eq!(
+            order,
+            [
+                "Network",
+                "Bluetooth",
+                "Screens",
+                "Sound",
+                "Keyboard",
+                "Mouse and touchpad",
+                "Appearance",
+                "Panel",
+                "Start menu",
+                "Windows",
+                "Notifications",
+                "Screenshots",
+                "Animations",
+                "Power and lock",
+                "Security",
+                "People",
+                "Accessibility",
+                "Default programs",
+                "Start-up programs",
+                "Date and time",
+                "Language",
+                "Shortcuts",
+                "About",
+            ]
+        );
+        assert_eq!(Page::default(), Page::Appearance);
     }
 }

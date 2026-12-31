@@ -1,3 +1,4 @@
+group-connections = Connections
 group-desktop = Desktop
 group-devices = Devices
 group-system = System
