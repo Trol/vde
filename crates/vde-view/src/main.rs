@@ -16,12 +16,14 @@ mod words;
 
 use std::{
     env,
+    ffi::OsStr,
     path::{self, PathBuf},
     process::ExitCode,
 };
 
-use vde_programs::Mimes;
+use vde_programs::{Mimes, PICTURES_SHOWN, own_folder};
 use vde_toolkit::config::Settings;
+use vde_work::{Asked, Choosing, Rule, Sort};
 
 use crate::{
     error::{Error, Result},
@@ -42,17 +44,44 @@ fn done() -> Result<()> {
     let settings = Settings::load().unwrap_or_default();
     let mimes = Mimes::load();
 
-    let picture = named(&settings, &mimes)?;
+    let named = match env::args_os().nth(1) {
+        Some(said) => Some(named(&said, &settings, &mimes)?),
+        None => chosen()?,
+    };
+    let Some(picture) = named else {
+        return Ok(());
+    };
 
     Ok(vde_toolkit::run(Viewer::of(picture, settings, mimes))?)
 }
 
-fn named(settings: &Settings, mimes: &Mimes) -> Result<PathBuf> {
-    let said = env::args_os().nth(1).ok_or(Error::NoneNamed)?;
+fn chosen() -> Result<Option<PathBuf>> {
+    let choosing = Choosing {
+        title: words::choose_a_picture().to_owned(),
+        folder: own_folder("XDG_PICTURES_DIR", "Pictures").filter(|folder| folder.is_dir()),
+        sorts: vec![Sort {
+            name: words::pictures_it_shows().to_owned(),
+            rules: PICTURES_SHOWN
+                .map(|kind| Rule::OfAKind(kind.to_owned()))
+                .into(),
+        }],
+        ..Choosing::default()
+    };
+    let chosen = choosing
+        .put(&Asked::default())
+        .map_err(|source| Error::NotStarted {
+            program: "vde-files",
+            source,
+        })?;
+
+    Ok(chosen.and_then(|chosen| chosen.paths.into_iter().next()))
+}
+
+fn named(said: &OsStr, settings: &Settings, mimes: &Mimes) -> Result<PathBuf> {
     let path = said
         .to_str()
         .and_then(vde_core::path_of)
-        .unwrap_or_else(|| PathBuf::from(&said));
+        .unwrap_or_else(|| PathBuf::from(said));
     let path = path::absolute(path).map_err(|source| Error::NoFolder { source })?;
 
     if path.is_dir() {

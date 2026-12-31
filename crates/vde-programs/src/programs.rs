@@ -69,7 +69,7 @@ const OWN: [Own; 6] = [
         kind: Kind::Files,
         group: Group::System,
         opens: &[FOLDER],
-        files: "",
+        files: " %f",
     },
     Own {
         program: "vde-keyring",
@@ -99,7 +99,7 @@ const OWN: [Own; 6] = [
         kind: Kind::Other,
         group: Group::Pictures,
         opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
-        files: "",
+        files: " %f",
     },
     Own {
         program: "vde-view",
@@ -109,7 +109,7 @@ const OWN: [Own; 6] = [
         kind: Kind::Other,
         group: Group::Pictures,
         opens: &PICTURES_SHOWN,
-        files: "",
+        files: " %f",
     },
 ];
 
@@ -303,7 +303,7 @@ mod tests {
     };
 
     use super::{behind, kept_by, of_a_window, own_programs, within};
-    use crate::entry::{Entry, Person};
+    use crate::entry::{Entry, Person, said_in};
 
     struct Folder(PathBuf);
 
@@ -369,9 +369,27 @@ mod tests {
                 Some("text/plain".to_owned())
             )
         );
-        assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\"");
+        assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\" %f");
         assert_eq!(own.len(), 6);
         assert_eq!(own_programs(|_| None).count(), 0);
+    }
+
+    #[test]
+    fn a_program_of_the_desktop_is_started_as_its_packaged_entry_says() {
+        let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+
+        for own in own_programs(|program| Some(PathBuf::from("/usr/lib/vde").join(program))) {
+            let text = fs::read_to_string(packaging.join(format!("{}.desktop", own.id))).unwrap();
+            let said = said_in(&text);
+            let opens: Vec<&str> = said
+                .get("MimeType")
+                .map(|kinds| kinds.split_terminator(';').collect())
+                .unwrap_or_default();
+
+            assert_eq!(own.command.replace('"', ""), said["Exec"]);
+            assert_eq!(own.opens, opens);
+            assert_eq!(own.command.contains('%'), !own.opens.is_empty());
+        }
     }
 
     #[test]

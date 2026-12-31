@@ -53,3 +53,5 @@ saved-as = Saved as { $name }
 replaced = Cropped. The picture before is in the bin, and Ctrl+Z brings it back.
 cannot-be-cropped = Moving pictures cannot be cropped
 copy-is-gone = The copy is in the bin.
+choose-a-picture = Open a picture
+pictures-it-shows = Pictures

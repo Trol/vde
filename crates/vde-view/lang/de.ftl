@@ -53,3 +53,5 @@ saved-as = Gespeichert als { $name }
 replaced = Zugeschnitten. Das vorige Bild liegt im Papierkorb, Strg+Z holt es zurück.
 cannot-be-cropped = Bewegte Bilder lassen sich nicht zuschneiden
 copy-is-gone = Die Kopie liegt im Papierkorb.
+choose-a-picture = Bild öffnen
+pictures-it-shows = Bilder

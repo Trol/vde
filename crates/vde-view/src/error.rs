@@ -8,8 +8,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no picture was named")]
-    NoneNamed,
     #[error("{}", words::no_pictures_in(folder.display()))]
     NoneThere { folder: PathBuf },
     #[error("{}", words::not_a_picture(vde_work::name_of(path)))]

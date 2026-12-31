@@ -53,3 +53,5 @@ saved-as = Zapisano jako { $name }
 replaced = Przycięto. Poprzedni obraz jest w koszu, Ctrl+Z go przywraca.
 cannot-be-cropped = Ruchomych obrazów nie można przycinać
 copy-is-gone = Kopia jest w koszu.
+choose-a-picture = Otwórz obraz
+pictures-it-shows = Obrazy

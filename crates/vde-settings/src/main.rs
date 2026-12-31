@@ -1058,7 +1058,7 @@ fn a_folder_chosen(
         title: words::choose_pictures_folder().to_owned(),
         accept: Some(words::use_it().to_owned()),
         wanted: vde_work::Wanted::Folders { several: false },
-        folder: folder.or_else(|| env::home_dir().map(|home| home.join("Pictures"))),
+        folder: folder.or_else(|| vde_programs::own_folder("XDG_PICTURES_DIR", "Pictures")),
         parent: asker,
         ..Choosing::default()
     })
@@ -1068,8 +1068,7 @@ fn a_picture_chosen(title: &str, asker: Option<String>) -> std::io::Result<Optio
     chosen_by(&Choosing {
         title: title.to_owned(),
         accept: Some(words::use_it().to_owned()),
-        folder: env::home_dir()
-            .map(|home| home.join("Pictures"))
+        folder: vde_programs::own_folder("XDG_PICTURES_DIR", "Pictures")
             .filter(|folder| folder.is_dir()),
         sorts: vec![Sort {
             name: words::pictures_filter().to_owned(),

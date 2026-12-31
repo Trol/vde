@@ -53,3 +53,5 @@ saved-as = حُفظت باسم { $name }
 replaced = قُصّت الصورة. الصورة السابقة في سلة المهملات، وتعيدها Ctrl+Z.
 cannot-be-cropped = لا يمكن قص الصور المتحركة
 copy-is-gone = النسخة في سلة المهملات.
+choose-a-picture = فتح صورة
+pictures-it-shows = الصور
