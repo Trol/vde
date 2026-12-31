@@ -86,6 +86,26 @@ impl<A: App> Face<A> {
         hung.is_some()
     }
 
+    pub fn card_hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
+        self.settle(now);
+
+        let pointed = at.map(|(x, y)| self.within_surface(x, y));
+        let takes_at = pointed
+            .filter(|_| !self.is_covered())
+            .and_then(|(x, y)| match self.page.at(x, y)?.deed {
+                Deed::Raise(leaf) => Some(leaf),
+                _ => None,
+            })
+            .filter(|leaf| self.app.takes_a_card(leaf));
+
+        if takes_at != self.takes_a_card_at {
+            self.takes_a_card_at = takes_at;
+            self.is_stale = true;
+        }
+
+        takes_at.is_some()
+    }
+
     pub const fn is_brought_files(&mut self, is_brought_files: bool) {
         self.is_brought_files = is_brought_files;
     }

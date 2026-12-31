@@ -28,9 +28,10 @@ use crate::{
     },
     extent::Extent,
     mirror::Mirror,
-    news::{Lies, News, Pile},
+    news::{Cut, Lies, Lift, Lifting, News, Pile},
     page::{Deed, Widened},
     picking::{Carried, Chosen, Pick, Picks},
+    touch::{Finger, Touch},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -4180,6 +4181,7 @@ fn is_written_on_the_workbench(face: &Face<Workbench>, wanted: &str) -> bool {
 #[derive(Default)]
 struct Told {
     said: Vec<&'static str>,
+    bell: Option<Edge>,
 }
 
 impl App for Told {
@@ -4199,6 +4201,15 @@ impl App for Told {
             hovered: Some(Rc::new(
                 |is_there| if is_there { "rests" } else { "goes on" },
             )),
+            lift: self.bell.map(|toward| Lift {
+                toward,
+                told: "Alone".to_owned(),
+                said: Rc::new(|how| match how {
+                    Lifting::Off => "lifted",
+                    Lifting::Taken => "taken",
+                    Lifting::PutBack => "put back",
+                }),
+            }),
             ..News::of(1, "Alone", "dismissed")
         };
         let row = News::of(2, "In a stack", "dismissed");
@@ -4270,6 +4281,191 @@ fn a_card_is_dismissed_once_it_is_dragged_past_a_third_of_its_width() {
     dragged(&mut face, at, -card.width / 2.0);
 
     assert!(face.app.said.contains(&"dismissed"));
+}
+
+fn pulled(face: &mut Face<Told>, (x, y): (f32, f32), (aside, down): (f32, f32)) {
+    let button = PointerButton::Left;
+
+    point(face, (x, y));
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    point(face, (x + aside, y + down));
+    face.settle(Instant::now());
+}
+
+fn told_with_a_bell(toward: Edge) -> Face<Told> {
+    let mut face = told();
+
+    face.app.bell = Some(toward);
+    face.say("shown", Instant::now());
+    face.settle(Instant::now());
+    face.app.said.clear();
+    face.wishes();
+    face
+}
+
+#[test]
+fn a_card_dragged_toward_the_bell_is_carried_off_and_told_where_it_ends_up() {
+    for (is_taken, ended) in [(true, "taken"), (false, "put back")] {
+        let mut face = told_with_a_bell(Edge::Bottom);
+        let card = cards(&face)[0];
+        let (x, y) = middle(card);
+
+        pulled(&mut face, (x, y), (10.0, card.height));
+
+        assert!(
+            face.wishes()
+                .contains(&Wish::CarryACard("Alone".to_owned()))
+        );
+        assert_eq!(face.lifted(), Some(vde_widgets::named(("news", 1_u64))));
+
+        face.card_was_put_down(is_taken, Instant::now());
+        face.card_was_put_down(is_taken, Instant::now());
+
+        let said: Vec<&str> = face
+            .app
+            .said
+            .iter()
+            .copied()
+            .filter(|&said| said != "rests" && said != "goes on")
+            .collect();
+
+        assert_eq!(said, ["lifted", ended]);
+        assert_eq!(face.lifted(), None);
+    }
+}
+
+#[test]
+fn a_card_is_not_carried_off_away_from_the_bell_or_by_a_drag_aside() {
+    let mut face = told_with_a_bell(Edge::Top);
+    let card = cards(&face)[0];
+    let at = middle(card);
+
+    pulled(&mut face, at, (0.0, card.height));
+
+    assert!(
+        face.wishes()
+            .iter()
+            .all(|wish| !matches!(wish, Wish::CarryACard(_)))
+    );
+
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        Instant::now(),
+    );
+
+    let mut face = told_with_a_bell(Edge::Bottom);
+
+    dragged(&mut face, at, -card.width / 2.0);
+
+    assert!(face.app.said.contains(&"dismissed"));
+    assert!(
+        face.wishes()
+            .iter()
+            .all(|wish| !matches!(wish, Wish::CarryACard(_)))
+    );
+}
+
+#[test]
+fn an_upright_panel_takes_a_card_that_is_dragged_to_its_side_or_down() {
+    for (toward, by) in [
+        (Edge::Left, (-1.0, 0.0)),
+        (Edge::Right, (1.0, 0.0)),
+        (Edge::Left, (0.0, 1.0)),
+        (Edge::Top, (0.0, -1.0)),
+    ] {
+        let mut face = told_with_a_bell(toward);
+        let card = cards(&face)[0];
+        let (aside, down): (f32, f32) = by;
+
+        pulled(
+            &mut face,
+            middle(card),
+            (aside * card.width, down * card.height),
+        );
+
+        assert!(
+            face.wishes()
+                .contains(&Wish::CarryACard("Alone".to_owned())),
+            "{toward:?} {by:?}"
+        );
+    }
+}
+
+struct Listing {
+    said: Vec<&'static str>,
+}
+
+impl App for Listing {
+    type Message = &'static str;
+
+    fn title(&self) -> String {
+        "Listing".to_owned()
+    }
+
+    fn view(&self) -> Element<&'static str> {
+        Element::button("Open", "opened").raises("list")
+    }
+
+    fn leaf(&self, _: &str) -> Option<Leaf<&'static str>> {
+        let card = News {
+            cut: Cut::Kept,
+            ..News::of(1, "Kept", "cleared")
+        };
+
+        Some(Leaf {
+            view: Element::column(vec![Element::News(Box::new(card))]),
+            wide: 380.0,
+            tallest: 300.0,
+        })
+    }
+
+    fn update(&mut self, message: &'static str, _: &mut Desk<&'static str>) {
+        self.said.push(message);
+    }
+}
+
+#[test]
+fn a_finger_that_goes_aside_over_a_card_of_a_popup_clears_it_and_one_that_goes_down_does_not() {
+    for (to, is_cleared) in [((-260.0, 4.0), true), ((-4.0, 260.0), false)] {
+        let mut face = face(Listing { said: Vec::new() });
+        let mut touch = Touch::default();
+        let button = face.page.targets[0].rect;
+
+        dragged(&mut face, middle(button), 0.0);
+
+        let (x, y) = middle(
+            face.page
+                .targets
+                .iter()
+                .find(|target| matches!(target.deed, Deed::Card { .. }))
+                .unwrap()
+                .rect,
+        );
+        let (x, y) = (f64::from(x), f64::from(y));
+        let (aside, down): (f64, f64) = to;
+        let now = Instant::now();
+        let margins = face.extent.margins();
+        let (left, top) = (f64::from(margins.left), f64::from(margins.top));
+        let fingers = [
+            Finger::Down { x, y, at: 0 },
+            Finger::Moved {
+                x: x + aside,
+                y: y + down,
+                across: aside,
+                down,
+            },
+            Finger::Lifted,
+        ];
+
+        for finger in fingers {
+            touch.feel(&mut face, finger, |x, y| (x + left, y + top), 1.0, now);
+            face.settle(now);
+        }
+
+        assert_eq!(face.app.said.contains(&"cleared"), is_cleared, "{to:?}");
+    }
 }
 
 #[test]

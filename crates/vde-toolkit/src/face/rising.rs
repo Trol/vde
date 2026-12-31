@@ -627,6 +627,8 @@ impl<A: App> Face<A> {
                         bar_held: self.bar_held(),
                         hovered: None,
                         swiped: self.swiped(),
+                        lifted: self.lifted(),
+                        takes_a_card: None,
                         slides: 0.0,
                         is_adrift: false,
                         shows_live_windows: self.shows_live_windows,

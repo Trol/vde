@@ -57,6 +57,13 @@ impl<A: App> Offscreen<A> {
         self.face.settle(Instant::now());
     }
 
+    pub fn hangs_a_card(&mut self, at: (f64, f64)) -> bool {
+        let takes = self.face.card_hangs(Some(at), Instant::now());
+
+        self.face.settle(Instant::now());
+        takes
+    }
+
     pub fn lies_at(&self, told: &str) -> Option<Rect> {
         self.face
             .page

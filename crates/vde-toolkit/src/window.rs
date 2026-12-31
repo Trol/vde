@@ -78,6 +78,10 @@ impl<A: App> Window<A> {
 
         desktop.wakes(wire.waker());
 
+        if matches!(stands, Place::Panel { .. }) {
+            wire.takes_cards();
+        }
+
         let format = Sheets::format_for(&wire)?;
         let adapter = renderer.adapter();
         let desk = Desk::woken_by(Some(wire.waker()))
@@ -900,16 +904,26 @@ impl<A: App> Window<A> {
 
             Event::Dragged(Dragged::Over { x, y }) => {
                 let at = self.to_face_surface(x, y);
-                let takes = self.face.tab_hangs(Some(at), now);
+                let takes = if self.wire.is_brought_a_card() {
+                    self.face.card_hangs(Some(at), now)
+                } else {
+                    self.face.tab_hangs(Some(at), now)
+                };
 
                 self.wire.accept_the_drag(takes);
             }
 
             Event::Dragged(Dragged::Left) => {
+                self.face.card_hangs(None, now);
                 self.face.tab_hangs(None, now);
             }
 
             Event::Dragged(Dragged::Dropped) => self.face.tab_dropped(now),
+
+            Event::Carried(how) if self.face.lifted().is_some() => {
+                self.face.card_was_put_down(how == Carried::Taken, now);
+            }
+
             Event::Carried(Carried::Taken) => self.face.tab_was_taken(),
 
             Event::Carried(Carried::Over) => {
@@ -1041,6 +1055,7 @@ impl<A: App> Window<A> {
                 Wish::Minimize => self.wire.minimize(),
                 Wish::ComeForward(token) => self.wire.come_forward(token),
                 Wish::CarryATab(lifted) => self.carry_a_tab(lifted),
+                Wish::CarryACard(told) => self.carry_a_card(&told),
                 Wish::RaiseAnother(window) => self.raise_another(window),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
@@ -1131,6 +1146,20 @@ impl<A: App> Window<A> {
             if let Some(lodger) = &self.face.lodger {
                 lodger.is_titled(&self.title);
             }
+        }
+    }
+
+    fn carry_a_card(&mut self, told: &str) {
+        let pictured = Slip::of(told)
+            .pictured(&self.renderer, &self.face.wears(), self.mirror.is_leftward)
+            .inspect_err(|error| {
+                eprintln!("{}: the card is carried unseen: {error}", own_name());
+            })
+            .ok();
+        let seen = pictured.as_ref().map(|(pixels, from)| (pixels, *from));
+
+        if !self.wire.carry_a_card(seen) {
+            self.face.card_was_put_down(false, Instant::now());
         }
     }
 

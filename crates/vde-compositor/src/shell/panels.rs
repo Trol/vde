@@ -197,7 +197,9 @@ impl Shell {
                 Edge::Right => at.x >= screen.right() - NEAR,
             };
 
-            return is_at_the_edge && !self.seat.is_pressed();
+            let carries_to_it = self.is_dragging() && self.window_carried().is_none();
+
+            return is_at_the_edge && (!self.seat.is_pressed() || carries_to_it);
         }
 
         Rect::new(

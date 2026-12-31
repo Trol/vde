@@ -31,7 +31,7 @@ use wayland_protocols::wp::{
 
 use crate::{
     Arrived, Clipboard, Dragged, Error, Event, Result, Source, Waker,
-    carrying::kind_of_a_tab,
+    carrying::{kind_of_a_card, kind_of_a_tab},
     given::{ARE_CUT, FILES, Files, Given, kind_of_ours},
     hearing::Queue,
     transfer::{self, Kind, Reading},
@@ -42,13 +42,20 @@ struct Offered {
     kinds: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hanging {
+    Tab,
+    Card,
+    Other,
+}
+
 #[derive(Debug)]
 struct Drop {
     surface: WlSurface,
     offer: WlDataOffer,
     serial: u32,
     at: (f64, f64),
-    is_a_tab: bool,
+    hanging: Hanging,
     is_accepted: bool,
     is_wanted: bool,
     is_moved: bool,
@@ -111,6 +118,7 @@ pub(crate) struct Addressee {
     pub mail: Sender<Event>,
     pub arrived: Sender<Arrived>,
     pub waker: Waker,
+    pub takes_cards: bool,
 }
 
 #[derive(Debug, Default)]
@@ -178,6 +186,23 @@ impl Clerk {
         if desk.input.is_none() {
             desk.input = inputs.map(|inputs| inputs.get_text_input(seat, &handle, ()));
         }
+    }
+
+    pub fn takes_cards(&self, on: &WlSurface) {
+        for window in &mut self.office.lock().desk.windows {
+            if window.surface == *on {
+                window.takes_cards = true;
+            }
+        }
+    }
+
+    pub fn is_brought_a_card(&self, on: &WlSurface) -> bool {
+        self.office
+            .lock()
+            .desk
+            .drop
+            .as_ref()
+            .is_some_and(|drop| drop.surface == *on && drop.hanging == Hanging::Card)
     }
 
     pub fn forget_the_window(&self, surface: &WlSurface) {
@@ -432,6 +457,26 @@ impl Clerk {
     }
 }
 
+impl Hanging {
+    fn of(kinds: &[String], takes_cards: bool) -> Self {
+        if kinds.contains(&kind_of_a_tab()) {
+            Self::Tab
+        } else if takes_cards && kinds.contains(&kind_of_a_card()) {
+            Self::Card
+        } else {
+            Self::Other
+        }
+    }
+
+    fn kind(self) -> Option<String> {
+        match self {
+            Self::Tab => Some(kind_of_a_tab()),
+            Self::Card => Some(kind_of_a_card()),
+            Self::Other => None,
+        }
+    }
+}
+
 impl Desk {
     fn has_a_cut(&self) -> bool {
         self.copied
@@ -457,8 +502,11 @@ impl Desk {
         let Some(drop) = self
             .drop
             .as_mut()
-            .filter(|drop| drop.surface == *from && drop.is_a_tab && drop.is_accepted != accepts)
+            .filter(|drop| drop.surface == *from && drop.is_accepted != accepts)
         else {
+            return;
+        };
+        let Some(kind) = drop.hanging.kind() else {
             return;
         };
         let actions = if accepts {
@@ -468,7 +516,7 @@ impl Desk {
         };
 
         drop.is_accepted = accepts;
-        drop.offer.accept(drop.serial, accepts.then(kind_of_a_tab));
+        drop.offer.accept(drop.serial, accepts.then_some(kind));
         drop.offer.set_actions(actions, actions);
     }
 
@@ -605,11 +653,15 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                     .get(&offer.id().protocol_id())
                     .map(|offered| offered.kinds.as_slice())
                     .unwrap_or_default();
-                let is_a_tab = kinds.contains(&kind_of_a_tab());
+                let takes_cards = desk
+                    .window_of(&surface)
+                    .is_some_and(|window| window.takes_cards);
+                let hanging = Hanging::of(kinds, takes_cards);
 
-                let is_wanted = !is_a_tab && transfer::preferred_for_a_drop(kinds).is_some();
+                let is_wanted =
+                    hanging == Hanging::Other && transfer::preferred_for_a_drop(kinds).is_some();
 
-                if !is_a_tab {
+                if hanging == Hanging::Other {
                     if is_wanted {
                         offer.set_actions(DndAction::Copy | DndAction::Move, DndAction::Copy);
                     }
@@ -625,7 +677,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                     offer,
                     serial,
                     at: (x, y),
-                    is_a_tab,
+                    hanging,
                     is_accepted: is_wanted,
                     is_wanted,
                     is_moved: false,
@@ -647,7 +699,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                 if let Some(Drop {
                     surface,
                     offer,
-                    is_a_tab,
+                    hanging,
                     ..
                 }) = desk.drop.take()
                 {
@@ -656,10 +708,9 @@ impl Dispatch<WlDataDevice, ()> for Desk {
 
                     desk.tell(
                         &surface,
-                        if is_a_tab {
-                            Event::Dragged(Dragged::Left)
-                        } else {
-                            Event::Offered { at: None }
+                        match hanging {
+                            Hanging::Tab | Hanging::Card => Event::Dragged(Dragged::Left),
+                            Hanging::Other => Event::Offered { at: None },
                         },
                     );
                 }
@@ -793,10 +844,16 @@ impl Desk {
     fn tell_where_it_hangs(&self, drop: &Drop) {
         let (x, y) = drop.at;
 
-        if drop.is_a_tab {
-            self.tell(&drop.surface, Event::Dragged(Dragged::Over { x, y }));
-        } else if drop.is_wanted {
-            self.tell(&drop.surface, Event::Offered { at: Some((x, y)) });
+        match drop.hanging {
+            Hanging::Tab | Hanging::Card => {
+                self.tell(&drop.surface, Event::Dragged(Dragged::Over { x, y }));
+            }
+
+            Hanging::Other if drop.is_wanted => {
+                self.tell(&drop.surface, Event::Offered { at: Some((x, y)) });
+            }
+
+            Hanging::Other => {}
         }
     }
 
@@ -805,7 +862,7 @@ impl Desk {
             surface,
             offer,
             at: (x, y),
-            is_a_tab,
+            hanging,
             is_accepted,
             ..
         }) = self.drop.take()
@@ -815,7 +872,7 @@ impl Desk {
 
         let offered = self.arriving.remove(&offer.id().protocol_id());
 
-        if is_a_tab {
+        if hanging != Hanging::Other {
             if is_accepted {
                 offer.finish();
             }
@@ -823,7 +880,7 @@ impl Desk {
             offer.destroy();
             self.tell(
                 &surface,
-                Event::Dragged(if is_accepted {
+                Event::Dragged(if hanging == Hanging::Tab && is_accepted {
                     Dragged::Dropped
                 } else {
                     Dragged::Left
@@ -994,8 +1051,27 @@ mod tests {
 
     use vde_core::Secret;
 
-    use super::Desk;
-    use crate::{Clipboard, given::Given};
+    use super::{Desk, Hanging};
+    use crate::{
+        Clipboard,
+        carrying::{kind_of_a_card, kind_of_a_tab},
+        given::Given,
+    };
+
+    #[test]
+    fn a_card_or_a_tab_that_is_carried_is_told_apart_from_all_else() {
+        let kinds = |kind: String| vec!["text/plain".to_owned(), kind];
+
+        assert_eq!(Hanging::of(&kinds(kind_of_a_card()), true), Hanging::Card);
+        assert_eq!(Hanging::of(&kinds(kind_of_a_card()), false), Hanging::Other);
+        assert_eq!(Hanging::of(&kinds(kind_of_a_tab()), false), Hanging::Tab);
+        assert_eq!(
+            Hanging::of(&["text/plain".to_owned()], true),
+            Hanging::Other
+        );
+        assert_eq!(Hanging::Card.kind(), Some(kind_of_a_card()));
+        assert_eq!(Hanging::Other.kind(), None);
+    }
 
     #[test]
     fn a_secret_is_taken_back_only_while_the_clipboard_still_holds_it() {

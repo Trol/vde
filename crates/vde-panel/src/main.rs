@@ -443,6 +443,10 @@ impl App for Panel {
         leaf == missed::NAME
     }
 
+    fn takes_a_card(&self, leaf: &str) -> bool {
+        leaf == missed::NAME && self.basket.is_there()
+    }
+
     fn leaves_below_live(&self, leaf: &str) -> bool {
         leaf == arranging::NAME
     }
@@ -1780,7 +1784,7 @@ fn watch_for_the_menu(crew: Crew<Message>) {
 #[cfg(test)]
 mod tests {
     use vde_connections::{bluetooth, network};
-    use vde_core::Edge;
+    use vde_core::{Edge, Key, KeyEvent, Modifiers};
     use vde_status::{Answer, Asking, Bluetooth, Emblem, Lock, Nearby, Question, Told};
     use vde_toolkit::{
         App, Desk, Offscreen, Place,
@@ -1860,6 +1864,78 @@ mod tests {
             bar.app().taskbar().icon_order,
             ["Parley", "Jukebox", "Cloud"]
         );
+    }
+
+    #[test]
+    fn the_bell_would_take_a_card_that_is_held_over_it_once_notifications_are_there() {
+        const BELL: &str = "Notifications";
+
+        let mut bar = a_bar_with_three_programs();
+
+        assert!(bar.lies_at(BELL).is_none());
+
+        bar.says(Message::Missed(crate::missed::Asked::Heard(Some(
+            vde_status::Missed::default(),
+        ))));
+
+        let bell = middle_of(&bar, BELL);
+        let program = middle_of(&bar, "Cloud");
+
+        assert!(bar.hangs_a_card(bell));
+        assert!(!bar.hangs_a_card(program));
+    }
+
+    #[test]
+    fn an_answer_is_typed_into_the_centre_and_sent_by_enter() {
+        let mut bar = a_bar_with_three_programs();
+        let click = |bar: &mut Offscreen<Panel>, (x, y): (f64, f64)| {
+            bar.points(Pointed::Moved { x, y });
+            bar.points(Pointed::Pressed {
+                button: PointerButton::Left,
+                at: 0,
+            });
+            bar.points(Pointed::Released {
+                button: PointerButton::Left,
+            });
+        };
+        let typed = |bar: &mut Offscreen<Panel>, key, text: &str| {
+            bar.types(&KeyEvent {
+                text: text.to_owned(),
+                ..KeyEvent::pressed(key, Modifiers::NONE)
+            });
+        };
+
+        bar.says(Message::Missed(crate::missed::Asked::Heard(Some(
+            vde_status::Missed {
+                count: 1,
+                notices: vec![vde_status::Notice {
+                    id: 4,
+                    program: "Parley".to_owned(),
+                    summary: "Mira".to_owned(),
+                    reply: Some("Reply to Mira".to_owned()),
+                    ..vde_status::Notice::default()
+                }],
+            },
+        ))));
+
+        let bell = middle_of(&bar, "One notification was missed");
+
+        click(&mut bar, bell);
+        bar.says(Message::Missed(crate::missed::Asked::Write(
+            4,
+            "On".to_owned(),
+        )));
+
+        let (x, y) = middle_of(&bar, "Send");
+
+        click(&mut bar, (x - 100.0, y));
+        typed(&mut bar, Key::Letter('x'), "x");
+
+        assert!(bar.lies_at("Send").is_some());
+
+        typed(&mut bar, Key::Enter, "\r");
+
+        assert!(bar.lies_at("Send").is_none());
     }
 
     #[test]

@@ -115,6 +115,10 @@ impl Notice {
         }
     }
 
+    pub const fn is_a_level(&self) -> bool {
+        self.is_passing && self.share.is_some()
+    }
+
     pub fn has_a_default_action(&self) -> bool {
         self.actions.iter().any(|action| action.key == DEFAULT)
     }

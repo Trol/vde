@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use vde_core::Picture;
+use vde_core::{Edge, Picture};
 use vde_widgets::{GrowsFrom, Icon};
 
 use crate::element::{Element, Menus, Turned, Typing};
@@ -64,6 +64,20 @@ pub struct Reply<M> {
     pub began: M,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lifting {
+    Off,
+    Taken,
+    PutBack,
+}
+
+#[derive(Clone)]
+pub struct Lift<M> {
+    pub toward: Edge,
+    pub told: String,
+    pub said: Turned<M, Lifting>,
+}
+
 #[derive(Clone)]
 pub struct News<M> {
     pub key: u64,
@@ -88,6 +102,7 @@ pub struct News<M> {
     pub dismissed: M,
     pub hovered: Option<Turned<M, bool>>,
     pub menu: Option<Menus<M>>,
+    pub lift: Option<Lift<M>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +152,7 @@ impl<M> News<M> {
             dismissed,
             hovered: None,
             menu: None,
+            lift: None,
         }
     }
 }

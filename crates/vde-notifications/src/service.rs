@@ -18,7 +18,7 @@ use vde_toolkit::{
 };
 use zbus::{
     Connection, OwnedVariant, block_on, connection::Builder, fdo::DBusProxy, interface,
-    message::Header,
+    message::Header, names::BusName,
 };
 
 use crate::{
@@ -49,6 +49,7 @@ type Sent = (
     (i32, i32, Vec<u8>),
     (i32, i32, Vec<u8>),
     u32,
+    String,
 );
 
 enum SettingsFrom {
@@ -184,6 +185,34 @@ impl Service {
 }
 
 impl Centre {
+    async fn sees_who_has_left(&self, bus: &Connection) {
+        let mut asking: Vec<String> = self
+            .board
+            .missed()
+            .into_iter()
+            .filter(|notice| notice.reply.is_some())
+            .filter_map(|notice| notice.from)
+            .collect();
+
+        asking.sort_unstable();
+        asking.dedup();
+
+        let Ok(bus) = DBusProxy::new(bus).await else {
+            return;
+        };
+
+        for name in asking {
+            let is_there = match BusName::try_from(name.as_str()) {
+                Ok(name) => bus.name_has_owner(name).await,
+                Err(_) => continue,
+            };
+
+            if matches!(is_there, Ok(false)) {
+                self.board.has_left(&name);
+            }
+        }
+    }
+
     async fn admits(&self, header: &Header<'_>, bus: &Connection) -> zbus::fdo::Result<()> {
         let is_admitted = match &self.callers {
             Callers::PartsOf(session) => {
@@ -283,7 +312,7 @@ impl Service {
             share,
             icon: shortened(app_icon, LONGEST_ICON),
             program: sender.clone(),
-            from: header.sender().map(ToString::to_string),
+            from: caller_of(&header),
             window_of,
             ..plain
         };
@@ -332,7 +361,29 @@ impl Centre {
         #[zbus(connection)] bus: &Connection,
     ) -> zbus::fdo::Result<()> {
         self.admits(&header, bus).await?;
-        self.board.gather();
+        self.board.looked_at_by(caller_of(&header));
+        Ok(())
+    }
+
+    async fn look_away(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.admits(&header, bus).await?;
+        self.board.looked_away_by(caller_of(&header).as_deref());
+        Ok(())
+    }
+
+    async fn reply(
+        &self,
+        id: u32,
+        text: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.admits(&header, bus).await?;
+        self.board.reply(id, text);
         Ok(())
     }
 
@@ -342,6 +393,7 @@ impl Centre {
         #[zbus(connection)] bus: &Connection,
     ) -> zbus::fdo::Result<Vec<Sent>> {
         self.admits(&header, bus).await?;
+        self.sees_who_has_left(bus).await;
 
         Ok(self.board.missed().into_iter().map(Sent::from).collect())
     }
@@ -403,8 +455,13 @@ impl From<Notice> for Sent {
             pixels(notice.picture.as_ref().map(|art| &art.picture)),
             pixels(notice.badge.as_ref()),
             marks,
+            notice.reply.unwrap_or_default(),
         )
     }
+}
+
+fn caller_of(header: &Header<'_>) -> Option<String> {
+    header.sender().map(ToString::to_string)
 }
 
 fn now() -> u64 {
@@ -436,7 +493,15 @@ pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
         raises: Box::new(brought_up),
     };
     let watched = Arc::clone(board);
+    let (leaving, left_by) = (bus.clone(), Arc::clone(board));
 
+    thread::spawn(move || {
+        let heard = vde_status::names_that_leave(&leaving, |name| left_by.has_left(name));
+
+        if let Err(error) = block_on(heard) {
+            eprintln!("vde-notifications: programs that end are not heard of: {error}");
+        }
+    });
     thread::spawn(move || tell_of(&bus, &said, &watched, &desktop));
     Ok(())
 }
@@ -739,6 +804,10 @@ mod tests {
         fn process_of(&self, name: &str) -> u32 {
             name.rsplit('.').next().unwrap().parse().unwrap()
         }
+
+        fn name_has_owner(&self, name: &str) -> bool {
+            name != ":1.99"
+        }
     }
 
     fn reached(board: &Arc<Board>) -> (Connection, Connection) {
@@ -878,6 +947,7 @@ mod tests {
                 (2, 2, vec![0; 16]),
                 (0, 0, Vec::new()),
                 2,
+                String::new(),
             )]
         );
 
@@ -885,6 +955,69 @@ mod tests {
             .unwrap();
 
         assert_eq!(board.how_many_were_missed(), 0);
+    }
+
+    #[test]
+    fn the_centre_is_told_where_an_answer_is_asked_for_and_the_program_is_still_there() {
+        let (says, said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, _server) = reached(&board);
+        let asking = |from: &str| Notice {
+            reply: Some("Reply".to_owned()),
+            from: Some(from.to_owned()),
+            ..Notice::new("Chat", "Mira", "", &[])
+        };
+        let called = |method: &str| {
+            block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), method, &())).unwrap()
+        };
+
+        let here = board.miss(asking(":1.7"), 0);
+        let gone = board.miss(asking(":1.99"), 0);
+        let sent: Vec<Sent> = called("Missed").body().deserialize().unwrap();
+        let answers: Vec<(u32, String)> = sent.into_iter().map(|one| (one.0, one.10)).collect();
+
+        assert_eq!(answers, [(here, "Reply".to_owned()), (gone, String::new())]);
+
+        said.try_iter().count();
+
+        for id in [gone, here] {
+            let reply = (id, "Hello");
+
+            block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), "Reply", &reply))
+                .unwrap();
+        }
+
+        assert_eq!(
+            said.try_iter().next(),
+            Some(Said::Replied {
+                id: here,
+                text: "Hello".to_owned(),
+                to: Some(":1.7".to_owned()),
+            })
+        );
+    }
+
+    #[test]
+    fn what_comes_while_the_centre_is_open_goes_into_it_until_it_is_closed() {
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, _server) = reached(&board);
+        let called = |method: &str| {
+            block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), method, &())).unwrap();
+        };
+        let urgent = HashMap::from([("urgency", Variant::from(2_u8))]);
+
+        called("Gather");
+        notify(&client, 0, &urgent, -1);
+
+        assert!(board.notices().is_empty());
+        assert_eq!(board.how_many_were_missed(), 1);
+
+        called("LookAway");
+        notify(&client, 0, &urgent, -1);
+
+        assert_eq!(board.notices().len(), 1);
+        assert_eq!(board.how_many_were_missed(), 1);
     }
 
     #[test]

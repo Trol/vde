@@ -7,7 +7,7 @@ use std::{
 
 use zbus::{Connection, MatchRule, Proxy, Variant, block_on, message::Type, proxy::MethodFlags};
 
-use crate::{patience::Patience, signals::heard, words};
+use crate::{patience::Patience, signals::Ears, words};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const AT: &str = "/org/freedesktop/Notifications";
@@ -26,6 +26,7 @@ type Sent = (
     (i32, i32, Vec<u8>),
     (i32, i32, Vec<u8>),
     u32,
+    String,
 );
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub struct Notice {
     pub image: Option<Image>,
     pub badge: Option<Image>,
     pub was_never_shown: bool,
+    pub reply: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -74,7 +76,9 @@ enum Ask {
     Look(bool),
     Clear(Vec<u32>),
     Choose(u32, String),
+    Reply(u32, String),
     Changed,
+    Restarted,
     Lost,
 }
 
@@ -106,11 +110,15 @@ impl Notices {
     pub fn choose(&self, id: u32, action: String) {
         let _ = self.asks.send(Ask::Choose(id, action));
     }
+
+    pub fn reply(&self, id: u32, text: String) {
+        let _ = self.asks.send(Ask::Reply(id, text));
+    }
 }
 
 impl From<Sent> for Notice {
     fn from(
-        (id, program, summary, body, came, is_urgent, actions, image, badge, marks): Sent,
+        (id, program, summary, body, came, is_urgent, actions, image, badge, marks, reply): Sent,
     ) -> Self {
         let drawn = |(width, height, bytes): (i32, i32, Vec<u8>)| {
             (!bytes.is_empty()).then_some(Image {
@@ -131,6 +139,7 @@ impl From<Sent> for Notice {
             image: drawn(image),
             badge: drawn(badge),
             was_never_shown: marks & NEVER_SHOWN != 0,
+            reply: (!reply.is_empty()).then_some(reply),
         }
     }
 }
@@ -218,11 +227,20 @@ fn follow(
                 }
 
                 Ask::Look(looks) => {
-                    if looks {
-                        let _ = block_on(gather(connection));
-                    }
+                    let said = if looks { "Gather" } else { "LookAway" };
+                    let _ = block_on(tell(connection, said));
 
                     *is_looking = looks;
+                }
+
+                Ask::Restarted => {
+                    if *is_looking {
+                        let _ = block_on(tell(connection, "Gather"));
+                    }
+                }
+
+                Ask::Reply(id, text) => {
+                    let _ = block_on(reply(connection, id, &text));
                 }
 
                 Ask::Clear(ids) => {
@@ -237,10 +255,17 @@ fn follow(
     }
 }
 
-async fn gather(connection: &Connection) -> zbus::Result<Option<()>> {
+async fn tell(connection: &Connection, said: &str) -> zbus::Result<Option<()>> {
     Proxy::new(connection, SERVICE, AT, CENTRE)
         .await?
-        .call_with_flags("Gather", UNASKED, &())
+        .call_with_flags(said, UNASKED, &())
+        .await
+}
+
+async fn reply(connection: &Connection, id: u32, text: &str) -> zbus::Result<Option<()>> {
+    Proxy::new(connection, SERVICE, AT, CENTRE)
+        .await?
+        .call_with_flags("Reply", UNASKED, &(id, text))
         .await
 }
 
@@ -314,9 +339,31 @@ async fn listen(connection: &Connection, asks: &Sender<Ask>) -> zbus::Result<()>
         .sender(SERVICE)
         .interface(CENTRE)
         .build()?;
+    let restarted = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(0, SERVICE)
+        .build()?;
+    let ears = Ears::open(connection, [changed, restarted]).await?;
 
-    heard(connection, SERVICE, changed, || {
+    if asks.send(Ask::Changed).is_err() {
+        return Ok(());
+    }
+
+    ears.hear(|message| {
+        let header = message.header();
+        let is_of_the_bus = header
+            .member()
+            .is_some_and(|member| member.as_str() == "NameOwnerChanged");
+
+        if is_of_the_bus {
+            let _ = asks.send(Ask::Restarted);
+        }
+
         asks.send(Ask::Changed).is_ok()
     })
-    .await
+    .await;
+
+    Ok(())
 }

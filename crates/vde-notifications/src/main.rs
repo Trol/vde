@@ -12,12 +12,15 @@ use std::{
     process::ExitCode,
     sync::{Arc, mpsc::channel},
     thread,
+    time::Duration,
 };
 
-use vde_core::Size;
+use vde_core::{Edge, Size};
+use vde_status::Guard;
 use vde_toolkit::{
-    App, Desk, Element, Lies, Pile, Place, Ready,
-    config::{Corner, Settings},
+    App, Desk, Element, Lies, Lifting, Pile, Place, Ready,
+    config::{Corner, Part, Settings},
+    wayland::Idle,
     widgets::GrowsFrom,
 };
 use vde_words::common;
@@ -32,6 +35,8 @@ struct Notifications {
     board: Arc<Board>,
     at_most: usize,
     corner: Corner,
+    bell: Option<Edge>,
+    lifted: Option<u32>,
     opened: Option<String>,
     unfolded: HashSet<u32>,
     rested: Option<Rested>,
@@ -58,6 +63,7 @@ enum Message {
     Begin(u32),
     Write(u32, String),
     Send(u32),
+    Lifted(u32, Lifting),
     Silence(String),
     ShowTheSettings,
 }
@@ -68,6 +74,8 @@ impl Notifications {
             board,
             at_most: at_most(settings),
             corner: settings.notifications.corner,
+            bell: bell(settings),
+            lifted: None,
             opened: None,
             unfolded: HashSet::new(),
             rested: None,
@@ -79,11 +87,11 @@ impl Notifications {
     fn rest_what_is_looked_at(&mut self, desk: &mut Desk<Message>) {
         let shown = self.board.notices();
 
-        if self
-            .draft
-            .as_ref()
-            .is_some_and(|draft| !shown.iter().any(|notice| notice.id == draft.id))
-        {
+        if self.draft.as_ref().is_some_and(|draft| {
+            !shown
+                .iter()
+                .any(|notice| notice.id == draft.id && notice.reply.is_some())
+        }) {
             self.draft = None;
             desk.takes_the_keys(false);
         }
@@ -102,6 +110,8 @@ impl Notifications {
         let ids: Vec<u32> = looked_at
             .map(|notice| notice.id)
             .chain(typed_into)
+            .chain(self.lifted)
+            .chain(cards::waiting(&self.board.shown(), self.at_most))
             .collect();
 
         self.board.rests(&ids);
@@ -167,9 +177,11 @@ impl App for Notifications {
         desk.post().send(Message::Changed);
     }
 
-    fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         self.at_most = at_most(settings);
         self.corner = settings.notifications.corner;
+        self.bell = bell(settings);
+        self.rest_what_is_looked_at(desk);
     }
 
     fn view(&self) -> Element<Message> {
@@ -187,6 +199,7 @@ impl App for Notifications {
             opened: self.opened.as_deref(),
             unfolded: &self.unfolded,
             draft: self.draft.as_ref(),
+            bell: self.bell,
         };
 
         Element::Pile(Pile {
@@ -265,6 +278,16 @@ impl App for Notifications {
                 }
             }
 
+            Message::Lifted(id, Lifting::Off) => self.lifted = Some(id),
+
+            Message::Lifted(id, how) => {
+                self.lifted = None;
+
+                if how == Lifting::Taken {
+                    self.board.put_away(id);
+                }
+            }
+
             Message::Silence(program) => self.silence(&program),
             Message::ShowTheSettings => show_the_settings(),
         }
@@ -279,6 +302,37 @@ impl App for Notifications {
 
 fn at_most(settings: &Settings) -> usize {
     settings.notifications.at_most.clamp(1, 20) as usize
+}
+
+fn bell(settings: &Settings) -> Option<Edge> {
+    settings
+        .panel
+        .parts
+        .iter()
+        .any(|part| matches!(part, Part::Signs | Part::Day | Part::Time))
+        .then_some(settings.panel.edge)
+}
+
+fn see_to_who_is_here(board: &Arc<Board>) -> Option<Idle> {
+    const AWAY_AFTER: Duration = Duration::from_secs(30);
+
+    let locked = Arc::clone(board);
+    let away = Arc::clone(board);
+
+    Guard::lock_watched(move |is_locked| {
+        locked.screen_is_locked(is_locked);
+        true
+    });
+
+    let idle = Idle::watched(move |is_away| {
+        away.person_is_away(is_away);
+        true
+    })
+    .inspect_err(|error| eprintln!("vde-notifications: who is away is not seen: {error}"))
+    .ok()?;
+
+    idle.after(Some(AWAY_AFTER));
+    Some(idle)
 }
 
 fn show_the_settings() {
@@ -315,12 +369,16 @@ fn done() -> Result<()> {
     });
     service::offered(&board, said)?;
 
+    let _idle = see_to_who_is_here(&board);
+
     loop {
         board.wait_for_a_notice()?;
         ready.run(Notifications::new(Arc::clone(&board), &ready.settings()))?;
     }
 }
 
+#[cfg(test)]
+mod pictures;
 #[cfg(test)]
 mod tests;
 mod words;

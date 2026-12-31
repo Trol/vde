@@ -452,7 +452,16 @@ each; a silenced program's notices wait in the notification centre without appea
 notification centre. The surface of the cards takes the pointer only where one lies. A card's time rests while the pointer
 is on it or its stack, and the line of that time is drawn again no more than twenty times a second. Pictures are scaled down
 as they come in, and only the few newest keep a wide one. An answer is asked for by the action `inline-reply` and sent back
-by `NotificationReplied`, as KDE does it.
+by `NotificationReplied`, as KDE does it. From the notification centre too, which offers the field only while the program that
+asked is still on the bus.
+
+**A card waits to be seen.** Its time stands still while it waits for room behind those that are shown, while nobody has
+touched anything for half a minute and no window keeps the screens lit (`ext-idle-notify-v1`), and while the screen is locked
+(`LockedHint` of logind, which `vde-lock` sets). While the notification centre is open, what comes goes into it and not
+over it: the panel says when it looks (`Gather`) and when it looks away (`LookAway`), and one that leaves the bus looks no
+more. A card dragged toward the panel is carried as a drag of a kind of its own with nothing to read. The bell only says
+that it takes it, and `vde-notifications`, which began the drag, puts the card into the centre, so no program learns
+anything and none can put a card of its choosing away.
 
 **A click on a notification brings its window up by a token.** The compositor gives `vde-notifications` one as it is a part
 of the shell, and it is told with `ActivationToken` before `ActionInvoked`, both to the sender alone. Only the parts of VDE
@@ -912,7 +921,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A panel says that it floats or hides, and the compositor does it.** Only the compositor knows when a window touches the
   panel. It tells one that floats, which then glides to the edge in 200 ms and back, and it slides one that hides off the
   screen itself, with nothing drawn by the panel. `Desk::stays` keeps a panel that hides in sight while a window asks for
-  attention, and what opened from it does so too. The room around a floating panel belongs to it, so that a press at the very
+  attention, and what opened from it does so too. One that hides comes for what is dragged to its edge, though not for a
+  button that is only held there. The room around a floating panel belongs to it, so that a press at the very
   edge of the screen still finds its button.
 - **A panel that is made thicker, floats or hides stays the panel it was.** It tells the compositor so while it is shown, and only another
   edge or screen opens it anew. A window grows into the place of one that goes at once, and gives it back once the panel lies there

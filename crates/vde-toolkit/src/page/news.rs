@@ -37,6 +37,7 @@ const SHOWN_WHOLE: usize = 3;
 const EDGE: f32 = 7.0;
 const EDGE_BELOW: f32 = 5.0;
 const EMPTY: f32 = 107.0;
+const LIFTED_AWAY: f32 = 0.3;
 
 #[derive(Clone, Copy)]
 struct Paper {
@@ -215,6 +216,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 pressed: news.pressed.clone(),
                 dismissed: news.dismissed.clone(),
                 width: card.width,
+                lift: news.lift.clone(),
             },
             news.menu.clone(),
         );
@@ -234,6 +236,12 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.behind = outer;
         self.on.entered();
 
+        let presence = if self.look.lifted == Some(who) {
+            presence.min(LIFTED_AWAY)
+        } else {
+            presence
+        };
+
         if presence < 1.0 {
             for shape in &mut self.on.shapes[from..] {
                 shape.fade(presence);
@@ -243,13 +251,12 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn swiped(&self, who: u64, width: f32) -> (f32, f32) {
         const FADES_BY: f32 = 1.6;
-        const FAINTEST: f32 = 0.3;
 
         match self.look.swiped {
             Some((swiped, aside)) if swiped == who => {
                 let gone = aside.abs() / width.max(1.0);
 
-                (aside.round(), (1.0 - gone * FADES_BY).max(FAINTEST))
+                (aside.round(), (1.0 - gone * FADES_BY).max(LIFTED_AWAY))
             }
 
             _ => (0.0, 1.0),

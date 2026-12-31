@@ -56,7 +56,7 @@ use wayland_protocols::{
 use crate::{
     Arrived, Buffer, Canvas, Carrier, Clipboard, Error, Event, Files, Hung, Result, Sides, Waker,
     buffer::Maker,
-    carrying::{OfATab, Seen, kind_of_a_tab},
+    carrying::{OfACard, OfATab, Seen, kind_of_a_card, kind_of_a_tab},
     clerk::{Addressee, Clerk, Writes},
     given::Given,
     hearing::{Globals, Queue},
@@ -501,6 +501,7 @@ impl Window {
                 mail,
                 arrived: state.arrived.clone(),
                 waker: state.waker.clone(),
+                takes_cards: false,
             },
             &seat,
             &data_manager,
@@ -856,12 +857,52 @@ impl Window {
         carrier
     }
 
+    pub fn carry_a_card(&mut self, seen: Option<(&Pixels, (i32, i32))>) -> bool {
+        let Some(serial) = self.state.pressed.pointed() else {
+            return false;
+        };
+        let source = self
+            .data_manager
+            .create_data_source(&self.queue.handle(), OfACard);
+
+        source.offer(kind_of_a_card());
+        source.set_actions(DndAction::Move);
+
+        let from = seen.map_or((0, 0), |(_, from)| from);
+
+        self.carried = seen
+            .zip(self.shm.as_ref())
+            .and_then(|((pixels, _), shm)| Seen::of(pixels, shm, &self.canvas));
+        self.state.clerk.start_a_drag(
+            &source,
+            (
+                self.surface(),
+                self.carried.as_ref().map(|seen| &seen.surface),
+            ),
+            serial,
+        );
+
+        if let Some(seen) = &self.carried {
+            seen.show_from(from);
+        }
+
+        true
+    }
+
     pub fn can_start_a_drag(&self) -> bool {
         self.state.pressed.pointed().is_some()
     }
 
     pub const fn was_let_go(&self) -> bool {
         self.state.has_dropped && !self.state.is_wanted
+    }
+
+    pub fn takes_cards(&self) {
+        self.state.clerk.takes_cards(self.surface());
+    }
+
+    pub fn is_brought_a_card(&self) -> bool {
+        self.state.clerk.is_brought_a_card(self.surface())
     }
 
     pub fn accept_the_drag(&mut self, accepts: bool) {

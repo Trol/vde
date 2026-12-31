@@ -94,7 +94,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 use crate::{
     Arrived, Can, Carried, Carrier, Configured, Event, Pointed, PointerButton, Sides, States,
     Waker,
-    carrying::OfATab,
+    carrying::{OfACard, OfATab},
     clerk::Clerk,
     hearing::Offers,
     keyboard::{Keys, SetTo, Weights},
@@ -1015,6 +1015,26 @@ impl Dispatch<WlDataSource, OfATab> for State {
 
             _ => {}
         }
+    }
+}
+
+impl Dispatch<WlDataSource, OfACard> for State {
+    fn event(
+        state: &mut Self,
+        source: &WlDataSource,
+        event: wl_data_source::Event,
+        _: &OfACard,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let how = match event {
+            wl_data_source::Event::DndFinished => Carried::Taken,
+            wl_data_source::Event::Cancelled => Carried::Over,
+            _ => return,
+        };
+
+        source.destroy();
+        state.events.push(Event::Carried(how));
     }
 }
 

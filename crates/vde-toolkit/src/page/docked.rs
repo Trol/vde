@@ -1175,7 +1175,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         let reach = run.within(self.view).at(segment);
         let radius = self.on.of(fit.round);
 
-        let is_open = self.look.raised == Some(half.leaf);
+        let is_offered = self.look.takes_a_card == Some(half.leaf);
+        let is_open = self.look.raised == Some(half.leaf) || is_offered;
         let is_pointed = !is_open && self.is_pointed(reach);
         let chosen = mixed(wear.raised, wear.accent, CHOSEN);
         let behind = match (is_open, is_pointed) {
@@ -1237,6 +1238,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             start += after;
+        }
+
+        if is_offered {
+            let thin = self.on.of(2.0);
+
+            self.on.border(slot, wear.accent_ink, radius, thin);
         }
 
         self.behind = before;

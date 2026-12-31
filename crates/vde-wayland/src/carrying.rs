@@ -48,6 +48,9 @@ pub struct Hung {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OfATab;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfACard;
+
 #[derive(Debug)]
 pub(crate) struct Seen {
     pub surface: WlSurface,
@@ -144,6 +147,10 @@ fn as_seen_through(bytes: &[u8]) -> Vec<u8> {
             [of(pixel[0]), of(pixel[1]), of(pixel[2]), pixel[3]]
         })
         .collect()
+}
+
+pub(crate) fn kind_of_a_card() -> String {
+    "application/x-vde-card".to_owned()
 }
 
 pub(crate) fn kind_of_a_tab() -> String {

@@ -206,6 +206,8 @@ impl<A: App> Face<A> {
                 copied: self.copied.map(|(who, _)| who),
                 hovered: None,
                 swiped: None,
+                lifted: None,
+                takes_a_card: None,
                 slides: 0.0,
                 is_adrift: false,
                 shows_live_windows: false,

@@ -56,6 +56,7 @@ pub use crate::{
     progress::Progress,
     region::{Region, RegionDeed, region},
     served::{Asks, NotDone, Told as Served},
+    signals::names_that_leave,
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
     timedate::{ClockDeed, TimeAndDate, timedate},

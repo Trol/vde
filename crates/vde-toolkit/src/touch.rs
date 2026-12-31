@@ -54,6 +54,7 @@ struct Touching {
 pub struct Touch {
     touching: Option<Touching>,
     is_dragging: bool,
+    is_scrolling: bool,
 }
 
 impl Touch {
@@ -169,6 +170,7 @@ impl Touch {
             Finger::Down { x, y, at } => {
                 face.move_to(Some(to_window(x, y)), now);
                 self.is_dragging = face.is_dragged_by_a_finger();
+                self.is_scrolling = false;
 
                 if self.is_dragging {
                     face.press(PointerButton::Left, at, now);
@@ -179,7 +181,21 @@ impl Touch {
                 face.move_to(Some(to_window(x, y)), now);
             }
 
+            Finger::Moved { x, y, across, down }
+                if !self.is_scrolling
+                    && across.abs() > down.abs()
+                    && face.is_swiped_by_a_finger() =>
+            {
+                let at = self.touching.map_or(0, |touching| touching.at);
+
+                self.is_dragging = true;
+                face.press(PointerButton::Left, at, now);
+                face.move_to(Some(to_window(x, y)), now);
+            }
+
             Finger::Moved { across, down, .. } => {
+                self.is_scrolling = true;
+
                 let by = (-down * f64::from(factor)) as f32;
                 let aside = (-across * f64::from(factor)) as f32;
 

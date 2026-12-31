@@ -10,7 +10,7 @@ use wayland_client::{
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 
-use super::{Desk, Heard, Program, parts::PART};
+use super::{Desk, Heard, LEFT, Program, parts::PART};
 
 fn floating(
     shell: &VdeShellV1,
@@ -118,6 +118,35 @@ fn a_panel_that_hides_takes_no_place_and_is_there_while_the_pointer_is_at_its_ed
 
     panel.raw.stay(1);
     desk.talk(&mut shell);
+
+    assert!(seen(&mut desk).contains(&bar));
+}
+
+#[test]
+fn a_panel_that_hides_comes_for_what_is_dragged_to_its_edge_but_not_for_a_button_that_is_held() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let bar = Rect::new(0, 760, 1000, 40);
+
+    desk.point_at(500, 300);
+
+    let _panel = shell.shown_part(&mut desk, hiding);
+    let pane = program.opened(&mut desk, 1000, 700);
+    let (manager, device) = program.clipboard();
+    let source = manager.create_data_source(&program.handle, ());
+
+    desk.point_at(500, 400);
+    desk.press(LEFT);
+    desk.point_at(500, 799);
+
+    assert!(!seen(&mut desk).contains(&bar));
+
+    device.start_drag(Some(&source), &pane.surface, None, 0);
+    desk.talk(&mut program);
+    desk.point_at(500, 799);
 
     assert!(seen(&mut desk).contains(&bar));
 }

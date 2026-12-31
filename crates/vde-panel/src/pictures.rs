@@ -11,8 +11,8 @@ use vde_connections::{
 use vde_core::{Edge, Picture, Pixels, Secret, Size};
 use vde_picture::write_a_png;
 use vde_status::{
-    Around, Battery, Device, Emblem, Image, Link, Lock, Missed, Nearby, Network, Power, Radios,
-    Sound,
+    Around, Battery, Device, Emblem, Image, Link, Lock, Missed, Nearby, Network, Notice, Power,
+    Radios, Sound,
 };
 use vde_toolkit::{
     App, BESIDE_WHAT_IS_RAISED, Crew, Desk, Dock, Docked, Element, Leaf, Offscreen, Peek, Place,
@@ -731,6 +731,168 @@ fn the_windows_of_a_button_are_drawn_in_every_look() {
         stage.takes_the_windows("three", &titles);
         stage.takes_the_windows("many", &many);
         stage.takes_the_windows("very-many", &very_many);
+    }
+}
+
+fn letters(bar: &mut Offscreen<Panel>, language: Language) {
+    let square_of = |colour| Some(square(colour));
+    let notice = |id, program: &str, summary: &str, body: &str| Notice {
+        id,
+        program: program.to_owned(),
+        summary: summary.to_owned(),
+        body: body.to_owned(),
+        came: 1_773_480_000,
+        ..Notice::default()
+    };
+    let [
+        chat,
+        mira,
+        asked,
+        reply,
+        power,
+        battery,
+        plug,
+        mail,
+        tickets,
+        train,
+    ] = match language {
+        Language::German => [
+            "Parley",
+            "Mira",
+            "Kommst du heute Abend noch zum Hafen?",
+            "Mira antworten",
+            "Energie",
+            "Akku fast leer",
+            "Schließ den Computer an.",
+            "Mail",
+            "Fahrkarten",
+            "Dein Zug fährt um 18:04.",
+        ],
+        Language::Arabic => [
+            "محادثة",
+            "ميرا",
+            "هل ستأتي إلى الميناء الليلة؟",
+            "رد على ميرا",
+            "الطاقة",
+            "البطارية ضعيفة",
+            "صِل الحاسوب بالكهرباء.",
+            "البريد",
+            "التذاكر",
+            "يغادر قطارك الساعة ١٨:٠٤.",
+        ],
+        _ => [
+            "Parley",
+            "Mira",
+            "Are you still coming to the harbour tonight?",
+            "Reply to Mira",
+            "Power",
+            "Battery low",
+            "Plug the computer in.",
+            "Mail",
+            "Tickets",
+            "Your train leaves at 18:04.",
+        ],
+    };
+    let notices = vec![
+        Notice {
+            is_urgent: true,
+            ..notice(1, power, battery, plug)
+        },
+        Notice {
+            badge: square_of([0x4c, 0xa8, 0x73]),
+            ..notice(2, mail, tickets, train)
+        },
+        Notice {
+            badge: square_of([0x5b, 0x8d, 0xd9]),
+            reply: Some(reply.to_owned()),
+            ..notice(3, chat, mira, asked)
+        },
+    ];
+
+    bar.says(Message::Missed(missed::Asked::Heard(Some(Missed {
+        count: notices.len(),
+        notices,
+    }))));
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_notification_centre_is_drawn_in_every_look() {
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+
+    for (name, appearance, language) in [
+        ("dark", Appearance::Dark, Language::English),
+        ("light", Appearance::Light, Language::English),
+        ("german", Appearance::Dark, Language::German),
+        ("arabic", Appearance::Dark, Language::Arabic),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance,
+                language,
+                edge: Edge::Bottom,
+                thickness: 48,
+            },
+        };
+        let mut bar = stage.bar(stage.settings());
+
+        letters(&mut bar, language);
+
+        let bell = bar.lies_at(&words::missed(3)).unwrap();
+        let at = (
+            f64::from(bell.x + bell.width / 2.0),
+            f64::from(bell.y + bell.height / 2.0),
+        );
+
+        bar.hangs_a_card(at);
+        bar.waits(Duration::from_secs(2));
+        stage.takes("bell-would-take-it", &mut bar);
+        bar.hangs_a_card((-1.0, -1.0));
+
+        let click = |bar: &mut Offscreen<Panel>, (x, y): (f64, f64)| {
+            bar.points(Pointed::Moved { x, y });
+            bar.points(Pointed::Pressed {
+                button: PointerButton::Left,
+                at: 0,
+            });
+        };
+
+        click(&mut bar, at);
+        bar.points(Pointed::Released {
+            button: PointerButton::Left,
+        });
+        bar.says(Message::Missed(missed::Asked::Write(
+            3,
+            match language {
+                Language::German => "Bin unterwegs",
+                Language::Arabic => "أنا في الطريق",
+                _ => "On my way",
+            }
+            .to_owned(),
+        )));
+        bar.waits(Duration::from_secs(2));
+        stage.takes("centre", &mut bar);
+
+        let card = bar.raised().unwrap();
+        let middle = card.x + card.width / 2.0;
+        let along = if language == Language::Arabic {
+            LONG as f32 - middle
+        } else {
+            middle
+        };
+        let from = (f64::from(along), f64::from(card.y) + 100.0);
+
+        click(&mut bar, from);
+        bar.points(Pointed::Moved {
+            x: from.0 + 100.0,
+            y: from.1,
+        });
+        bar.waits(Duration::from_secs(2));
+        stage.takes("centre-swiped", &mut bar);
     }
 }
 

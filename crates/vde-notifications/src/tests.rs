@@ -8,9 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_core::Edge;
 use vde_toolkit::{
-    App, Desk, Element, Pile,
-    config::{Corner, Settings},
+    App, Desk, Element, Left, Lifting, Pile,
+    config::{Corner, Part, Settings},
 };
 
 use super::{Message, Notifications, Rested};
@@ -189,4 +190,96 @@ fn a_silenced_program_is_written_down_and_leaves_the_screen_for_the_centre() {
     }
 
     fs::remove_dir_all(&folder).unwrap();
+}
+
+fn resting(app: &Notifications) -> Vec<bool> {
+    app.board
+        .shown()
+        .iter()
+        .map(|seen| matches!(seen.left, Some(Left::Rests(_))))
+        .collect()
+}
+
+fn lifts(element: &Element<Message>) -> Vec<Option<(Edge, String)>> {
+    match element {
+        Element::Pile(Pile { all, .. }) | Element::Several(_, all) => {
+            all.iter().flat_map(lifts).collect()
+        }
+        Element::News(news) => {
+            vec![
+                news.lift
+                    .as_ref()
+                    .map(|lift| (lift.toward, lift.told.clone())),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn a_card_that_waits_for_room_keeps_its_time_until_it_is_shown() {
+    let (mut app, _said) = shown();
+
+    app.at_most = 1;
+
+    let first = pinned(&app, "One", "First", &[]);
+
+    pinned(&app, "Two", "Second", &[]);
+    app.update(Message::Changed, &mut Desk::default());
+
+    assert_eq!(resting(&app), [false, true]);
+
+    app.update(Message::Dismiss(first), &mut Desk::default());
+
+    assert_eq!(resting(&app), [false]);
+}
+
+#[test]
+fn a_card_that_is_lifted_waits_and_goes_to_the_centre_only_where_it_is_taken() {
+    let (mut app, said) = shown();
+    let id = pinned(&app, "Chat", "Mira", &[]);
+    let mut desk = Desk::default();
+
+    app.update(Message::Lifted(id, Lifting::Off), &mut desk);
+
+    assert_eq!(resting(&app), [true]);
+
+    app.update(Message::Lifted(id, Lifting::PutBack), &mut desk);
+
+    assert_eq!(resting(&app), [false]);
+    assert_eq!(left(&app), [id]);
+
+    app.update(Message::Lifted(id, Lifting::Off), &mut desk);
+    app.update(Message::Lifted(id, Lifting::Taken), &mut desk);
+
+    assert!(left(&app).is_empty());
+    assert_eq!(app.board.how_many_were_missed(), 1);
+    assert!(
+        said.try_iter()
+            .all(|said| !matches!(said, Said::Closed { .. }))
+    );
+}
+
+#[test]
+fn a_card_is_lifted_toward_the_bell_only_where_there_is_one_and_it_would_be_kept() {
+    let (mut app, _said) = shown();
+    let passing = Notice {
+        is_passing: true,
+        ..Notice::new("Film", "Saved", "", &[])
+    };
+
+    pinned(&app, "Chat", "Mira", &[]);
+    app.board.pin(passing, 0, None);
+
+    assert_eq!(
+        lifts(&app.view()),
+        [Some((Edge::Bottom, "Mira".to_owned())), None]
+    );
+
+    let mut settings = Settings::default();
+
+    settings.panel.parts = vec![Part::Start, Part::Windows];
+    app.settled(&settings, &mut Desk::default());
+
+    assert_eq!(lifts(&app.view()), [None, None]);
 }

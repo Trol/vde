@@ -218,6 +218,10 @@ pub trait App {
 
     fn carrying_ends(&mut self, _is_dropped: bool, _desk: &mut Desk<Self::Message>) {}
 
+    fn takes_a_card(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn page(&self) -> String {
         String::new()
     }

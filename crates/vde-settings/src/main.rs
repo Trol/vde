@@ -351,6 +351,16 @@ impl SettingsApp {
         });
     }
 
+    fn follow_the_notifiers(desk: &Desk<Message>) {
+        let post = desk.post();
+
+        thread::spawn(move || {
+            if let Some(path) = Notifiers::place() {
+                follow_the_notifiers_at(path, |notifiers| post.send(Message::Notifiers(notifiers)));
+            }
+        });
+    }
+
     fn strike(&mut self, wanted: Wanted, chord: Option<Chord>, desk: &mut Desk<Message>) {
         match self
             .shortcuts
@@ -368,12 +378,6 @@ impl SettingsApp {
         self.change(&wanted.change(chord), desk);
     }
 
-    fn look_for_notifiers(desk: &Desk<Message>) {
-        let post = desk.post();
-
-        thread::spawn(move || post.send(Message::Notifiers(Notifiers::load())));
-    }
-
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
         self.people.leave();
         self.networks.leave();
@@ -384,7 +388,6 @@ impl SettingsApp {
         match page {
             Page::Beginning => self.beginning.look(&desk.post()),
             Page::Defaults => self.defaults.look(&desk.post()),
-            Page::Notifications => Self::look_for_notifiers(desk),
             Page::Language => self.regions.look(&desk.post()),
             Page::People => self.people.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
@@ -638,11 +641,8 @@ impl App for SettingsApp {
             self.defaults.look(&desk.post());
         }
 
-        if self.page != Page::Notifications {
-            Self::look_for_notifiers(desk);
-        }
-
         Self::follow_the_administrator(desk);
+        Self::follow_the_notifiers(desk);
         panel::follow_the_icons(desk.post());
         Self::look_for_what_is_here(desk);
 
@@ -986,6 +986,39 @@ impl App for SettingsApp {
     }
 }
 
+fn follow_the_notifiers_at(path: PathBuf, told: impl Fn(Notifiers) -> bool) {
+    let mut known = Notifiers::load_from(&path);
+
+    if !told(known.clone()) {
+        return;
+    }
+
+    let watch = match Watch::over(path.clone()) {
+        Ok(watch) => watch,
+
+        Err(error) => {
+            eprintln!("vde-settings: programs that notify are not seen as they come: {error}");
+            return;
+        }
+    };
+
+    loop {
+        let now = Notifiers::load_from(&path);
+
+        if now != known {
+            known = now;
+
+            if !told(known.clone()) {
+                return;
+            }
+        }
+
+        if watch.wait().is_err() {
+            return;
+        }
+    }
+}
+
 fn large(text: &str) -> Element<Message> {
     Element::Text(Text {
         text: text.to_owned(),
@@ -1117,11 +1150,11 @@ mod tests {
     };
 
     use rustix::fs::{CWD, FileType, Mode, mknodat};
-    use vde_config::{Lock, Settings};
+    use vde_config::{Lock, Notifiers, Settings};
     use vde_core::Edge;
     use vde_toolkit::{App, Desk};
 
-    use super::{Message, SettingsApp};
+    use super::{Message, SettingsApp, follow_the_notifiers_at};
     use crate::sheet::Change;
 
     const PATIENCE: Duration = Duration::from_secs(10);
@@ -1215,5 +1248,31 @@ mod tests {
         settings.update(Message::Widen(None), &mut desk);
 
         assert_eq!(settings.settings.preferences.sidebar, None);
+    }
+
+    #[test]
+    fn a_program_that_notifies_while_the_page_is_open_is_heard_of_as_it_comes() {
+        let folder = env::temp_dir().join(format!("vde-settings-notifiers-{}", process::id()));
+        let path = folder.join("vde/notifiers");
+        let (tells, told) = channel();
+        let watched = path.clone();
+
+        thread::spawn(move || {
+            follow_the_notifiers_at(watched, |notifiers| {
+                tells.send(notifiers.all().to_vec()).is_ok()
+            });
+        });
+
+        let next = || told.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        assert!(next().is_empty());
+
+        for (program, known) in [("Mail", vec!["Mail"]), ("Chat", vec!["Chat", "Mail"])] {
+            Notifiers::remember_in(&path, program).unwrap();
+
+            assert_eq!(next(), known);
+        }
+
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

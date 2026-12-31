@@ -2,13 +2,14 @@ use std::time::{Duration, Instant};
 
 use vde_core::{Edge, Modifiers};
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
-use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, options_in};
+use vde_widgets::{Answer, Menu, Panel, Part, Picked, Rect, TabId, options_in};
 
 use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
     app::{App, Input, Place, TabAsked},
     desk::{Looks, Wish},
     element::{Look, Shuffle, Stroke, Turned, Zoom},
+    news::Lifting,
     page::{BarOf, Deed, Field, Seeing, Typed, Widening},
 };
 
@@ -22,6 +23,7 @@ const AGAIN_AS_NEAR_AS: f32 = 6.0;
 const MOVES_A_TAB: f32 = 6.0;
 const SHUFFLES_AFTER: f32 = 8.0;
 const SWIPES_AFTER: f32 = 6.0;
+const LIFTS_AFTER: f32 = 16.0;
 const FASTER: f64 = 1.25;
 const SLOWS_BY: f32 = 4.0;
 const SLOWEST: f32 = 30.0;
@@ -705,6 +707,65 @@ impl<A: App> Face<A> {
         }
     }
 
+    pub(crate) fn lifted(&self) -> Option<u64> {
+        self.lifted.as_ref().map(|(who, _)| *who)
+    }
+
+    fn lifts_off(&mut self, who: u64, card: Rect, at: (f32, f32), now: Instant) -> bool {
+        let Some(Deed::Card {
+            lift: Some(lift), ..
+        }) = self.deed(who)
+        else {
+            return false;
+        };
+        let toward = match lift.toward {
+            Edge::Left if vde_words::spoken().is_leftward() => Edge::Right,
+            Edge::Right if vde_words::spoken().is_leftward() => Edge::Left,
+            toward => toward,
+        };
+
+        if !is_off_toward(
+            card,
+            at,
+            toward,
+            self.measure_for_the_page().of(LIFTS_AFTER),
+        ) {
+            return false;
+        }
+
+        self.holding = None;
+        self.is_stale = true;
+        self.wish(Wish::CarryACard(lift.told.clone()));
+
+        let lifted = (lift.said)(Lifting::Off);
+
+        self.lifted = Some((who, lift));
+        self.say(lifted, now);
+        true
+    }
+
+    pub fn card_was_put_down(&mut self, is_taken: bool, now: Instant) {
+        let Some((_, lift)) = self.lifted.take() else {
+            return;
+        };
+        let how = if is_taken {
+            Lifting::Taken
+        } else {
+            Lifting::PutBack
+        };
+
+        self.is_stale = true;
+        self.say((lift.said)(how), now);
+    }
+
+    pub fn is_swiped_by_a_finger(&self) -> bool {
+        self.has_a_leaf()
+            && self
+                .pointed
+                .and_then(|(x, y)| self.page.at(x, y))
+                .is_some_and(|target| matches!(target.deed, Deed::Card { .. }))
+    }
+
     fn under(&self) -> (Option<Part>, Option<(u64, usize)>) {
         let target = self.pointed.and_then(|(x, y)| {
             let target = self.page.at(x, y)?;
@@ -788,8 +849,13 @@ impl<A: App> Face<A> {
                 who,
                 from,
                 has_moved,
+                card,
                 ..
             } => {
+                if self.lifts_off(who, card, (x, y), now) {
+                    return;
+                }
+
                 let aside = x - from;
                 let has_moved = has_moved || aside.abs() > self.measure.of(SWIPES_AFTER);
 
@@ -798,6 +864,7 @@ impl<A: App> Face<A> {
                     from,
                     aside,
                     has_moved,
+                    card,
                 });
             }
 
@@ -1522,6 +1589,7 @@ impl<A: App> Face<A> {
                     from: x,
                     aside: 0.0,
                     has_moved: false,
+                    card: target.rect,
                 });
             }
 
@@ -2027,5 +2095,16 @@ impl<A: App> Face<A> {
                     Deed::Slide { .. } | Deed::Stroke { .. } | Deed::Widen(_)
                 )
         })
+    }
+}
+
+fn is_off_toward(card: Rect, (x, y): (f32, f32), toward: Edge, by: f32) -> bool {
+    let is_below = y > card.bottom() + by;
+
+    match toward {
+        Edge::Top => y < card.y - by,
+        Edge::Bottom => is_below,
+        Edge::Left => x < card.x - by || is_below,
+        Edge::Right => x > card.right() + by || is_below,
     }
 }

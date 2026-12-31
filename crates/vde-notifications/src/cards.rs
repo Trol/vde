@@ -1,7 +1,8 @@
 use std::{collections::HashSet, rc::Rc, time::Duration};
 
+use vde_core::Edge;
 use vde_toolkit::{
-    Act, Caption, Cut, Element, Level, News, Reply, Typing, Weight,
+    Act, Caption, Cut, Element, Level, Lift, News, Reply, Typing, Weight,
     widgets::{Entry, Icon, named},
 };
 use vde_words::common;
@@ -33,6 +34,7 @@ pub struct Looked<'a> {
     pub opened: Option<&'a str>,
     pub unfolded: &'a HashSet<u32>,
     pub draft: Option<&'a Draft>,
+    pub bell: Option<Edge>,
 }
 
 impl<'a> Card<'a> {
@@ -56,7 +58,7 @@ pub fn laid_out(seen: &[Seen]) -> Vec<Card<'_>> {
     for one in seen {
         let notice = &one.notice;
 
-        if is_a_level(notice) {
+        if notice.is_a_level() {
             cards.push(Card::Level(one));
             continue;
         }
@@ -86,7 +88,7 @@ pub fn laid_out(seen: &[Seen]) -> Vec<Card<'_>> {
     cards
 }
 
-pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, usize) {
+pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, Vec<u32>) {
     let (levels, mut others): (Vec<_>, Vec<_>) = cards
         .into_iter()
         .enumerate()
@@ -101,8 +103,9 @@ pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, usize) {
     let waiting = others
         .iter()
         .skip(at_most)
-        .map(|(_, card)| card.members().len())
-        .sum();
+        .flat_map(|(_, card)| card.members())
+        .map(|seen| seen.notice.id)
+        .collect();
 
     others.truncate(at_most);
     others.sort_by_key(|(place, _)| *place);
@@ -112,10 +115,14 @@ pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, usize) {
     (shown.collect(), waiting)
 }
 
+pub fn waiting(seen: &[Seen], at_most: usize) -> Vec<u32> {
+    shown(laid_out(seen), at_most).1
+}
+
 pub fn elements(seen: &[Seen], looked: &Looked<'_>) -> Vec<Element<Message>> {
     let (cards, waiting) = shown(laid_out(seen), looked.at_most);
-    let waits =
-        (waiting > 0).then(|| Element::Waiting(named("waiting"), words::more_waiting(waiting)));
+    let waits = (!waiting.is_empty())
+        .then(|| Element::Waiting(named("waiting"), words::more_waiting(waiting.len())));
     let drawn = cards.iter().map(|card| drawn(card, seen, looked));
 
     let mut all: Vec<Element<Message>> = waits.into_iter().chain(drawn).collect();
@@ -251,8 +258,20 @@ fn news_of(one: &Seen, seen: &[Seen], looked: &Looked<'_>) -> News<Message> {
             Message::Rests(rested.clone(), is_there)
         })),
         menu: Some(menu_of(notice, seen)),
+        lift: lift_of(notice, title, looked.bell),
         ..News::of(named(("notice", id)), title.as_str(), Message::Dismiss(id))
     }
+}
+
+fn lift_of(notice: &Notice, title: &str, bell: Option<Edge>) -> Option<Lift<Message>> {
+    let id = notice.id;
+    let toward = bell.filter(|_| !notice.is_passing)?;
+
+    Some(Lift {
+        toward,
+        told: title.to_owned(),
+        said: Rc::new(move |how| Message::Lifted(id, how)),
+    })
 }
 
 fn acts_of(notice: &Notice) -> Vec<Act<Message>> {
@@ -398,10 +417,6 @@ fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
     })
 }
 
-fn is_a_level(notice: &Notice) -> bool {
-    notice.is_passing && notice.share.is_some()
-}
-
 fn level_of(notice: &Notice) -> Level {
     let icon = match notice.icon.as_str() {
         "audio-volume-muted" => Icon::Silent,
@@ -516,7 +531,7 @@ mod tests {
         let (cards, waiting) = shown(laid_out(&all), 2);
 
         assert_eq!(ids(&cards), [vec![1], vec![4]]);
-        assert_eq!(waiting, 2);
+        assert_eq!(waiting, [2, 3]);
     }
 
     #[test]

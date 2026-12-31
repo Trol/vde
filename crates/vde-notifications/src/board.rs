@@ -69,6 +69,10 @@ struct Shown {
 struct Pinned {
     notices: Vec<Shown>,
     missed: Vec<Notice>,
+    held: Vec<u32>,
+    lookers: Vec<Option<String>>,
+    is_away: bool,
+    is_locked: bool,
     last: u32,
     is_lost: bool,
     tells: Option<Tells>,
@@ -171,6 +175,25 @@ impl Pinned {
         Notice { id, ..notice }
     }
 
+    const fn is_unseen(&self) -> bool {
+        self.is_away || self.is_locked
+    }
+
+    fn settle_time(&mut self, now: Instant) {
+        let is_unseen = self.is_unseen();
+        let Self { notices, held, .. } = self;
+
+        for shown in notices {
+            let waits_to_be_seen = is_unseen && !shown.notice.is_a_level();
+
+            if waits_to_be_seen || held.contains(&shown.notice.id) {
+                shown.rest(now);
+            } else {
+                shown.go_on(now);
+            }
+        }
+    }
+
     fn is_in_use(&self, id: u32) -> bool {
         self.notices.iter().any(|shown| shown.notice.id == id)
             || self.missed.iter().any(|known| known.id == id)
@@ -205,6 +228,10 @@ impl Board {
             pinned: Mutex::new(Pinned {
                 notices: Vec::new(),
                 missed: Vec::new(),
+                held: Vec::new(),
+                lookers: Vec::new(),
+                is_away: false,
+                is_locked: false,
                 last: 0,
                 is_lost: false,
                 tells: None,
@@ -221,23 +248,20 @@ impl Board {
         let now = Instant::now();
         let notice = pinned.numbered(notice, replaces);
         let id = notice.id;
-        let was_missed = pinned.missed.len();
-        let is_resting = pinned
-            .notices
-            .iter()
-            .any(|shown| shown.notice.id == id && shown.rests.is_some());
 
-        let mut shown = Shown {
+        if !pinned.lookers.is_empty() && !notice.is_passing {
+            self.put_into_the_centre(&mut pinned, notice);
+            return id;
+        }
+
+        let was_missed = pinned.missed.len();
+        let shown = Shown {
             notice,
             ends,
             lasts: ends.map(|ends| ends.saturating_duration_since(now)),
             rests: None,
             came: now,
         };
-
-        if is_resting {
-            shown.rest(now);
-        }
 
         pinned.missed.retain(|known| known.id != id);
 
@@ -250,6 +274,7 @@ impl Board {
             None => pinned.notices.push(shown),
         }
 
+        pinned.settle_time(now);
         pinned.keeps_few_wide_pictures();
 
         let over = pinned.notices.len().saturating_sub(MOST);
@@ -279,10 +304,25 @@ impl Board {
         };
         let id = notice.id;
 
-        pinned.notices.retain(|known| known.notice.id != id);
-        self.set_aside(&mut pinned, vec![notice]);
-        self.tell(&pinned);
+        self.put_into_the_centre(&mut pinned, notice);
         id
+    }
+
+    pub fn put_away(&self, id: u32) {
+        let mut pinned = self.pinned.lock();
+
+        let gone: Vec<Notice> = pinned
+            .notices
+            .extract_if(.., |shown| shown.notice.id == id)
+            .map(|shown| shown.notice)
+            .collect();
+
+        if gone.is_empty() {
+            return;
+        }
+
+        self.set_aside(&mut pinned, gone);
+        self.tell(&pinned);
     }
 
     pub fn close(&self, ids: &[u32], why: Why) {
@@ -315,14 +355,88 @@ impl Board {
         self.tell(&pinned);
     }
 
-    pub fn gather(&self) {
+    pub fn looked_at_by(&self, looker: Option<String>) {
         let mut pinned = self.pinned.lock();
+
+        if !pinned.lookers.contains(&looker) {
+            pinned.lookers.push(looker);
+        }
+
         let gone: Vec<Notice> = pinned.notices.drain(..).map(|shown| shown.notice).collect();
 
         if !gone.is_empty() {
             self.set_aside(&mut pinned, gone);
             self.tell(&pinned);
         }
+    }
+
+    pub fn looked_away_by(&self, looker: Option<&str>) {
+        self.pinned
+            .lock()
+            .lookers
+            .retain(|known| known.as_deref() != looker);
+    }
+
+    pub fn has_left(&self, name: &str) {
+        let mut pinned = self.pinned.lock();
+
+        pinned
+            .lookers
+            .retain(|looker| looker.as_deref() != Some(name));
+
+        let forgets = |notice: &mut Notice| {
+            let is_of_the_gone = notice.reply.is_some() && notice.from.as_deref() == Some(name);
+
+            if is_of_the_gone {
+                notice.reply = None;
+            }
+
+            is_of_the_gone
+        };
+        let Pinned {
+            notices, missed, ..
+        } = &mut *pinned;
+
+        let (mut shown, mut kept) = (false, false);
+
+        for one in notices {
+            shown |= forgets(&mut one.notice);
+        }
+
+        for notice in missed {
+            kept |= forgets(notice);
+        }
+
+        if kept {
+            self.count(&pinned);
+        }
+
+        if shown || kept {
+            self.tell(&pinned);
+        }
+    }
+
+    pub fn person_is_away(&self, is_away: bool) {
+        self.changes_who_sees(|pinned| pinned.is_away = is_away);
+    }
+
+    pub fn screen_is_locked(&self, is_locked: bool) {
+        self.changes_who_sees(|pinned| pinned.is_locked = is_locked);
+    }
+
+    fn changes_who_sees(&self, change: impl FnOnce(&mut Pinned)) {
+        let mut pinned = self.pinned.lock();
+        let was_unseen = pinned.is_unseen();
+
+        change(&mut pinned);
+
+        if pinned.is_unseen() == was_unseen {
+            return;
+        }
+
+        pinned.settle_time(Instant::now());
+        self.clock.notify_one();
+        self.tell(&pinned);
     }
 
     #[cfg(test)]
@@ -365,7 +479,9 @@ impl Board {
 
             let now = Instant::now();
             let expiry = self.expire_due(&mut pinned, now);
-            let turn = pinned.next_turn_of_an_age(now);
+            let turn = (!pinned.is_unseen())
+                .then(|| pinned.next_turn_of_an_age(now))
+                .flatten();
 
             match expiry.into_iter().chain(turn).min() {
                 Some(until) => {
@@ -385,16 +501,9 @@ impl Board {
 
     pub fn rests(&self, ids: &[u32]) {
         let mut pinned = self.pinned.lock();
-        let now = Instant::now();
 
-        for shown in &mut pinned.notices {
-            if ids.contains(&shown.notice.id) {
-                shown.rest(now);
-            } else {
-                shown.go_on(now);
-            }
-        }
-
+        pinned.held = ids.to_vec();
+        pinned.settle_time(Instant::now());
         self.clock.notify_one();
     }
 
@@ -422,6 +531,7 @@ impl Board {
         let Some(notice) = self
             .notices()
             .into_iter()
+            .chain(self.missed())
             .find(|notice| notice.id == id && notice.reply.is_some())
         else {
             return;
@@ -527,6 +637,13 @@ impl Board {
         }
     }
 
+    fn put_into_the_centre(&self, pinned: &mut Pinned, notice: Notice) {
+        pinned.notices.retain(|known| known.notice.id != notice.id);
+        pinned.missed.retain(|known| known.id != notice.id);
+        self.set_aside(pinned, vec![notice]);
+        self.tell(pinned);
+    }
+
     fn set_aside(&self, pinned: &mut Pinned, gone: Vec<Notice>) {
         if gone.is_empty() {
             return;
@@ -592,7 +709,7 @@ mod tests {
     use super::{Board, MOST, Said, Why, due, ends_at};
     use crate::{
         error::Error,
-        notice::{Notice, Urgency},
+        notice::{Notice, Share, Urgency},
         picture::art_of,
     };
 
@@ -625,7 +742,8 @@ mod tests {
             0,
             Some(Instant::now() + Duration::from_secs(9)),
         );
-        board.gather();
+        board.looked_at_by(None);
+        board.looked_away_by(None);
 
         assert!(board.notices().is_empty());
         assert_eq!(board.how_many_were_missed(), 2);
@@ -693,6 +811,175 @@ mod tests {
             Left::Runs { from, until }
                 if until - from >= lasts - Duration::from_secs(10) && until <= Instant::now() + lasts
         ));
+    }
+
+    #[test]
+    fn time_stands_still_while_nobody_is_here_or_the_screen_is_locked() {
+        let (board, _said) = board();
+        let lasts = Duration::from_secs(100);
+        let now = Instant::now();
+        let level = Notice {
+            is_passing: true,
+            share: Some(Share::of(40)),
+            ..notice("Loudness")
+        };
+        let rests = |board: &Board| -> Vec<bool> {
+            board
+                .shown()
+                .iter()
+                .map(|seen| matches!(seen.left, Some(Left::Rests(_))))
+                .collect()
+        };
+
+        board.pin(notice("Before"), 0, Some(now + lasts));
+        board.person_is_away(true);
+        board.pin(notice("While away"), 0, Some(now + lasts));
+        board.pin(level, 0, Some(now + lasts));
+
+        assert_eq!(rests(&board), [true, true, false]);
+
+        board.screen_is_locked(true);
+        board.person_is_away(false);
+        board.rests(&[]);
+        board.expire_at(now + lasts * 2);
+
+        assert_eq!(rests(&board), [true, true]);
+
+        board.screen_is_locked(false);
+
+        assert_eq!(rests(&board), [false, false]);
+    }
+
+    #[test]
+    fn while_the_centre_is_open_what_comes_goes_straight_into_it() {
+        let (board, said) = board();
+        let urgent = Notice {
+            urgency: Urgency::Critical,
+            ..notice("Urgent")
+        };
+        let passing = Notice {
+            is_passing: true,
+            ..notice("Passing")
+        };
+        let looker = Some(":1.5".to_owned());
+        let summaries = |notices: Vec<Notice>| -> Vec<String> {
+            notices.into_iter().map(|notice| notice.summary).collect()
+        };
+
+        board.looked_at_by(looker.clone());
+
+        let first = board.pin(urgent, 0, None);
+
+        board.pin(notice("Plain"), 0, None);
+        board.pin(passing, 0, None);
+        board.pin(notice("Urgent again"), first, None);
+        board.miss(notice("Urgent once more"), first);
+
+        assert_eq!(summaries(board.notices()), ["Passing"]);
+        assert_eq!(summaries(board.missed()), ["Plain", "Urgent once more"]);
+        assert!(
+            said.try_iter()
+                .all(|said| !matches!(said, Said::Closed { .. }))
+        );
+
+        board.looked_away_by(looker.as_deref());
+        board.pin(notice("After"), 0, None);
+
+        assert_eq!(summaries(board.notices()), ["Passing", "After"]);
+    }
+
+    #[test]
+    fn a_program_that_has_left_is_neither_answered_nor_looking() {
+        let (board, said) = board();
+        let asking = || Notice {
+            reply: Some("Reply".to_owned()),
+            from: Some(":1.7".to_owned()),
+            ..notice("Asking")
+        };
+
+        let shown = board.pin(asking(), 0, None);
+        let kept = board.miss(asking(), 0);
+
+        board.looked_at_by(Some(":1.5".to_owned()));
+        board.has_left(":1.5");
+
+        let after = board.pin(notice("After"), 0, None);
+
+        assert!(board.notices().iter().any(|notice| notice.id == after));
+
+        said.try_iter().count();
+        board.has_left(":1.7");
+
+        assert!(
+            board
+                .missed()
+                .iter()
+                .chain(&board.notices())
+                .all(|notice| notice.reply.is_none())
+        );
+        assert_eq!(
+            said.try_iter().collect::<Vec<_>>(),
+            [Said::Missed { count: 2 }]
+        );
+
+        board.reply(shown, "Hello");
+        board.reply(kept, "Hello");
+
+        assert!(said.try_iter().next().is_none());
+    }
+
+    #[test]
+    fn an_answer_from_the_centre_reaches_the_program_that_asked() {
+        let (board, said) = board();
+        let asking = |stays_after_an_action| Notice {
+            reply: Some("Reply".to_owned()),
+            from: Some(":1.7".to_owned()),
+            stays_after_an_action,
+            ..notice("Asking")
+        };
+        let replied = |id| Said::Replied {
+            id,
+            text: "Hello".to_owned(),
+            to: Some(":1.7".to_owned()),
+        };
+
+        let goes = board.miss(asking(false), 0);
+        let stays = board.miss(asking(true), 0);
+
+        said.try_iter().count();
+        board.reply(goes, "Hello");
+        board.reply(stays, "Hello");
+
+        let told: Vec<Said> = said
+            .try_iter()
+            .filter(|said| matches!(said, Said::Replied { .. }))
+            .collect();
+        let kept: Vec<u32> = board.missed().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(told, [replied(goes), replied(stays)]);
+        assert_eq!(kept, [stays]);
+    }
+
+    #[test]
+    fn a_notice_that_is_put_away_waits_in_the_centre_and_is_not_over() {
+        let (board, said) = board();
+        let soon = Instant::now() + Duration::from_secs(1);
+
+        let first = board.pin(notice("First"), 0, Some(soon));
+        let second = board.pin(notice("Second"), 0, None);
+
+        board.put_away(first);
+        board.put_away(first);
+
+        let shown: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
+        let missed: Vec<u32> = board.missed().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(shown, [second]);
+        assert_eq!(missed, [first]);
+        assert_eq!(
+            said.try_iter().collect::<Vec<_>>(),
+            [Said::Missed { count: 1 }]
+        );
     }
 
     #[test]

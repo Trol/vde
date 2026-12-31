@@ -1,4 +1,7 @@
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use jiff::{Timestamp, ZonedDateTime};
 use vde_connections::head;
@@ -6,7 +9,8 @@ use vde_core::{Picture, Pixels, Size};
 use vde_dates::Dates;
 use vde_status::{Image, Missed, Notice, Notices};
 use vde_toolkit::{
-    Act, Art, Caption, Cut, Element, Leaf, News, Post, Setting, Sign, Told, Tone, Weight,
+    Act, Art, Caption, Cut, Element, Leaf, News, Post, Reply, Setting, Sign, Told, Tone, Typing,
+    Weight,
     config::Notifications,
     widgets::{Icon, named},
 };
@@ -22,6 +26,9 @@ pub enum Asked {
     Clear(Vec<u32>),
     Choose(u32, String),
     Turn(String),
+    Begin(u32),
+    Write(u32, String),
+    Send(u32),
 }
 
 #[derive(Debug, Default)]
@@ -30,6 +37,8 @@ pub struct Basket {
     count: Option<usize>,
     kept: Vec<Kept>,
     opened: HashSet<String>,
+    drafts: HashMap<u32, String>,
+    is_open: bool,
 }
 
 #[derive(Debug)]
@@ -37,6 +46,14 @@ struct Kept {
     notice: Notice,
     picture: Option<Picture>,
     badge: Option<Picture>,
+}
+
+impl Drop for Basket {
+    fn drop(&mut self) {
+        if self.is_open {
+            self.turned(false);
+        }
+    }
 }
 
 impl From<Notice> for Kept {
@@ -65,7 +82,13 @@ impl Basket {
         self.notices.clone()
     }
 
+    pub const fn is_there(&self) -> bool {
+        self.count.is_some()
+    }
+
     pub fn turned(&mut self, is_open: bool) {
+        self.is_open = is_open;
+
         if let Some(notices) = &self.notices {
             notices.look(is_open);
         }
@@ -77,25 +100,82 @@ impl Basket {
     }
 
     pub fn take(&mut self, asked: Asked) {
-        match (asked, &self.notices) {
-            (Asked::Heard(missed), _) => {
-                self.count = missed.as_ref().map(|missed| missed.count);
-                self.kept = missed
-                    .into_iter()
-                    .flat_map(|missed| missed.notices)
-                    .map(Kept::from)
-                    .collect();
-            }
+        match asked {
+            Asked::Heard(missed) => self.hear(missed),
 
-            (Asked::Turn(program), _) => {
+            Asked::Turn(program) => {
                 if !self.opened.remove(&program) {
                     self.opened.insert(program);
                 }
             }
 
-            (Asked::Clear(ids), Some(notices)) => notices.clear(ids),
-            (Asked::Choose(id, action), Some(notices)) => notices.choose(id, action),
-            _ => {}
+            Asked::Clear(ids) => self.clear(ids),
+
+            Asked::Choose(id, action) => {
+                if let Some(notices) = &self.notices {
+                    notices.choose(id, action);
+                }
+            }
+
+            Asked::Begin(id) => {
+                self.drafts.entry(id).or_default();
+            }
+
+            Asked::Write(id, text) => {
+                self.drafts.insert(id, text);
+            }
+
+            Asked::Send(id) => self.answer(id),
+        }
+    }
+
+    fn hear(&mut self, missed: Option<Missed>) {
+        let is_known = missed.is_some();
+
+        self.count = missed.as_ref().map(|missed| missed.count);
+        self.kept = missed
+            .into_iter()
+            .flat_map(|missed| missed.notices)
+            .map(Kept::from)
+            .collect();
+
+        if self.is_open || !is_known {
+            let kept = &self.kept;
+
+            self.drafts.retain(|id, _| {
+                kept.iter()
+                    .any(|kept| kept.notice.id == *id && kept.notice.reply.is_some())
+            });
+        }
+    }
+
+    fn clear(&mut self, ids: Vec<u32>) {
+        let was = self.kept.len();
+
+        self.kept.retain(|kept| !ids.contains(&kept.notice.id));
+
+        let gone = was - self.kept.len();
+
+        self.count = self.count.map(|count| count.saturating_sub(gone));
+        self.drafts.retain(|id, _| !ids.contains(id));
+
+        if let Some(notices) = &self.notices {
+            notices.clear(ids);
+        }
+    }
+
+    fn answer(&mut self, id: u32) {
+        let is_written = self
+            .drafts
+            .get(&id)
+            .is_some_and(|text| !text.trim().is_empty());
+
+        if !is_written {
+            return;
+        }
+
+        if let (Some(text), Some(notices)) = (self.drafts.remove(&id), &self.notices) {
+            notices.reply(id, text.trim().to_owned());
         }
     }
 
@@ -254,7 +334,8 @@ impl Basket {
             .enumerate()
             .flat_map(|(place, kept)| {
                 let under = usize::from(!is_open && hidden > 0);
-                let card = card_of(kept, under, now, dates);
+                let draft = self.drafts.get(&kept.notice.id);
+                let card = card_of(kept, under, draft.map(String::as_str), now, dates);
 
                 (place > 0)
                     .then(|| Element::gap(BETWEEN))
@@ -277,6 +358,13 @@ impl Basket {
             }
         }
 
+        for (_, of_the_program) in &mut programs {
+            of_the_program.sort_by_key(|kept| !kept.notice.is_urgent);
+        }
+
+        programs.sort_by_key(|(_, of_the_program)| {
+            !of_the_program.iter().any(|kept| kept.notice.is_urgent)
+        });
         programs
     }
 }
@@ -289,7 +377,13 @@ fn name_of(program: &str) -> &str {
     }
 }
 
-fn card_of(kept: &Kept, under: usize, now: &ZonedDateTime, dates: &Dates) -> Element<Message> {
+fn card_of(
+    kept: &Kept,
+    under: usize,
+    draft: Option<&str>,
+    now: &ZonedDateTime,
+    dates: &Dates,
+) -> Element<Message> {
     const DEFAULT: &str = "default";
     const REPLY: &str = "inline-reply";
     const MOST_BUTTONS: usize = 4;
@@ -345,12 +439,36 @@ fn card_of(kept: &Kept, under: usize, now: &ZonedDateTime, dates: &Dates) -> Ele
         acts,
         under,
         pressed,
+        reply: reply_of(notice, draft),
         ..News::of(
             named(("kept", id)),
             title.as_str(),
             Message::Missed(Asked::Clear(vec![id])),
         )
     }))
+}
+
+fn reply_of(notice: &Notice, draft: Option<&str>) -> Option<Reply<Message>> {
+    let id = notice.id;
+    let placeholder = notice.reply.clone()?;
+    let text = draft.unwrap_or_default().to_owned();
+    let send = Message::Missed(Asked::Send(id));
+
+    Some(Reply {
+        sent: (!text.trim().is_empty()).then(|| send.clone()),
+        typing: Typing {
+            key: format!("answer {id}"),
+            text,
+            unless_typed: placeholder,
+            icon: None,
+            takes_the_keys: false,
+            is_wide: true,
+            selects: None,
+            typed: Rc::new(move |text| Message::Missed(Asked::Write(id, text))),
+            entered: Some(send),
+        },
+        began: Message::Missed(Asked::Begin(id)),
+    })
 }
 
 fn told_when(came: u64, now: &ZonedDateTime, dates: &Dates) -> String {
@@ -463,6 +581,123 @@ mod tests {
         basket.take(Asked::Turn("Chat".to_owned()));
 
         assert_eq!(shown(&basket), 3);
+    }
+
+    fn holding(notices: Vec<Notice>) -> Basket {
+        let mut basket = Basket::default();
+
+        basket.turned(true);
+        basket.take(Asked::Heard(Some(Missed {
+            count: notices.len(),
+            notices,
+        })));
+        basket
+    }
+
+    fn answers(element: &Element<Message>) -> Vec<Option<(String, String, bool)>> {
+        match element {
+            Element::Several(_, all) => all.iter().flat_map(answers).collect(),
+            Element::Low(_, _, inner) => answers(inner),
+            Element::News(news) => vec![news.reply.as_ref().map(|reply| {
+                (
+                    reply.typing.unless_typed.clone(),
+                    reply.typing.text.clone(),
+                    reply.sent.is_some(),
+                )
+            })],
+            _ => Vec::new(),
+        }
+    }
+
+    fn view_of(basket: &Basket) -> Element<Message> {
+        let now = date(2026, 3, 5).at(12, 0, 0, 0).in_tz("UTC").unwrap();
+
+        basket
+            .leaf(
+                &Notifications::default(),
+                &now,
+                &Dates::default(),
+                Element::Spread,
+            )
+            .view
+    }
+
+    #[test]
+    fn a_field_to_answer_in_is_there_where_one_is_asked_for_and_keeps_what_was_typed() {
+        let asking = Notice {
+            reply: Some("Reply to Mira".to_owned()),
+            ..notice(1, "Chat")
+        };
+        let mut basket = holding(vec![asking.clone(), notice(2, "Mail")]);
+        let written =
+            |text: &str, is_sent| Some(("Reply to Mira".to_owned(), text.to_owned(), is_sent));
+
+        assert_eq!(answers(&view_of(&basket)), [None, written("", false)]);
+
+        basket.take(Asked::Write(1, "On my way".to_owned()));
+        basket.turned(false);
+        basket.take(Asked::Heard(Some(Missed {
+            count: 2,
+            notices: Vec::new(),
+        })));
+        basket.turned(true);
+        basket.take(Asked::Heard(Some(Missed {
+            count: 2,
+            notices: vec![asking.clone(), notice(2, "Mail")],
+        })));
+
+        assert_eq!(
+            answers(&view_of(&basket)),
+            [None, written("On my way", true)]
+        );
+
+        basket.take(Asked::Send(1));
+
+        assert_eq!(answers(&view_of(&basket)), [None, written("", false)]);
+
+        basket.take(Asked::Write(1, "Later".to_owned()));
+        basket.take(Asked::Heard(Some(Missed {
+            count: 1,
+            notices: vec![Notice {
+                reply: None,
+                ..asking
+            }],
+        })));
+
+        assert_eq!(answers(&view_of(&basket)), [None]);
+        assert!(basket.drafts.is_empty());
+    }
+
+    #[test]
+    fn what_is_cleared_is_gone_at_once_and_counted_no_more() {
+        let mut basket = holding(vec![notice(1, "Chat"), notice(2, "Mail")]);
+
+        basket.take(Asked::Clear(vec![1]));
+
+        assert_eq!(answers(&view_of(&basket)).len(), 1);
+        assert_eq!(basket.count, Some(1));
+    }
+
+    #[test]
+    fn what_is_urgent_lies_first_however_long_ago_it_came() {
+        let urgent = Notice {
+            is_urgent: true,
+            ..notice(1, "Power")
+        };
+        let basket = holding(vec![
+            notice(2, "Chat"),
+            urgent,
+            notice(3, "Power"),
+            notice(4, "Chat"),
+        ]);
+
+        let programs: Vec<(&str, Vec<u32>)> = basket
+            .by_program()
+            .into_iter()
+            .map(|(program, kept)| (program, kept.iter().map(|kept| kept.notice.id).collect()))
+            .collect();
+
+        assert_eq!(programs, [("Power", vec![1, 3]), ("Chat", vec![4, 2])]);
     }
 
     fn cards_in(element: &Element<Message>) -> usize {

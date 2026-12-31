@@ -54,7 +54,7 @@ use crate::{
     element::{Element, ShownField, Shuffle, Turned},
     extent::Extent,
     house::{Lodger, RoomKey},
-    news::Lies,
+    news::{Lies, Lift},
     page::{
         AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Easel, Field, Fields, Look, Page, Regions,
         Widened, who_of_an_area,
@@ -159,6 +159,7 @@ enum Holding {
         from: f32,
         aside: f32,
         has_moved: bool,
+        card: Rect,
     },
 }
 
@@ -271,6 +272,8 @@ pub struct Face<A: App> {
     is_telling_of_a_key: bool,
     holding: Option<Holding>,
     hung: Option<u64>,
+    lifted: Option<(u64, Lift<A::Message>)>,
+    takes_a_card_at: Option<&'static str>,
     is_brought_files: bool,
     carried_text: Option<CarriedText>,
     lands_in_a_field: Option<(u64, usize)>,
@@ -417,6 +420,8 @@ impl<A: App> Face<A> {
             is_telling_of_a_key: false,
             holding: None,
             hung: None,
+            lifted: None,
+            takes_a_card_at: None,
             is_brought_files: true,
             carried_text: None,
             lands_in_a_field: None,
@@ -1440,6 +1445,8 @@ impl<A: App> Face<A> {
                     bar_held: self.bar_held(),
                     hovered: self.rests_on.as_ref().map(|(who, _)| *who),
                     swiped: self.swiped(),
+                    lifted: self.lifted(),
+                    takes_a_card: self.takes_a_card_at,
                     slides: self.slides(),
                     is_adrift: self.afloat.is_gliding(),
                     shows_live_windows: false,
