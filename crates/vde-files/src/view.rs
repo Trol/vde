@@ -12,17 +12,19 @@ use vde_programs::{Entry as Program, FOLDER};
 use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
-    Aside, Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many,
-    Menus, OwnAsked, Picks, Rows, SecretTyping, Setting, Spot, Text, Tone, Typing,
+    Area, Aside, Button, Carried, Cell, Column, Crumb, Element, Frame, Ground, Halves, Head, Item,
+    Leaf, Line, Many, Menus, OwnAsked, Picks, Rows, SecretTyping, Setting, Spot, Text, Tone,
+    Typing, Wide,
     config::{self, Arranged, Detail},
     sheet::Reach,
-    widgets::{Icon, Number, Size},
+    widgets::{Icon, Number, Size, TabId},
 };
 use vde_words::{common, mid_sentence, numbers, sized};
 use vde_work::{Clash, Entry, Error as WorkError, checked_name, name_of, spelled};
 
 use crate::{
     admin::Asking,
+    beside::Siding,
     choosing,
     counts::Counts,
     doing::{Deed, Running},
@@ -50,8 +52,18 @@ pub const TROUBLES: &str = "troubles";
 
 const FINER: u32 = 2;
 const FOLDER_WIDE: f32 = 220.0;
+const BESIDE: f32 = 10.0;
+const ABOVE: f32 = 8.0;
+
+#[derive(Clone, Copy)]
+struct Side {
+    id: TabId,
+    is_in_use: bool,
+    is_one_of_two: bool,
+}
 
 struct Shown {
+    side: Side,
     listing: Listing,
     pictures: Rc<Pictures>,
     places: Rc<Places>,
@@ -69,9 +81,6 @@ pub fn of(files: &Files) -> Element<Message> {
     if files.own.is_in_front() {
         return files.own.view(common::files(), settings);
     }
-
-    const BESIDE: f32 = 10.0;
-    const ABOVE: f32 = 8.0;
 
     let is_admin = files.admin.helper().is_some();
     let mut head = vec![toolbar(files)];
@@ -98,16 +107,14 @@ pub fn of(files: &Files) -> Element<Message> {
         None => foot.push(told_below(files)),
     }
 
-    let into = files.shown().path().to_path_buf();
-    let is_a_list = files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty();
-
-    let body = if is_a_list {
-        Element::close(vec![
-            Element::around(BESIDE, ABOVE / 2.0, heads(files)),
-            contents(files, into, (BESIDE, 0.0)),
-        ])
-    } else {
-        contents(files, into, (BESIDE, ABOVE))
+    let body = match *files.sides() {
+        [first, second] => Element::halves(Halves {
+            first: half(files, first),
+            second: half(files, second),
+            share: files.share,
+            shared: Rc::new(|share| Message::Side(Siding::Share(share))),
+        }),
+        _ => folder(files, Side::of(files, files.in_use())),
     };
     let body = body.zooms(|zoom| Message::Arrange(Arranging::Zoom(zoom)));
 
@@ -121,6 +128,61 @@ pub fn of(files: &Files) -> Element<Message> {
         body,
         foot: Some(Element::column(foot)),
     })
+}
+
+fn half(files: &Files, id: TabId) -> Element<Message> {
+    let side = Side::of(files, id);
+
+    Element::close(vec![name_of_a_side(files, side), folder(files, side)])
+}
+
+fn name_of_a_side(files: &Files, side: Side) -> Element<Message> {
+    let seen = &files.seen[&side.id];
+    let tone = if side.is_in_use {
+        Tone::Plain
+    } else {
+        Tone::Faint
+    };
+
+    let name = Element::Area(Box::new(Area {
+        key: format!("side {:?}", side.id),
+        ground: Ground::Clear,
+        wide: Wide::Stretched,
+        least: 0.0,
+        around: (10.0, 2.0),
+        is_chosen: false,
+        is_from_the_top: false,
+        means: Some(Message::Side(Siding::TurnTo(side.id))),
+        menu: None,
+        told: Some(seen.path().display().to_string()),
+        inner: Element::row(vec![
+            Element::Text(Text {
+                text: seen.title(),
+                size: Size::default(),
+                tone,
+                is_bold: side.is_in_use,
+            }),
+            Element::Spread,
+            Element::icon(Icon::Close, Some(Message::Side(Siding::Close(side.id))))
+                .told(words::side_close_this()),
+        ]),
+    }));
+
+    Element::around(BESIDE, ABOVE / 2.0, name)
+}
+
+fn folder(files: &Files, side: Side) -> Element<Message> {
+    let is_a_list =
+        files.by.arranged == Arranged::List && !files.seen[&side.id].listing.order.is_empty();
+
+    if is_a_list {
+        Element::close(vec![
+            Element::around(BESIDE, ABOVE / 2.0, heads(files, side)),
+            contents(files, side, (BESIDE, 0.0)),
+        ])
+    } else {
+        contents(files, side, (BESIDE, ABOVE))
+    }
 }
 
 fn settings(rows: &mut Rows<'_, Message>) {
@@ -256,6 +318,17 @@ fn toolbar(files: &Files) -> Element<Message> {
         path,
         Element::icon(seeking.0, Some(seeking.1)).told(seeking.2),
         shown_as,
+        Element::icon(
+            Icon::Halves,
+            files
+                .chooser
+                .is_none()
+                .then_some(Message::Side(Siding::Turn)),
+        )
+        .told(match files.the_other() {
+            Some(_) => words::side_close(),
+            None => words::side_open(),
+        }),
         Element::icon(Icon::Sliders, None)
             .told(words::menu_how_shown())
             .raises(ARRANGING),
@@ -666,18 +739,19 @@ fn columns_shown(by: &config::Files) -> Vec<(Detail, f32)> {
         .collect()
 }
 
-fn heads(files: &Files) -> Element<Message> {
-    let by = files.by_for(files.shown().path());
-    let menu = menu_from(files, menus::of_the_columns);
+fn heads(files: &Files, side: Side) -> Element<Message> {
+    let seen = &files.seen[&side.id];
+    let by = files.by_for(seen.path());
+    let menu = menu_from(files, side, menus::of_the_columns);
 
-    let search = files.shown().search.as_ref();
+    let search = seen.search.as_ref();
     let by_folder = search.and_then(|search| search.by_folder);
     let head = |text: &str, sorted, wide: Option<(Detail, f32)>| Head {
         text: text.to_owned(),
         wide: wide.map(|(_, wide)| wide),
         is_at_the_end: wide.is_some_and(|(detail, _)| detail == Detail::Size),
         is_falling: (by.sorted == sorted && by_folder.is_none()).then_some(by.is_falling),
-        means: Message::Arrange(Arranging::By(sorted)),
+        means: side.says(Message::Arrange(Arranging::By(sorted))),
         resized: wide.map(|(detail, _)| -> Rc<dyn Fn(Option<f32>) -> Message> {
             Rc::new(move |wide| Message::Arrange(Arranging::ColumnWide(detail, wide)))
         }),
@@ -695,7 +769,7 @@ fn heads(files: &Files) -> Element<Message> {
         wide: Some(FOLDER_WIDE),
         is_at_the_end: false,
         is_falling: by_folder,
-        means: Message::SortByFolder,
+        means: side.says(Message::SortByFolder),
         resized: None,
         menu: Some(Rc::clone(&menu)),
     });
@@ -708,15 +782,18 @@ fn heads(files: &Files) -> Element<Message> {
     )
 }
 
-fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Element<Message> {
+fn contents(files: &Files, side: Side, (beside, above): (f32, f32)) -> Element<Message> {
     const AROUND_A_ROW: f32 = 16.0;
     const AROUND: f32 = 22.0;
     const TWO_LINES: f32 = 36.0;
+    const ABOVE_THE_WORDS: f32 = 50.0;
 
-    let seen = files.shown();
+    let seen = &files.seen[&side.id];
+    let into = seen.path().to_path_buf();
+    let drops = move |paths| side.says(Message::Do(Deed::Drop(paths, into.clone())));
     let key = format!(
         "{:?} {} {}",
-        files.tabs.focused().id,
+        side.id,
         seen.path().display(),
         seen.search.is_some()
     );
@@ -724,28 +801,42 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
     if seen.listing.order.is_empty() {
         let told = match (&seen.asked, &seen.sought) {
             (Some(_), _) => "",
-            (None, Some(_)) => none_found(files),
+            (None, Some(_)) => none_found(files, side),
             (None, None) if seen.listing.folder.entries.is_empty() => words::folder_empty(),
             (None, None) => words::folder_only_hidden(),
         };
 
         return Element::scrolled(
             key,
-            Element::Many(Many {
-                is_a_table: false,
-                count: 1,
-                wide: None,
-                tall: 120.0,
-                made: Rc::new(move |_| Element::middle(Element::toned(told, Tone::Faint))),
-                picks: None,
-            })
-            .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
+            Element::close(vec![
+                Element::Many(Many {
+                    is_a_table: false,
+                    count: 0,
+                    wide: None,
+                    tall: 0.0,
+                    made: Rc::new(|_| Element::Spread),
+                    picks: Some(Picks {
+                        chosen: Rc::default(),
+                        has_the_keys: side.is_in_use,
+                        said: Rc::new(move |pick| side.says(Message::Picked(pick))),
+                        menu: Some(menu_from(files, side, menus::of_the_folder)),
+                        gives: None,
+                    }),
+                })
+                .takes(drops),
+                Element::around(
+                    beside,
+                    ABOVE_THE_WORDS,
+                    Element::middle(Element::toned(told, Tone::Faint)),
+                ),
+            ]),
         );
     }
 
-    let side = sizes::shown(&files.by);
-    let menu = menu_from(files, menus::of_what_is_chosen);
-    let shown = Shown {
+    let large = sizes::shown(&files.by);
+    let menu = menu_from(files, side, menus::of_what_is_chosen);
+    let shown = Rc::new(Shown {
+        side,
         listing: seen.listing.clone(),
         pictures: Rc::clone(&files.pictures),
         places: Rc::clone(&files.places),
@@ -757,15 +848,16 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         counts: (!seen.listing.folder.is_far_away).then(|| Rc::clone(&files.counts)),
         columns: columns_shown(&files.by),
         is_found: seen.search.is_some(),
-    };
+    });
+    let carried = Rc::clone(&shown);
     let text = files.text.max(1.0);
 
     let (wide, tall) = match files.by.arranged {
         Arranged::Grid => (
-            Some((side as f32 * 1.5).max(100.0)),
-            side as f32 + AROUND + TWO_LINES * text,
+            Some((large as f32 * 1.5).max(100.0)),
+            large as f32 + AROUND + TWO_LINES * text,
         ),
-        Arranged::List => (None, (side as f32 + AROUND_A_ROW) * text),
+        Arranged::List => (None, (large as f32 + AROUND_A_ROW) * text),
     };
 
     let many = Element::Many(Many {
@@ -776,18 +868,19 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         made: Rc::new(move |place| shown.element(place)),
         picks: Some(Picks {
             chosen: Rc::new((*seen.listing.chosen).clone()),
-            said: Rc::new(Message::Picked),
-            menu: Some(menu_from(files, menus::of_the_folder)),
-            gives: Some(what_is_carried(files, &seen.listing)),
+            has_the_keys: side.is_in_use,
+            said: Rc::new(move |pick| side.says(Message::Picked(pick))),
+            menu: Some(menu_from(files, side, menus::of_the_folder)),
+            gives: Some(Rc::new(move || carried.carried())),
         }),
     })
-    .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())));
+    .takes(drops);
 
     Element::scrolled(key, Element::around(beside, above, many))
 }
 
-fn none_found(files: &Files) -> &'static str {
-    let seen = files.shown();
+fn none_found(files: &Files, side: Side) -> &'static str {
+    let seen = &files.seen[&side.id];
 
     match &seen.search {
         Some(search) if search.is_going => words::folder_looking(),
@@ -797,10 +890,28 @@ fn none_found(files: &Files) -> &'static str {
     }
 }
 
-fn menu_from(files: &Files, menu: fn(&Around) -> Menu) -> Menus<Message> {
-    let around = Around::of(files);
+fn menu_from(files: &Files, side: Side, menu: fn(&Around) -> Menu) -> Menus<Message> {
+    let around = Around::of(files, side.id);
 
     Rc::new(move || menu(&around))
+}
+
+impl Side {
+    fn of(files: &Files, id: TabId) -> Self {
+        Self {
+            id,
+            is_in_use: files.in_use() == id,
+            is_one_of_two: files.the_other().is_some(),
+        }
+    }
+
+    fn says(self, message: Message) -> Message {
+        if self.is_one_of_two {
+            Message::In(self.id, Box::new(message))
+        } else {
+            message
+        }
+    }
 }
 
 impl Shown {
@@ -861,10 +972,11 @@ impl Shown {
 
         if entry.is_folder {
             let into = self.listing.folder.path.join(&entry.name);
-            let held = Message::OpenWhileCarrying(into.clone());
+            let held = self.side.says(Message::OpenWhileCarrying(into.clone()));
+            let side = self.side;
 
             shown
-                .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+                .takes(move |paths| side.says(Message::Do(Deed::Drop(paths, into.clone()))))
                 .opens_when_held(held)
         } else {
             shown
@@ -940,6 +1052,20 @@ impl Shown {
             .and_then(|counts| counts.of(self.listing.folder.path.join(&entry.name), entry.changed))
             .map(|count| count.told(self.by.shows_hidden))
             .unwrap_or_default()
+    }
+
+    fn carried(&self) -> Carried {
+        const SIDE: u32 = 48;
+
+        Carried {
+            paths: self.listing.chosen_paths(),
+            seen: self
+                .listing
+                .chosen_entries()
+                .next()
+                .and_then(|entry| self.picture_of(entry, sizes::shown(&self.by)))
+                .map(|picture| in_a_square(&picture, (SIDE * FINER) as i32).into()),
+        }
     }
 
     fn picture_of(&self, entry: &Entry, side: u32) -> Option<Picture> {
@@ -1050,22 +1176,6 @@ fn going(running: &Running) -> Option<Element<Message>> {
         Element::icon(Icon::Close, Some(Message::Do(Deed::Stop(running.number))))
             .told(common::stop()),
     ]))
-}
-
-fn what_is_carried(files: &Files, listing: &Listing) -> Rc<dyn Fn() -> Carried> {
-    const SIDE: u32 = 48;
-
-    let (pictures, listing) = (Rc::clone(&files.pictures), listing.clone());
-    let side = sizes::shown(&files.by);
-
-    Rc::new(move || Carried {
-        paths: listing.chosen_paths(),
-        seen: listing
-            .chosen_entries()
-            .next()
-            .and_then(|entry| icon(&pictures, &entry.kind, side))
-            .map(|picture| in_a_square(&picture, (SIDE * FINER) as i32).into()),
-    })
 }
 
 pub fn naming(files: &Files) -> Option<Leaf<Message>> {

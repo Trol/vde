@@ -173,10 +173,11 @@ impl Files {
     }
 
     pub fn takes_a_choice_from_the_list(&mut self) {
+        let side = self.in_use();
         let Some(chooser) = &mut self.chooser else {
             return;
         };
-        let listing = &self.seen[&self.tabs.focused().id].listing;
+        let listing = &self.seen[&side].listing;
 
         if let Wanted::ANewFile { .. } = chooser.asked.wanted {
             let picked = listing.chosen_entries().find(|entry| !entry.is_folder);

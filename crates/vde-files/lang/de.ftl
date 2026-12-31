@@ -393,3 +393,11 @@ checksum-heading = Prüfsummen
 checksum-work-out = Berechnen
 checksum-working = Werden berechnet
 checksum-kinds = MD5, SHA-256 und weitere
+
+side-open = Zwei Ordner nebeneinander
+side-close = Nur diesen Ordner zeigen
+side-close-this = Diesen schließen
+side-open-here = Daneben öffnen
+side-turn = Zum anderen Ordner wechseln
+side-copy = In den anderen Ordner kopieren
+side-move = In den anderen Ordner verschieben

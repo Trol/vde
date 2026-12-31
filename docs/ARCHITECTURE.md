@@ -344,6 +344,14 @@ when it is asked to choose a file.
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
 and history it had before the first one opened, and the toolkit turns back to the tab.
 
+A list goes on while something is held near its upper or lower edge (`hanging.rs` of `vde-toolkit`): after a short rest, by the time that
+has passed and faster toward the edge, frame by frame. What lies below is asked anew each time, so whoever carries is told what would take it.
+
+**Two folders beside each other are two views of one tab** (`beside.rs` of `vde-files`). The second has an id of its own like a tab, so
+reading, searching and arranging know no difference; one of the two is in use, and the path, the foot, the keys and the name of the tab are
+its. What is said in the other one turns to it first (`Message::In`). In the toolkit they are `Element::Halves`, whose line is dragged and told
+as a share, and `Picks::has_the_keys` says which of several lists the keys go to.
+
 **What is written and not saved is not lost.** `vde-editor` keeps the text of every changed tab, with its file, language and
 cursor, in `unsaved` below `$XDG_STATE_HOME/vde`, for the person alone. A thread of its own writes it a second after the last
 key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor process

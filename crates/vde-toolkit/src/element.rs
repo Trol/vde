@@ -254,6 +254,14 @@ pub struct Frame<M> {
     pub foot: Option<Element<M>>,
 }
 
+#[derive(Clone)]
+pub struct Halves<M> {
+    pub first: Element<M>,
+    pub second: Element<M>,
+    pub share: Option<f32>,
+    pub shared: Turned<M, Option<f32>>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Room {
     pub before: f32,
@@ -631,6 +639,7 @@ pub enum Element<M> {
     },
     Framed(Box<Frame<M>>),
     Railed(Box<Railed<M>>),
+    Halves(Box<Halves<M>>),
     Around(Room, Box<Self>),
     Rows(Vec<Self>),
     Snug(Vec<Self>),
@@ -771,6 +780,11 @@ impl<M> fmt::Debug for Element<M> {
             Self::Setting { name, .. } => named("Setting", name),
             Self::Framed(frame) => formatter.debug_tuple("Framed").field(&frame.body).finish(),
             Self::Railed(railed) => formatter.debug_tuple("Railed").field(&railed.body).finish(),
+            Self::Halves(halves) => formatter
+                .debug_tuple("Halves")
+                .field(&halves.first)
+                .field(&halves.second)
+                .finish(),
             Self::Around(_, inner) => formatter.debug_tuple("Around").field(inner).finish(),
             Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
             Self::Snug(all) => formatter.debug_tuple("Snug").field(all).finish(),
@@ -1106,6 +1120,10 @@ impl<M> Element<M> {
         Self::Framed(Box::new(frame))
     }
 
+    pub fn halves(halves: Halves<M>) -> Self {
+        Self::Halves(Box::new(halves))
+    }
+
     pub fn railed(railed: Railed<M>) -> Self {
         Self::Railed(Box::new(railed))
     }
@@ -1256,6 +1274,11 @@ impl<M> Element<M> {
                 {
                     part.each_part(done);
                 }
+            }
+
+            Self::Halves(halves) => {
+                halves.first.each_part(done);
+                halves.second.each_part(done);
             }
 
             Self::Several(_, all)

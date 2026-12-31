@@ -401,3 +401,11 @@ checksum-heading = Checksums
 checksum-work-out = Work them out
 checksum-working = Working them out
 checksum-kinds = MD5, SHA-256 and more
+
+side-open = Two folders beside each other
+side-close = Show only this folder
+side-close-this = Close this one
+side-open-here = Open beside this folder
+side-turn = Go to the other folder
+side-copy = Copy to the other folder
+side-move = Move to the other folder

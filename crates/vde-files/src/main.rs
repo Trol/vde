@@ -1,5 +1,6 @@
 mod admin;
 mod apart;
+mod beside;
 mod checksum;
 mod choosing;
 mod counts;

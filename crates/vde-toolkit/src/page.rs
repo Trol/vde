@@ -7,6 +7,7 @@ mod docked;
 mod editor;
 mod framed;
 mod greeting;
+mod halves;
 mod news;
 mod offers;
 mod plates;
@@ -147,6 +148,7 @@ pub struct Look<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Widened {
     Aside,
+    Half,
     Column(usize),
 }
 
@@ -158,6 +160,7 @@ pub struct Widening<M> {
     pub wide: f32,
     pub least: f32,
     pub most: f32,
+    pub whole: Option<f32>,
     pub resized: Turned<M, Option<f32>>,
 }
 
@@ -816,11 +819,14 @@ impl<M: Clone> Page<M> {
             .collect()
     }
 
-    pub fn only_list(&self) -> Option<u64> {
-        match self.lists().as_slice() {
-            [(who, _)] => Some(*who),
-            _ => None,
-        }
+    pub fn list_with_the_keys(&self) -> Option<u64> {
+        let mut led = self
+            .lists()
+            .into_iter()
+            .filter(|(_, listed)| listed.picks.has_the_keys)
+            .map(|(who, _)| who);
+
+        led.next().filter(|_| led.next().is_none())
     }
 
     pub fn item_of(&self, list: u64, at: usize) -> Option<u64> {
@@ -901,6 +907,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Framed(frame) => self.draw_the_frame(frame, rect, who),
             Element::Railed(railed) => self.draw_the_railed(railed, rect, who),
+            Element::Halves(halves) => self.draw_two_halves(halves, rect, who),
             Element::Rows(all) => self.draw_the_rows(all, ROOMY, rect, who),
             Element::Snug(all) => self.draw_the_rows(all, SNUG, rect, who),
             Element::Offering {
@@ -2639,6 +2646,7 @@ pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
         Element::Framed(_)
             | Element::Previews(_)
             | Element::Railed(_)
+            | Element::Halves(_)
             | Element::Greeting(_)
             | Element::Several(Way::Flush | Way::Joined, _)
     ) {
@@ -2872,6 +2880,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Middle(_)
         | Element::Framed(_)
         | Element::Railed(_)
+        | Element::Halves(_)
         | Element::Rows(_)
         | Element::Snug(_)
         | Element::Offering { .. }
@@ -2946,7 +2955,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         }
 
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
-        Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) => 0.0,
+        Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) | Element::Halves(_) => 0.0,
         Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
 
@@ -3137,7 +3146,8 @@ const fn side_of<M>(sign: &Sign<M>) -> f32 {
 
 fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Option<f32> {
     match element.bare() {
-        Element::Framed(_) | Element::Railed(_) | Element::Canvas(_) => None,
+        Element::Framed(_) | Element::Railed(_) | Element::Halves(_) | Element::Canvas(_) => None,
+
         Element::Scrolled(_, inner) => tall_unscrolled(inner, width, measure),
 
         Element::Several(Way::Down | Way::Close, all) if all.iter().any(stretches) => {
@@ -3156,9 +3166,11 @@ fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Op
 
 pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
-        Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) | Element::Canvas(_) => {
-            true
-        }
+        Element::Scrolled(..)
+        | Element::Framed(_)
+        | Element::Railed(_)
+        | Element::Halves(_)
+        | Element::Canvas(_) => true,
 
         Element::Editor(editor) => editor.tall.is_none(),
         Element::Several(_, all) => all.iter().any(stretches),

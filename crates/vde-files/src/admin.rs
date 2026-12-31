@@ -165,7 +165,7 @@ impl Files {
 
             Some(Pending::Look(tab, path)) => {
                 self.own.step_back();
-                self.tabs.focus(tab);
+                self.turn_to(tab);
                 self.go(path, desk);
             }
         }

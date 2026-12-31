@@ -10,12 +10,13 @@ use vde_status::{Drive, Make};
 use vde_toolkit::{
     Pick,
     config::{self, Arranged, Detail, Sorted},
-    widgets::{Entry, Icon},
+    widgets::{Entry, Icon, TabId},
 };
 use vde_words::common;
-use vde_work::Work;
+use vde_work::{Way, Work};
 
 use crate::{
+    beside::Siding,
     doing::{Deed, Naming},
     drive::{Said, Subject},
     files::{Arranging, Files, Kinds, Message},
@@ -38,6 +39,7 @@ pub struct Around {
     places: Rc<Places>,
     is_on_its_own: bool,
     is_found: bool,
+    has_another: bool,
 }
 
 type Label = fn() -> &'static str;
@@ -64,12 +66,15 @@ pub const DETAILS: [(Label, Detail, Sorted); 6] = [
 ];
 
 impl Around {
-    pub fn of(files: &Files) -> Self {
+    pub fn of(files: &Files, side: TabId) -> Self {
+        let seen = &files.seen[&side];
+
         Self {
-            listing: files.shown().listing.clone(),
-            by: files.by_for(files.shown().path()),
-            is_on_its_own: files.orders.of(files.shown().path()).is_some(),
-            is_found: files.shown().search.is_some(),
+            listing: seen.listing.clone(),
+            by: files.by_for(seen.path()),
+            is_on_its_own: files.orders.of(seen.path()).is_some(),
+            is_found: seen.search.is_some(),
+            has_another: files.the_other().is_some(),
             openers: Arc::clone(&files.openers),
             mimes: Arc::clone(&files.mimes),
             places: Rc::clone(&files.places),
@@ -98,6 +103,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
             words::menu_open_in_new_tab(),
             Message::GoInATab(folder.clone()),
         ));
+        opened.push(beside(folder.clone()));
         opened.push(terminal_in(folder.clone()));
     }
 
@@ -170,6 +176,15 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         words::menu_move_to_bin(),
         Deed::ThrowAway,
     ));
+
+    if files.has_another {
+        let brings = |icon, text: &str, way| entry(icon, text, Message::Side(Siding::Bring(way)));
+
+        changed.extend([
+            brings(Icon::Copy, words::side_copy(), Way::Copy),
+            brings(Icon::Arrow, words::side_move(), Way::Move),
+        ]);
+    }
 
     let told_about = paths.clone();
     let copy_paths = words::menu_copy_paths(paths.len() as u64);
@@ -322,6 +337,7 @@ pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
             words::menu_open_in_new_tab(),
             Message::GoInATab(path.clone()),
         ),
+        beside(path.clone()),
     ];
     let kept = is_a_favourite.then(|| {
         vec![entry(
@@ -338,13 +354,16 @@ pub fn of_a_drive(drive: &Drive) -> Menu {
     let plug = |icon, text: &str, plug| entry(icon, text, Message::Plug(plug));
     let mut opened = vec![plug(Icon::Open, common::open(), Plug::Open(drive.clone()))];
 
-    opened.extend(drive.at.clone().map(|at| {
-        entry(
-            Icon::Plus,
-            words::menu_open_in_new_tab(),
-            Message::GoInATab(at),
-        )
-    }));
+    if let Some(at) = &drive.at {
+        opened.extend([
+            entry(
+                Icon::Plus,
+                words::menu_open_in_new_tab(),
+                Message::GoInATab(at.clone()),
+            ),
+            beside(at.clone()),
+        ]);
+    }
 
     let let_go = drive.can_be_let_go().then(|| {
         vec![plug(
@@ -372,6 +391,7 @@ pub fn of_a_share(share: &Joined) -> Menu {
             words::menu_open_in_new_tab(),
             Message::GoInATab(share.at.clone()),
         ),
+        beside(share.at.clone()),
     ];
     let let_go = is_let_go_here(share).then(|| {
         vec![entry(
@@ -395,6 +415,14 @@ fn properties_of(subject: Subject) -> Entry<Message> {
         Icon::Info,
         words::menu_properties(),
         Message::Drive(Said::About(subject)),
+    )
+}
+
+fn beside(folder: PathBuf) -> Entry<Message> {
+    entry(
+        Icon::Halves,
+        words::side_open_here(),
+        Message::Side(Siding::Open(folder)),
     )
 }
 
@@ -440,7 +468,8 @@ mod tests {
     #[test]
     fn a_folder_offers_a_terminal_and_the_computer_itself_does_not() {
         let offers_a_terminal = |path: &str| {
-            let mut around = Around::of(&Files::new(PathBuf::from(path)));
+            let files = Files::new(PathBuf::from(path));
+            let mut around = Around::of(&files, files.in_use());
 
             Arc::make_mut(&mut around.listing.folder).path = PathBuf::from(path);
 
@@ -463,7 +492,8 @@ mod tests {
 
     #[test]
     fn the_folder_offers_sorting_hidden_files_and_how_they_are_shown() {
-        let around = Around::of(&Files::new(PathBuf::from("/")));
+        let files = Files::new(PathBuf::from("/"));
+        let around = Around::of(&files, files.in_use());
         let menu = of_the_folder(&around);
         let told = told(&menu);
 
@@ -492,7 +522,7 @@ mod tests {
 
         files.by.columns = vec![Detail::Owner];
 
-        let menu = of_the_columns(&Around::of(&files));
+        let menu = of_the_columns(&Around::of(&files, files.in_use()));
 
         assert!(told_of(&menu, "Owner"));
         assert!(!told_of(&menu, "Size"));

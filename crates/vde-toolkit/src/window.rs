@@ -273,6 +273,11 @@ impl<A: App> Window<A> {
         self.do_what_is_wished();
         self.fit_the_page();
         self.face.settle(now);
+
+        if self.face.is_pulled_by_what_hangs() {
+            self.wire.take_what_hangs(self.face.takes_what_hangs());
+        }
+
         self.raise_what_is_open(now)?;
         self.sync_pointer(now);
         self.draw(now)?;

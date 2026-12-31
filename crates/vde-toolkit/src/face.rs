@@ -33,7 +33,7 @@ use self::{
     afloat::Afloat,
     dialog::Front,
     editor::{Clicked, Unit, is_for_an_editor},
-    hanging::HeldOver,
+    hanging::{HeldOver, Pulled},
     peeking::Peeking,
     picking::Laid,
     rising::{Hint, Open},
@@ -256,6 +256,7 @@ pub struct Face<A: App> {
     holding: Option<Holding>,
     hung: Option<u64>,
     held_over: Option<(HeldOver, Option<Instant>)>,
+    pulled: Option<Pulled>,
     tab_before_carrying: Option<TabId>,
     pub(crate) lodger: Option<Lodger>,
     pub(crate) carries_windows: bool,
@@ -397,6 +398,7 @@ impl<A: App> Face<A> {
             holding: None,
             hung: None,
             held_over: None,
+            pulled: None,
             tab_before_carrying: None,
             lodger: None,
             carries_windows: false,
@@ -625,6 +627,7 @@ impl<A: App> Face<A> {
             self.hint_due(),
             self.rests_at,
             self.held_due(),
+            self.pulled_due(now),
             self.peeking.due(),
         ]
         .into_iter()
@@ -664,6 +667,7 @@ impl<A: App> Face<A> {
         self.drag_on(now);
         self.scroll_at_the_edge(now);
         self.open_what_is_held(now);
+        self.follow_what_hangs(now);
         self.open_what_is_held_over(now);
     }
 

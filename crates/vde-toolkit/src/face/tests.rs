@@ -22,9 +22,9 @@ use crate::{
     desk::{Desk, Wish},
     dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
-        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Hand, Head, Item,
-        Leads, Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stretches,
-        Stroke, Tone, Typing, Zoom,
+        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Halves, Hand, Head,
+        Item, Leads, Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign,
+        Stretches, Stroke, Tone, Typing, Zoom,
     },
     extent::Extent,
     mirror::Mirror,
@@ -1976,6 +1976,7 @@ impl App for Rack {
                         seen: None,
                     })),
                     chosen,
+                    has_the_keys: true,
                     said: Rc::new(|pick| pick),
                     menu: Some(menu(Pick::All)),
                 }),
@@ -3378,6 +3379,7 @@ impl App for Table {
             }),
             picks: Some(Picks {
                 chosen: Rc::clone(&self.chosen),
+                has_the_keys: true,
                 said: Rc::new(OfATable::Picked),
                 menu: None,
                 gives: Some(Rc::new(Carried::default)),
@@ -3598,6 +3600,150 @@ fn a_band_held_at_the_edge_goes_on_scrolling_by_itself() {
     face.up();
 
     assert_eq!(face.edge_due, None);
+}
+
+#[test]
+fn a_list_goes_on_while_something_hangs_near_its_edge_and_waits_a_moment_first() {
+    let mut face = table(100);
+
+    let now = Instant::now();
+    let after = |millis| now + Duration::from_millis(millis);
+    let hold = |face: &mut Face<Table>, y: f64, from: u64, to: u64| {
+        face.hangs(Some((500.0, y)), after(from));
+
+        for at in (from..=to).step_by(8) {
+            face.go_on(after(at));
+        }
+
+        face.scrolled_by()
+    };
+
+    assert_eq!(hold(&mut face, 300.0, 0, 1000), 0.0);
+    assert!(!face.is_pulled_by_what_hangs());
+
+    assert_eq!(hold(&mut face, 590.0, 1000, 1200), 0.0);
+    assert!(face.is_pulled_by_what_hangs());
+
+    let a_little = hold(&mut face, 575.0, 1200, 1700);
+    let much_more = hold(&mut face, 599.0, 1700, 2200) - a_little;
+
+    assert!(a_little > 0.0);
+    assert!(much_more > 2.0 * a_little, "{a_little} {much_more}");
+
+    let at_the_end = hold(&mut face, 599.0, 2200, 9000);
+
+    assert_eq!(at_the_end, face.page.regions[0].most);
+    assert!(!face.is_pulled_by_what_hangs());
+    assert_eq!(face.pulled_due(after(9000)), None);
+
+    let top = f64::from(face.page.regions[0].view.y) + 1.0;
+
+    assert_eq!(hold(&mut face, top, 9000, 16000), 0.0);
+
+    face.hangs(Some((500.0, 599.0)), after(16000));
+    face.carrying_ends(false, after(16000));
+
+    assert!(!face.is_pulled_by_what_hangs());
+}
+
+#[derive(Default)]
+struct Pair {
+    is_second_led: bool,
+    chosen: [Rc<Chosen>; 2],
+    share: Option<f32>,
+}
+
+#[derive(Clone)]
+enum OfAPair {
+    Picked(usize, Pick),
+    Shared(Option<f32>),
+}
+
+impl App for Pair {
+    type Message = OfAPair;
+
+    fn title(&self) -> String {
+        "Pair".to_owned()
+    }
+
+    fn view(&self) -> Element<OfAPair> {
+        let side = |place: usize| {
+            Element::Many(Many {
+                is_a_table: false,
+                count: 40,
+                wide: None,
+                tall: 20.0,
+                made: Rc::new(|at| Element::text(format!("row {at}"))),
+                picks: Some(Picks {
+                    chosen: Rc::clone(&self.chosen[place]),
+                    has_the_keys: self.is_second_led == (place == 1),
+                    said: Rc::new(move |pick| OfAPair::Picked(place, pick)),
+                    menu: None,
+                    gives: None,
+                }),
+            })
+        };
+
+        Element::halves(Halves {
+            first: Element::scrolled("first", side(0)),
+            second: Element::scrolled("second", side(1)),
+            share: self.share,
+            shared: Rc::new(OfAPair::Shared),
+        })
+    }
+
+    fn update(&mut self, message: OfAPair, _: &mut Desk<OfAPair>) {
+        match message {
+            OfAPair::Picked(place, pick) => {
+                self.is_second_led = place == 1;
+                Rc::make_mut(&mut self.chosen[place]).take(&pick, 40);
+            }
+
+            OfAPair::Shared(share) => self.share = share,
+        }
+    }
+}
+
+#[test]
+fn the_keys_go_to_the_list_the_program_says_has_them_and_the_line_between_is_dragged() {
+    let mut face = Face::new(
+        Pair::default(),
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.settle(Instant::now());
+
+    let lists: Vec<Rect> = face.page.regions.iter().map(|region| region.view).collect();
+
+    assert_eq!(lists.len(), 2);
+    assert!((lists[0].width - lists[1].width).abs() <= 2.0);
+    assert!(lists[0].right() < lists[1].x);
+
+    press(&mut face, Key::Down, Modifiers::NONE);
+
+    assert_eq!(face.app.chosen[0].count(), 1);
+
+    face.app.is_second_led = true;
+    face.take_back(Instant::now());
+    press(&mut face, Key::Down, Modifiers::NONE);
+
+    assert_eq!(face.app.chosen[1].count(), 1);
+    assert!(face.app.is_second_led);
+
+    let line = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Widen(_)))
+        .map(|target| target.rect)
+        .unwrap();
+    let at = (line.x + line.width / 2.0, line.y + 100.0);
+
+    dragged(&mut face, at, -80.0);
+
+    assert!(face.app.share.unwrap() < 0.45, "{:?}", face.app.share);
 }
 
 #[test]
@@ -4060,7 +4206,7 @@ fn cards(face: &Face<Told>) -> Vec<Rect> {
         .collect()
 }
 
-fn dragged(face: &mut Face<Told>, (x, y): (f32, f32), aside: f32) {
+fn dragged<A: App>(face: &mut Face<A>, (x, y): (f32, f32), aside: f32) {
     let button = PointerButton::Left;
 
     point(face, (x, y));

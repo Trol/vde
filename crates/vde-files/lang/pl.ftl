@@ -420,3 +420,11 @@ checksum-heading = Sumy kontrolne
 checksum-work-out = Oblicz
 checksum-working = Obliczanie
 checksum-kinds = MD5, SHA-256 i inne
+
+side-open = Dwa foldery obok siebie
+side-close = Pokaż tylko ten folder
+side-close-this = Zamknij ten folder
+side-open-here = Otwórz obok
+side-turn = Przejdź do drugiego folderu
+side-copy = Kopiuj do drugiego folderu
+side-move = Przenieś do drugiego folderu

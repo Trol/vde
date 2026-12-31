@@ -829,13 +829,17 @@ impl Files {
             .filter_map(|path| Some(path.file_name()?.to_owned()))
             .collect();
 
-        self.step(self.tabs.focused().id, Step::Again, desk);
+        for side in self.sides() {
+            self.step(side, Step::Again, desk);
+        }
 
         if !names.is_empty() {
             self.shown_mut().choose_once_read(names);
         }
 
-        self.look_again(self.tabs.focused().id, desk);
+        for side in self.sides() {
+            self.look_again(side, desk);
+        }
     }
 
     fn tell_what_failed(&mut self, failed: &[Trouble], desk: &mut Desk<Message>) {

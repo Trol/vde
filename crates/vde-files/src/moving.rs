@@ -7,6 +7,7 @@ use vde_toolkit::{
 };
 
 use crate::{
+    beside::Beside,
     files::{Files, Kinds, Message, tab_of},
     finding::Scope,
     orders::Orders,
@@ -17,6 +18,7 @@ use crate::{
 pub struct Moved {
     tab: Tab,
     seen: Seen,
+    beside: Option<(Beside, Seen)>,
     scope: Scope,
     by: config::Files,
     in_the_settings: config::Files,
@@ -41,6 +43,7 @@ impl Files {
         let Some(Moved {
             tab,
             seen,
+            beside,
             scope,
             by,
             in_the_settings,
@@ -56,6 +59,7 @@ impl Files {
         let mut files = Self::new(seen.path().to_path_buf());
 
         files.seen = [(tab.id, seen)].into();
+        files.sets_beside(tab.id, beside);
         files.tabs = Tabs::with(tab);
         files.scope = scope;
         files.by = by;
@@ -64,6 +68,13 @@ impl Files {
         files.mimes = mimes;
         files.openers = openers;
         files
+    }
+
+    fn sets_beside(&mut self, tab: TabId, beside: Option<(Beside, Seen)>) {
+        if let Some((beside, seen)) = beside {
+            self.seen.insert(beside.side, seen);
+            self.beside.insert(tab, beside);
+        }
     }
 
     pub(crate) fn may_move(&self, tab: TabId) -> bool {
@@ -87,6 +98,11 @@ impl Files {
         }
 
         let seen = self.seen.remove(&tab)?;
+        let beside = self.beside.remove(&tab).and_then(|beside| {
+            let seen = self.seen.remove(&beside.side)?;
+
+            Some((beside, seen))
+        });
 
         self.tabs.close(tab);
         self.watch_what_is_shown();
@@ -94,6 +110,7 @@ impl Files {
         Some(Moved {
             tab: leaving,
             seen,
+            beside,
             scope: self.scope,
             by: self.by.clone(),
             in_the_settings: self.in_the_settings.clone(),
@@ -105,7 +122,11 @@ impl Files {
 
     pub(crate) fn takes_in(&mut self, moved: Moved, place: usize, desk: &mut Desk<Message>) {
         let Moved {
-            tab, seen, scope, ..
+            tab,
+            seen,
+            beside,
+            scope,
+            ..
         } = moved;
         let id = tab.id;
 
@@ -119,20 +140,26 @@ impl Files {
         self.tabs.insert(tab, place);
         self.tabs.focus(id);
         self.seen.insert(id, seen);
-        self.read_anew(id, desk);
+        self.sets_beside(id, beside);
+
+        for side in self.sides() {
+            self.read_anew(side, desk);
+        }
+
         self.watch_what_is_shown();
         self.plugged.measure(desk);
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{env, fs, path::PathBuf, process, time::Duration};
 
     use vde_toolkit::{App, Desk, Parcel, Pick};
     use vde_work::Choosing;
 
     use crate::{
+        beside::Siding,
         files::{Files, Message},
         orders::Orders,
         seen::Step,
@@ -140,15 +167,15 @@ mod tests {
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
-    struct Scratch(PathBuf);
+    pub(crate) struct Scratch(pub PathBuf);
 
-    struct Window {
-        files: Files,
-        desk: Desk<Message>,
+    pub(crate) struct Window {
+        pub files: Files,
+        pub desk: Desk<Message>,
     }
 
     impl Scratch {
-        fn new(name: &str) -> Self {
+        pub(crate) fn new(name: &str) -> Self {
             let folder = env::temp_dir().join(format!("vde-files-moving-{name}-{}", process::id()));
 
             fs::create_dir_all(folder.join("inner")).unwrap();
@@ -177,15 +204,15 @@ mod tests {
             window
         }
 
-        fn at(path: PathBuf) -> Self {
+        pub(crate) fn at(path: PathBuf) -> Self {
             Self::showing(Files::new(path))
         }
 
-        fn say(&mut self, message: Message) {
+        pub(crate) fn say(&mut self, message: Message) {
             self.files.update(message, &mut self.desk);
         }
 
-        fn waits(&mut self) {
+        pub(crate) fn waits(&mut self) {
             while self.files.seen.values().any(|seen| {
                 seen.asked.is_some() || seen.search.as_ref().is_some_and(|search| search.is_going)
             }) {
@@ -195,12 +222,12 @@ mod tests {
             }
         }
 
-        fn goes(&mut self, message: Message) {
+        pub(crate) fn goes(&mut self, message: Message) {
             self.say(message);
             self.waits();
         }
 
-        fn names(&self) -> Vec<String> {
+        pub(crate) fn names(&self) -> Vec<String> {
             let listing = &self.files.shown().listing;
 
             (0..listing.order.len())
@@ -303,5 +330,26 @@ mod tests {
 
         assert!(browsing.can_give_away(browsing.tabs.focused().id));
         assert!(!choosing.can_give_away(choosing.tabs.focused().id));
+    }
+
+    #[test]
+    fn a_tab_that_joins_another_window_takes_the_folder_beside_with_it() {
+        let scratch = Scratch::new("both");
+        let mut one = Window::at(scratch.0.clone());
+        let mut two = Window::at(PathBuf::from("/"));
+
+        one.goes(Message::Side(Siding::Open(scratch.0.join("inner"))));
+
+        let moved = one.files.gives_away(one.files.tabs.focused().id).unwrap();
+
+        two.files.takes_in(moved, 0, &mut two.desk);
+        two.waits();
+
+        assert_eq!(one.files.sides().len(), 1);
+        assert_eq!(two.files.shown().path(), scratch.0.join("inner"));
+
+        two.say(Message::Side(Siding::TurnToTheOther));
+
+        assert_eq!(two.files.shown().path(), scratch.0);
     }
 }

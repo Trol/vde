@@ -23,10 +23,11 @@ use vde_toolkit::{
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
 use vde_words::common;
-use vde_work::{Folder, Found, Trouble, Watch, Why, title_of};
+use vde_work::{Folder, Found, Trouble, Watch, Way, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
+    beside::{Beside, Siding},
     choosing::{self, Choice, Chooser},
     counts::{Count, Counted, Counts},
     doing::{Deed, Doing, Naming},
@@ -111,6 +112,8 @@ pub enum Message {
     Choose(Choice),
     Raise(&'static str),
     Own(OwnAsked),
+    Side(Siding),
+    In(TabId, Box<Self>),
     NewTab,
     CloseTheTab,
     NextTab,
@@ -128,6 +131,8 @@ pub struct Files {
     pub own: OwnSettings,
     pub tabs: Tabs,
     pub seen: HashMap<TabId, Seen>,
+    pub beside: HashMap<TabId, Beside>,
+    pub share: Option<f32>,
     pub by: config::Files,
     pub orders: Orders,
     pub drive: Option<drive::Shown>,
@@ -177,6 +182,8 @@ impl Files {
             own: OwnSettings::new(),
             seen: HashMap::from([(tabs.focused().id, Seen::at(path))]),
             tabs,
+            beside: HashMap::new(),
+            share: None,
             by: config::Files::default(),
             orders: Orders::default(),
             drive: None,
@@ -217,13 +224,13 @@ impl Files {
     }
 
     pub fn shown(&self) -> &Seen {
-        &self.seen[&self.tabs.focused().id]
+        &self.seen[&self.in_use()]
     }
 
     pub fn shown_mut(&mut self) -> &mut Seen {
-        self.seen
-            .get_mut(&self.tabs.focused().id)
-            .expect("every tab shows a folder")
+        let side = self.in_use();
+
+        self.seen.get_mut(&side).expect("every side shows a folder")
     }
 
     pub fn go(&mut self, path: PathBuf, desk: &Desk<Message>) {
@@ -233,7 +240,7 @@ impl Files {
         let number = self.asked;
 
         self.shown_mut().ask(path, Step::Onward, number);
-        self.read(self.tabs.focused().id, desk);
+        self.read(self.in_use(), desk);
     }
 
     pub fn step(&mut self, tab: TabId, step: Step, desk: &Desk<Message>) {
@@ -252,7 +259,10 @@ impl Files {
 
     fn read_the_first_folder(&mut self, orders: Orders, desk: &Desk<Message>) {
         self.orders = orders;
-        self.read_anew(self.tabs.focused().id, desk);
+
+        for side in self.sides() {
+            self.read_anew(side, desk);
+        }
 
         let chooses = std::mem::take(&mut self.chooses);
 
@@ -284,7 +294,7 @@ impl Files {
         }
     }
 
-    fn read(&self, tab: TabId, desk: &Desk<Message>) {
+    pub(crate) fn read(&self, tab: TabId, desk: &Desk<Message>) {
         let Some((asked, seen)) = self
             .seen
             .get(&tab)
@@ -384,12 +394,6 @@ impl Files {
 
                 let is_out_of_order = seen.take(folder, ready.map(Arc::unwrap_or_clone), &by);
 
-                let title = seen.title();
-
-                if let Some(tab) = self.tabs.tab_mut(tab) {
-                    tab.rename(&title);
-                }
-
                 let is_to_be_searched = match &seen.search {
                     Some(search) => search.is_outdated,
                     None => is_another && seen.sought.is_some(),
@@ -401,6 +405,7 @@ impl Files {
                     self.arrange_a_tab(tab, desk);
                 }
 
+                self.name_the_tab_of(tab);
                 self.watch_what_is_shown();
                 self.plugged.measure(desk);
 
@@ -495,6 +500,11 @@ impl Files {
 
         self.tabs.close(tab);
         self.seen.remove(&tab);
+
+        if let Some(beside) = self.beside.remove(&tab) {
+            self.seen.remove(&beside.side);
+        }
+
         self.watch_what_is_shown();
     }
 
@@ -541,8 +551,12 @@ impl Files {
 
         let stood = shown.where_it_stands();
 
-        self.stood.entry(self.tabs.focused().id).or_insert(stood);
+        self.stood.entry(self.in_use()).or_insert(stood);
         self.go(folder, desk);
+    }
+
+    pub(crate) fn forget_where_it_stood(&mut self, side: TabId) {
+        self.stood.remove(&side);
     }
 
     fn come_back(&mut self, desk: &Desk<Message>) {
@@ -815,7 +829,7 @@ impl Files {
 
     fn seek(&mut self, sought: Option<String>, desk: &Desk<Message>) {
         self.shown_mut().sought = sought;
-        self.look(self.tabs.focused().id, desk);
+        self.look(self.in_use(), desk);
     }
 
     fn take_what_was_found(&mut self, tab: TabId, number: u64, found: &Found) {
@@ -934,6 +948,60 @@ impl Files {
         commands
     }
 
+    fn commands_for_the_sides(&self) -> Vec<Command<Message>> {
+        let sides = |icon, name: &str, siding, modifiers, key| {
+            Command::new(icon, name, Message::Side(siding))
+                .on(Chord::new(modifiers, Key::Function(key)))
+        };
+        let (none, shift) = (Modifiers::NONE, Modifiers::SHIFT);
+
+        if self.chooser.is_some() {
+            return Vec::new();
+        }
+
+        if self.the_other().is_none() {
+            return vec![sides(
+                Icon::Halves,
+                words::side_open(),
+                Siding::Turn,
+                none,
+                3,
+            )];
+        }
+
+        let mut commands = vec![
+            sides(Icon::Halves, words::side_close(), Siding::Turn, none, 3),
+            sides(
+                Icon::Arrow,
+                words::side_turn(),
+                Siding::TurnToTheOther,
+                none,
+                6,
+            ),
+        ];
+
+        if !self.shown().listing.chosen.is_empty() {
+            commands.extend([
+                sides(
+                    Icon::Copy,
+                    words::side_copy(),
+                    Siding::Bring(Way::Copy),
+                    shift,
+                    5,
+                ),
+                sides(
+                    Icon::Arrow,
+                    words::side_move(),
+                    Siding::Bring(Way::Move),
+                    shift,
+                    6,
+                ),
+            ]);
+        }
+
+        commands
+    }
+
     fn is_typing(&self) -> bool {
         self.typed.is_some() || self.shown().sought.is_some()
     }
@@ -970,11 +1038,13 @@ impl App for Files {
             return "settings".to_owned();
         }
 
-        format!(
-            "{:?} {}",
-            self.tabs.focused().id,
-            self.shown().path().display()
-        )
+        let shown: Vec<String> = self
+            .sides()
+            .iter()
+            .map(|side| format!("{side:?} {}", self.seen[side].path().display()))
+            .collect();
+
+        shown.join(" | ")
     }
 
     fn parent(&self) -> Option<String> {
@@ -1157,10 +1227,10 @@ impl App for Files {
             Message::Go(path) => self.go(path, desk),
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
             Message::Step(step) => {
-                self.step(self.tabs.focused().id, step, desk);
+                self.step(self.in_use(), step, desk);
 
                 if step == Step::Again {
-                    self.look_again(self.tabs.focused().id, desk);
+                    self.look_again(self.in_use(), desk);
                 }
             }
             Message::Up => self.go_up(desk),
@@ -1183,7 +1253,9 @@ impl App for Files {
                 self.does(Deed::TellAbout(told_about), desk);
             }
 
-            Message::OfferSorting => desk.offer(menus::of_sorting(&menus::Around::of(self))),
+            Message::OfferSorting => {
+                desk.offer(menus::of_sorting(&menus::Around::of(self, self.in_use())))
+            }
             Message::Drive(said) => self.about_a_drive(said, desk),
             Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),
@@ -1215,7 +1287,7 @@ impl App for Files {
 
             Message::SortByFolder => {
                 self.shown_mut().sort_by_folder();
-                self.arrange_a_tab(self.tabs.focused().id, desk);
+                self.arrange_a_tab(self.in_use(), desk);
             }
 
             Message::ShowInItsFolder(path) => self.show_in_its_folder(&path, desk),
@@ -1232,6 +1304,13 @@ impl App for Files {
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::Own(asked) => self.own.update(asked, desk),
+            Message::Side(siding) => self.side(siding, desk),
+
+            Message::In(side, message) => {
+                self.turn_to(side);
+                self.update(*message, desk);
+            }
+
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
             Message::CloseTheTab if self.own.is_in_front() => self.own.leave(),
             Message::CloseTheTab => self.close(self.tabs.focused().id, desk),
@@ -1385,6 +1464,7 @@ impl App for Files {
         ];
 
         commands.extend(self.commands_that_do());
+        commands.extend(self.commands_for_the_sides());
 
         if self.own.is_in_front() {
             commands.retain(|command| {

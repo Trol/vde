@@ -455,21 +455,28 @@ impl<A: App> Face<A> {
                 self.with_the_panel(|panel, around| panel.scroll(by, at, is_by_hand, around));
             }
 
-            None | Some(Over::Leaf(_)) => {
-                self.unscrolled += by;
+            None | Some(Over::Leaf(_)) => self.scroll_what_is_below(by),
+        }
+    }
 
-                let whole = self.unscrolled.trunc();
+    pub(super) fn scroll_what_is_below(&mut self, by: f32) {
+        let Some((x, y)) = self.pointed else {
+            return;
+        };
 
-                self.unscrolled -= whole;
+        self.unscrolled += by;
 
-                if let Some(region) = self.page.region_at(at.0, at.1) {
-                    let scrolled = (region.scrolled + whole).clamp(0.0, region.most);
+        let whole = self.unscrolled.trunc();
 
-                    self.regions.insert(region.key.clone(), scrolled);
-                } else {
-                    self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
-                }
-            }
+        self.unscrolled -= whole;
+        self.is_stale = true;
+
+        if let Some(region) = self.page.region_at(x, y) {
+            let scrolled = (region.scrolled + whole).clamp(0.0, region.most);
+
+            self.regions.insert(region.key.clone(), scrolled);
+        } else {
+            self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
         }
     }
 
@@ -816,6 +823,7 @@ impl<A: App> Face<A> {
             least,
             most,
             resized,
+            ..
         } = widening;
 
         if is_again {
@@ -855,7 +863,11 @@ impl<A: App> Face<A> {
         let scale = self.measure_for_the_page().scale;
 
         if let Some(Deed::Widen(widening)) = self.deed(who) {
-            self.say((widening.resized)(Some((wide / scale).round())), now);
+            let told = widening
+                .whole
+                .map_or_else(|| (wide / scale).round(), |whole| wide / whole);
+
+            self.say((widening.resized)(Some(told)), now);
         }
     }
 

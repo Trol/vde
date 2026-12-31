@@ -19,6 +19,25 @@ pub(super) enum HeldOver {
     Place(u64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Pulled {
+    begins: Instant,
+    last: Instant,
+}
+
+impl Pulled {
+    fn from(now: Instant) -> Self {
+        const RESTS_FOR: Duration = Duration::from_millis(220);
+
+        let begins = now + RESTS_FOR;
+
+        Self {
+            begins,
+            last: begins,
+        }
+    }
+}
+
 impl<A: App> Face<A> {
     pub fn hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
         self.settle(now);
@@ -57,7 +76,81 @@ impl<A: App> Face<A> {
             self.held_over = over.map(|over| (over, Some(now + HELD_FOR)));
         }
 
+        self.pulled = (self.pull_of_what_hangs() != 0.0)
+            .then(|| self.pulled.unwrap_or_else(|| Pulled::from(now)));
+
         hung.is_some()
+    }
+
+    pub const fn takes_what_hangs(&self) -> bool {
+        self.hung.is_some()
+    }
+
+    pub const fn is_pulled_by_what_hangs(&self) -> bool {
+        self.pulled.is_some()
+    }
+
+    pub(super) fn pulled_due(&self, now: Instant) -> Option<Instant> {
+        self.pulled.map(|pulled| pulled.begins.max(now))
+    }
+
+    fn pull_of_what_hangs(&self) -> f32 {
+        const NEAR_THE_EDGE: f32 = 44.0;
+
+        let Some((x, y)) = self
+            .pointed
+            .filter(|_| !self.is_covered() && self.dialog.is_none())
+        else {
+            return 0.0;
+        };
+        let (view, scrolled, most) = self
+            .page
+            .region_at(x, y)
+            .map_or((self.page.view, self.scrolled, self.page.most), |region| {
+                (region.view, region.scrolled, region.most)
+            });
+
+        if !view.holds(x, y) {
+            return 0.0;
+        }
+
+        let near = self
+            .measure_for_the_page()
+            .of(NEAR_THE_EDGE)
+            .min(view.height / 4.0);
+        let above = 1.0 - (y - view.y) / near;
+        let below = 1.0 - (view.bottom() - y) / near;
+
+        if above > 0.0 && scrolled > 0.0 {
+            -above
+        } else if below > 0.0 && scrolled < most {
+            below
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn follow_what_hangs(&mut self, now: Instant) {
+        const SLOWEST: f32 = 90.0;
+        const FASTEST: f32 = 1500.0;
+        const LONGEST_STEP: f32 = 0.05;
+
+        let Some(pulled) = self.pulled.filter(|pulled| pulled.begins <= now) else {
+            return;
+        };
+        let pull = self.pull_of_what_hangs();
+        let step = now
+            .saturating_duration_since(pulled.last)
+            .as_secs_f32()
+            .min(LONGEST_STEP);
+        let speed = SLOWEST + (FASTEST - SLOWEST) * pull * pull;
+
+        self.pulled = Some(Pulled {
+            last: now,
+            ..pulled
+        });
+        self.scroll_what_is_below(self.measure_for_the_page().of(speed).copysign(pull) * step);
+        self.hangs(self.surface, now);
     }
 
     pub fn held_due(&self) -> Option<Instant> {
@@ -93,6 +186,7 @@ impl<A: App> Face<A> {
 
     pub fn carrying_ends(&mut self, is_dropped: bool, now: Instant) {
         self.held_over = None;
+        self.pulled = None;
 
         let before = self.tab_before_carrying.take();
 
@@ -111,6 +205,7 @@ impl<A: App> Face<A> {
 
         self.hangs(Some((x.into(), y.into())), now);
         self.held_over = None;
+        self.pulled = None;
 
         let Some(who) = self.hung.take() else {
             return;

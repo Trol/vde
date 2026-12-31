@@ -292,6 +292,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 wide: cell.width,
                 least,
                 most,
+                whole: None,
                 resized: resized.clone(),
             };
             let is_held = matches!(

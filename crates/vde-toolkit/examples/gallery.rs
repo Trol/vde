@@ -88,6 +88,7 @@ impl Gallery {
                 })
             }),
             picks: Some(Picks {
+                has_the_keys: true,
                 chosen: Rc::clone(&self.chosen),
                 said: Rc::new(Message::Picked),
                 menu: None,

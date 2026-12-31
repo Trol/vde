@@ -41,6 +41,7 @@ pub struct Carried {
 #[derive(Clone)]
 pub struct Picks<M> {
     pub chosen: Rc<Chosen>,
+    pub has_the_keys: bool,
     pub said: Turned<M, Pick>,
     pub menu: Option<Menus<M>>,
     pub gives: Option<Rc<dyn Fn() -> Carried>>,
@@ -342,6 +343,7 @@ mod tests {
             step: (50.0, 60.0),
             size: (48.0, 58.0),
             picks: Picks {
+                has_the_keys: true,
                 chosen: Rc::new(stands_at.map(Chosen::only).unwrap_or_default()),
                 said: Rc::new(|pick| pick),
                 menu: None,

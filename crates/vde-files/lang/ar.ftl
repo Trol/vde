@@ -461,3 +461,11 @@ checksum-heading = المجاميع الاختبارية
 checksum-work-out = حساب
 checksum-working = جارٍ الحساب
 checksum-kinds = MD5 وSHA-256 وغيرها
+
+side-open = مجلدان جنبًا إلى جنب
+side-close = إظهار هذا المجلد فقط
+side-close-this = إغلاق هذا المجلد
+side-open-here = فتح بجانب هذا المجلد
+side-turn = الانتقال إلى المجلد الآخر
+side-copy = نسخ إلى المجلد الآخر
+side-move = نقل إلى المجلد الآخر

@@ -89,6 +89,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     wide,
                     least,
                     most,
+                    whole: None,
                     resized: aside.resized.clone(),
                 },
             ));

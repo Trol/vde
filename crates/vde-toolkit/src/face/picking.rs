@@ -349,10 +349,17 @@ impl<A: App> Face<A> {
     pub(super) fn walk_through_a_list(&mut self, event: &KeyEvent, now: Instant) -> bool {
         const FAR: isize = isize::MAX / 4096;
 
+        let has_the_keys = |who: &u64| {
+            self.list(*who)
+                .is_none_or(|listed| listed.picks.has_the_keys)
+        };
+
         let list = if self.is_typing_in_a_field() {
-            self.page.only_list()
+            self.page.list_with_the_keys()
         } else {
-            self.focused.or_else(|| self.page.only_list())
+            self.focused
+                .filter(has_the_keys)
+                .or_else(|| self.page.list_with_the_keys())
         };
         let Some((list, listed)) = list.and_then(|list| Some((list, self.list(list)?))) else {
             return false;
