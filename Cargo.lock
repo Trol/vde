@@ -3447,7 +3447,9 @@ dependencies = [
 name = "vde-status"
 version = "0.1.0"
 dependencies = [
+ "crypto-bigint",
  "futures-core",
+ "getrandom",
  "jiff",
  "parking_lot",
  "pulseaudio",

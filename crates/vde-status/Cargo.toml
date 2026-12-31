@@ -8,7 +8,9 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+crypto-bigint.workspace = true
 futures-core.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
 parking_lot.workspace = true
 pulseaudio.workspace = true

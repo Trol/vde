@@ -1,4 +1,5 @@
 mod accounts;
+mod address;
 mod around;
 mod battery;
 mod bluetooth;
@@ -9,12 +10,14 @@ mod consent;
 mod drives;
 mod emblems;
 mod guard;
+mod joining;
 mod leaving;
 mod listening;
 mod missed;
 mod network;
 mod patience;
 mod playing;
+mod profile;
 mod profiles;
 mod progress;
 mod region;
@@ -25,10 +28,13 @@ mod sound;
 mod tallies;
 mod timedate;
 mod uevent;
+mod wireguard;
 mod words;
+mod x25519;
 
 pub use crate::{
     accounts::{Account, AccountDeed, accounts},
+    address::{Address, Domain, longest_prefix},
     around::{Around, Lock, Nearby, NotJoined, Tunnel},
     battery::{Battery, Power, has_a_lid},
     bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},
@@ -39,11 +45,13 @@ pub use crate::{
     drives::{Drive, Drives, Make, OfADrive},
     emblems::{Emblem, Emblems, MenuLine, OfEmblems},
     guard::{Guard, Guarded, Held},
+    joining::{Joining, Login, Protection, Server, Way as EapWay},
     leaving::Leaving,
     listening::Ear,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network, Radios},
     playing::{Play, Players, Playing, Timeline},
+    profile::{Family, Medium, Metered, Method, Profile, Proxy, Saved, Values, is_a_server},
     profiles::{PowerProfiles, Profiles},
     progress::Progress,
     region::{Region, RegionDeed, region},
@@ -51,4 +59,5 @@ pub use crate::{
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
     timedate::{ClockDeed, TimeAndDate, timedate},
+    wireguard::{Key as WireGuardKey, NotRead, Peer as WireGuardPeer, Routes, WireGuard, endpoint},
 };

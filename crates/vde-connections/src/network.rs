@@ -1,4 +1,5 @@
 use std::{
+    path::PathBuf,
     rc::Rc,
     sync::{
         Arc,
@@ -16,6 +17,7 @@ use vde_toolkit::{
 use vde_words::common;
 
 use crate::{
+    joining::{Field, Form, Told},
     shared::{blank, framed, said},
     words,
 };
@@ -35,6 +37,12 @@ pub enum Asked {
     Ended(Ending),
     Turned(Box<Tunnel>),
     ShowThePassword,
+    JoinHidden,
+    Told(Told),
+    Submit,
+    Choose(Field),
+    Chosen(Field, PathBuf),
+    FormEnded(u64, Ending),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +50,7 @@ pub enum Ending {
     Joined,
     TurnedAway(String),
     Failed(String),
+    TunnelFailed(String),
 }
 
 #[derive(Debug, Default)]
@@ -53,6 +62,8 @@ pub struct Air {
     shows_the_password: bool,
     joining: Option<Nearby>,
     failed: Option<String>,
+    form: Option<Form>,
+    attempt: u64,
 }
 
 impl Air {
@@ -79,8 +90,12 @@ impl Air {
         self.ask_for(None);
     }
 
-    pub const fn asks_for_a_password(&self) -> bool {
-        self.asks.is_some()
+    pub const fn asks_something(&self) -> bool {
+        self.asks.is_some() || self.form.is_some()
+    }
+
+    pub const fn form(&self) -> Option<&Form> {
+        self.form.as_ref()
     }
 
     pub const fn around(&self) -> Option<&Around> {
@@ -94,12 +109,45 @@ impl Air {
             Asked::Leave(nearby) => nearby.leave(),
             Asked::Forget(nearby) => nearby.forget(),
             Asked::Typed(password) => self.password = password,
-            Asked::Turned(tunnel) => tunnel.open_or_close(),
+            Asked::Turned(tunnel) => {
+                let post = post.clone();
+
+                tunnel.open_or_close(move |done| {
+                    if let Err(why) = done {
+                        let ending = Ending::TunnelFailed(why.to_string());
+
+                        post.send(M::from(Asked::Ended(ending)));
+                    }
+                });
+            }
+
             Asked::NotNow => self.ask_for(None),
             Asked::ShowThePassword => self.shows_the_password = !self.shows_the_password,
+            Asked::JoinHidden => self.open(Form::hidden()),
+
+            Asked::Told(told) => {
+                if let Some(form) = &mut self.form {
+                    form.take(told);
+                }
+            }
+
+            Asked::Submit => self.submit(post),
+            Asked::Choose(_) => {}
+
+            Asked::Chosen(field, path) => {
+                if let Some(form) = &mut self.form {
+                    form.choose(field, &path);
+                }
+            }
+
+            Asked::FormEnded(attempt, ending) => self.form_ended(attempt, ending),
 
             Asked::Join(nearby) if nearby.is_known() || nearby.lock == Lock::Open => {
                 self.join(*nearby, None, post);
+            }
+
+            Asked::Join(nearby) if nearby.lock == Lock::Account => {
+                self.open(Form::of(*nearby));
             }
 
             Asked::Join(nearby) => self.ask_for(Some(*nearby)),
@@ -130,6 +178,8 @@ impl Air {
                 self.joining = None;
                 self.failed = Some(why);
             }
+
+            Asked::Ended(Ending::TunnelFailed(why)) => self.failed = Some(why),
         }
     }
 
@@ -138,6 +188,57 @@ impl Air {
         self.shows_the_password = false;
         self.failed = None;
         self.asks = nearby;
+        self.form = None;
+        self.attempt += 1;
+    }
+
+    fn open(&mut self, form: Form) {
+        self.ask_for(None);
+        self.form = Some(form);
+    }
+
+    fn submit<M: From<Asked> + Send + 'static>(&mut self, post: &Post<M>) {
+        let Some(form) = self.form.as_mut().filter(|form| !form.is_joining) else {
+            return;
+        };
+        let Some(joining) = form.joining() else {
+            return;
+        };
+
+        form.is_joining = true;
+        form.failed = None;
+
+        let (post, attempt) = (post.clone(), self.attempt);
+
+        joining.join(move |done| {
+            let ending = match done {
+                Ok(()) => Ending::Joined,
+                Err(why) => Ending::Failed(why.to_string()),
+            };
+
+            post.send(M::from(Asked::FormEnded(attempt, ending)));
+        });
+    }
+
+    fn form_ended(&mut self, attempt: u64, ending: Ending) {
+        let form = self.form.as_mut().filter(|_| self.attempt == attempt);
+
+        match (form, ending) {
+            (Some(_), Ending::Joined) => self.ask_for(None),
+            (None, Ending::Joined) => {}
+
+            (form, Ending::TurnedAway(why) | Ending::Failed(why) | Ending::TunnelFailed(why)) => {
+                match form {
+                    Some(form) => {
+                        form.is_joining = false;
+                        form.forget_the_secrets();
+                        form.failed = Some(why);
+                    }
+
+                    None => self.failed = Some(why),
+                }
+            }
+        }
     }
 
     fn join<M: From<Asked> + Send + 'static>(
@@ -189,10 +290,14 @@ impl Air {
             parts.push(said(why, Tone::Danger));
         }
 
+        let is_listing = is_on != Some(false) && around.is_some();
+
         match (is_on, around) {
             (Some(false), _) => {
                 parts.push(blank(Icon::Cut, words::wifi_off(), words::wifi_off_hint()))
             }
+
+            _ if let Some(form) = &self.form => parts.push(card_of(form)),
 
             (_, Some(around)) if !around.networks.is_empty() => {
                 let rows = around
@@ -209,6 +314,15 @@ impl Air {
             }
 
             _ => parts.push(said(words::looking_for_networks(), Tone::Faint)),
+        }
+
+        if is_listing && self.form.is_none() {
+            let row = Row {
+                means: Some(M::from(Asked::JoinHidden)),
+                ..Row::of(Icon::Plus, words::join_hidden())
+            };
+
+            parts.push(Quick::Row(row).into());
         }
 
         framed(parts, words::network_settings(), settings)
@@ -228,6 +342,10 @@ impl Air {
         };
         let mut parts = vec![Quick::Title(title).into()];
         let tunnels = self.around.iter().flat_map(|around| &around.tunnels);
+
+        if let Some(why) = &self.failed {
+            parts.push(said(why, Tone::Danger));
+        }
 
         parts.extend(tunnels.map(|tunnel| {
             let icon = if tunnel.is_open {
@@ -269,7 +387,7 @@ impl Air {
             );
         }
 
-        if parts.len() == 1 {
+        if parts.len() == 1 + usize::from(self.failed.is_some()) {
             parts.push(said(words::not_connected(), Tone::Faint));
         }
 
@@ -305,7 +423,10 @@ impl Air {
             _ if is_joining => RowEnd::Working,
             _ if nearby.is_joined => RowEnd::Icon(Icon::Check),
             Lock::Open => RowEnd::Nothing,
-            Lock::Other if !nearby.is_known() => RowEnd::Told(words::needs_an_account().to_owned()),
+            Lock::Account if !nearby.is_known() => {
+                RowEnd::Told(words::needs_an_account().to_owned())
+            }
+            Lock::Other if !nearby.is_known() => RowEnd::Told(words::not_supported().to_owned()),
             _ => RowEnd::Icon(Icon::Lock),
         };
         let can_be_joined = !nearby.is_joined
@@ -406,27 +527,19 @@ impl Air {
         }
 
         if let Some(around) = &self.around {
-            if let Some(nearby) = &self.asks {
+            let is_listing = around.is_on && around.has_an_antenna;
+
+            if let Some(form) = &self.form {
+                parts.push(Element::heading(title_of(form)));
+                parts.push(form.view(true));
+            } else if let Some(nearby) = &self.asks {
                 parts.extend(self.password_for(nearby));
-            } else if around.is_on && around.has_an_antenna {
+            } else if is_listing {
                 parts.push(self.networks(&around.networks, network));
-            }
-
-            if !around.tunnels.is_empty() {
-                let tunnels = around.tunnels.iter().map(|tunnel| {
-                    let means = M::from(Asked::Turned(Box::new(tunnel.clone())));
-
-                    Element::Plate(Plate {
-                        end: End::Switch(tunnel.is_open, means),
-                        ..Plate::of(Icon::Shield, &tunnel.name)
-                    })
-                });
-
-                if !parts.is_empty() {
-                    parts.push(Element::Parting);
-                }
-
-                parts.push(Element::column(tunnels.collect()));
+                parts.push(Element::Plate(Plate {
+                    means: Some(M::from(Asked::JoinHidden)),
+                    ..Plate::of(Icon::Plus, words::join_hidden())
+                }));
             }
         }
 
@@ -463,9 +576,11 @@ impl Air {
                 _ if nearby.is_joined => End::Icon(Icon::Check),
                 Lock::Open => End::Nothing,
 
-                Lock::Other if !nearby.is_known() => {
+                Lock::Account if !nearby.is_known() => {
                     End::Told(words::needs_an_account().to_owned())
                 }
+
+                Lock::Other if !nearby.is_known() => End::Told(words::not_supported().to_owned()),
 
                 _ => End::Icon(Icon::Lock),
             };
@@ -519,6 +634,27 @@ impl Air {
             ]),
         ]
     }
+}
+
+fn title_of(form: &Form) -> String {
+    match &form.seen {
+        Some(seen) => seen.name.clone(),
+        None => words::hidden_network().to_owned(),
+    }
+}
+
+fn card_of<M: Clone + From<Asked> + 'static>(form: &Form) -> Element<M> {
+    let name = Quick::Row(Row {
+        end: RowEnd::Icon(Icon::Lock),
+        ..Row::of(
+            form.seen
+                .as_ref()
+                .map_or(Icon::Strong, |seen| icon_of(seen.strength)),
+            title_of(form),
+        )
+    });
+
+    Quick::Boxed(Element::close(vec![name.into(), form.view(false)])).into()
 }
 
 pub const fn icon_of(strength: u8) -> Icon {
@@ -584,6 +720,7 @@ mod tests {
     use vde_toolkit::{Desk, Element, Quick};
 
     use super::{Air, Asked, Ending};
+    use crate::joining::{Field, Kind, Told};
 
     fn told(element: &Element<Asked>, into: &mut Vec<String>) {
         match element {
@@ -615,7 +752,7 @@ mod tests {
 
         air.take(Asked::Join(Box::new(cabin.clone())), &post);
 
-        assert!(air.asks_for_a_password());
+        assert!(air.asks_something());
 
         air.take(Asked::NotNow, &post);
         air.joining = Some(cabin.clone());
@@ -628,7 +765,7 @@ mod tests {
 
         told(&air.box_for(&cabin), &mut shown);
 
-        assert!(air.asks_for_a_password());
+        assert!(air.asks_something());
         assert_eq!(shown, ["That password was not taken", "wrong"]);
     }
 
@@ -657,6 +794,79 @@ mod tests {
         air.take(Asked::NotNow, &post);
 
         assert_eq!(air.failed, None);
+    }
+
+    #[test]
+    fn a_network_that_needs_an_account_is_asked_about_and_a_hidden_one_too() {
+        let post = Desk::<Asked>::default().post();
+        let mut air = Air::default();
+
+        air.take(
+            Asked::Join(Box::new(Nearby::unknown("eduroam", 70, Lock::Account))),
+            &post,
+        );
+
+        assert_eq!(air.form().map(|form| form.name()), Some("eduroam"));
+
+        air.take(Asked::NotNow, &post);
+        assert!(!air.asks_something());
+        air.take(Asked::JoinHidden, &post);
+        assert_eq!(air.form().map(|form| form.kind), Some(Kind::Password));
+        air.end();
+        assert!(!air.asks_something());
+    }
+
+    #[test]
+    fn a_form_that_failed_keeps_what_was_typed_but_for_the_password() {
+        let post = Desk::<Asked>::default().post();
+        let mut air = Air::default();
+        let typed = |field, text: &str| Asked::Told(Told::Typed(field, text.to_owned()));
+
+        air.take(Asked::JoinHidden, &post);
+        air.take(typed(Field::Name, "Cellar"), &post);
+        air.take(Asked::Told(Told::Password(Secret::of("hunter2!"))), &post);
+        air.form.as_mut().unwrap().is_joining = true;
+
+        let attempt = air.attempt;
+
+        air.take(
+            Asked::FormEnded(attempt, Ending::Failed("No".to_owned())),
+            &post,
+        );
+
+        let form = air.form().unwrap();
+
+        assert_eq!(form.name(), "Cellar");
+        assert_eq!(form.failed.as_deref(), Some("No"));
+        assert!(!form.is_joining && form.joining().is_none());
+
+        air.take(Asked::FormEnded(attempt, Ending::Joined), &post);
+
+        assert!(air.form().is_none());
+    }
+
+    #[test]
+    fn what_an_old_form_ends_with_does_not_close_the_one_that_is_open() {
+        let post = Desk::<Asked>::default().post();
+        let mut air = Air::default();
+
+        air.take(Asked::JoinHidden, &post);
+
+        let old = air.attempt;
+
+        air.take(Asked::NotNow, &post);
+        air.take(Asked::JoinHidden, &post);
+        air.take(Asked::FormEnded(old, Ending::Joined), &post);
+
+        assert!(air.form().is_some());
+
+        air.take(
+            Asked::FormEnded(old, Ending::Failed("No".to_owned())),
+            &post,
+        );
+
+        assert_eq!(air.failed.as_deref(), Some("No"));
+        assert_eq!(air.form().unwrap().failed, None);
     }
 
     #[test]

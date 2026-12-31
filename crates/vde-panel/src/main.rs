@@ -435,7 +435,7 @@ impl App for Panel {
     }
 
     fn backs_out(&self, leaf: &str) -> Option<Message> {
-        (leaf == quick::NAME && self.air.asks_for_a_password())
+        (leaf == quick::NAME && self.air.asks_something())
             .then_some(Message::Network(network::Asked::NotNow))
     }
 
@@ -953,7 +953,7 @@ impl Panel {
             Some(open) => {
                 open == quick::NAME
                     && self.quick.page == Page::Home
-                    && !self.air.asks_for_a_password()
+                    && !self.air.asks_something()
             }
         };
 

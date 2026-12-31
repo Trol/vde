@@ -14,22 +14,25 @@ use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, block
 
 use crate::{
     network::{MANAGER, MANAGER_AT, is_nothing, listen},
+    profile::{Medium, Saved},
     said::{Said, taken},
+    served::{NotDone, answered, called},
     words,
 };
 
-const SETTINGS_AT: &str = "/org/freedesktop/NetworkManager/Settings";
-const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const KEPT: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+pub(crate) const SETTINGS_AT: &str = "/org/freedesktop/NetworkManager/Settings";
+pub(crate) const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+pub(crate) const KEPT: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-const OF_THE_AIR: &str = "802-11-wireless";
-const SECURITY: &str = "802-11-wireless-security";
+pub(crate) const OF_THE_AIR: &str = "802-11-wireless";
+pub(crate) const SECURITY: &str = "802-11-wireless-security";
+const BY_CABLE: &str = "802-3-ethernet";
 
-type Settings = HashMap<String, Said>;
+pub(crate) type Settings = HashMap<String, Said>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lock {
@@ -37,6 +40,7 @@ pub enum Lock {
     Open,
     Password,
     NewerPassword,
+    Account,
     Other,
 }
 
@@ -46,9 +50,9 @@ pub struct Nearby {
     pub strength: u8,
     pub lock: Lock,
     pub is_joined: bool,
-    ssid: Vec<u8>,
-    device: OwnedObjectPath,
-    point: OwnedObjectPath,
+    pub(crate) ssid: Vec<u8>,
+    pub(crate) device: OwnedObjectPath,
+    pub(crate) point: OwnedObjectPath,
     kept: Option<OwnedObjectPath>,
 }
 
@@ -66,6 +70,7 @@ pub struct Around {
     pub is_on: bool,
     pub networks: Vec<Nearby>,
     pub tunnels: Vec<Tunnel>,
+    pub saved: Vec<Saved>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -78,19 +83,33 @@ pub enum NotJoined {
     Silent { name: String },
     #[error("{}", words::network_needs_an_account(.name))]
     NeedsAnAccount { name: String },
+    #[error("{}", words::network_no_antenna())]
+    NoAntenna,
+    #[error("{}", words::not_done_not_allowed())]
+    NotAllowed,
+    #[error("{}", words::network_not_taken(.name))]
+    NotTaken {
+        name: String,
+        #[source]
+        source: zbus::Error,
+    },
+    #[error("{}", words::network_not_turned_on(.name))]
+    NotTurnedOn { name: String },
 }
 
-struct Kept {
-    path: OwnedObjectPath,
-    name: String,
-    kind: String,
-    ssid: Vec<u8>,
+pub(crate) struct Kept {
+    pub(crate) path: OwnedObjectPath,
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) ssid: Vec<u8>,
+    pub(crate) interface: String,
 }
 
 impl Lock {
     const fn of(flags: u32, older: u32, newer: u32) -> Self {
         const IS_PRIVATE: u32 = 0x1;
         const PASSWORD: u32 = 0x100;
+        const ACCOUNT: u32 = 0x200;
         const NEWER_PASSWORD: u32 = 0x400;
         const ONLY_HIDDEN: u32 = 0x800;
 
@@ -100,6 +119,8 @@ impl Lock {
             Self::Password
         } else if ways & NEWER_PASSWORD != 0 {
             Self::NewerPassword
+        } else if ways & ACCOUNT != 0 {
+            Self::Account
         } else if ways & !ONLY_HIDDEN == 0 && (flags & IS_PRIVATE == 0 || ways != 0) {
             Self::Open
         } else {
@@ -111,7 +132,7 @@ impl Lock {
         match self {
             Self::Password => Some("wpa-psk"),
             Self::NewerPassword => Some("sae"),
-            Self::Open | Self::Other => None,
+            Self::Open | Self::Account | Self::Other => None,
         }
     }
 }
@@ -181,8 +202,8 @@ impl Nearby {
         connection: &Connection,
         password: Option<Secret>,
     ) -> Result<(), NotJoined> {
-        let (active, new) = match (&self.kept, password) {
-            (Some(kept), None) => (self.activate(connection, kept).await?, None),
+        let active = match (&self.kept, password) {
+            (Some(kept), None) => self.activate(connection, kept).await?,
 
             (Some(kept), Some(password)) => {
                 let mut settings: Settings = connection
@@ -191,7 +212,7 @@ impl Nearby {
                     .body()
                     .deserialize()?;
 
-                if is_enterprise(&settings) || self.lock == Lock::Other {
+                if is_enterprise(&settings) || matches!(self.lock, Lock::Account | Lock::Other) {
                     return Err(NotJoined::NeedsAnAccount {
                         name: self.name.clone(),
                     });
@@ -221,7 +242,7 @@ impl Nearby {
                 drop(settings);
                 drop(password);
                 updated?;
-                (self.activate(connection, kept).await?, None)
+                self.activate(connection, kept).await?
             }
 
             (None, password) => {
@@ -237,35 +258,22 @@ impl Nearby {
                     );
                 }
 
-                let added = connection
-                    .call_method(
-                        Some(MANAGER),
-                        MANAGER_AT,
-                        Some(MANAGER),
-                        "AddAndActivateConnection",
-                        &(settings, &self.device, &self.point),
-                    )
-                    .await;
+                let added = joined_anew(
+                    connection,
+                    &settings,
+                    (&self.device, &self.point),
+                    &self.name,
+                )
+                .await;
 
+                drop(settings);
                 drop(password);
 
-                let (new, active): (OwnedObjectPath, OwnedObjectPath) =
-                    added?.body().deserialize()?;
-
-                (active, Some(new))
+                return added;
             }
         };
-        let done = self.awaited(connection, &active).await;
 
-        if done.is_err()
-            && let Some(new) = &new
-        {
-            let _ = connection
-                .call_method(Some(MANAGER), new, Some(KEPT), "Delete", &())
-                .await;
-        }
-
-        done
+        awaited(connection, &active, &self.name).await
     }
 
     async fn activate(
@@ -286,78 +294,78 @@ impl Nearby {
             .deserialize()
     }
 
-    async fn awaited(
-        &self,
-        connection: &Connection,
-        active: &OwnedObjectPath,
-    ) -> Result<(), NotJoined> {
-        const PATIENCE: Duration = Duration::from_secs(45);
-        const LOOKS_EVERY: Duration = Duration::from_millis(250);
-        const JOINED: u32 = 2;
-        const LEAVING: u32 = 3;
-
-        let until = Instant::now() + PATIENCE;
-
-        while Instant::now() < until {
-            let said = said_of(connection, active, ACTIVE)
-                .await
-                .unwrap_or_default();
-
-            match taken::<u32>(&said, "State") {
-                Some(JOINED) => return Ok(()),
-
-                None | Some(LEAVING..) => {
-                    return Err(NotJoined::TurnedAway {
-                        name: self.name.clone(),
-                    });
-                }
-
-                Some(_) => thread::sleep(LOOKS_EVERY),
-            }
-        }
-
-        Err(NotJoined::Silent {
-            name: self.name.clone(),
-        })
-    }
 }
 
 impl Tunnel {
-    pub fn open_or_close(self) {
+    pub fn open_or_close(self, ended: impl FnOnce(Result<(), NotJoined>) + Send + 'static) {
         thread::spawn(move || {
-            block_on(async {
+            ended(block_on(async {
                 let connection = Connection::system().await?;
+
+                self.turned_over(&connection).await
+            }));
+        });
+    }
+
+    pub fn remove(self, told: impl FnOnce(Result<(), NotDone>) + Send + 'static) {
+        thread::spawn(move || {
+            told(block_on(async {
+                let connection = Connection::system().await?;
+
+                self.removed_over(&connection).await
+            }));
+        });
+    }
+
+    async fn turned_over(&self, connection: &Connection) -> Result<(), NotJoined> {
+        let turned_on = match &self.active {
+            Some(active) => {
+                return called(
+                    connection,
+                    (MANAGER, MANAGER_AT, MANAGER),
+                    "DeactivateConnection",
+                    &(active,),
+                )
+                .await
+                .map_err(|why| not_joined(why, &self.name));
+            }
+
+            None => {
                 let nowhere = ObjectPath::try_from("/")?;
 
-                match &self.active {
-                    Some(active) => {
-                        connection
-                            .call_method(
-                                Some(MANAGER),
-                                MANAGER_AT,
-                                Some(MANAGER),
-                                "DeactivateConnection",
-                                &(active,),
-                            )
-                            .await?
-                    }
+                answered::<_, OwnedObjectPath>(
+                    connection,
+                    (MANAGER, MANAGER_AT, MANAGER),
+                    "ActivateConnection",
+                    &(&self.kept, &nowhere, &nowhere),
+                )
+                .await
+                .map_err(|why| not_joined(why, &self.name))?
+            }
+        };
+        let Some(active) = turned_on else {
+            return Ok(());
+        };
 
-                    None => {
-                        connection
-                            .call_method(
-                                Some(MANAGER),
-                                MANAGER_AT,
-                                Some(MANAGER),
-                                "ActivateConnection",
-                                &(&self.kept, &nowhere, &nowhere),
-                            )
-                            .await?
-                    }
-                };
+        awaited(connection, &active, &self.name)
+            .await
+            .map_err(|why| match why {
+                NotJoined::TurnedAway { name } | NotJoined::Silent { name } => {
+                    NotJoined::NotTurnedOn { name }
+                }
 
-                zbus::Result::Ok(())
+                why => why,
             })
-        });
+    }
+
+    async fn removed_over(&self, connection: &Connection) -> Result<(), NotDone> {
+        called(
+            connection,
+            (MANAGER, self.kept.as_str(), KEPT),
+            "Delete",
+            &(),
+        )
+        .await
     }
 }
 
@@ -410,7 +418,7 @@ impl Around {
         set_the_manager("WwanEnabled", is_on);
     }
 
-    async fn read(connection: &Connection) -> zbus::Result<Self> {
+    pub(crate) async fn read(connection: &Connection) -> zbus::Result<Self> {
         let manager = said_of(connection, MANAGER_AT, MANAGER).await?;
         let kept = kept(connection).await?;
         let mut active = HashMap::new();
@@ -433,6 +441,26 @@ impl Around {
                 active: active.get(&kept.path).cloned(),
             })
             .collect();
+        let mut saved: Vec<Saved> = kept
+            .iter()
+            .filter_map(|kept| {
+                let medium = match kept.kind.as_str() {
+                    OF_THE_AIR => Medium::Wireless,
+                    BY_CABLE => Medium::Wired,
+                    _ => return None,
+                };
+
+                Some(Saved {
+                    name: kept.name.clone(),
+                    medium,
+                    is_active: active.contains_key(&kept.path),
+                    kept: kept.path.clone(),
+                })
+            })
+            .collect();
+
+        saved.sort_by_cached_key(|saved| (!saved.is_active, saved.name.to_lowercase()));
+
         let mut networks: Vec<Nearby> = Vec::new();
         let antennas = antennas(connection, &manager).await;
 
@@ -458,6 +486,7 @@ impl Around {
             is_on: taken(&manager, "WirelessEnabled").unwrap_or(false),
             networks: strongest_of_each(networks),
             tunnels,
+            saved,
         })
     }
 }
@@ -531,7 +560,7 @@ fn strongest_of_each(mut networks: Vec<Nearby>) -> Vec<Nearby> {
     networks
 }
 
-async fn antennas(connection: &Connection, manager: &Said) -> Vec<OwnedObjectPath> {
+pub(crate) async fn antennas(connection: &Connection, manager: &Said) -> Vec<OwnedObjectPath> {
     const OF_THE_AIR: u32 = 2;
 
     let mut antennas = Vec::new();
@@ -569,7 +598,7 @@ async fn look_again(connection: &Connection) -> zbus::Result<()> {
     Ok(())
 }
 
-async fn kept(connection: &Connection) -> zbus::Result<Vec<Kept>> {
+pub(crate) async fn kept(connection: &Connection) -> zbus::Result<Vec<Kept>> {
     let listed: Vec<OwnedObjectPath> = connection
         .call_method(
             Some(MANAGER),
@@ -603,18 +632,93 @@ async fn kept(connection: &Connection) -> zbus::Result<Vec<Kept>> {
                 .get(OF_THE_AIR)
                 .and_then(|air| taken(air, "ssid"))
                 .unwrap_or_default(),
+            interface: taken(about, "interface-name").unwrap_or_default(),
         });
     }
 
     Ok(all)
 }
 
-async fn said_of(connection: &Connection, path: &str, of: &str) -> zbus::Result<Said> {
+pub(crate) async fn said_of(connection: &Connection, path: &str, of: &str) -> zbus::Result<Said> {
     connection
         .call_method(Some(MANAGER), path, Some(PROPERTIES), "GetAll", &(of,))
         .await?
         .body()
         .deserialize()
+}
+
+pub(crate) async fn joined_anew(
+    connection: &Connection,
+    settings: &HashMap<&str, HashMap<&str, Variant<'_>>>,
+    (device, point): (&OwnedObjectPath, &OwnedObjectPath),
+    name: &str,
+) -> Result<(), NotJoined> {
+    let added = answered::<_, (OwnedObjectPath, OwnedObjectPath)>(
+        connection,
+        (MANAGER, MANAGER_AT, MANAGER),
+        "AddAndActivateConnection",
+        &(settings, device, point),
+    )
+    .await
+    .map_err(|why| not_joined(why, name))?;
+    let Some((new, active)) = added else {
+        return Ok(());
+    };
+    let done = awaited(connection, &active, name).await;
+
+    if done.is_err() {
+        let _ = connection
+            .call_method(Some(MANAGER), &new, Some(KEPT), "Delete", &())
+            .await;
+    }
+
+    done
+}
+
+pub(crate) async fn awaited(
+    connection: &Connection,
+    active: &OwnedObjectPath,
+    name: &str,
+) -> Result<(), NotJoined> {
+    const PATIENCE: Duration = Duration::from_secs(45);
+    const LOOKS_EVERY: Duration = Duration::from_millis(250);
+    const JOINED: u32 = 2;
+    const LEAVING: u32 = 3;
+
+    let until = Instant::now() + PATIENCE;
+
+    while Instant::now() < until {
+        let said = said_of(connection, active, ACTIVE)
+            .await
+            .unwrap_or_default();
+
+        match taken::<u32>(&said, "State") {
+            Some(JOINED) => return Ok(()),
+
+            None | Some(LEAVING..) => {
+                return Err(NotJoined::TurnedAway {
+                    name: name.to_owned(),
+                });
+            }
+
+            Some(_) => thread::sleep(LOOKS_EVERY),
+        }
+    }
+
+    Err(NotJoined::Silent {
+        name: name.to_owned(),
+    })
+}
+
+pub(crate) fn not_joined(why: NotDone, name: &str) -> NotJoined {
+    match why {
+        NotDone::NotAllowed => NotJoined::NotAllowed,
+        NotDone::Bus { source } => NotJoined::NotTaken {
+            name: name.to_owned(),
+            source,
+        },
+        _ => NotJoined::Refused(zbus::Error::InvalidReply),
+    }
 }
 
 fn paths(said: &Said, key: &str) -> Vec<OwnedObjectPath> {
@@ -635,37 +739,48 @@ fn is_enterprise(settings: &Settings) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{collections::HashMap, os::unix::net::UnixStream, sync::Arc, thread};
 
     use parking_lot::Mutex;
     use vde_core::Secret;
     use zbus::{
         Array, Connection, Guid, OwnedObjectPath, OwnedVariant, Signature, Structure, Variant,
-        block_on, connection::Builder, interface,
+        block_on, connection::Builder, fdo, interface,
     };
 
     use super::{Around, Lock, MANAGER_AT, NotJoined, SETTINGS_AT};
+    use crate::{profile::Medium, served::NotDone};
 
-    const ANTENNA: &str = "/org/freedesktop/NetworkManager/Devices/3";
+    pub(crate) const ANTENNA: &str = "/org/freedesktop/NetworkManager/Devices/3";
     const NEAR: &str = "/org/freedesktop/NetworkManager/AccessPoint/1";
     const FAR: &str = "/org/freedesktop/NetworkManager/AccessPoint/2";
     const OTHER: &str = "/org/freedesktop/NetworkManager/AccessPoint/3";
     const GUEST: &str = "/org/freedesktop/NetworkManager/AccessPoint/4";
     const WORK: &str = "/org/freedesktop/NetworkManager/AccessPoint/5";
-    const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
-    const OFFICE: &str = "/org/freedesktop/NetworkManager/Settings/2";
-    const WORK_KEPT: &str = "/org/freedesktop/NetworkManager/Settings/3";
+    pub(crate) const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
+    pub(crate) const OFFICE: &str = "/org/freedesktop/NetworkManager/Settings/2";
+    pub(crate) const WORK_KEPT: &str = "/org/freedesktop/NetworkManager/Settings/3";
+    pub(crate) const WIRED: &str = "/org/freedesktop/NetworkManager/Settings/4";
     const NEW: &str = "/org/freedesktop/NetworkManager/Settings/9";
     const JOINING: &str = "/org/freedesktop/NetworkManager/ActiveConnection/9";
-    const WORKS: &str = "right password";
+    pub(crate) const WORKS: &str = "right password";
+    const SECRETS: [(&str, &str); 4] = [
+        ("802-11-wireless-security", "psk"),
+        ("802-1x", "password"),
+        ("802-1x", "private-key-password"),
+        ("wireguard", "private-key"),
+    ];
 
-    type Settings = HashMap<String, HashMap<String, OwnedVariant>>;
+    pub(crate) type Settings = HashMap<String, HashMap<String, OwnedVariant>>;
 
     #[derive(Clone, Default)]
-    struct Done {
-        events: Arc<Mutex<Vec<String>>>,
+    pub(crate) struct Done {
+        pub(crate) events: Arc<Mutex<Vec<String>>>,
         password: Arc<Mutex<Option<String>>>,
+        pub(crate) added: Arc<Mutex<Vec<Settings>>>,
+        pub(crate) updated: Arc<Mutex<Vec<(Settings, u32)>>>,
+        pub(crate) refuses: Arc<Mutex<Option<&'static str>>>,
     }
 
     struct Manager(Done);
@@ -678,7 +793,7 @@ mod tests {
         done: Done,
     }
 
-    struct List;
+    struct List(Done);
     struct Active(Done);
 
     struct Point {
@@ -728,10 +843,29 @@ mod tests {
             *self.password.lock() = Some(password);
         }
 
-        fn clear(&self) {
+        pub(crate) fn clear(&self) {
             self.events.lock().clear();
             *self.password.lock() = None;
         }
+
+        fn allows(&self) -> fdo::Result<()> {
+            match *self.refuses.lock() {
+                Some(why) => Err(fdo::Error::AccessDenied(why.to_owned())),
+                None => Ok(()),
+            }
+        }
+    }
+
+    fn secret_of(settings: &Settings, group: &str, key: &str) -> Option<String> {
+        let value = settings.get(group)?.get(key)?;
+
+        String::try_from(value.clone()).ok()
+    }
+
+    pub(crate) fn has_secrets(settings: &Settings) -> bool {
+        SECRETS
+            .iter()
+            .any(|(group, key)| secret_of(settings, group, key).is_some())
     }
 
     #[interface(name = "org.freedesktop.NetworkManager")]
@@ -766,16 +900,22 @@ mod tests {
             settings: Settings,
             _device: OwnedObjectPath,
             _point: OwnedObjectPath,
-        ) -> (OwnedObjectPath, OwnedObjectPath) {
-            let password = settings
-                .get("802-11-wireless-security")
-                .and_then(|security| security.get("psk"))
-                .and_then(|value| String::try_from(value.clone()).ok())
+        ) -> fdo::Result<(OwnedObjectPath, OwnedObjectPath)> {
+            self.0.allows()?;
+
+            let password = secret_of(&settings, "802-11-wireless-security", "psk")
+                .or_else(|| secret_of(&settings, "802-1x", "password"))
+                .or_else(|| secret_of(&settings, "802-1x", "private-key-password"))
                 .unwrap_or_default();
 
             self.0.set_password(password.clone());
             self.0.add(format!("add:{password}"));
-            (path(NEW), path(JOINING))
+            self.0.added.lock().push(settings);
+            Ok((path(NEW), path(JOINING)))
+        }
+
+        fn deactivate_connection(&self, active: OwnedObjectPath) {
+            self.0.add(format!("deactivate:{active}"));
         }
     }
 
@@ -831,7 +971,14 @@ mod tests {
     #[interface(name = "org.freedesktop.NetworkManager.Settings")]
     impl List {
         fn list_connections(&self) -> Vec<OwnedObjectPath> {
-            [HOME, OFFICE, WORK_KEPT].map(path).to_vec()
+            [HOME, OFFICE, WORK_KEPT, WIRED].map(path).to_vec()
+        }
+
+        fn add_connection(&self, settings: Settings) -> fdo::Result<OwnedObjectPath> {
+            self.0.allows()?;
+            self.0.add("add-connection");
+            self.0.added.lock().push(settings);
+            Ok(path(NEW))
         }
     }
 
@@ -840,11 +987,41 @@ mod tests {
         fn get_settings(&self) -> Settings {
             let mut settings = self.settings.lock().clone();
 
-            if let Some(security) = settings.get_mut("802-11-wireless-security") {
-                security.remove("psk");
+            for (group, key) in SECRETS {
+                if let Some(group) = settings.get_mut(group) {
+                    group.remove(key);
+                }
             }
 
             settings
+        }
+
+        #[zbus(name = "Update2")]
+        fn update2(
+            &self,
+            mut settings: Settings,
+            flags: u32,
+            _args: HashMap<String, OwnedVariant>,
+        ) -> fdo::Result<HashMap<String, OwnedVariant>> {
+            self.done.allows()?;
+            self.done.add(format!("update2:{}", self.name));
+            self.done.updated.lock().push((settings.clone(), flags));
+
+            let mut kept = self.settings.lock();
+
+            if !has_secrets(&settings) {
+                for (group, key) in SECRETS {
+                    if let Some(value) = kept.get(group).and_then(|group| group.get(key)) {
+                        settings
+                            .entry(group.to_owned())
+                            .or_default()
+                            .insert(key.to_owned(), value.clone());
+                    }
+                }
+            }
+
+            *kept = settings;
+            Ok(HashMap::new())
         }
 
         fn update(&self, settings: Settings) {
@@ -862,8 +1039,10 @@ mod tests {
             *self.settings.lock() = settings;
         }
 
-        fn delete(&self) {
+        fn delete(&self) -> fdo::Result<()> {
+            self.done.allows()?;
             self.done.add(format!("deleted:{}", self.name));
+            Ok(())
         }
     }
 
@@ -997,7 +1176,36 @@ mod tests {
         settings
     }
 
-    fn reached(
+    fn wired_settings() -> Settings {
+        let mut settings = kept("Desk", "802-3-ethernet");
+
+        settings.remove("802-11-wireless");
+        settings.insert(
+            "802-1x".to_owned(),
+            HashMap::from([
+                ("identity".to_owned(), said("desk")),
+                ("password".to_owned(), said("kept secret")),
+            ]),
+        );
+        settings.insert(
+            "a-group-of-the-future".to_owned(),
+            HashMap::from([("a-key".to_owned(), said(vec![7_u8, 8]))]),
+        );
+        settings.insert(
+            "ipv4".to_owned(),
+            HashMap::from([
+                ("method".to_owned(), said("auto")),
+                ("unknown-key".to_owned(), said(9_u64)),
+            ]),
+        );
+        settings.insert(
+            "ipv6".to_owned(),
+            HashMap::from([("method".to_owned(), said("auto"))]),
+        );
+        settings
+    }
+
+    pub(crate) fn reached(
         done: &Done,
     ) -> (
         Connection,
@@ -1021,7 +1229,7 @@ mod tests {
                 .server(Guid::generate())
                 .p2p()
                 .serve_at(MANAGER_AT, Manager(done.clone()))
-                .serve_at(SETTINGS_AT, List)
+                .serve_at(SETTINGS_AT, List(done.clone()))
                 .serve_at(ANTENNA, Antenna)
                 .serve_at(ANTENNA, Air)
                 .serve_at(NEAR, point("Home", 80, 0x100))
@@ -1050,6 +1258,14 @@ mod tests {
                     Kept {
                         name: "work",
                         settings: work_served,
+                        done: done.clone(),
+                    },
+                )
+                .serve_at(
+                    WIRED,
+                    Kept {
+                        name: "desk",
+                        settings: Arc::new(Mutex::new(wired_settings())),
                         done: done.clone(),
                     },
                 )
@@ -1092,7 +1308,7 @@ mod tests {
             told,
             [
                 ("Home", 80, Lock::Password, true),
-                ("Work", 70, Lock::Other, true),
+                ("Work", 70, Lock::Account, true),
                 ("Cafe", 90, Lock::Open, false),
                 ("Guest", 50, Lock::Password, false),
             ]
@@ -1200,13 +1416,69 @@ mod tests {
     }
 
     #[test]
+    fn what_is_saved_is_told_apart_from_the_tunnels() {
+        let (client, _server, ..) = reached(&Done::default());
+        let around = block_on(Around::read(&client)).unwrap();
+        let saved: Vec<_> = around
+            .saved
+            .iter()
+            .map(|saved| (saved.name.as_str(), saved.medium))
+            .collect();
+
+        assert_eq!(
+            saved,
+            [
+                ("Desk", Medium::Wired),
+                ("Home", Medium::Wireless),
+                ("Work", Medium::Wireless),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tunnel_is_removed_only_when_that_is_asked_and_a_refusal_is_said() {
+        let done = Done::default();
+        let (client, _server, ..) = reached(&done);
+        let around = block_on(Around::read(&client)).unwrap();
+        let office = &around.tunnels[0];
+
+        *done.refuses.lock() = Some("no");
+
+        assert!(matches!(
+            block_on(office.removed_over(&client)),
+            Err(NotDone::NotAllowed)
+        ));
+        assert!(done.events.lock().is_empty());
+
+        *done.refuses.lock() = None;
+        block_on(office.removed_over(&client)).unwrap();
+
+        assert_eq!(*done.events.lock(), ["deleted:office"]);
+    }
+
+    #[test]
+    fn a_tunnel_that_does_not_come_up_is_said() {
+        let done = Done::default();
+        let (client, _server, ..) = reached(&done);
+        let around = block_on(Around::read(&client)).unwrap();
+
+        let outcome = block_on(around.tunnels[0].turned_over(&client));
+
+        assert!(
+            matches!(outcome, Err(NotJoined::NotTurnedOn { name }) if name == "Office")
+        );
+        assert_eq!(*done.events.lock(), [format!("activate:{OFFICE}")]);
+    }
+
+    #[test]
     fn what_a_network_asks_for_is_told_by_its_flags() {
         assert_eq!(Lock::of(0, 0, 0), Lock::Open);
         assert_eq!(Lock::of(1, 0, 0), Lock::Other);
         assert_eq!(Lock::of(1, 0x100, 0x100), Lock::Password);
         assert_eq!(Lock::of(1, 0, 0x400), Lock::NewerPassword);
         assert_eq!(Lock::of(1, 0, 0x500), Lock::Password);
-        assert_eq!(Lock::of(1, 0, 0x200), Lock::Other);
+        assert_eq!(Lock::of(1, 0, 0x200), Lock::Account);
+        assert_eq!(Lock::of(1, 0, 0x2000), Lock::Other);
         assert_eq!(Lock::of(0, 0, 0x800), Lock::Open);
     }
 }

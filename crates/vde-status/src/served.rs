@@ -63,11 +63,13 @@ pub(crate) trait Served: Send + 'static {
 
 impl From<zbus::Error> for NotDone {
     fn from(source: zbus::Error) -> Self {
-        const REFUSALS: [&str; 4] = [
+        const REFUSALS: [&str; 6] = [
             "org.freedesktop.DBus.Error.AccessDenied",
             "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired",
             "org.freedesktop.PolicyKit1.Error.NotAuthorized",
             "org.freedesktop.Accounts.Error.PermissionDenied",
+            "org.freedesktop.NetworkManager.PermissionDenied",
+            "org.freedesktop.NetworkManager.Settings.PermissionDenied",
         ];
         const ABSENCES: [&str; 3] = [
             "org.freedesktop.DBus.Error.ServiceUnknown",
