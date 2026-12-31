@@ -12,7 +12,9 @@ mod error;
 mod extent;
 mod face;
 mod greeting;
+mod heard;
 mod house;
+mod listening;
 pub mod machine;
 mod mirror;
 mod news;
@@ -47,8 +49,8 @@ pub use crate::{
     alone::{Alone, AskedAgain, Started},
     app::{
         App, Asking, Command, Heeded, Input, Looking, Place, Ready, SettingsTab, TabAsked,
-        TitleButton, once_there_is_a_screen, own_name, reached, run, run_on_each_named_screen,
-        run_on_each_screen, run_on_every_screen,
+        TitleButton, Voiced, once_there_is_a_screen, own_name, reached, run,
+        run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
     },
     crew::{Crew, Seat},
     desk::{Desk, Keys, Post, Wish},
@@ -66,7 +68,7 @@ pub use crate::{
     house::{Arrival, Parcel, paths_as_said, paths_heard, run_in_a_house},
     mirror::is_leftward_now,
     news::{Act, Art, Caption, Cut, Left, Level, Lies, Lift, Lifting, News, Pile, Reply, Weight},
-    offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen},
+    offscreen::{BESIDE_WHAT_IS_RAISED, Offscreen, Walked},
     own::{Neighbour, OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Gives, Pick, Picks},
     plea::{Plea, darkened},

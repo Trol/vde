@@ -2884,6 +2884,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-aloud"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "parking_lot 0.13.0",
+ "thiserror 2.0.27",
+ "zbus",
+]
+
+[[package]]
 name = "vde-askpass"
 version = "0.1.0"
 dependencies = [
@@ -3678,6 +3688,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustix",
  "thiserror 2.0.27",
+ "vde-aloud",
  "vde-color",
  "vde-config",
  "vde-core",

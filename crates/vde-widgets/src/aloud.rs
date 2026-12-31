@@ -1,6 +1,6 @@
 use vde_words::common;
 
-use crate::{Menu, Palette, Question, Search, words};
+use crate::{Menu, Palette, Question, Rect, Search, words};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Kind {
@@ -17,6 +17,18 @@ pub struct Aloud {
     pub name: String,
     pub text: String,
     pub about: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub place: usize,
+    pub of: usize,
+    pub rect: Rect,
+    pub name: String,
+    pub about: String,
+    pub keys: String,
+    pub is_chosen: bool,
+    pub is_ticked: Option<bool>,
 }
 
 impl Aloud {

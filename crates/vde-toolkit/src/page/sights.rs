@@ -1,7 +1,7 @@
 use vde_widgets::{Icon, Ink, Measure, Rect, Size, mixed};
 
 use super::{ASIDE, Pen, RADIUS, line_height};
-use crate::element::Sight;
+use crate::{element::Sight, heard::Label};
 
 const AROUND: f32 = 8.0;
 const BELOW_THE_PICTURE: f32 = 9.0;
@@ -16,6 +16,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, rect);
         }
 
+        self.call(who, || {
+            Label::named(sight.name.as_str())
+                .about(sight.about.as_str())
+                .chosen(sight.is_chosen)
+        });
         self.target(who, rect, deed, None);
     }
 

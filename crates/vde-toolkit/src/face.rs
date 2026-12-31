@@ -3,6 +3,7 @@ mod dialog;
 mod editor;
 mod fields;
 mod hanging;
+mod heard;
 mod peeking;
 mod picking;
 mod pointing;
@@ -206,6 +207,8 @@ pub struct Face<A: App> {
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
     pub shows_live_windows: bool,
+    pub(crate) is_heard: bool,
+    pub(crate) is_untold: bool,
     pub risen_miniatures: Vec<(String, Rect)>,
     peeking: Peeking,
     pub typed_at: Option<Rect>,
@@ -362,6 +365,8 @@ impl<A: App> Face<A> {
             risen: Vec::new(),
             raises_menus: false,
             shows_live_windows: false,
+            is_heard: false,
+            is_untold: false,
             risen_miniatures: Vec::new(),
             peeking: Peeking::default(),
             typed_at: None,
@@ -1469,6 +1474,7 @@ impl<A: App> Face<A> {
                     is_adrift: self.afloat.is_gliding(),
                     shows_live_windows: false,
                     peeked: self.peeked_tile(),
+                    is_heard: self.is_heard,
                     widened: self.widened(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
@@ -1611,6 +1617,8 @@ impl<A: App> Face<A> {
         } else {
             self.risen_typed_at = None;
         }
+
+        self.is_untold |= self.is_heard;
     }
 
     fn slides(&self) -> f32 {

@@ -1,12 +1,14 @@
+use vde_aloud::Role;
 use vde_core::Rgb;
 use vde_widgets::{
     Along, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Tint, Wear, draw_switch, mixed,
 };
-use vde_words::numbers;
+use vde_words::{common, numbers};
 
-use super::{Deed, Pen, line_height, named, tall, wide};
+use super::{Deed, Pen, heard::name_of_a_sign, line_height, named, tall, wide};
 use crate::{
     element::{Element, Tone},
+    heard::Label,
     quick::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
         Switch, Title, Unlock,
@@ -293,6 +295,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             &toggle.about,
             Ink::of(about, behind).small(),
         );
+        self.call(who, || {
+            Label::of(Role::Switch, toggle.name.as_str())
+                .about(toggle.about.as_str())
+                .turned(toggle.is_on)
+        });
         self.target(who, body, deed, None);
         self.ring(who, rect);
 
@@ -330,6 +337,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
 
             self.on.icon_within(arrow, 13.0, Icon::Right, ink, under);
+            self.call(who, || {
+                Label::named(toggle.name.as_str()).about(common::open())
+            });
             self.target(who, arrow, Deed::Say(deeper.clone()), None);
             self.ring(who, arrow);
         }
@@ -525,6 +535,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             slid: level.slid.clone(),
         };
 
+        self.call(who, || {
+            let name = match &level.lead {
+                Lead::Named { name, .. } => name.as_str(),
+                Lead::Press { icon, .. } => name_of_a_sign(*icon),
+            };
+
+            Label::named(name).about(level.said.as_str())
+        });
         self.target(who, whole, deed, None);
         self.ring(who, whole);
     }
@@ -594,6 +612,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             slid: sought.clone(),
         };
 
+        self.call(who, || {
+            Label::named(words::position()).about(words::named_and_told(&seek.gone, &seek.whole))
+        });
         self.target(who, around, deed, None);
         self.ring(who, around);
     }
@@ -632,6 +653,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             lights && !row.is_chosen,
         );
         self.ring(who, rect);
+        self.call(who, || label_of_a_row(row));
         self.target(who, rect, deed, row.menu.clone());
 
         let aside = self.on.of(8.0);
@@ -804,6 +826,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.glow(("press", who), at, over, radius, is_pointed);
                 self.on
                     .middle(at, text, Ink::of(paints.soft, under).small());
+                self.call(who, || Label::named(text.as_str()).about(row.name.as_str()));
                 self.target(who, at, Deed::Say(means.clone()), None);
                 self.ring(who, at);
                 at.x - between
@@ -815,6 +838,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let at = at_the_edge(side, side);
 
                 self.draw_a_square(at, Icon::Playing, 14.0, paints.soft, ("play", who));
+                self.call(who, || Label::named(words::play()).about(row.name.as_str()));
                 self.target(who, at, Deed::Say(means.clone()), None);
                 self.ring(who, at);
                 at.x - between
@@ -843,6 +867,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let side = self.on.of(SQUARE);
                 let at = at_the_edge(side, self.on.of(24.0));
 
+                self.call(who, || Label::named(words::more()).about(row.name.as_str()));
                 self.target(who, at, Deed::Say(means.clone()), None);
 
                 if is_near {
@@ -911,6 +936,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             .centered(width, height);
 
             draw_switch(&format!("title {}", title.name), *is_on, at, self.on);
+            self.call(who, || {
+                Label::of(Role::Switch, title.name.as_str()).turned(*is_on)
+            });
             self.target(who, at, Deed::Say(means.clone()), None);
             self.ring(who, at);
             right = at.x - self.on.of(8.0);
@@ -922,6 +950,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
 
+        self.note_words(name, named((who, "title")), Role::Heading, &title.name);
         self.on
             .left(name, &title.name, Ink::of(wear.text, behind).bold());
     }
@@ -941,6 +970,14 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on
             .left(line, text, Ink::of(wear.faint, behind).small().bold());
+
+        let heading = named(("heading", text));
+        let beside = match end {
+            Beside::Told(told, _) => words::named_and_told(text, told),
+            Beside::Nothing | Beside::Working => text.to_owned(),
+        };
+
+        self.note_words(line, heading, Role::Heading, &beside);
 
         match end {
             Beside::Nothing => {}
@@ -1036,6 +1073,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.icon_within(at, 12.0, icon, ink, under);
         }
 
+        self.call(who, || Label::named(chip.text.as_str()));
         self.target(who, rect, deed, None);
         self.ring(who, rect);
     }
@@ -1075,6 +1113,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.glow(("heed", who), at, over, radius, is_pointed);
             self.on
                 .middle(at, text, Ink::of(paints.soft, under).small());
+            self.call(who, || {
+                Label::named(text.as_str()).about(heed.text.as_str())
+            });
             self.target(who, at, Deed::Say(means.clone()), None);
             self.ring(who, at);
             right = at.x - self.on.of(8.0);
@@ -1087,6 +1128,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
 
+        self.note_words(line, named(("heed", &heed.text)), Role::Label, &heed.text);
         self.on.left(
             line,
             &heed.text,
@@ -1097,6 +1139,19 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_a_blank(&mut self, blank: &Blank, rect: Rect) {
         let wear = *self.on.wear;
         let behind = self.behind;
+        self.note_words(
+            rect,
+            named(("blank", &blank.title)),
+            Role::Heading,
+            &blank.title,
+        );
+        self.note_words(
+            rect,
+            named(("blank", &blank.text)),
+            Role::Paragraph,
+            &blank.text,
+        );
+
         let side = self.on.of(BLANK_SIGN);
         let mut top = rect.y + self.on.of(14.0);
 
@@ -1132,6 +1187,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_what_is_centred(&mut self, text: &str, rect: Rect) {
+        self.note_words(rect, named(("centred", text)), Role::Label, text);
+
         let wear = *self.on.wear;
         let behind = self.behind;
         let height = line_height(Size::Small, self.on.measure);
@@ -1153,6 +1210,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_the_digits(&mut self, digits: &str, rect: Rect) {
+        self.note_words(rect, named(("digits", digits)), Role::Label, digits);
+
         let wear = *self.on.wear;
         let (width, height) = (self.on.of(KEY.0), self.on.of(KEY.1));
         let between = self.on.of(5.0);
@@ -1306,9 +1365,38 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.icon_within(button, SIGN, Icon::Arrow, ink, behind);
 
         if let Some(entered) = typing.entered.clone().filter(|_| is_ready) {
+            let is_reached = self.look.focused == Some(press);
+
+            self.call(press, || {
+                Label::named(words::unlock()).untold_unless(is_reached)
+            });
             self.target(press, button, Deed::Say(entered), None);
             self.ring(press, button);
         }
+    }
+}
+
+fn label_of_a_row<M>(row: &Row<M>) -> Label {
+    let end = match &row.end {
+        RowEnd::Told(told) | RowEnd::Into { told, .. } => told.clone(),
+        RowEnd::Charge(share) => words::percent(numbers().whole(u64::from(*share))),
+        RowEnd::More { at_rest, .. } => at_rest.clone(),
+        _ => String::new(),
+    };
+    let about: Vec<&str> = [row.about.as_str(), end.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect();
+    let label = Label::named(row.name.as_str())
+        .about(about.join(", "))
+        .chosen(row.is_chosen);
+
+    match row.end {
+        RowEnd::Switch(is_on, _) => Label {
+            role: Some(Role::Switch),
+            ..label.turned(is_on)
+        },
+        _ => label,
     }
 }
 

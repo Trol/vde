@@ -10,6 +10,7 @@ use super::{Deed, Pen, RADIUS};
 use crate::{
     editor::{Board, Viewport},
     element::Editor,
+    heard::Label,
 };
 
 #[derive(Default)]
@@ -213,6 +214,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.clip_to(outer);
         self.behind = behind;
 
+        self.call(who, || {
+            let selection = editor.shown.selection;
+
+            Label::default().written_in(&editor.shown.text, selection.anchor, selection.head)
+        });
         self.target(
             who,
             rect,

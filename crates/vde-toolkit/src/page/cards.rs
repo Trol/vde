@@ -1,7 +1,11 @@
+use vde_aloud::Role;
 use vde_widgets::{Ink, Measure, Rect, Size, mixed, named};
 
 use super::{ASIDE, Deed, Pen, line_height, tall};
-use crate::element::{Element, Toggle, Typing};
+use crate::{
+    element::{Element, Toggle, Typing},
+    heard::Label,
+};
 
 const FACT: f32 = 36.0;
 const BESIDE_A_FACT: f32 = 12.0;
@@ -84,6 +88,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.glow(("quiet", who), rect, over, radius, is_pointed);
         self.on.middle(rect, text, Ink::of(ink, behind).sized(size));
+        self.call(who, || Label::named(text));
         self.target(who, rect, deed, None);
         self.ring(who, rect);
     }
@@ -243,6 +248,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.fill(line, ink, 0.0);
         }
 
+        self.call(who, || {
+            Label::of(Role::CheckBox, toggle.told.as_str()).turned(toggle.is_on)
+        });
         self.target(who, at, Deed::Say(toggle.means.clone()), None);
 
         if let Some(target) = self.targets.last_mut() {

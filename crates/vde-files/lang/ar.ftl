@@ -81,6 +81,7 @@ menu-sort-by-more = ترتيب حسب…
 menu-show-hidden = إظهار الملفات المخفية
 menu-hide-hidden = إخفاء الملفات المخفية
 menu-icons = أيقونات
+type-a-path = اكتب مسارًا
 menu-list = قائمة
 menu-a-list = قائمة
 menu-how-shown-more = طريقة عرض الملفات…

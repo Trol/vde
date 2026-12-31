@@ -82,6 +82,7 @@ day-comma = { $day }، { $time }
 
 secret = السر
 show-secret = إظهار السر
+shown-but-not-told = ظاهر على الشاشة ولا يُبلَّغ للبرامج الأخرى
 hide-secret = إخفاء السر
 change = تغيير
 copy-secret = نسخ السر

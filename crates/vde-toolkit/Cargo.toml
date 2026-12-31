@@ -12,6 +12,7 @@ futures-core.workspace = true
 parking_lot.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+vde-aloud.workspace = true
 vde-color.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true

@@ -1,0 +1,817 @@
+use std::time::Instant;
+
+use vde_aloud::{Act, Acts, Node, Role, State, Urgency, Written};
+use vde_document::{Action, Selection};
+use vde_widgets::{Answer, Around, Kind, Menu, Palette, Part, Question, TabId, named};
+use vde_words::common;
+
+use super::{Face, Meant, Over, dialog::who_closes_the_dialog, titlebar};
+use crate::{
+    app::{App, Place, TabAsked, Voiced},
+    desk::Wish,
+    heard::{Built, Does, Heard, Hearing, Piece, Surroundings, bounds_of, built},
+    page::{Deed, Field, Typed},
+    picking::Pick,
+    words,
+};
+
+impl<A: App> Face<A> {
+    pub(crate) fn heard(&self, has_keys: bool) -> Heard {
+        let place = self.app.place();
+        let role = match place {
+            Place::Window | Place::Lock | Place::NoneYet => Role::Window,
+            Place::Overlay => Role::Dialog,
+            Place::Panel { .. }
+            | Place::Notices
+            | Place::List
+            | Place::Wallpaper
+            | Place::Cover => Role::Panel,
+        };
+        let mut window = Node::of(0, role)
+            .named(self.app.title())
+            .lying_at(bounds_of(self.room.window));
+
+        window.states = window
+            .states
+            .with_if(has_keys, State::Active)
+            .with_if(place == Place::Overlay, State::Modal);
+
+        let mut children: Vec<Built> = self.heard_title_bar().into_iter().collect();
+
+        children.extend(self.heard_book());
+        children.extend(self.heard_page());
+        children.extend(self.heard_as_voiced());
+        children.extend(self.heard_what_is_over());
+        children.extend(self.heard_message());
+
+        let mut heard = Heard::of(window, children);
+        let factor = if self.is_using_risen_scale() {
+            self.risen_factor()
+        } else {
+            self.extent.factor()
+        };
+        let width = (self.room.window.width / factor).round() as i32;
+        let is_worked = self.is_worked_by_screen_readers();
+        let has_a_secret = holds_a_secret(&heard.window);
+
+        settled(&mut heard.window, &|node| {
+            if place != Place::Notices && node.role == Role::Notification {
+                node.speaks = None;
+            }
+
+            let bounds = &mut node.bounds;
+
+            bounds.x = (bounds.x as f32 / factor).round() as i32;
+            bounds.y = (bounds.y as f32 / factor).round() as i32;
+            bounds.width = (bounds.width as f32 / factor).round() as i32;
+            bounds.height = (bounds.height as f32 / factor).round() as i32;
+
+            if crate::mirror::is_leftward_now() {
+                bounds.x = width - bounds.x - bounds.width;
+            }
+
+            if has_a_secret && node.role == Role::Button {
+                node.states = node.states.with(State::Enabled).with(State::Sensitive);
+            }
+
+            if !is_worked {
+                node.acts = Acts::default();
+            }
+        });
+
+        if !is_worked {
+            heard.does.clear();
+        }
+
+        heard
+    }
+
+    fn is_worked_by_screen_readers(&self) -> bool {
+        self.app.place() != Place::Lock && self.app.is_worked_by_screen_readers()
+    }
+
+    fn surroundings(&self) -> Surroundings<'_> {
+        Surroundings {
+            focused: self.focused,
+            fields: &self.fields,
+        }
+    }
+
+    fn heard_targets(&self, hearing: Hearing) -> Vec<Built> {
+        built(hearing, &self.page.targets, self.surroundings(), |target| {
+            self.page.visible_of(target.who).is_some()
+        })
+    }
+
+    fn heard_page(&self) -> Vec<Built> {
+        let Some(mut hearing) = self.page.heard.clone() else {
+            return Vec::new();
+        };
+
+        hearing.catch_up(self.page.targets.len());
+
+        let of_the_title_bar = self.who_is_on_the_title_bar();
+
+        hearing.pieces.retain(|piece| match piece {
+            Piece::Target(place) => self
+                .page
+                .targets
+                .get(*place)
+                .is_some_and(|target| !of_the_title_bar.contains(&target.who)),
+            _ => true,
+        });
+
+        let mut all = self.heard_targets(hearing);
+
+        if matches!(
+            self.over,
+            Some(Over::Menu(_) | Over::Question(_) | Over::Palette(_))
+        ) || self.has_a_menu_on_the_leaf()
+        {
+            all.iter_mut().for_each(Built::is_made_inert);
+        }
+
+        if let Some(title) = self.dialog_title() {
+            let closer = who_closes_the_dialog();
+
+            all.iter_mut()
+                .for_each(|built| built.is_named_if_it_is(closer, common::close()));
+
+            let mut dialog = Node::of(named("the dialog"), Role::Dialog).named(title);
+
+            dialog.states = dialog.states.with(State::Modal);
+            dialog.bounds = self.dialog_card.map(bounds_of).unwrap_or_default();
+
+            return vec![Built::group(dialog, all)];
+        }
+
+        if self.has_a_leaf() && !self.keeps_what_is_below() {
+            let leaf = Node::of(named("the leaf"), Role::Dialog).named(words::popup());
+
+            return vec![Built::group(leaf, all)];
+        }
+
+        all
+    }
+
+    fn heard_as_voiced(&self) -> Option<Built> {
+        let voiced = self.app.voiced(self.room.window, &self.measure);
+
+        if voiced.is_empty() {
+            return None;
+        }
+
+        let mut entries: Vec<Built> = voiced
+            .into_iter()
+            .enumerate()
+            .map(|(number, voiced)| match voiced {
+                Voiced::Field {
+                    rect,
+                    name,
+                    text,
+                    anchor,
+                    caret,
+                } => {
+                    let mut node = Node::of(named(("voiced field", &name)), Role::Entry)
+                        .named(name)
+                        .lying_at(bounds_of(rect));
+
+                    node.written = Some(Written::of(text, anchor, caret));
+                    node.states = node
+                        .states
+                        .with(State::Editable)
+                        .with(State::SingleLine)
+                        .with(State::Focusable);
+
+                    Built::leaf(node, 0)
+                }
+
+                Voiced::Item {
+                    rect,
+                    name,
+                    about,
+                    place,
+                    is_chosen,
+                    ..
+                } => {
+                    let mut node = Node::of(
+                        named(("voiced item", &name, &about, place.0)),
+                        Role::ListItem,
+                    )
+                    .named(name)
+                    .described(about)
+                    .lying_at(bounds_of(rect));
+
+                    node.place = Some((place.0 + 1, place.1));
+                    node.acts.press = true;
+                    node.states = node
+                        .states
+                        .with(State::Focusable)
+                        .with(State::Selectable)
+                        .with_if(is_chosen, State::Focused)
+                        .with_if(is_chosen, State::Selected);
+
+                    Built::doing(node, Does::Voiced(number))
+                }
+
+                Voiced::Words { rect, words } => {
+                    let mut node = Node::of(named(("voiced words", number)), Role::StatusBar)
+                        .named(words)
+                        .lying_at(bounds_of(rect));
+
+                    node.speaks = Some(Urgency::Polite);
+
+                    Built::leaf(node, 0)
+                }
+            })
+            .collect();
+
+        if self.over.is_some() {
+            entries.iter_mut().for_each(Built::is_made_inert);
+        }
+
+        let list = Node::of(named("voiced"), Role::List).named(self.app.title());
+
+        Some(Built::group(list, entries))
+    }
+
+    fn who_is_on_the_title_bar(&self) -> Vec<u64> {
+        if self.chrome.is_none() {
+            return Vec::new();
+        }
+
+        (0..self.title_buttons.len())
+            .map(titlebar::who_of_a_button)
+            .chain([titlebar::who_of_the_icon()])
+            .collect()
+    }
+
+    fn heard_title_bar(&self) -> Option<Built> {
+        let chrome = self.chrome.as_ref()?;
+        let part_button = |part: Part, name: &str| {
+            chrome.part_rect(part).map(|rect| {
+                let mut node = Node::of(named((name, "part of the title bar")), Role::Button)
+                    .named(name)
+                    .lying_at(bounds_of(rect));
+
+                node.acts.press = true;
+
+                Built::doing(node, Does::Part(part))
+            })
+        };
+
+        let places = self.who_is_on_the_title_bar();
+        let pieces = self
+            .page
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| places.contains(&target.who))
+            .map(|(place, _)| Piece::Target(place))
+            .collect();
+
+        let mut all = self.heard_targets(Hearing::of(pieces));
+
+        all.iter_mut()
+            .for_each(|built| built.is_pressed_if_it_is(titlebar::who_of_the_icon()));
+
+        if let Some(tabs) = self.strip_tabs() {
+            let focused = tabs.focused().id;
+            let open = tabs.open();
+            let entries = open
+                .iter()
+                .enumerate()
+                .map(|(place, tab)| self.heard_tab(tab.id, tab.title(), place, open.len(), focused))
+                .collect();
+
+            let list = Node::of(named("the tabs"), Role::TabList).named(words::tabs());
+
+            all.push(Built::group(list, entries));
+        } else if let Some(beside) = self.app.title_beside() {
+            let label = Node::of(named("beside the title"), Role::Label).named(beside);
+
+            all.push(Built::leaf(label, 0));
+        }
+
+        let is_maximized = self.extent.states.is_maximized;
+        let maximize = if is_maximized {
+            words::restore_the_window()
+        } else {
+            words::maximize()
+        };
+
+        all.extend(
+            [
+                part_button(Part::OpenTab, words::new_tab()),
+                part_button(Part::Settings, common::settings()),
+                part_button(Part::SettingsTab, common::settings()),
+                part_button(Part::LeaveSettings, words::close_the_tab()),
+                part_button(Part::Minimize, words::minimize()),
+                part_button(Part::Maximize, maximize),
+                part_button(Part::Close, common::close()),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+
+        let mut bar = Node::of(named("the title bar"), Role::ToolBar).named(words::title_bar());
+
+        bar.bounds = bounds_of(chrome.whole);
+
+        Some(Built::group(bar, all))
+    }
+
+    fn heard_tab(&self, id: TabId, title: &str, place: usize, of: usize, focused: TabId) -> Built {
+        let rect = self
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.tab_rect(id))
+            .unwrap_or_default();
+        let mut node = Node::of(named(("tab", id)), Role::Tab)
+            .named(title)
+            .lying_at(bounds_of(rect));
+
+        node.place = Some((place, of));
+        node.acts.press = true;
+        node.states = node
+            .states
+            .with(State::Selectable)
+            .with_if(id == focused, State::Selected);
+
+        let closing = self
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.part_rect(Part::CloseTab(id)))
+            .map(|rect| {
+                let mut button = Node::of(named(("close the tab", id)), Role::Button)
+                    .named(words::close_the_tab())
+                    .lying_at(bounds_of(rect));
+
+                button.acts.press = true;
+
+                Built::doing(button, Does::Part(Part::CloseTab(id)))
+            });
+
+        Built::doing(node, Does::Tab(id)).holding(closing)
+    }
+
+    fn heard_book(&self) -> Option<Built> {
+        let book = self.app.book()?;
+        let panel = self.panel.as_ref()?;
+        let aloud = panel.aloud(&Around {
+            room: self.room,
+            book,
+            measure: &self.measure,
+        });
+        let role = match aloud.kind {
+            Kind::Button => Role::Button,
+            Kind::Switch { .. } => Role::Switch,
+            Kind::Item => Role::Label,
+            Kind::Entry => Role::Entry,
+        };
+        let mut node = Node::of(named("chosen in the panel"), role)
+            .named(aloud.name)
+            .described(aloud.about);
+
+        node.states = node.states.with(State::Focusable).with(State::Focused);
+        node.speaks = Some(Urgency::Polite);
+
+        if let Kind::Switch { is_on } = aloud.kind {
+            node.states = node
+                .states
+                .with(State::Checkable)
+                .with_if(is_on, State::Checked);
+        }
+
+        if aloud.kind == Kind::Entry {
+            let end = aloud.text.len();
+
+            node.written = Some(Written::of(aloud.text, end, end));
+            node.states = node.states.with(State::Editable);
+        }
+
+        let mut within = Node::of(named("the panel"), Role::Panel).named(aloud.within);
+
+        within.bounds = bounds_of(self.room.body);
+
+        Some(Built::group(within, vec![Built::leaf(node, 0)]))
+    }
+
+    fn heard_what_is_over(&self) -> Option<Built> {
+        match &self.over {
+            Some(Over::Menu(menu)) => Some(self.heard_menu(menu)),
+            Some(Over::Leaf(open)) => open.menu().map(|menu| self.heard_menu(menu)),
+            Some(Over::Question(question)) => Some(self.heard_question(question)),
+            Some(Over::Palette(palette)) => Some(self.heard_palette(palette)),
+            None => None,
+        }
+    }
+
+    fn heard_menu(&self, menu: &Menu<Meant<A::Message>>) -> Built {
+        let room = self.room_for_menus();
+        let measure = self.measure_for_what_is_raised();
+        let takes_the_keys = self.menu_takes_the_keys || !self.raises_menus;
+
+        let entries = menu
+            .rows(room, measure)
+            .into_iter()
+            .enumerate()
+            .map(|(number, row)| {
+                let role = if row.is_ticked.is_some() {
+                    Role::CheckMenuItem
+                } else {
+                    Role::MenuItem
+                };
+                let mut node = Node::of(named(("menu line", row.place)), role)
+                    .named(row.name)
+                    .described(row.about)
+                    .lying_at(bounds_of(row.rect));
+
+                node.keys = row.keys;
+                node.place = Some((number, row.of));
+                node.acts.press = true;
+                node.states = node
+                    .states
+                    .with(State::Focusable)
+                    .with(State::Selectable)
+                    .with_if(row.is_chosen && takes_the_keys, State::Focused)
+                    .with_if(row.is_chosen, State::Selected)
+                    .with_if(row.is_ticked.is_some(), State::Checkable)
+                    .with_if(row.is_ticked == Some(true), State::Checked);
+
+                Built::doing(node, Does::Line(row.place))
+            })
+            .collect();
+
+        let node = Node::of(named("the menu"), Role::Menu)
+            .named(menu.aloud().within)
+            .lying_at(bounds_of(menu.card(room, measure)));
+
+        Built::group(node, entries)
+    }
+
+    fn heard_question(&self, question: &Question<A::Message>) -> Built {
+        let about: Vec<&str> = std::iter::once(question.about.as_str())
+            .chain(question.lines().iter().map(String::as_str))
+            .filter(|line| !line.is_empty())
+            .collect();
+
+        let answers = question
+            .answers(&self.room, &self.measure)
+            .into_iter()
+            .map(|(answer, name, rect, is_chosen)| {
+                let mut node = Node::of(named(("answer", answer == Answer::Yes)), Role::Button)
+                    .named(name)
+                    .lying_at(bounds_of(rect));
+
+                node.acts.press = true;
+                node.states = node
+                    .states
+                    .with(State::Focusable)
+                    .with_if(is_chosen, State::Focused);
+
+                Built::doing(node, Does::Answer(answer))
+            })
+            .collect();
+
+        let mut node = Node::of(named(("question", &question.asked)), Role::Alert)
+            .named(question.asked.clone())
+            .described(about.join(", "))
+            .lying_at(bounds_of(question.card(&self.room, &self.measure)));
+
+        node.states = node.states.with(State::Modal);
+
+        Built::group(node, answers)
+    }
+
+    fn heard_palette(&self, palette: &Palette<Meant<A::Message>>) -> Built {
+        let aloud = palette.aloud();
+        let field = &palette.field;
+        let rows = palette.rows(&self.room, &self.measure);
+
+        let mut sought = Node::of(named("sought"), Role::Entry)
+            .named(aloud.within.clone())
+            .lying_at(bounds_of(palette.sought_in(&self.room, &self.measure)));
+
+        sought.written = Some(Written::of(
+            field.text.as_str(),
+            field.marked_from(),
+            field.cursor(),
+        ));
+        sought.states = sought
+            .states
+            .with(State::Editable)
+            .with(State::SingleLine)
+            .with(State::Focusable)
+            .with_if(rows.is_empty(), State::Focused);
+
+        let mut children = vec![Built::leaf(sought, 0)];
+
+        if rows.is_empty() {
+            let mut nothing = Node::of(named("nothing found"), Role::StatusBar).named(aloud.name);
+
+            nothing.speaks = Some(Urgency::Polite);
+            children.push(Built::leaf(nothing, 0));
+        } else {
+            let entries = rows
+                .into_iter()
+                .map(|row| {
+                    let mut node =
+                        Node::of(named(("found", &row.name, &row.about)), Role::ListItem)
+                            .named(row.name)
+                            .described(row.about)
+                            .lying_at(bounds_of(row.rect));
+
+                    node.keys = row.keys;
+                    node.place = Some((row.place, row.of));
+                    node.acts.press = true;
+                    node.states = node
+                        .states
+                        .with(State::Focusable)
+                        .with(State::Selectable)
+                        .with_if(row.is_chosen, State::Focused)
+                        .with_if(row.is_chosen, State::Selected);
+
+                    Built::doing(node, Does::Row(row.place))
+                })
+                .collect();
+
+            let list = Node::of(named("what was found"), Role::List).named(aloud.within.clone());
+
+            children.push(Built::group(list, entries));
+        }
+
+        let mut node = Node::of(named("the commands"), Role::Dialog)
+            .named(aloud.within)
+            .lying_at(bounds_of(palette.card(&self.room, &self.measure)));
+
+        node.states = node.states.with(State::Modal);
+
+        Built::group(node, children)
+    }
+
+    fn heard_message(&self) -> Option<Built> {
+        let message = self.message.as_ref()?;
+        let card = message.card_above_the_foot(&self.room_for_messages(), &self.measure);
+        let mut node = Node::of(named(("said", &message.text)), Role::StatusBar)
+            .named(message.text.clone())
+            .lying_at(bounds_of(card));
+
+        node.speaks = Some(Urgency::Polite);
+
+        Some(Built::leaf(node, 0))
+    }
+
+    pub(crate) fn does(&mut self, does: Does, act: Act, now: Instant) {
+        if !self.is_worked_by_screen_readers() {
+            return;
+        }
+
+        self.settle(now);
+        self.rests();
+        self.hint = None;
+        self.striking = None;
+        self.is_stale = true;
+
+        match does {
+            Does::Deed(who) => self.does_on_a_target(who, act, now),
+            Does::Choice(who, place) => self.does_on_a_choice(who, place, &act, now),
+            Does::Item(list, at) => self.does_on_an_item(list, at, &act, now),
+            Does::Part(part) if act == Act::Press => self.does_on_a_part(part, now),
+            Does::Tab(tab) if act == Act::Press => {
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
+            Does::Line(place) if act == Act::Press => {
+                let picked = self.menu_in_use().map(|menu| menu.take_the_line(place));
+
+                if let Some(picked) = picked {
+                    self.take(picked, now);
+                }
+            }
+
+            Does::Row(row) if act == Act::Press => {
+                if let Some(Over::Palette(palette)) = &mut self.over {
+                    let picked = palette.take_the_row(row);
+
+                    self.take(picked, now);
+                }
+            }
+
+            Does::Answer(answer) if act == Act::Press => self.take_the_answer(Some(answer), now),
+
+            Does::Voiced(number) if act == Act::Press && self.over.is_none() => {
+                let voiced = self.app.voiced(self.room.window, &self.measure);
+
+                if let Some(Voiced::Item { means, .. }) = voiced.into_iter().nth(number) {
+                    self.say(means, now);
+                }
+            }
+
+            Does::Part(_)
+            | Does::Tab(_)
+            | Does::Line(_)
+            | Does::Row(_)
+            | Does::Answer(_)
+            | Does::Voiced(_) => {}
+        }
+    }
+
+    fn does_on_a_part(&mut self, part: Part, now: Instant) {
+        match part {
+            Part::Close => self.asks_to_close(now),
+            Part::Minimize => self.wish(Wish::Minimize),
+            Part::Maximize => self.wish(Wish::Maximize),
+            Part::Settings | Part::SettingsTab => {
+                self.ask_for_a_tab(TabAsked::OpenTheSettings, now);
+            }
+            Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
+            Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
+            Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
+            Part::Tab(_) | Part::Icon | Part::Empty | Part::Own(_) => {}
+        }
+    }
+
+    fn takes_the_keys_to(&mut self, who: u64, now: Instant) {
+        self.focused = Some(who);
+        self.goes_on_by_keys(now);
+    }
+
+    fn does_on_a_target(&mut self, who: u64, act: Act, now: Instant) {
+        let is_covered = self.is_covered();
+        let Some(deed) = self.deed(who).filter(|_| !is_covered) else {
+            return;
+        };
+
+        match act {
+            Act::Press | Act::Open => match deed {
+                Deed::Type { .. } | Deed::Edit { .. } => self.takes_the_keys_to(who, now),
+                _ if who == titlebar::who_of_the_icon() => self.open_the_menu_of_the_program(),
+                _ => self.do_the_deed(who, now),
+            },
+
+            Act::Focus => self.takes_the_keys_to(who, now),
+            Act::Show => self.brings_into_view = Some(who),
+            Act::Menu => self.open_a_menu_at(who),
+
+            Act::Set(wanted) => {
+                if let Deed::Slide { number, slid, .. } = deed {
+                    let share = (wanted - number.least) / (number.most - number.least);
+
+                    if let Some(next) = number.at_a_share(share.clamp(0.0, 1.0))
+                        && next.value != number.value
+                    {
+                        self.say(slid(next.value), now);
+                    }
+                }
+            }
+
+            Act::Mark { anchor, caret } => match deed {
+                Deed::Type {
+                    key,
+                    typed: Typed::Plain(_),
+                    ..
+                } => {
+                    self.takes_the_keys_to(who, now);
+
+                    if let Some(Field::Plain(field)) = self.fields.get_mut(&key) {
+                        field.put_the_cursor(anchor, false);
+                        field.put_the_cursor(caret, anchor != caret);
+                    }
+                }
+
+                Deed::Edit { .. } => {
+                    self.takes_the_keys_to(who, now);
+                    self.type_into_the_editor(who, selecting(anchor, caret), now);
+                }
+
+                _ => {}
+            },
+
+            Act::Write { over, text } => match deed {
+                Deed::Type {
+                    key,
+                    typed: Typed::Plain(_),
+                    ..
+                } => {
+                    self.takes_the_keys_to(who, now);
+
+                    if let Some(Field::Plain(field)) = self.fields.get_mut(&key) {
+                        field.put_the_cursor(over.start, false);
+                        field.put_the_cursor(over.end, true);
+                        field.delete_selected();
+
+                        if !text.is_empty() {
+                            field.insert(&text);
+                        }
+                    }
+
+                    self.tell_what_was_typed(who, now);
+                }
+
+                Deed::Edit { .. } => {
+                    self.takes_the_keys_to(who, now);
+
+                    let is_over_something = !over.is_empty();
+
+                    self.type_into_the_editor(who, selecting(over.start, over.end), now);
+
+                    if !text.is_empty() {
+                        self.type_into_the_editor(who, Action::Paste(text), now);
+                    } else if is_over_something {
+                        self.type_into_the_editor(who, Action::Delete { by_word: false }, now);
+                    }
+                }
+
+                _ => {}
+            },
+        }
+    }
+
+    fn does_on_a_choice(&mut self, who: u64, place: usize, act: &Act, now: Instant) {
+        if self.is_covered() {
+            return;
+        }
+
+        match (act, self.deed(who)) {
+            (Act::Press, Some(Deed::Choose { means, chosen, .. })) if chosen != Some(place) => {
+                if let Some(means) = means.get(place) {
+                    self.say(means.clone(), now);
+                }
+            }
+
+            (Act::Focus | Act::Show, Some(_)) => self.takes_the_keys_to(who, now),
+            _ => {}
+        }
+    }
+
+    fn does_on_an_item(&mut self, list: u64, at: usize, act: &Act, now: Instant) {
+        if self.is_covered() {
+            return;
+        }
+
+        let Some(Deed::Picks(listed)) = self.deed(list) else {
+            return;
+        };
+
+        self.focused = Some(list);
+        self.is_led_by_keys = true;
+
+        match act {
+            Act::Press | Act::Focus => self.say((listed.picks.said)(Pick::Only(at)), now),
+            Act::Open => self.say((listed.picks.said)(Pick::Open(at)), now),
+
+            Act::Menu => {
+                if !listed.picks.chosen.holds(at) {
+                    self.say((listed.picks.said)(Pick::Only(at)), now);
+                    self.settle(now);
+                }
+
+                let item = self
+                    .page
+                    .targets
+                    .iter()
+                    .find(|target| {
+                        matches!(target.deed, Deed::Pick { list: of, at: place, .. }
+                            if of == list && place == at)
+                    })
+                    .map(|target| target.who);
+
+                if let Some(item) = item {
+                    self.open_a_menu_at(item);
+                }
+            }
+
+            Act::Show | Act::Set(_) | Act::Mark { .. } | Act::Write { .. } => {}
+        }
+    }
+
+    pub(crate) fn is_told_of_the_screen_reader(&mut self, is_heard: bool) {
+        if self.is_heard != is_heard {
+            self.is_heard = is_heard;
+            self.is_stale = true;
+        }
+    }
+}
+
+fn selecting(anchor: usize, head: usize) -> Action {
+    Action::Select {
+        selection: Selection { anchor, head },
+        follows: true,
+    }
+}
+
+fn holds_a_secret(node: &Node) -> bool {
+    node.role == Role::SecretEntry || node.children.iter().any(holds_a_secret)
+}
+
+fn settled(node: &mut Node, settle: &impl Fn(&mut Node)) {
+    settle(node);
+
+    for child in &mut node.children {
+        settled(child, settle);
+    }
+}
+
+#[cfg(test)]
+mod tests;

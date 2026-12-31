@@ -1800,6 +1800,10 @@ impl App for Keyring {
         true
     }
 
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
+    }
+
     fn title(&self) -> String {
         words::keyring().to_owned()
     }

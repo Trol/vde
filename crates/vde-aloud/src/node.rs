@@ -1,0 +1,451 @@
+use std::{ops::Range, sync::Arc};
+
+use crate::text::Pages;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    #[default]
+    Group,
+    Window,
+    Panel,
+    Dialog,
+    Alert,
+    Heading,
+    Label,
+    Paragraph,
+    Button,
+    Switch,
+    CheckBox,
+    RadioButton,
+    Slider,
+    Entry,
+    SecretEntry,
+    Editor,
+    List,
+    ListItem,
+    Table,
+    TableRow,
+    ColumnHeader,
+    TabList,
+    Tab,
+    Menu,
+    MenuItem,
+    CheckMenuItem,
+    ComboBox,
+    ProgressBar,
+    Image,
+    Canvas,
+    Notification,
+    Link,
+    ToolBar,
+    StatusBar,
+    Separator,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Active,
+    Checked,
+    Collapsed,
+    Editable,
+    Enabled,
+    Expandable,
+    Expanded,
+    Focusable,
+    Focused,
+    Modal,
+    MultiLine,
+    Multiselectable,
+    Pressed,
+    Selectable,
+    Selected,
+    Sensitive,
+    Showing,
+    SingleLine,
+    Visible,
+    InvalidEntry,
+    SelectableText,
+    Checkable,
+    HasPopup,
+    ReadOnly,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct States(u64);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Acts {
+    pub press: bool,
+    pub open: bool,
+    pub menu: bool,
+    pub focus: bool,
+    pub show: bool,
+    pub set: bool,
+    pub mark: bool,
+    pub write: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Press,
+    Open,
+    Menu,
+    Focus,
+    Show,
+    Set(f64),
+    Mark { anchor: usize, caret: usize },
+    Write { over: Range<usize>, text: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub node: u64,
+    pub act: Act,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Urgency {
+    Polite,
+    Urgent,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Amount {
+    pub now: f64,
+    pub least: f64,
+    pub most: f64,
+    pub step: f64,
+    pub told: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Written {
+    pub pages: Arc<dyn Pages>,
+    pub anchor: usize,
+    pub caret: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Node {
+    pub id: u64,
+    pub role: Role,
+    pub name: String,
+    pub description: String,
+    pub keys: String,
+    pub states: States,
+    pub bounds: Bounds,
+    pub acts: Acts,
+    pub amount: Option<Amount>,
+    pub written: Option<Written>,
+    pub place: Option<(usize, usize)>,
+    pub level: Option<u8>,
+    pub speaks: Option<Urgency>,
+    pub children: Vec<Self>,
+}
+
+impl Role {
+    pub const fn number(self) -> u32 {
+        match self {
+            Self::Group => 99,
+            Self::Window => 23,
+            Self::Panel => 39,
+            Self::Dialog => 16,
+            Self::Alert => 2,
+            Self::Heading => 83,
+            Self::Label => 29,
+            Self::Paragraph => 73,
+            Self::Button => 43,
+            Self::Switch => 130,
+            Self::CheckBox => 7,
+            Self::RadioButton => 44,
+            Self::Slider => 51,
+            Self::Entry => 79,
+            Self::SecretEntry => 40,
+            Self::Editor => 61,
+            Self::List => 31,
+            Self::ListItem => 32,
+            Self::Table => 55,
+            Self::TableRow => 90,
+            Self::ColumnHeader => 10,
+            Self::TabList => 38,
+            Self::Tab => 37,
+            Self::Menu => 33,
+            Self::MenuItem => 35,
+            Self::CheckMenuItem => 8,
+            Self::ComboBox => 11,
+            Self::ProgressBar => 42,
+            Self::Image => 27,
+            Self::Canvas => 6,
+            Self::Notification => 101,
+            Self::Link => 88,
+            Self::ToolBar => 63,
+            Self::StatusBar => 54,
+            Self::Separator => 50,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Group => "grouping",
+            Self::Window => "frame",
+            Self::Panel => "panel",
+            Self::Dialog => "dialog",
+            Self::Alert => "alert",
+            Self::Heading => "heading",
+            Self::Label => "label",
+            Self::Paragraph => "paragraph",
+            Self::Button => "push button",
+            Self::Switch => "switch",
+            Self::CheckBox => "check box",
+            Self::RadioButton => "radio button",
+            Self::Slider => "slider",
+            Self::Entry => "entry",
+            Self::SecretEntry => "password text",
+            Self::Editor => "text",
+            Self::List => "list",
+            Self::ListItem => "list item",
+            Self::Table => "table",
+            Self::TableRow => "table row",
+            Self::ColumnHeader => "column header",
+            Self::TabList => "page tab list",
+            Self::Tab => "page tab",
+            Self::Menu => "menu",
+            Self::MenuItem => "menu item",
+            Self::CheckMenuItem => "check menu item",
+            Self::ComboBox => "combo box",
+            Self::ProgressBar => "progress bar",
+            Self::Image => "image",
+            Self::Canvas => "canvas",
+            Self::Notification => "notification",
+            Self::Link => "link",
+            Self::ToolBar => "tool bar",
+            Self::StatusBar => "status bar",
+            Self::Separator => "separator",
+        }
+    }
+}
+
+impl State {
+    pub const ALL: [Self; 24] = [
+        Self::Active,
+        Self::Checked,
+        Self::Collapsed,
+        Self::Editable,
+        Self::Enabled,
+        Self::Expandable,
+        Self::Expanded,
+        Self::Focusable,
+        Self::Focused,
+        Self::Modal,
+        Self::MultiLine,
+        Self::Multiselectable,
+        Self::Pressed,
+        Self::Selectable,
+        Self::Selected,
+        Self::Sensitive,
+        Self::Showing,
+        Self::SingleLine,
+        Self::Visible,
+        Self::InvalidEntry,
+        Self::SelectableText,
+        Self::Checkable,
+        Self::HasPopup,
+        Self::ReadOnly,
+    ];
+
+    pub const fn bit(self) -> u32 {
+        match self {
+            Self::Active => 1,
+            Self::Checked => 4,
+            Self::Collapsed => 5,
+            Self::Editable => 7,
+            Self::Enabled => 8,
+            Self::Expandable => 9,
+            Self::Expanded => 10,
+            Self::Focusable => 11,
+            Self::Focused => 12,
+            Self::Modal => 16,
+            Self::MultiLine => 17,
+            Self::Multiselectable => 18,
+            Self::Pressed => 20,
+            Self::Selectable => 22,
+            Self::Selected => 23,
+            Self::Sensitive => 24,
+            Self::Showing => 25,
+            Self::SingleLine => 26,
+            Self::Visible => 30,
+            Self::InvalidEntry => 36,
+            Self::SelectableText => 38,
+            Self::Checkable => 41,
+            Self::HasPopup => 42,
+            Self::ReadOnly => 43,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Checked => "checked",
+            Self::Collapsed => "collapsed",
+            Self::Editable => "editable",
+            Self::Enabled => "enabled",
+            Self::Expandable => "expandable",
+            Self::Expanded => "expanded",
+            Self::Focusable => "focusable",
+            Self::Focused => "focused",
+            Self::Modal => "modal",
+            Self::MultiLine => "multi-line",
+            Self::Multiselectable => "multiselectable",
+            Self::Pressed => "pressed",
+            Self::Selectable => "selectable",
+            Self::Selected => "selected",
+            Self::Sensitive => "sensitive",
+            Self::Showing => "showing",
+            Self::SingleLine => "single-line",
+            Self::Visible => "visible",
+            Self::InvalidEntry => "invalid-entry",
+            Self::SelectableText => "selectable-text",
+            Self::Checkable => "checkable",
+            Self::HasPopup => "has-popup",
+            Self::ReadOnly => "read-only",
+        }
+    }
+}
+
+impl States {
+    #[must_use]
+    pub const fn with(self, state: State) -> Self {
+        Self(self.0 | 1 << state.bit())
+    }
+
+    #[must_use]
+    pub const fn with_if(self, is_so: bool, state: State) -> Self {
+        if is_so { self.with(state) } else { self }
+    }
+
+    #[must_use]
+    pub const fn without(self, state: State) -> Self {
+        Self(self.0 & !(1 << state.bit()))
+    }
+
+    #[must_use]
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn has(self, state: State) -> bool {
+        self.0 & (1 << state.bit()) != 0
+    }
+
+    pub const fn words(self) -> [u32; 2] {
+        [self.0 as u32, (self.0 >> 32) as u32]
+    }
+}
+
+impl Acts {
+    pub fn named(self) -> Vec<(&'static str, Act)> {
+        [
+            (self.press, "click", Act::Press),
+            (self.open, "open", Act::Open),
+            (self.menu, "menu", Act::Menu),
+        ]
+        .into_iter()
+        .filter(|(is_there, ..)| *is_there)
+        .map(|(_, name, act)| (name, act))
+        .collect()
+    }
+}
+
+impl PartialEq for Written {
+    fn eq(&self, other: &Self) -> bool {
+        self.anchor == other.anchor
+            && self.caret == other.caret
+            && crate::text::change(&*self.pages, &*other.pages).is_none()
+    }
+}
+
+impl Written {
+    pub fn of(text: impl Into<String>, anchor: usize, caret: usize) -> Self {
+        Self {
+            pages: Arc::new(text.into()),
+            anchor,
+            caret,
+        }
+    }
+
+    pub fn selected(&self) -> Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+}
+
+impl Node {
+    pub fn of(id: u64, role: Role) -> Self {
+        Self {
+            id,
+            role,
+            states: States::default()
+                .with(State::Enabled)
+                .with(State::Sensitive)
+                .with(State::Visible)
+                .with(State::Showing),
+            ..Self::default()
+        }
+    }
+
+    #[must_use]
+    pub fn named(self, name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn described(self, description: impl Into<String>) -> Self {
+        Self {
+            description: description.into(),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn in_state(mut self, state: State) -> Self {
+        self.states = self.states.with(state);
+        self
+    }
+
+    #[must_use]
+    pub fn lying_at(self, bounds: Bounds) -> Self {
+        Self { bounds, ..self }
+    }
+
+    #[must_use]
+    pub fn holding(mut self, children: Vec<Self>) -> Self {
+        self.children = children;
+        self
+    }
+
+    pub fn each(&self, seen: &mut impl FnMut(&Self)) {
+        seen(self);
+
+        for child in &self.children {
+            child.each(seen);
+        }
+    }
+
+    pub fn found(&self, is_it: &impl Fn(&Self) -> bool) -> Option<&Self> {
+        if is_it(self) {
+            return Some(self);
+        }
+
+        self.children.iter().find_map(|child| child.found(is_it))
+    }
+}

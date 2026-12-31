@@ -131,6 +131,31 @@ pub struct Ready {
     desktop: Rc<Desktop>,
 }
 
+#[derive(Clone, Debug)]
+pub enum Voiced<M> {
+    Field {
+        rect: Rect,
+        name: String,
+        text: String,
+        anchor: usize,
+        caret: usize,
+    },
+
+    Item {
+        rect: Rect,
+        name: String,
+        about: String,
+        place: (usize, usize),
+        is_chosen: bool,
+        means: M,
+    },
+
+    Words {
+        rect: Rect,
+        words: String,
+    },
+}
+
 pub trait App {
     type Message: Clone;
 
@@ -238,6 +263,14 @@ pub trait App {
 
     fn place(&self) -> Place {
         Place::Window
+    }
+
+    fn is_worked_by_screen_readers(&self) -> bool {
+        true
+    }
+
+    fn voiced(&self, _whole: Rect, _measure: &Measure) -> Vec<Voiced<Self::Message>> {
+        Vec::new()
     }
 
     fn parent(&self) -> Option<String> {

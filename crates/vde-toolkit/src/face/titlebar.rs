@@ -338,11 +338,11 @@ pub(super) fn slots_of<M>(button: &TitleButton<M>, measure: &Measure) -> usize {
     ((wanted + between) / (slot + between)).ceil().max(1.0) as usize
 }
 
-fn who_of_a_button(place: usize) -> u64 {
+pub(super) fn who_of_a_button(place: usize) -> u64 {
     named(("title button", place))
 }
 
-fn who_of_the_icon() -> u64 {
+pub(super) fn who_of_the_icon() -> u64 {
     named("title icon")
 }
 

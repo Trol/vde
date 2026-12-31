@@ -1,3 +1,4 @@
+use vde_aloud::Role;
 use vde_core::Rgb;
 use vde_widgets::{
     Along, Glider, Icon, Ink, Measure, Moving, Rect, Size, Style, Tint, mixed, named, options_in,
@@ -5,9 +6,12 @@ use vde_widgets::{
 
 use super::{
     ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, Widened, Widening, ground_of_a_card,
-    line_height, table::GRIP, tall,
+    heard::name_of_a_sign, line_height, table::GRIP, tall,
 };
-use crate::element::{Element, Frame, Shown, Spot};
+use crate::{
+    element::{Element, Frame, Shown, Spot},
+    heard::Label,
+};
 
 const ASIDE_OF_THE_FRAME: f32 = 236.0;
 const BESIDE_THE_SPOTS: f32 = 10.0;
@@ -386,6 +390,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, whole);
         }
 
+        self.call(who, || {
+            Label::named(spot.text.as_str()).chosen(spot.is_chosen)
+        });
         self.target(who, whole, deed, spot.menu.clone());
 
         if let Some((icon, means)) = &spot.end {
@@ -402,6 +409,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             let ground = self.behind;
 
             self.on.icon_within(at, ICON, *icon, ink, ground);
+            self.call(who, || {
+                Label::named(name_of_a_sign(*icon)).about(spot.text.as_str())
+            });
             self.target(who, at, Deed::Say(means.clone()), None);
             self.ring(who, at);
         }
@@ -463,6 +473,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, picture);
         }
 
+        self.call(who, || {
+            Label::named(shown.name.as_str()).chosen(shown.is_chosen)
+        });
         self.target(who, rect, deed, shown.menu.clone());
     }
 
@@ -542,6 +555,9 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             self.on.middle(part, name, Ink::of(ink, behind).small());
             self.ring(who, part);
+            self.call(who, || {
+                Label::of(Role::CheckBox, name.as_str()).turned(*is_chosen)
+            });
             self.target(who, part, Deed::Say(means.clone()), None);
         }
     }

@@ -117,6 +117,23 @@ impl<T> Question<T> {
         }
     }
 
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
+    pub fn card(&self, room: &Room, measure: &Measure) -> Rect {
+        self.laid_out(room, measure).card
+    }
+
+    pub fn answers(&self, room: &Room, measure: &Measure) -> [(Answer, &str, Rect, bool); 2] {
+        let laid = self.laid_out(room, measure);
+
+        [
+            (Answer::Yes, &self.yes, laid.yes, self.says_yes),
+            (Answer::No, &self.no, laid.no, !self.says_yes),
+        ]
+    }
+
     pub fn draw(&self, room: &Room, on: &mut Sketch<'_>) {
         const BLACK: Rgb = Rgb::new(0, 0, 0);
         const DIM: f32 = 0.35;

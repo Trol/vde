@@ -1683,13 +1683,17 @@ mod tests {
 
     use rustix::fs::{CWD, FileType, Mode, mknodat};
     use vde_toolkit::{
-        App, Desk, Pick, TabAsked, Zoom,
-        config::{Arranged, Detail, Sorted},
+        App, Desk, Offscreen, Pick, TabAsked, Zoom,
+        config::{Arranged, Detail, Settings, Sorted},
         wayland,
+        widgets::{Icon, Measure},
     };
 
     use super::{Arranging, Files, Folder, Message, Orders, Sorting, Trouble};
-    use crate::doing::Deed;
+    use crate::{
+        doing::Deed,
+        places::{Place, Places},
+    };
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -1729,6 +1733,46 @@ mod tests {
 
             files.update(message, desk);
         }
+    }
+
+    #[test]
+    fn a_folder_is_reached_by_keys_alone_and_nothing_in_the_window_is_without_words() {
+        let scratch = Scratch::new("walked");
+
+        for name in ["letter.txt", "photo.png"] {
+            fs::write(scratch.0.join(name), name).unwrap();
+        }
+
+        fs::create_dir_all(scratch.0.join("Projects")).unwrap();
+
+        let mut files = Files::showing(std::slice::from_ref(&scratch.0), false);
+        let mut desk = Desk::default();
+
+        files.update(Message::Begun(Orders::default()), &mut desk);
+        heard_until(&mut files, &mut desk, |files| files.shown().asked.is_none());
+        files.update(
+            Message::Placed(Arc::new(Places {
+                own: vec![Place {
+                    path: scratch.0.clone(),
+                    name: "Home".to_owned(),
+                    icon: "user-home",
+                    sign: Icon::Folder,
+                }],
+                favourites: Vec::new(),
+            })),
+            &mut desk,
+        );
+
+        let settings = Settings::default();
+        let mut window = Offscreen::of(files, &settings, Measure::like(1.0, 8.0, 17.0));
+
+        window.is_sized(1100, 800);
+
+        let walked = window.walks_by_keys();
+
+        assert!(walked.stops > 3, "{walked:#?}");
+        assert_eq!(walked.nameless, Vec::<String>::new(), "{walked:#?}");
+        assert_eq!(walked.unreached, Vec::<String>::new(), "{walked:#?}");
     }
 
     #[test]

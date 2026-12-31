@@ -302,6 +302,7 @@ const ALLOWED: Allowed<'static> = &[
     ),
     ("vde-begin", &[]),
     ("vde-reel", &[]),
+    ("vde-aloud", &[]),
     ("vde-helper", &["vde-core", "vde-work"]),
     (
         "vde-work",
@@ -362,6 +363,7 @@ const ALLOWED: Allowed<'static> = &[
     (
         "vde-toolkit",
         &[
+            "vde-aloud",
             "vde-color",
             "vde-config",
             "vde-core",

@@ -442,6 +442,7 @@ fn find_card(editor: &Editor, replaces: bool) -> Element<Message> {
 
     let finding = &editor.finding;
     let tally = tally_of(editor);
+    let said = tally.clone();
     let toggles = vec![
         Toggle {
             text: "Aa".to_owned(),
@@ -483,7 +484,7 @@ fn find_card(editor: &Editor, replaces: bool) -> Element<Message> {
         Element::row(vec![
             sign(turn, words::replace(), Message::Replaces(!replaces)),
             Element::at_most(FIELD, Element::Toggled(sought, toggles)),
-            counted,
+            counted.spoken(said),
             sign(Icon::Above, words::the_one_before(), Message::FindPrevious),
             sign(Icon::Below, words::the_next_one(), Message::FindNext),
             sign(Icon::Close, common::close(), Message::Dismiss),

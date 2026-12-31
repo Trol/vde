@@ -375,7 +375,7 @@ fn secret_line(app: &Keyring, held: Held<'_>) -> View {
         .map(|(_, value)| value);
     let value = match shown {
         Some(value) => match value.as_text() {
-            Some(text) => prose(text, Size::Code, Tone::Plain),
+            Some(text) => prose(text, Size::Code, Tone::Plain).hushed(words::shown_but_not_told()),
             None => prose(words::not_text(), Size::Small, Tone::Faint),
         },
         None => small(HIDDEN, Tone::Plain),

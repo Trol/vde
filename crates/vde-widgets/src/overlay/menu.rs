@@ -4,7 +4,7 @@ use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
 use super::{Entry, Picked};
 use crate::{
-    Entrance, Icon, Ink, Measure, Rect, Size, Sketch, keycaps::keys_in_short,
+    Entrance, Icon, Ink, Measure, Rect, Row, Size, Sketch, keycaps::keys_in_short,
     overlay::behind_the_chosen,
 };
 
@@ -139,6 +139,52 @@ impl<T: Clone> Menu<T> {
     fn take(&self) -> Picked<T> {
         self.picked()
             .map_or(Picked::Nothing, |item| Picked::Taken(item.means.clone()))
+    }
+
+    pub fn rows(&self, window: Rect, measure: &Measure) -> Vec<Row> {
+        let laid = self.laid_out(window, measure);
+        let entries = self
+            .lines
+            .iter()
+            .filter(|line| line.item().is_some())
+            .count();
+        let mut top = laid.list.y - self.scrolled.min(laid.most);
+        let mut rows = Vec::with_capacity(entries);
+
+        for (place, line) in self.lines.iter().enumerate() {
+            let height = line.height(ROW, measure);
+            let rect = Rect {
+                y: top,
+                height,
+                ..laid.list
+            };
+
+            top += height;
+
+            if let Some(item) = line.item() {
+                rows.push(Row {
+                    place,
+                    of: entries,
+                    rect,
+                    name: item.text.clone(),
+                    about: item.about.clone(),
+                    keys: item.key().cloned().unwrap_or_default(),
+                    is_chosen: self.chosen == Some(place),
+                    is_ticked: self.list.as_ref().map(|list| list.ticked == Some(place)),
+                });
+            }
+        }
+
+        rows
+    }
+
+    pub fn take_the_line(&mut self, place: usize) -> Picked<T> {
+        if self.lines.get(place).and_then(Line::item).is_none() {
+            return Picked::Nothing;
+        }
+
+        self.chosen = Some(place);
+        self.take()
     }
 
     pub fn typed(&mut self, event: &KeyEvent, window: Rect, measure: &Measure) -> Picked<T> {

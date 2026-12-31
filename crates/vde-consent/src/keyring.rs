@@ -150,6 +150,10 @@ impl App for Reading {
         Place::Overlay
     }
 
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
+    }
+
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Answer>) {
         let programs = self
             .wants
@@ -322,6 +326,10 @@ impl App for Opening {
 
     fn place(&self) -> Place {
         Place::Overlay
+    }
+
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {

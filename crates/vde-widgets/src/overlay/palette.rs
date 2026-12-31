@@ -4,8 +4,8 @@ use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
 use super::{Room, behind_the_chosen, draw_field};
 use crate::{
-    Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Sketch, TextField,
-    Tint,
+    Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Row, Size, Sketch,
+    TextField, Tint,
     keycaps::{draw_chords, width_of_chords},
     words,
 };
@@ -242,6 +242,44 @@ impl<T: Clone> Palette<T> {
         self.shown
             .get(self.chosen)
             .map(|place| &self.entries[*place])
+    }
+
+    pub fn rows(&self, room: &Room, measure: &Measure) -> Vec<Row> {
+        let laid = self.laid_out(room, measure);
+        let first = (laid.scrolled / laid.row).max(0.0) as usize;
+        let last = ((laid.scrolled + laid.list.height) / laid.row).ceil() as usize;
+
+        (first..last.min(self.shown.len()))
+            .filter_map(|row| {
+                let entry = self.entries.get(*self.shown.get(row)?)?;
+
+                Some(Row {
+                    place: row,
+                    of: self.shown.len(),
+                    rect: laid.within(row),
+                    name: entry.text.clone(),
+                    about: entry.about.clone(),
+                    keys: entry.chords.first().cloned().unwrap_or_default(),
+                    is_chosen: row == self.chosen,
+                    is_ticked: None,
+                })
+            })
+            .collect()
+    }
+
+    pub fn sought_in(&self, room: &Room, measure: &Measure) -> Rect {
+        self.written_in(self.laid_out(room, measure).field, measure)
+    }
+
+    pub fn take_the_row(&mut self, row: usize) -> Picked<T> {
+        if row >= self.shown.len() {
+            return Picked::Nothing;
+        }
+
+        self.chosen = row;
+        self.chosen()
+            .cloned()
+            .map_or(Picked::Nothing, Picked::Taken)
     }
 
     pub fn chosen(&self) -> Option<&T> {

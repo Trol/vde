@@ -81,6 +81,7 @@ menu-sort-by-more = Sortuj według…
 menu-show-hidden = Pokaż ukryte pliki
 menu-hide-hidden = Ukryj ukryte pliki
 menu-icons = Ikony
+type-a-path = Wpisz ścieżkę
 menu-list = Lista
 menu-a-list = Lista
 menu-how-shown-more = Sposób wyświetlania…

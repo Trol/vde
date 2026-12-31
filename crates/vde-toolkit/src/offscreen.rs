@@ -1,3 +1,5 @@
+mod walk;
+
 use std::time::{Duration, Instant};
 
 use vde_color::Display;
@@ -7,6 +9,7 @@ use vde_render::{Framed, Half, Renderer, Scene, Sketched};
 use vde_wayland::Pointed;
 use vde_widgets::{Entry, Measure, Moment, Mover, Rect, Shape, Stand, Tiles};
 
+pub use self::walk::Walked;
 use crate::{
     app::App,
     desk::{Desk, Wish},

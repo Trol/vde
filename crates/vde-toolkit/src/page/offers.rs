@@ -2,7 +2,10 @@ use vde_core::Rgb;
 use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, mixed, named, options_in};
 
 use super::{ASIDE, Deed, LANE, Pen, RADIUS, line_height, pressed};
-use crate::element::{Choice, Offers, Said, Setting};
+use crate::{
+    element::{Choice, Offers, Said, Setting},
+    heard::Label,
+};
 
 pub const SWITCHER: f32 = 34.0;
 pub const DROP_DOWN: f32 = 196.0;
@@ -80,6 +83,10 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             });
         }
+
+        self.call(who, || {
+            Label::default().of_choices(choices.iter().map(|choice| choice.text.as_str()))
+        });
 
         let deed = Deed::Choose {
             means: choices.iter().map(|choice| choice.means.clone()).collect(),

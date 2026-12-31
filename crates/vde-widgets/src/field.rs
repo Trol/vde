@@ -112,6 +112,14 @@ impl TextField {
         selected_range(self.cursor, self.anchor)
     }
 
+    pub const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn marked_from(&self) -> usize {
+        self.anchor.unwrap_or(self.cursor)
+    }
+
     pub fn selected_text(&self) -> Option<&str> {
         self.selected().map(|range| &self.text[range])
     }

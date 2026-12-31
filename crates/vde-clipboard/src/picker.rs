@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vde_core::{Key, KeyEvent, Keypad, Modifiers};
 use vde_emoji::{Book, Lately, Takes, Tone, Tones};
 use vde_toolkit::{
-    App, Desk, Element, Heeded, Input, Place,
+    App, Desk, Element, Heeded, Input, Place, Voiced,
     wayland::{News, Pasting, PointerButton},
     widgets::{Entry, Icon, Measure, Rect, Sketch, TextField},
 };
@@ -634,6 +634,36 @@ impl App for Picker {
 
     fn card(&self, whole: Rect, measure: &Measure) -> Option<Rect> {
         Some(self.laid(whole, measure).card)
+    }
+
+    fn voiced(&self, whole: Rect, measure: &Measure) -> Vec<Voiced<Message>> {
+        let laid = self.laid(whole, measure);
+        let count = self.shown().cells.len();
+        let field = Voiced::Field {
+            rect: laid.field,
+            name: self.title(),
+            text: self.field.text.clone(),
+            anchor: self.field.marked_from(),
+            caret: self.field.cursor(),
+        };
+        let cells = laid.cells.iter().filter_map(|(at, rect)| {
+            let cell = self.cell(*at)?;
+
+            Some(Voiced::Item {
+                rect: *rect,
+                name: cell.name.to_owned(),
+                about: cell.text.clone(),
+                place: (*at, count),
+                is_chosen: *at == self.chosen,
+                means: Message::Insert(*at),
+            })
+        });
+        let nothing = (count == 0).then(|| Voiced::Words {
+            rect: laid.view,
+            words: words::nothing_found().to_owned(),
+        });
+
+        [field].into_iter().chain(cells).chain(nothing).collect()
     }
 
     fn hears(

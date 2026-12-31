@@ -22,6 +22,7 @@ use crate::{
     extent::Extent,
     face::{Departure, Face, Lifted, Views},
     house::{House, Knock, Newcomer, RoomKey},
+    listening::Listening,
     mirror::{self, Mirror},
     picking,
     raised::Raised,
@@ -45,6 +46,7 @@ pub struct Window<A: App> {
     format: u32,
     ended: Option<Ended>,
     touch: Touch,
+    listening: Listening,
     raised: Option<Raised>,
     card: Option<vde_core::Rect>,
     stands: Place,
@@ -121,6 +123,7 @@ impl<A: App> Window<A> {
             format,
             ended: None,
             touch: Touch::default(),
+            listening: Listening::woken_by(wire.waker()),
             raised: None,
             card: None,
             stands,
@@ -278,6 +281,7 @@ impl<A: App> Window<A> {
         let now = Instant::now();
 
         self.sync_mirror();
+        self.listening.hears(&mut self.face, now);
         self.face.go_on(now);
         self.do_what_is_wished();
         self.fit_the_page();
@@ -290,6 +294,7 @@ impl<A: App> Window<A> {
         self.raise_what_is_open(now)?;
         self.sync_pointer(now);
         self.draw(now)?;
+        self.tell_the_screen_reader();
         self.place_the_composing();
         self.stage.show();
 
@@ -317,6 +322,16 @@ impl<A: App> Window<A> {
         self.do_what_is_wished();
         self.open_what_departs();
         Ok(())
+    }
+
+    fn tell_the_screen_reader(&mut self) {
+        let has_the_keys = self.wire.has_the_keys()
+            || self
+                .raised
+                .as_ref()
+                .is_some_and(|raised| raised.wire.has_the_keys());
+
+        self.listening.tells(&mut self.face, has_the_keys);
     }
 
     fn draws_anew(&mut self) -> Result<()> {

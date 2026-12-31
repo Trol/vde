@@ -70,6 +70,7 @@ day-comma = { $day }, { $time }
 
 secret = Geheimnis
 show-secret = Geheimnis zeigen
+shown-but-not-told = Auf dem Bildschirm zu sehen, anderen Programmen nicht gesagt
 hide-secret = Geheimnis verbergen
 change = Ändern
 copy-secret = Geheimnis kopieren

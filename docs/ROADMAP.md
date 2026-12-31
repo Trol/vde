@@ -193,6 +193,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] One person logged in without a password when the machine starts, for who wants that.
 - [S] The login screen in the colours and with the picture of who logged in last.
 - [S] Nothing of the console is seen between the login screen and the desktop.
+- [M] A screen reader at the login screen. Its session starts the compositor and `vde-greeter` alone: it needs a key that begins a screen
+  reader, speech and sound for the account `vde-greeter`. The screen would then be read and, as the lock, worked by keys alone.
 
 ## 8. Applications
 
@@ -214,7 +216,17 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-files`: shares over NFS.
 - [S] `vde-files`: a folder of another computer over SSH is not watched, so what somebody else changes there shows only once
   it is read again.
-- [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
+- [S] Screen readers: tried with Orca itself. What `vde-aloud` says was only read by a stand-in in the tests.
+- [M] Screen readers: the compositor offers no `org.freedesktop.a11y.KeyboardMonitor`, so Orca's own keys do nothing and what is typed is not
+  echoed by key.
+- [M] Screen readers: what the compositor draws itself is not told: the title bars of windows that draw none, with their buttons, the window
+  switcher and the overview. It can tell them over `vde-aloud`, one window of its own for each, as they are shown and gone.
+- [S] Screen readers: a switch and a key that begin the screen reader, which is started by hand now.
+- [S] Screen readers: text by the rows it is wrapped into and the place of each letter. A line is a line as written, and every letter lies
+  where its whole field does.
+- [S] Screen readers: what only a pointer does: picking a colour of one's own, arranging screens, choosing the area of a picture of the
+  screen, drawing on a picture and dragging files.
+- [S] Screen readers: settings shown from a `Book` tell only what is chosen in them, not the page.
 - [S] `vde-files`: what is written in PDF documents found by the search, which reads plain text, office documents and e-books.
 - [S] `vde-work`: archives an administrator unpacks are read by a process without root, and what an administrator puts into a folder of another
   person refuses that person's links on the way there.

@@ -8,7 +8,7 @@ use std::{
 
 use vde_core::{Key, KeyEvent, Keypad, Modifiers, Picture};
 use vde_toolkit::{
-    Afloat, App, Desk, Element, Heeded, Input, Place,
+    Afloat, App, Desk, Element, Heeded, Input, Place, Voiced,
     document::{Action, Document, Ending, Rope},
     said_to_a_new_program,
     wayland::{Copied, Pasting, PointerButton},
@@ -1003,6 +1003,52 @@ impl App for History {
 
     fn card(&self, whole: Rect, measure: &Measure) -> Option<Rect> {
         Some(self.laid(whole, measure).card)
+    }
+
+    fn voiced(&self, whole: Rect, measure: &Measure) -> Vec<Voiced<Message>> {
+        let laid = self.laid(whole, measure);
+        let field = laid.field.map(|rect| Voiced::Field {
+            rect,
+            name: common::search().to_owned(),
+            text: self.field.text.clone(),
+            anchor: self.field.marked_from(),
+            caret: self.field.cursor(),
+        });
+        let rows = laid.rows.iter().filter_map(|row| {
+            let kept = self.at(row.row)?;
+            let name = match &*kept.what {
+                What::Text(written) => written.line.clone(),
+                what => what.name(),
+            };
+            let program = self.signs.program(kept).map(|program| program.name.clone());
+            let pinned = kept.pinned_at.map(|_| words::pinned().to_owned());
+            let about: Vec<String> = [program, pinned].into_iter().flatten().collect();
+
+            Some(Voiced::Item {
+                rect: row.rect,
+                name,
+                about: about.join(", "),
+                place: (row.row, self.count()),
+                is_chosen: row.row == self.chosen,
+                means: Message::Does(Deed::Paste, Arc::clone(&kept.copied)),
+            })
+        });
+        let nothing = (self.count() == 0).then(|| {
+            if self.field.text.is_empty() {
+                words::nothing_copied()
+            } else {
+                words::nothing_found()
+            }
+        });
+        let said = nothing
+            .into_iter()
+            .chain(self.note)
+            .map(|words| Voiced::Words {
+                rect: laid.card,
+                words: words.to_owned(),
+            });
+
+        field.into_iter().chain(rows).chain(said).collect()
     }
 
     fn hears(

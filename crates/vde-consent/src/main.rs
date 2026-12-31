@@ -235,6 +235,10 @@ impl App for Asking {
         Place::Overlay
     }
 
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
+    }
+
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let post = desk.post();
 

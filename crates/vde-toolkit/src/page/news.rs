@@ -8,6 +8,7 @@ use vde_words::{common, numbers};
 use super::{Deed, Field, MOST_LINES, Pen, Typed};
 use crate::{
     element::{Element, Way},
+    heard::Label,
     news::{Act, Caption, Cut, Left, Level, Lies, News, Pile, Weight},
     words,
 };
@@ -662,6 +663,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 ..link
             };
 
+            self.call(named((who, "link")), || Label::named(text));
             self.target(
                 named((who, "link")),
                 facing.at(whole),
@@ -723,6 +725,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on,
         );
         self.on.island_to(island);
+        self.call(who, || Label::named(typing.unless_typed.as_str()));
         self.target(
             who,
             facing.at(at),
@@ -835,6 +838,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 .middle(at, &act.text, Ink::of(ink, behind).small().bold()),
         }
 
+        self.call(who, || Label::named(act.text.as_str()));
         self.target(who, at, Deed::Say(act.means.clone()), None);
         self.ring(who, at);
 
@@ -1062,6 +1066,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.icon_within(sign, 12.0, *icon, ink.colour, ground);
             }
 
+            self.call(turns, || Label::named(text.as_str()));
             self.target(turns, button, Deed::Say(means.clone()), None);
             self.ring(turns, button);
         }

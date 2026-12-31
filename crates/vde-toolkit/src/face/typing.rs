@@ -511,7 +511,7 @@ impl<A: App> Face<A> {
         self.goes_on_by_keys(now);
     }
 
-    fn goes_on_by_keys(&mut self, now: Instant) {
+    pub(super) fn goes_on_by_keys(&mut self, now: Instant) {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused
@@ -617,7 +617,7 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn open_a_menu_at(&mut self, who: u64) {
+    pub(super) fn open_a_menu_at(&mut self, who: u64) {
         if let Some(rect) = self.page.of(who).map(|target| target.rect) {
             let at = (
                 rect.x + self.measure_for_the_page().of(MARGIN),

@@ -47,6 +47,10 @@ impl<M> From<Dialog<M>> for Front<M> {
 }
 
 impl<A: App> Face<A> {
+    pub(super) fn dialog_title(&self) -> Option<&str> {
+        self.dialog.as_ref().map(|dialog| dialog.title.as_str())
+    }
+
     pub(super) fn take_the_dialog(&mut self) {
         let about = self.about.as_ref().map(|about| Front {
             title: words::about().to_owned(),
@@ -173,7 +177,7 @@ impl<A: App> Face<A> {
             Ink::of(wear.text, wear.bar).small().bold(),
         );
 
-        let closer = named("close the dialog");
+        let closer = who_closes_the_dialog();
         let pointed = self.pointed.filter(|_| !is_covered);
         let is_pointed = pointed.is_some_and(|(x, y)| button.holds(x, y));
         let behind = if is_pointed { wear.raised } else { wear.bar };
@@ -212,6 +216,7 @@ impl<A: App> Face<A> {
                 is_adrift: false,
                 shows_live_windows: false,
                 peeked: None,
+                is_heard: self.is_heard,
                 fields: &self.fields,
                 editors: &self.editors,
                 regions: &self.regions,
@@ -318,4 +323,8 @@ impl<A: App> Face<A> {
 
         is_the_front && !self.dialog_card.is_some_and(|card| card.holds(x, y))
     }
+}
+
+pub(super) fn who_closes_the_dialog() -> u64 {
+    named("close the dialog")
 }

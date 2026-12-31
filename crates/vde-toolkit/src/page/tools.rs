@@ -1,9 +1,12 @@
 use vde_widgets::{Icon, Ink, Measure, Rect, mixed, named};
 use vde_words::numbers;
 
-use super::{Deed, OVER_THE_MAIN_ONE, Pen, canvas::Easel, pressed, tall, wide};
+use super::{
+    Deed, OVER_THE_MAIN_ONE, Pen, canvas::Easel, heard::name_of_a_colour, pressed, tall, wide,
+};
 use crate::{
     element::{BarButton, Element, Leads},
+    heard::Label,
     words,
 };
 
@@ -142,6 +145,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.holds.push(who);
         }
 
+        self.call(who, || {
+            let name = match button.swatch {
+                Some(colour) if button.text.is_empty() => name_of_a_colour(colour),
+                _ => button.text.clone(),
+            };
+
+            Label::named(name).chosen(button.is_chosen)
+        });
         self.target(who, rect, deed, button.menu.clone());
     }
 
@@ -238,6 +249,13 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             self.ring(who, part);
+            self.call(who, || {
+                Label::named(match notches {
+                    Some(notches) if notches < 0.0 => words::zoom_out().to_owned(),
+                    Some(_) => words::zoom_in().to_owned(),
+                    None => share.clone().unwrap_or_default(),
+                })
+            });
             self.target(
                 who,
                 part,

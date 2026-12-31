@@ -81,6 +81,7 @@ menu-sort-by-more = Sort by…
 menu-show-hidden = Show hidden files
 menu-hide-hidden = Hide hidden files
 menu-icons = Icons
+type-a-path = Type a path
 menu-list = List
 menu-a-list = A list
 menu-how-shown-more = How files are shown…

@@ -399,7 +399,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
 
     let shown = settings.wallpaper.for_screen(screen.as_deref());
     let is_own = shown.picture.is_some();
-    let wall = |scenery: Scenery, is_chosen, means| {
+    let wall = |name: &str, scenery: Scenery, is_chosen, means| {
         Element::Shown(Shown {
             name: String::new(),
             tall: TALL,
@@ -414,6 +414,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
             means,
             menu: None,
         })
+        .called(name)
     };
 
     let painted = app.walls.painted.iter().zip(WALLS).map(|(scenery, kind)| {
@@ -428,12 +429,13 @@ fn walls(app: &SettingsApp) -> Element<Message> {
         };
 
         wall(
+            name_of_a_painting(kind),
             scenery.clone(),
             !is_own && shown.painted == kind,
             Some(Message::Change(change)),
         )
     });
-    let own = is_own.then(|| wall(app.walls.own.clone(), true, None));
+    let own = is_own.then(|| wall(words::your_picture(), app.walls.own.clone(), true, None));
     let choose = Element::Shown(Shown {
         name: String::new(),
         tall: TALL,
@@ -464,7 +466,8 @@ fn walls(app: &SettingsApp) -> Element<Message> {
         is_open: true,
         means: Some(Message::ChooseAWallpaper),
         menu: None,
-    });
+    })
+    .called(words::choose_wallpaper());
 
     Element::row(painted.chain(own).chain([choose]).collect())
 }
@@ -835,6 +838,15 @@ pub fn options_of(leaf: &str, app: &SettingsApp) -> Vec<(String, Change)> {
             Change::to(|settings: &mut Settings| &mut settings.icons.theme, theme)
         }),
         _ => Vec::new(),
+    }
+}
+
+fn name_of_a_painting(painted: Painted) -> &'static str {
+    match painted {
+        Painted::Hills => words::painting_of_hills(),
+        Painted::Dusk => words::painting_of_dusk(),
+        Painted::Lagoon => words::painting_of_a_lagoon(),
+        Painted::Ember => words::painting_of_embers(),
     }
 }
 

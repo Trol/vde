@@ -1,9 +1,11 @@
+use vde_aloud::Role;
 use vde_widgets::{Entrance, Icon, Ink, Measure, Moving, Rect, Size, Tint, mixed};
 
 use super::{Deed, Pen, line_height, most_of, named, plates, tall, wide};
 use crate::{
     element::{SecretTyping, Tone},
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
+    heard::Label,
     words,
 };
 
@@ -142,6 +144,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             .bold_if(guest.is_chosen);
 
         self.on.middle(named_at, &guest.name, ink);
+        self.call(who, || {
+            Label::named(guest.name.as_str()).chosen(guest.is_chosen)
+        });
         self.target(who, rect, Deed::Say(guest.means.clone()), None);
         self.ring(who, rect);
     }
@@ -197,7 +202,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.icon_within(at, ARROW, Icon::Arrow, ink, behind);
 
         if let Some(entered) = entered {
-            self.target(named((who, "go")), at, Deed::Say(entered), None);
+            let go = named((who, "go"));
+            let is_reached = self.look.focused == Some(go);
+
+            self.call(go, || {
+                Label::named(words::go_on()).untold_unless(is_reached)
+            });
+            self.target(go, at, Deed::Say(entered), None);
         }
 
         at
@@ -288,7 +299,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.border(rect, edge, radius, thin);
 
         if let Some(leaf) = self.raises {
+            self.call(who, || Label::named(tag.text.as_str()));
             self.target(who, rect, Deed::Raise(leaf), None);
+        } else {
+            self.note_words(rect, who, Role::Label, &tag.text);
         }
 
         let side = self.on.of(SIGN);
@@ -345,6 +359,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_a_word(&mut self, word: &Word, rect: Rect) {
         const SIGN: f32 = 14.0;
 
+        self.note_words(rect, named(("word", &word.text)), Role::Label, &word.text);
+
         let colour = self.colour_of(word.tone);
         let is_plain = matches!(word.tone, Tone::Plain | Tone::Faint);
         let ink = Ink::of(colour, self.behind).bold_if(!is_plain);
@@ -377,6 +393,9 @@ impl<M: Clone> Pen<'_, '_, M> {
         const CORNER: f32 = 12.0;
         const ASIDE: f32 = 14.0;
         const SIGN: f32 = 16.0;
+
+        self.note_words(rect, named(("refused", title)), Role::Heading, title);
+        self.note_words(rect, named(("refused", text)), Role::Paragraph, text);
 
         let wear = *self.on.wear;
         let ground = mixed(wear.ground, wear.warning, 0.13);

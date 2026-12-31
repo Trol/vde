@@ -1,8 +1,13 @@
+use vde_aloud::Role;
 use vde_core::Rgb;
 use vde_widgets::{Icon, Ink, Measure, Rect, Size, draw_switch, mixed};
 
 use super::{ASIDE, CONTROL, Deed, ICON, Pen, RADIUS, line_height, named};
-use crate::element::{End, Plate, SecretTyping};
+use crate::{
+    element::{End, Plate, SecretTyping},
+    heard::Label,
+    words,
+};
 
 pub const PILL: f32 = 42.0;
 pub const PILL_WIDE: f32 = 300.0;
@@ -46,6 +51,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, rect);
         }
 
+        self.call(who, || label_of_a_plate(plate));
         self.target(who, rect, deed, plate.menu.clone());
 
         let aside = self.on.of(ASIDE);
@@ -181,6 +187,9 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.glow(("end", who), at, over, radius, is_pointed);
                 self.on
                     .middle(at, text, Ink::of(wear.text, wear.lifted).small());
+                self.call(who, || {
+                    Label::named(text.as_str()).about(plate.text.as_str())
+                });
                 self.target(who, at, Deed::Say(means.clone()), None);
                 self.ring(who, at);
                 at.x - aside
@@ -199,6 +208,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
 
         self.on.left(rect, text, Ink::of(ink, self.behind));
+        self.call(who, || Label::of(Role::Link, text));
         self.target(who, rect, Deed::Say(means.clone()), None);
 
         if let Some(target) = self.targets.last_mut() {
@@ -254,6 +264,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.take_what_is_secret(typing, rect, field);
 
         if let Some(entered) = typing.entered.clone().filter(|_| is_ready) {
+            let is_reached = self.look.focused == Some(press);
+
+            self.call(press, || {
+                Label::named(words::unlock()).untold_unless(is_reached)
+            });
             self.target(press, button, Deed::Say(entered), None);
         }
     }
@@ -278,6 +293,20 @@ impl<M: Clone> Pen<'_, '_, M> {
             0.0,
         );
     }
+}
+
+fn label_of_a_plate<M>(plate: &Plate<M>) -> Label {
+    match &plate.end {
+        End::Switch(is_on, _) => Label::of(Role::Switch, plate.text.as_str())
+            .about(plate.about.as_str())
+            .turned(*is_on),
+        End::Told(told) if !plate.about.is_empty() => {
+            Label::named(plate.text.as_str()).about(words::named_and_told(&plate.about, told))
+        }
+        End::Told(told) => Label::named(plate.text.as_str()).about(told.as_str()),
+        _ => Label::named(plate.text.as_str()).about(plate.about.as_str()),
+    }
+    .chosen(plate.is_chosen)
 }
 
 pub fn tall_of_a_plate(measure: &Measure) -> f32 {

@@ -286,6 +286,7 @@ fn toolbar(files: &Files) -> Element<Message> {
         })
     } else {
         Element::Crumbs(crumbs(seen.path(), files), Some(Message::TypeAPath))
+            .called(words::type_a_path())
     };
     let seeking = match seen.sought {
         Some(_) => (
@@ -1203,7 +1204,15 @@ fn told_below(files: &Files) -> Element<Message> {
         .map(|space| words::status_free(sized(space.free)));
     let at_the_end = lies.or(free).unwrap_or_default();
 
-    let mut parts = vec![small(told), Element::Spread, small(at_the_end)];
+    let is_all_found =
+        chosen.is_empty() && seen.search.as_ref().is_some_and(|search| !search.is_going);
+    let summary = if is_all_found {
+        small(told.clone()).spoken(told)
+    } else {
+        small(told)
+    };
+
+    let mut parts = vec![summary, Element::Spread, small(at_the_end)];
 
     if files.is_in_the_bin() && !seen.listing.order.is_empty() {
         parts.push(Element::button(

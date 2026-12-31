@@ -1,8 +1,13 @@
+use vde_aloud::Role;
 use vde_core::{Picture, Rgb};
 use vde_widgets::{Icon, Ink, Rect, Shape, mixed, named};
 
 use super::{ASIDE, Deed, ICON, Pen, RADIUS, Widened, Widening};
-use crate::element::{Head, Line};
+use crate::{
+    element::{Head, Line},
+    heard::Label,
+    words,
+};
 
 pub const NAME_LEAST: f32 = 180.0;
 pub const GRIP: f32 = 8.0;
@@ -75,6 +80,19 @@ impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_line(&mut self, line: &Line<M>, rect: Rect, who: u64) {
         let deed = self.deed_of(line.means.as_ref(), line.menu.as_ref());
         let aside = self.on.of(ASIDE);
+
+        self.call(who, || {
+            let columns: Vec<&str> = line
+                .columns
+                .iter()
+                .map(|column| column.text.as_str())
+                .filter(|text| !text.is_empty())
+                .collect();
+
+            Label::named(line.text.as_str())
+                .about(columns.join(", "))
+                .chosen(line.is_chosen)
+        });
         let side = self.on.of(line.side);
 
         let picture = Rect {
@@ -279,6 +297,17 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.icon_within(at, 9.0, icon, wear.faint, behind);
             }
 
+            self.call(who, || {
+                let sorted = head.is_falling.map_or("", |is_falling| {
+                    if is_falling {
+                        words::sorted_downwards()
+                    } else {
+                        words::sorted_upwards()
+                    }
+                });
+
+                Label::of(Role::ColumnHeader, head.text.as_str()).about(sorted)
+            });
             self.target(who, part, Deed::Say(head.means.clone()), head.menu.clone());
             self.ring(who, part);
         }

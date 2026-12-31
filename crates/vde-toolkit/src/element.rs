@@ -679,6 +679,9 @@ pub enum Element<M> {
     AtMost(f32, Box<Self>),
     Middle(Box<Self>),
     Told(String, Box<Self>),
+    Called(String, Box<Self>),
+    Spoken(String, Box<Self>),
+    Hushed(String, Box<Self>),
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
     OpensWhenHeld(M, Box<Self>),
@@ -840,6 +843,21 @@ impl<M> fmt::Debug for Element<M> {
             Self::Told(told, inner) => formatter
                 .debug_tuple("Told")
                 .field(told)
+                .field(inner)
+                .finish(),
+            Self::Called(name, inner) => formatter
+                .debug_tuple("Called")
+                .field(name)
+                .field(inner)
+                .finish(),
+            Self::Spoken(words, inner) => formatter
+                .debug_tuple("Spoken")
+                .field(words)
+                .field(inner)
+                .finish(),
+            Self::Hushed(instead, inner) => formatter
+                .debug_tuple("Hushed")
+                .field(instead)
                 .field(inner)
                 .finish(),
             Self::Raises(name, inner) => formatter
@@ -1200,6 +1218,21 @@ impl<M> Element<M> {
         Self::Told(about.into(), Box::new(self))
     }
 
+    #[must_use]
+    pub fn called(self, name: impl Into<String>) -> Self {
+        Self::Called(name.into(), Box::new(self))
+    }
+
+    #[must_use]
+    pub fn spoken(self, words: impl Into<String>) -> Self {
+        Self::Spoken(words.into(), Box::new(self))
+    }
+
+    #[must_use]
+    pub fn hushed(self, instead: impl Into<String>) -> Self {
+        Self::Hushed(instead.into(), Box::new(self))
+    }
+
     pub fn raises(self, leaf: &'static str) -> Self {
         Self::Raises(leaf, Box::new(self))
     }
@@ -1231,6 +1264,9 @@ impl<M> Element<M> {
     pub(crate) fn bare(&self) -> &Self {
         match self {
             Self::Told(_, inner)
+            | Self::Called(_, inner)
+            | Self::Spoken(_, inner)
+            | Self::Hushed(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::OpensWhenHeld(_, inner)
@@ -1305,6 +1341,9 @@ impl<M> Element<M> {
             | Self::Sideways(_, inner)
             | Self::Low(.., inner)
             | Self::Told(_, inner)
+            | Self::Called(_, inner)
+            | Self::Spoken(_, inner)
+            | Self::Hushed(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::OpensWhenHeld(_, inner)

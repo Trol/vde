@@ -23,7 +23,7 @@ pub use vde_core::columns;
 pub use vde_theme::{Wear, contrast, mixed};
 
 pub use crate::{
-    aloud::{Aloud, Kind},
+    aloud::{Aloud, Kind, Row},
     chrome::{Chrome, ChromeLook, Part, TabStyle, Thickness},
     field::{SecretField, TextField},
     geometry::{HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, wrapped},

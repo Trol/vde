@@ -9,6 +9,7 @@ use crate::{
         Block, DeskTile, Dock, Docked, Half, Knob, Music, Ordered, Small, THE_PARTS, Tile, Told,
     },
     element::{Tone, Turned},
+    heard::{Label, said_and_chord},
 };
 
 pub const AROUND: f32 = 4.0;
@@ -572,6 +573,9 @@ impl<M: Clone> Pen<'_, '_, M> {
                 &desk.name,
                 Ink::of(ink, behind).small().bold_if(desk.is_shown),
             );
+            self.call(who, || {
+                Label::named(desk.name.as_str()).chosen(desk.is_shown)
+            });
             self.target(who, reach, Deed::Say(desk.means.clone()), None);
             self.ring_in(who, cell, radius);
         }
@@ -721,6 +725,16 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.draw_how_much_waits(count, slot);
         }
 
+        self.call(who, || {
+            let waits = tile
+                .count
+                .map(|count| count.to_string())
+                .unwrap_or_default();
+
+            Label::named(tile.name.as_str())
+                .about(waits)
+                .chosen(tile.is_chosen)
+        });
         self.target(who, reach, deed, tile.menu.clone());
         self.told(&tile.name);
 
@@ -1193,6 +1207,16 @@ impl<M: Clone> Pen<'_, '_, M> {
             .glow(("open half", who), whole, chosen, radius, is_open);
         self.on.clip_to(outer);
 
+        self.call(who, || {
+            let hints: Vec<&str> = half
+                .parts
+                .iter()
+                .filter_map(hint_of)
+                .map(|(hint, _)| said_and_chord(hint).0)
+                .collect();
+
+            Label::named(hints.join(", "))
+        });
         self.target(who, reach, Deed::Raise(half.leaf), None);
         self.on.come(Coming {
             is_held: self.is_held_in_place(),

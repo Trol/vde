@@ -849,7 +849,8 @@ the shell and applications    bins
         ├── vde-widgets       tabs, menus, settings and the rest, as shapes; no Wayland, no GPU
         ├── vde-wayland       a client's window, input, clipboard and input methods
         ├── vde-config        the settings file, the administrator's rules and the table of protocols
-        └── vde-theme         colours, light and dark
+        ├── vde-theme         colours, light and dark
+        └── vde-aloud         a tree of what a window shows, told to screen readers over AT-SPI2
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-packing           ZIP, 7z and tar with their ways of squeezing, listed, unpacked and made; no drawing
@@ -1059,6 +1060,12 @@ Its look is vibeterm's, and its parts can be taken one by one.
   back what that page alone can change.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** In VDE the file alone counts. Less motion is asked of the portal too.
+- **A screen reader is told what was drawn.** While `org.a11y.Status` says that somebody listens, the walk that draws a page also notes
+  what it draws, and `face/heard.rs` makes a tree of that and of the title bar, menus, dialogs, questions and the palette. A program writes
+  nothing for it: words come from what it shows and from its hints, `Element::called` names a drawing, `spoken` says words when they change,
+  `hushed` keeps words back, and an `App` that paints itself lists what it painted in `voiced`. `vde-aloud` keeps the last tree on a thread
+  of its own, answers from it and sends only what differs, so the drawing thread never waits for the bus. With nobody listening nothing is
+  noted, built or sent, and a frame costs one look at a flag. It speaks AT-SPI2 with `zbus` itself: AccessKit wants a second `zbus`.
 - **One colour marks what is chosen**, and `Settings::theme` alone says which. A ready one has a shade for dark and one for
   light, one's own is moved towards the text until it can be seen, and danger and warning go out of its way. That of the
   wallpaper is found by `vde-wallpaper`, which has the picture open anyway, and written beside it for all the others.
@@ -1384,6 +1391,11 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   are `Zeroizing` and sized before they are filled.
 - `vde-shell-v1` is offered only to processes the session started. The kernel says which process connected and who
   its parent is, and that must be the compositor's own parent. A program started by a part of the shell is none.
+
+- **Whoever poses as a screen reader reads every window and presses its buttons**, as on other desktops: a program outside a sandbox needs
+  only say on the session bus that one is wanted. So nothing is taken as hidden from it that the screen shows, except what is `hushed`, a
+  secret field never tells its letters or their number, and the lock, the keyring and the windows of `vde-consent` are read
+  and never worked over the bus.
 
 ### Who is offered what
 

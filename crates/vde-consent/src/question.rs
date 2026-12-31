@@ -347,6 +347,10 @@ impl App for Answering {
         Place::Overlay
     }
 
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
+    }
+
     fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
         darkened(whole, on);
     }

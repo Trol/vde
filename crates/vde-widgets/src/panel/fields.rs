@@ -130,7 +130,7 @@ impl Number {
         Self { value, ..self }
     }
 
-    fn shown(&self) -> String {
+    pub fn shown(&self) -> String {
         match self.unit {
             "%" => words::percent(numbers().decimal(self.value * 100.0, 0)),
             "s" if self.value == 0.0 => words::never().to_owned(),

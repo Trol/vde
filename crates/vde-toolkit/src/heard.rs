@@ -1,0 +1,909 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use vde_aloud::{Acts, Amount, Bounds, Node, Pages, Role, State, Written};
+use vde_document::Rope;
+use vde_widgets::{Answer, Number, Part, Rect, TabId, TextField, named};
+use vde_words::common;
+
+use crate::page::{Deed, Field, Fields, Target};
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Label {
+    pub role: Option<Role>,
+    pub name: String,
+    pub about: String,
+    pub turned: Option<bool>,
+    pub is_unfolded: Option<bool>,
+    pub is_chosen: bool,
+    pub is_untold: bool,
+    pub choices: Vec<String>,
+    pub written: Option<Written>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Does {
+    Deed(u64),
+    Choice(u64, usize),
+    Item(u64, usize),
+    Part(Part),
+    Tab(TabId),
+    Line(usize),
+    Row(usize),
+    Answer(Answer),
+    Voiced(usize),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Piece {
+    Open(Node),
+    Close,
+    Leaf(Node),
+    Target(usize),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Hearing {
+    pub pieces: Vec<Piece>,
+    pub labels: HashMap<u64, Label>,
+    flushed: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sort {
+    Leaf,
+    Target,
+    Group,
+}
+
+#[derive(Debug)]
+pub(crate) struct Built {
+    node: Node,
+    from: u64,
+    sort: Sort,
+    does: Option<Does>,
+    children: Vec<Self>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Surroundings<'a> {
+    pub focused: Option<u64>,
+    pub fields: &'a Fields,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Heard {
+    pub window: Node,
+    pub does: HashMap<u64, Does>,
+}
+
+#[derive(Debug)]
+struct Paged(Rope);
+
+impl Pages for Paged {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn chunk_at(&self, at: usize) -> (&str, usize) {
+        self.0.chunk_at(at.min(self.0.len()))
+    }
+}
+
+impl Label {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn of(role: Role, name: impl Into<String>) -> Self {
+        Self {
+            role: Some(role),
+            ..Self::named(name)
+        }
+    }
+
+    #[must_use]
+    pub fn about(self, about: impl Into<String>) -> Self {
+        Self {
+            about: about.into(),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn chosen(self, is_chosen: bool) -> Self {
+        Self { is_chosen, ..self }
+    }
+
+    #[must_use]
+    pub fn turned(self, is_on: bool) -> Self {
+        Self {
+            turned: Some(is_on),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn unfolded(self, is_unfolded: bool) -> Self {
+        Self {
+            is_unfolded: Some(is_unfolded),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn untold_unless(self, is_told: bool) -> Self {
+        Self {
+            is_untold: !is_told,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn of_choices<'a>(self, choices: impl Iterator<Item = &'a str>) -> Self {
+        Self {
+            choices: choices.map(str::to_owned).collect(),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn written_in(self, text: &Rope, anchor: usize, caret: usize) -> Self {
+        Self {
+            written: Some(Written {
+                pages: Arc::new(Paged(text.clone())),
+                anchor,
+                caret,
+            }),
+            ..self
+        }
+    }
+}
+
+impl Hearing {
+    pub fn of(pieces: Vec<Piece>) -> Self {
+        Self {
+            pieces,
+            ..Self::default()
+        }
+    }
+
+    pub fn catch_up(&mut self, targets: usize) {
+        for place in self.flushed..targets {
+            self.pieces.push(Piece::Target(place));
+        }
+
+        self.flushed = self.flushed.max(targets);
+    }
+
+    pub fn lies_over(&mut self, below: Self, count_of_below: usize) {
+        for piece in &mut self.pieces {
+            if let Piece::Target(place) = piece {
+                *place += count_of_below;
+            }
+        }
+
+        self.pieces.splice(0..0, below.pieces);
+
+        for (who, label) in below.labels {
+            self.labels.entry(who).or_insert(label);
+        }
+    }
+}
+
+impl Built {
+    pub fn leaf(node: Node, from: u64) -> Self {
+        Self {
+            node,
+            from,
+            sort: Sort::Leaf,
+            does: None,
+            children: Vec::new(),
+        }
+    }
+
+    pub fn group(node: Node, children: Vec<Self>) -> Self {
+        Self {
+            from: node.id,
+            node,
+            sort: Sort::Group,
+            does: None,
+            children,
+        }
+    }
+
+    pub fn doing(node: Node, does: Does) -> Self {
+        Self {
+            from: node.id,
+            node,
+            sort: Sort::Target,
+            does: Some(does),
+            children: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn holding(mut self, child: Option<Self>) -> Self {
+        self.children.extend(child);
+        self
+    }
+
+    pub fn is_made_inert(&mut self) {
+        self.node.acts = Acts::default();
+        self.node.states = self
+            .node
+            .states
+            .without(State::Focusable)
+            .without(State::Focused);
+        self.does = None;
+        self.children.iter_mut().for_each(Self::is_made_inert);
+    }
+
+    pub fn is_named_if_it_is(&mut self, who: u64, name: &str) {
+        if self.from == who {
+            name.clone_into(&mut self.node.name);
+        }
+
+        self.children
+            .iter_mut()
+            .for_each(|child| child.is_named_if_it_is(who, name));
+    }
+
+    pub fn is_pressed_if_it_is(&mut self, who: u64) {
+        if self.from == who {
+            self.node.acts.press = true;
+            self.node.states = self
+                .node
+                .states
+                .with(State::Enabled)
+                .with(State::Sensitive)
+                .with(State::HasPopup);
+        }
+    }
+}
+
+impl Heard {
+    pub fn of(window: Node, children: Vec<Built>) -> Self {
+        let mut heard = Self {
+            window,
+            does: HashMap::new(),
+        };
+        let mut taken = HashSet::from([heard.window.id]);
+
+        heard.window.children = children
+            .into_iter()
+            .map(|child| numbered(child, &mut taken, &mut heard.does))
+            .collect();
+        heard
+    }
+}
+
+fn numbered(built: Built, taken: &mut HashSet<u64>, does: &mut HashMap<u64, Does>) -> Node {
+    let Built {
+        mut node,
+        children,
+        does: doing,
+        ..
+    } = built;
+
+    node.id = node.id.max(1);
+
+    while !taken.insert(node.id) {
+        node.id = named((node.id, "again")).max(1);
+    }
+
+    if let Some(doing) = doing {
+        does.insert(node.id, doing);
+    }
+
+    node.children = children
+        .into_iter()
+        .map(|child| numbered(child, taken, does))
+        .collect();
+    node
+}
+
+pub(crate) fn bounds_of(rect: Rect) -> Bounds {
+    Bounds {
+        x: rect.x.round() as i32,
+        y: rect.y.round() as i32,
+        width: rect.width.round() as i32,
+        height: rect.height.round() as i32,
+    }
+}
+
+pub(crate) fn centre_of(bounds: Bounds) -> (f32, f32) {
+    (
+        bounds.x as f32 + bounds.width as f32 / 2.0,
+        bounds.y as f32 + bounds.height as f32 / 2.0,
+    )
+}
+
+pub(crate) fn said_and_chord(hint: &str) -> (&str, &str) {
+    hint.split_once('\t').unwrap_or((hint, ""))
+}
+
+fn amount_of(number: Number) -> Amount {
+    Amount {
+        now: number.value,
+        least: number.least,
+        most: number.most,
+        step: number.step,
+        told: number.shown(),
+    }
+}
+
+fn written_in(field: &TextField) -> Written {
+    Written::of(field.text.as_str(), field.marked_from(), field.cursor())
+}
+
+fn role_of<M>(deed: &Deed<M>) -> Option<Role> {
+    Some(match deed {
+        Deed::Say(_)
+        | Deed::Peek
+        | Deed::Preview { .. }
+        | Deed::Raise(_)
+        | Deed::OpenTheMenu
+        | Deed::Strike(_)
+        | Deed::Zoom { .. }
+        | Deed::Copy(_)
+        | Deed::LeaveTheAbout => Role::Button,
+        Deed::Offer(_) => Role::ComboBox,
+        Deed::Card { .. } => Role::Notification,
+        Deed::Choose { .. } => Role::Group,
+        Deed::Slide { .. } => Role::Slider,
+        Deed::Type {
+            typed: crate::page::Typed::Secret { .. },
+            ..
+        } => Role::SecretEntry,
+        Deed::Type { .. } | Deed::Letters { .. } => Role::Entry,
+        Deed::Edit { .. } => Role::Editor,
+        Deed::Picks(_) => Role::List,
+        Deed::Pick { .. } => Role::ListItem,
+        Deed::Stroke { .. } | Deed::Look(_) => Role::Canvas,
+        Deed::Widen(_) | Deed::Nothing => return None,
+    })
+}
+
+fn is_reached_by_keys<M>(target: &Target<M>) -> bool {
+    !target.is_passed_by_keys
+        && !matches!(
+            target.deed,
+            Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
+        )
+}
+
+fn can_be_on(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Switch | Role::CheckBox | Role::RadioButton | Role::CheckMenuItem
+    )
+}
+
+fn node_of<M>(
+    target: &Target<M>,
+    labels: &HashMap<u64, Label>,
+    around: Surroundings<'_>,
+    is_seen: bool,
+) -> Option<Built> {
+    let label = labels.get(&target.who).cloned().unwrap_or_default();
+
+    if label.is_untold {
+        return None;
+    }
+
+    let role = match (label.role, role_of(&target.deed)) {
+        (Some(role), _) => role,
+        (None, Some(role)) => role,
+        (None, None) if matches!(target.deed, Deed::Nothing) && !label.name.is_empty() => {
+            Role::Button
+        }
+        (None, None) => return None,
+    };
+    let mut node = Node::of(target.who, role).lying_at(bounds_of(target.rect));
+
+    node.name = label.name;
+    node.description = label.about;
+
+    if let Some(told) = &target.told {
+        let (said, chord) = said_and_chord(told);
+
+        node.keys = chord.to_owned();
+
+        if node.name.is_empty() {
+            node.name = said.to_owned();
+        } else if node.description.is_empty() && node.name != said {
+            node.description = said.to_owned();
+        }
+    }
+
+    let is_reached = is_reached_by_keys(target);
+    let is_focused = around.focused == Some(target.who) && is_reached;
+
+    node.states = node
+        .states
+        .with_if(is_reached, State::Focusable)
+        .with_if(is_focused, State::Focused)
+        .with_if(label.is_chosen && role == Role::Button, State::Pressed)
+        .with_if(label.is_chosen && role != Role::Button, State::Selected);
+
+    if !is_seen {
+        node.states = node.states.without(State::Showing);
+    }
+
+    if let Some(is_unfolded) = label.is_unfolded {
+        node.states = node
+            .states
+            .with(State::Expandable)
+            .with_if(is_unfolded, State::Expanded)
+            .with_if(!is_unfolded, State::Collapsed);
+    }
+
+    if let Some(is_on) = label.turned.filter(|_| can_be_on(role)) {
+        node.states = node
+            .states
+            .with(State::Checkable)
+            .with_if(is_on, State::Checked);
+    }
+
+    node.acts.focus = is_reached;
+    node.acts.show = true;
+    node.acts.menu = target.menu.is_some();
+
+    let mut does = Does::Deed(target.who);
+
+    match &target.deed {
+        Deed::Say(_)
+        | Deed::Peek
+        | Deed::Preview { .. }
+        | Deed::Strike(_)
+        | Deed::Zoom { .. }
+        | Deed::Copy(_)
+        | Deed::LeaveTheAbout => node.acts.press = true,
+
+        Deed::Raise(_) | Deed::OpenTheMenu => {
+            node.acts.press = true;
+            node.states = node.states.with(State::HasPopup);
+        }
+
+        Deed::Offer(offers) => {
+            node.acts.press = true;
+            node.states = node.states.with(State::HasPopup).with(State::Expandable);
+
+            if node.name.is_empty() {
+                node.name = offers.text().to_owned();
+            } else {
+                node.description = offers.text().to_owned();
+            }
+        }
+
+        Deed::Card { pressed, .. } => node.acts.press = pressed.is_some(),
+
+        Deed::Slide { number, .. } => {
+            node.acts.set = true;
+            node.amount = Some(amount_of(*number));
+        }
+
+        Deed::Type { key, typed, .. } => match (typed, around.fields.get(key)) {
+            (crate::page::Typed::Plain(_), Some(Field::Plain(field))) => {
+                node.acts.mark = true;
+                node.acts.write = true;
+                node.written = Some(written_in(field));
+                node.states = node
+                    .states
+                    .with(State::Editable)
+                    .with(State::SingleLine)
+                    .with(State::SelectableText);
+            }
+
+            _ => {
+                node.states = node.states.with(State::Editable).with(State::SingleLine);
+            }
+        },
+
+        Deed::Letters { field, .. } => {
+            node.written = Some(written_in(field));
+            node.states = node
+                .states
+                .with(State::Editable)
+                .with(State::MultiLine)
+                .with(State::SelectableText);
+        }
+
+        Deed::Edit { .. } => {
+            node.acts.mark = true;
+            node.acts.write = true;
+            node.written = label.written;
+            node.states = node
+                .states
+                .with(State::Editable)
+                .with(State::MultiLine)
+                .with(State::SelectableText);
+        }
+
+        Deed::Picks(listed) => {
+            node.states = node.states.with(State::Multiselectable);
+
+            if node.description.is_empty() {
+                node.description = common::items(listed.count as u64);
+            }
+        }
+
+        Deed::Pick { list, at, .. } => {
+            node.acts.press = true;
+            node.acts.open = true;
+            node.acts.focus = true;
+            node.states = node.states.with(State::Selectable).with(State::Focusable);
+            does = Does::Item(*list, *at);
+        }
+
+        Deed::Choose { chosen, parts, .. } => {
+            let children = parts
+                .iter()
+                .enumerate()
+                .map(|(place, part)| {
+                    let name = label.choices.get(place).cloned().unwrap_or_default();
+                    let mut option =
+                        Node::of(named((target.who, "choice", place)), Role::RadioButton)
+                            .named(name)
+                            .lying_at(bounds_of(*part));
+                    let is_chosen = *chosen == Some(place);
+
+                    option.acts.press = true;
+                    option.acts.show = true;
+                    option.states = option
+                        .states
+                        .with(State::Checkable)
+                        .with(State::Focusable)
+                        .with_if(is_chosen, State::Checked)
+                        .with_if(
+                            is_focused && chosen.unwrap_or_default() == place,
+                            State::Focused,
+                        );
+
+                    Built::doing(option, Does::Choice(target.who, place))
+                })
+                .collect();
+
+            node.states = node.states.without(State::Focused);
+            node.acts.focus = false;
+
+            return Some(Built {
+                from: target.who,
+                node,
+                sort: Sort::Target,
+                does: None,
+                children,
+            });
+        }
+
+        Deed::Stroke { .. } | Deed::Look(_) => {}
+
+        Deed::Widen(_) => return None,
+
+        Deed::Nothing => {
+            node.acts.focus = false;
+
+            if node.role == Role::Button && !node.acts.menu {
+                node.states = node
+                    .states
+                    .without(State::Enabled)
+                    .without(State::Sensitive);
+            }
+        }
+    }
+
+    Some(Built::doing(node, does))
+}
+
+pub(crate) fn built<M>(
+    hearing: Hearing,
+    targets: &[Target<M>],
+    around: Surroundings<'_>,
+    is_seen: impl Fn(&Target<M>) -> bool,
+) -> Vec<Built> {
+    let mut stack: Vec<(Option<Node>, Vec<Built>)> = vec![(None, Vec::new())];
+
+    for piece in hearing.pieces {
+        match piece {
+            Piece::Open(node) => stack.push((Some(node), Vec::new())),
+
+            Piece::Close => {
+                if let Some((Some(node), children)) =
+                    (stack.len() > 1).then(|| stack.pop()).flatten()
+                    && let Some((_, above)) = stack.last_mut()
+                {
+                    above.push(Built::group(node, children));
+                }
+            }
+
+            Piece::Leaf(node) => {
+                if let Some((_, within)) = stack.last_mut() {
+                    within.push(Built::leaf(node.clone(), node.id));
+                }
+            }
+
+            Piece::Target(place) => {
+                let found = targets
+                    .get(place)
+                    .and_then(|target| node_of(target, &hearing.labels, around, is_seen(target)));
+
+                if let (Some(found), Some((_, within))) = (found, stack.last_mut()) {
+                    within.push(found);
+                }
+            }
+        }
+    }
+
+    while stack.len() > 1 {
+        if let Some((Some(node), children)) = stack.pop()
+            && let Some((_, above)) = stack.last_mut()
+        {
+            above.push(Built::group(node, children));
+        }
+    }
+
+    tidied(stack.pop().map(|(_, all)| all).unwrap_or_default())
+}
+
+fn words_of(all: &[Built]) -> String {
+    let mut words = Vec::new();
+
+    for built in all {
+        if built.sort == Sort::Leaf && !built.node.name.is_empty() {
+            words.push(built.node.name.clone());
+        }
+
+        let within = words_of(&built.children);
+
+        if built.sort != Sort::Target && !within.is_empty() {
+            words.push(within);
+        }
+    }
+
+    words.join(", ")
+}
+
+fn lies_within(inner: Bounds, outer: Bounds) -> bool {
+    let (x, y) = centre_of(inner);
+
+    x >= outer.x as f32
+        && y >= outer.y as f32
+        && x <= (outer.x + outer.width) as f32
+        && y <= (outer.y + outer.height) as f32
+}
+
+fn takes_words_from_within(node: &Node) -> bool {
+    node.name.is_empty()
+        && matches!(
+            node.role,
+            Role::Button | Role::ListItem | Role::Link | Role::Notification | Role::Canvas
+        )
+}
+
+fn takes_words_from_beside(node: &Node) -> bool {
+    node.name.is_empty()
+        && matches!(
+            node.role,
+            Role::Entry
+                | Role::SecretEntry
+                | Role::Slider
+                | Role::ComboBox
+                | Role::Switch
+                | Role::CheckBox
+        )
+}
+
+fn merged(into: &mut Built, from: Built) {
+    let Built {
+        node,
+        does,
+        children,
+        ..
+    } = from;
+    let name = std::mem::take(&mut into.node.name);
+    let description = std::mem::take(&mut into.node.description);
+    let place = into.node.place;
+    let role = into.node.role;
+    let states = into.node.states;
+
+    into.node = node;
+    into.node.states = into.node.states.and(states);
+    into.node.role = role;
+    into.node.place = place.or(into.node.place);
+
+    if into.node.name.is_empty() {
+        into.node.name = name;
+    }
+
+    if into.node.description.is_empty() {
+        into.node.description = description;
+    }
+
+    into.does = does;
+    into.sort = Sort::Target;
+    into.children.extend(children);
+}
+
+fn collapsed(mut built: Built) -> Built {
+    if built.sort != Sort::Group {
+        return built;
+    }
+
+    let is_an_item = built.node.role == Role::ListItem;
+    let own = built
+        .children
+        .iter()
+        .position(|child| child.sort == Sort::Target && (is_an_item || child.from == built.from));
+
+    if let Some(own) = own {
+        let child = built.children.remove(own);
+
+        merged(&mut built, child);
+    }
+
+    let has_the_keys_within = built
+        .children
+        .iter()
+        .any(|child| child.node.states.has(State::Focused));
+
+    if matches!(built.node.role, Role::List | Role::Table) && has_the_keys_within {
+        built.node.states = built.node.states.without(State::Focused);
+    }
+
+    if is_an_item && built.node.name.is_empty() {
+        built.node.name = words_of(&built.children);
+        built.children.retain(|child| child.sort != Sort::Leaf);
+    }
+
+    built
+}
+
+fn tidied(all: Vec<Built>) -> Vec<Built> {
+    let mut all: Vec<Built> = all
+        .into_iter()
+        .map(|mut built| {
+            built.children = tidied(std::mem::take(&mut built.children));
+
+            collapsed(built)
+        })
+        .collect();
+
+    let mut place = 0;
+
+    while place < all.len() {
+        let is_a_named_twice = all[place].sort == Sort::Leaf
+            && all
+                .iter()
+                .any(|other| other.sort == Sort::Target && other.from == all[place].from);
+
+        if is_a_named_twice {
+            let leaf = all.remove(place);
+
+            if let Some(target) = all
+                .iter_mut()
+                .find(|other| other.sort == Sort::Target && other.from == leaf.from)
+                && target.node.name.is_empty()
+            {
+                target.node.name = leaf.node.name;
+            }
+        } else {
+            place += 1;
+        }
+    }
+
+    let mut place = 0;
+
+    while place < all.len() {
+        if all[place].sort == Sort::Target && takes_words_from_within(&all[place].node) {
+            let bounds = all[place].node.bounds;
+            let mut words = Vec::new();
+            let mut at = 0;
+
+            while at < all.len() {
+                let is_inside = all[at].sort == Sort::Leaf
+                    && !all[at].node.name.is_empty()
+                    && lies_within(all[at].node.bounds, bounds);
+
+                if is_inside {
+                    words.push(all.remove(at).node.name);
+                    place -= usize::from(at < place);
+                } else {
+                    at += 1;
+                }
+            }
+
+            all[place].node.name = if words.is_empty() {
+                words_of(&all[place].children)
+            } else {
+                words.join(", ")
+            };
+        }
+
+        place += 1;
+    }
+
+    for place in 1..all.len() {
+        let (before, after) = all.split_at_mut(place);
+        let (Some(label), Some(named_by_it)) = (before.last(), after.first_mut()) else {
+            continue;
+        };
+
+        if label.sort == Sort::Leaf
+            && matches!(label.node.role, Role::Label | Role::Heading)
+            && takes_words_from_beside(&named_by_it.node)
+        {
+            named_by_it.node.name.clone_from(&label.node.name);
+        }
+    }
+
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_aloud::{Bounds, Node, Role};
+
+    use super::{Built, Does, Heard, tidied};
+
+    fn at(id: u64, role: Role, name: &str, y: i32) -> Node {
+        Node::of(id, role).named(name).lying_at(Bounds {
+            x: 0,
+            y,
+            width: 100,
+            height: 20,
+        })
+    }
+
+    #[test]
+    fn a_button_without_words_of_its_own_is_called_by_the_text_that_lies_in_it() {
+        let all = vec![
+            Built::doing(at(1, Role::Button, "", 0), Does::Deed(1)),
+            Built::leaf(at(2, Role::Label, "Downloads", 0), 2),
+            Built::doing(at(3, Role::Button, "", 100), Does::Deed(3)),
+            Built::leaf(at(4, Role::Label, "Music", 100), 4),
+        ];
+        let heard = Heard::of(at(0, Role::Window, "", 0), tidied(tidied(all)));
+        let names: Vec<&str> = heard
+            .window
+            .children
+            .iter()
+            .map(|node| node.name.as_str())
+            .collect();
+
+        assert_eq!(names, ["Downloads", "Music"]);
+    }
+
+    #[test]
+    fn a_field_without_a_name_is_called_by_the_label_before_it_and_the_label_stays() {
+        let all = vec![
+            Built::leaf(at(1, Role::Label, "Address", 0), 1),
+            Built::doing(at(2, Role::Entry, "", 0), Does::Deed(2)),
+        ];
+        let names: Vec<String> = tidied(all)
+            .into_iter()
+            .map(|built| built.node.name)
+            .collect();
+
+        assert_eq!(names, ["Address", "Address"]);
+    }
+
+    #[test]
+    fn two_things_of_one_number_are_told_apart() {
+        let all = vec![
+            Built::doing(at(7, Role::Button, "One", 0), Does::Deed(7)),
+            Built::doing(at(7, Role::Button, "Two", 40), Does::Line(1)),
+        ];
+        let heard = Heard::of(at(0, Role::Window, "", 0), all);
+        let ids: Vec<u64> = heard.window.children.iter().map(|node| node.id).collect();
+
+        assert_ne!(ids[0], ids[1]);
+        assert_eq!(heard.does[&ids[0]], Does::Deed(7));
+        assert_eq!(heard.does[&ids[1]], Does::Line(1));
+    }
+}

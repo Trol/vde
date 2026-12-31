@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/vde-afar",
+    "crates/vde-aloud",
     "crates/vde-askpass",
     "crates/vde-begin",
     "crates/vde-cast",
@@ -175,6 +176,7 @@ unicode-normalization = { version = "0.1.25", default-features = false, features
 unicode-segmentation = { version = "1.14.0", default-features = false }
 unicode-script = { version = "0.5.9", default-features = false }
 unicode-width = { version = "0.2.3", default-features = false }
+vde-aloud = { version = "0.1.0", path = "crates/vde-aloud" }
 vde-color = { version = "0.1.0", path = "crates/vde-color" }
 vde-config = { version = "0.1.0", path = "crates/vde-config" }
 vde-connections = { version = "0.1.0", path = "crates/vde-connections" }

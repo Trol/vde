@@ -518,3 +518,26 @@ fn the_page_of_the_network_is_drawn_in_every_look() {
         }
     }
 }
+
+#[test]
+fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
+    let settings = Settings::default();
+
+    for page in Page::all() {
+        let app = SettingsApp {
+            page,
+            settings: settings.clone(),
+            ..SettingsApp::default()
+        };
+        let measure = vde_toolkit::widgets::Measure::like(1.0, 8.0, 17.0);
+        let mut window = Offscreen::of(Drawing(app), &settings, measure);
+
+        window.is_sized(1100, 2400);
+
+        let walked = window.walks_by_keys();
+
+        assert!(walked.stops > 20, "{}: {walked:#?}", page.id());
+        assert_eq!(walked.nameless, Vec::<String>::new(), "{}", page.id());
+        assert_eq!(walked.unreached, Vec::<String>::new(), "{}", page.id());
+    }
+}

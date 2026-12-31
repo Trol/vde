@@ -65,6 +65,10 @@ impl App for Seeing {
         Place::Overlay
     }
 
+    fn is_worked_by_screen_readers(&self) -> bool {
+        false
+    }
+
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Answer>) {
         let programs = vec![self.wants.program.clone()];
 

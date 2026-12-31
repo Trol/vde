@@ -64,6 +64,10 @@ impl<M> Open<M> {
         matches!(self.leaf.view, Element::Previews(_))
     }
 
+    pub(super) const fn menu(&self) -> Option<&Menu<Meant<M>>> {
+        self.menu.as_ref()
+    }
+
     pub(super) const fn who(&self) -> u64 {
         self.who
     }
@@ -705,6 +709,7 @@ impl<A: App> Face<A> {
                         is_adrift: false,
                         shows_live_windows: self.shows_live_windows,
                         peeked: None,
+                        is_heard: self.is_heard,
                     },
                     on,
                 );

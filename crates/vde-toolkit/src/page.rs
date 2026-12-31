@@ -8,6 +8,7 @@ mod editor;
 mod framed;
 mod greeting;
 mod halves;
+mod heard;
 mod news;
 mod offers;
 mod plates;
@@ -20,6 +21,7 @@ mod tools;
 
 use std::collections::{HashMap, HashSet};
 
+use vde_aloud::{Node, Role};
 use vde_core::{Chord, Rgb, Secret};
 use vde_theme::Wear;
 use vde_widgets::{
@@ -28,6 +30,7 @@ use vde_widgets::{
     draw_slider, draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
     wrapped,
 };
+use vde_words::common;
 
 pub use self::{
     areas::who_of_an_area,
@@ -52,6 +55,7 @@ use crate::{
         Written, Zoom,
     },
     face::Band,
+    heard::{Hearing, Label},
     news::{Lift, Pile},
     picking::{Gives, Listed},
     previews::Peek,
@@ -148,6 +152,7 @@ pub struct Look<'a> {
     pub is_adrift: bool,
     pub shows_live_windows: bool,
     pub peeked: Option<u64>,
+    pub is_heard: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +303,7 @@ pub struct Page<M> {
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
+    pub heard: Option<Hearing>,
 }
 
 struct Pen<'a, 'b, M> {
@@ -332,6 +338,7 @@ struct Pen<'a, 'b, M> {
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
     targets: Vec<Target<M>>,
+    hearing: Option<Hearing>,
 }
 
 pub fn pressed(over: Rgb, wear: &Wear) -> Rgb {
@@ -400,6 +407,7 @@ impl<M> Default for Page<M> {
             scrolled: 0.0,
             most: 0.0,
             bar: None,
+            heard: None,
         }
     }
 }
@@ -498,9 +506,16 @@ impl<M: Clone> Page<M> {
             cards: Vec::new(),
             begins: Vec::new(),
             targets: Vec::new(),
+            hearing: look.is_heard.then(Hearing::default),
         };
 
         pen.draw(root, whole, 0);
+
+        let mut heard = pen.hearing.take();
+
+        if let Some(hearing) = &mut heard {
+            hearing.catch_up(pen.targets.len());
+        }
 
         let (targets, regions) = (pen.targets, pen.regions);
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
@@ -535,6 +550,7 @@ impl<M: Clone> Page<M> {
             scrolled,
             most,
             bar,
+            heard,
         }
     }
 
@@ -734,6 +750,10 @@ impl<M: Clone> Page<M> {
             within: None,
         });
 
+        if let (Some(heard), Some(under)) = (&mut self.heard, below.heard) {
+            heard.lies_over(under, below.targets.len());
+        }
+
         let targets = below.targets.into_iter().map(|target| Target {
             region: Some(place),
             ..target
@@ -925,6 +945,8 @@ impl<M: Clone> Page<M> {
 
 impl<M: Clone> Pen<'_, '_, M> {
     fn draw(&mut self, element: &Element<M>, rect: Rect, who: u64) {
+        let is_grouped = self.hearing.is_some() && self.hears_what_is_drawn(element, rect, who);
+
         match element {
             Element::Text(text) => {
                 let ink = self.ink_of(text);
@@ -1085,11 +1107,42 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Told(told, inner) => {
+                let before = self.targets.len();
+
                 self.draw(inner, rect, who);
 
                 if let Some(target) = self.targets.iter_mut().rfind(|target| target.who == who) {
                     target.told = Some(told.clone());
+                } else if self.targets.len() == before {
+                    let said = told.split('\t').next().unwrap_or_default();
+
+                    self.note_words(rect, named((who, "told")), Role::Image, said);
                 }
+            }
+
+            Element::Called(name, inner) => {
+                let before = self.targets.len();
+
+                self.draw(inner, rect, who);
+
+                if self.targets.len() > before {
+                    self.rename(who, name);
+                } else {
+                    self.note_words(rect, named((who, "called")), Role::Image, name);
+                }
+            }
+
+            Element::Spoken(words, inner) => {
+                self.draw(inner, rect, who);
+                self.speaks(rect, who, words);
+            }
+
+            Element::Hushed(instead, inner) => {
+                let hearing = self.hearing.take();
+
+                self.draw(inner, rect, who);
+                self.hearing = hearing;
+                self.note_words(rect, named((who, "instead")), Role::Label, instead);
             }
 
             Element::Shuffled(key, said, inner) => {
@@ -1299,6 +1352,10 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.draw_what_is_brought(brought, inner, rect, who);
             }
             Element::Spread => {}
+        }
+
+        if is_grouped {
+            self.close_group();
         }
     }
 
@@ -1648,6 +1705,18 @@ impl<M: Clone> Pen<'_, '_, M> {
         let first = ((self.view.y - rect.y) / step).floor().max(1.0) as usize - 1;
         let last = ((self.view.bottom() - rect.y) / step).ceil().max(0.0) as usize + 1;
 
+        if self.hearing.is_some() {
+            self.open_group(rect.shared_with(&self.view), || {
+                let role = if many.is_a_table {
+                    Role::Table
+                } else {
+                    Role::List
+                };
+
+                Node::of(who, role)
+            });
+        }
+
         if let Some(picks) = &many.picks {
             let listed = Listed {
                 rect,
@@ -1712,7 +1781,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             let cell = cell_at(place);
 
             self.picks = many.picks.as_ref().map(|_| (who, place)).or(outer);
-            self.draw(&(many.made)(place), cell, named((who, place)));
+
+            if self.hearing.is_some() {
+                self.open_an_item(many, (who, place), cell);
+                self.draw(&(many.made)(place), cell, named((who, place)));
+                self.close_group();
+            } else {
+                self.draw(&(many.made)(place), cell, named((who, place)));
+            }
 
             if standing == Some(place) {
                 self.draw_standing_ring(cell);
@@ -1735,6 +1811,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             let thin = self.on.thin();
 
             self.on.border(band, accent, rounded, thin);
+        }
+
+        if self.hearing.is_some() {
+            self.close_group();
         }
     }
 
@@ -1857,6 +1937,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 &crumb.text,
                 Ink::of(ink, behind).bold_if(place == last),
             );
+            self.call(who, || Label::named(crumb.text.clone()));
             self.target(
                 who,
                 around,
@@ -1936,6 +2017,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, rect);
         }
 
+        self.call(who, || {
+            Label::named(cell.name.clone()).chosen(cell.is_chosen)
+        });
         self.target(who, rect, deed, cell.menu.clone());
     }
 
@@ -2021,6 +2105,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.left(text, &sign.text, Ink::of(ink, behind));
         }
 
+        self.call(who, || Label::named(sign.text.clone()));
         self.targets.push(Target {
             who,
             rect,
@@ -2167,6 +2252,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.ring(who, rect);
 
+        self.call(who, || Label::named(button.text.clone()));
         self.target(who, rect, deed, None);
     }
 
@@ -2178,6 +2264,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             entry.draw_in_a_menu(who, rect, is_chosen, self.on);
         }
 
+        self.call(who, || {
+            Label::of(Role::MenuItem, entry.text.clone()).about(entry.about.clone())
+        });
         self.target(who, rect, Deed::Say(entry.means.clone()), None);
     }
 
@@ -2306,6 +2395,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.ring(who, rect.inset(self.on.of(3.0)));
         }
 
+        self.call(who, || {
+            Label::named(item.text.clone())
+                .about(item.about.clone())
+                .chosen(item.is_chosen)
+        });
         self.target(who, rect, deed, item.menu.clone());
     }
 
@@ -2357,6 +2451,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             undo_at.map_or(ends, |(_, undone)| undone.x),
         );
         self.draw_the_control(control, at, rect, who);
+        self.call_the_control((name, about), control, rect, who);
 
         if let Some((undo, undone)) = undo_at {
             let who = named((who, "undo"));
@@ -2368,6 +2463,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.is_pointed(undone),
                 self.on,
             );
+            self.call(who, || Label::named(common::undo()).about(name));
             self.target(who, undone, Deed::Say(undo.clone()), None);
         }
     }
@@ -2625,6 +2721,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.middle(part, &choice.text, ink.small());
         }
 
+        self.call(who, || {
+            Label::default().of_choices(choices.iter().map(|choice| choice.text.as_str()))
+        });
+
         let deed = Deed::Choose {
             means: choices.iter().map(|choice| choice.means.clone()).collect(),
             chosen,
@@ -2822,6 +2922,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             entered: typing.entered.clone(),
         };
 
+        self.call(who, || Label::named(typing.unless_typed.clone()));
         self.target(who, rect, deed, None);
     }
 
@@ -2842,6 +2943,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             entered: typing.entered.clone(),
         };
 
+        self.call(who, || Label::named(typing.unless_typed.clone()));
         self.target(who, rect, deed, None);
     }
 }
@@ -3046,6 +3148,9 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
         Element::Told(_, inner)
+        | Element::Called(_, inner)
+        | Element::Spoken(_, inner)
+        | Element::Hushed(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::OpensWhenHeld(_, inner)
@@ -3224,6 +3329,9 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
     match element {
         Element::Told(_, inner)
+        | Element::Called(_, inner)
+        | Element::Spoken(_, inner)
+        | Element::Hushed(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::OpensWhenHeld(_, inner)
@@ -3732,6 +3840,7 @@ mod tests {
                 is_adrift: false,
                 shows_live_windows: false,
                 peeked: None,
+                is_heard: false,
             },
             &mut sketch,
         )

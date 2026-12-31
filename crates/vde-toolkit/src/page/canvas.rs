@@ -4,7 +4,11 @@ use vde_core::{Rgb, Size};
 use vde_widgets::{Rect, Shape};
 
 use super::{Deed, Pen};
-use crate::element::{Canvas, Hand, Piece};
+use crate::{
+    element::{Canvas, Hand, Piece},
+    heard::Label,
+    words,
+};
 
 pub type Canvases = HashMap<String, Seeing>;
 
@@ -263,10 +267,12 @@ impl<M: Clone> Pen<'_, '_, M> {
                     said: stroked.clone(),
                 };
 
+                self.call(who, || Label::named(words::picture()));
                 self.target(who, shown, deed, None);
             }
 
             Hand::Looks(turned) => {
+                self.call(who, || Label::named(words::picture()));
                 self.target(who, rect, Deed::Look(canvas.gives.clone()), None);
 
                 if let Some(target) = self.targets.last_mut() {
