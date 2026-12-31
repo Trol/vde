@@ -23,6 +23,21 @@ pub enum Error {
     #[error("it is no wallet of a kind that is known: {source}")]
     NotAWallet { source: kwallet_parser::Error },
 
+    #[error("it is no keyring of GNOME")]
+    NotAKeyring,
+
+    #[error("it is written in a way that is not known: {written_as:?}")]
+    WrittenAnotherWay { written_as: [u8; 4] },
+
+    #[error("it wants its password mixed {rounds} times")]
+    TooManyRounds { rounds: u32 },
+
+    #[error("an attribute is of a kind that is not known: {kind}")]
+    OfAnUnknownKind { kind: u32 },
+
+    #[error("it ends too early")]
+    CutShort,
+
     #[error("what its entries are found by is not understood: {source}")]
     AttributesNotUnderstood { source: serde_json::Error },
 }

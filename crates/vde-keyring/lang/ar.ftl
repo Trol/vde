@@ -272,25 +272,26 @@ it-is-gone = لم يعد موجودًا.
 not-understood = لم يُفهم رد حلقة المفاتيح.
 no-file-chooser = لا يمكن اختيار ملف: { $why }
 
-bring-from-kde = جلب كلمات المرور من KDE
-bring-from-kde-ellipsis = جلب كلمات المرور من KDE…
-bring-from-kde-about = اكتب كلمة مرور محفظة KDE. غالبًا هي التي تسجّل الدخول بها. تبقى محفظة KDE كما هي.
-kde-keeps-passwords-too = يحفظ KDE كلمات مرور هنا أيضًا
-kde-stays-as-it-is = اجلبها إلى حلقة المفاتيح هذه. تبقى كلمات مرور KDE كما هي.
+bring-over-from = جلب كلمات المرور من { $desktop }
+bring-over-from-ellipsis = جلب كلمات المرور من { $desktop }…
+bring-over-from-about = اكتب كلمة المرور التي يحميها بها { $desktop }. غالبًا هي التي تسجّل الدخول بها. يبقى ما يحفظه { $desktop } كما هو.
+bring-over-without-a-password = يحفظ { $desktop } هذه بلا كلمة مرور، فلا حاجة إليها. يبقى ما يحفظه { $desktop } كما هو.
+keeps-passwords-too = يحفظ { $desktop } كلمات مرور هنا أيضًا
+stays-as-it-is = اجلبها إلى حلقة المفاتيح هذه. تبقى كلمات مرور { $desktop } كما هي.
 bring-over-ellipsis = جلب…
 bring-over = جلب
-wallet = المحفظة
-not-the-wallet-password = ليست هذه كلمة مرور هذه المحفظة.
+wallet = أيّها
+not-the-wallet-password = كلمة المرور هذه لا تفتحها.
 sealed-with-gnupg = هذه المحفظة مقفلة بمفتاح GnuPG ولا يمكن فتحها هنا.
-wallet-not-read = تتعذر قراءة المحفظة: { $why }
+wallet-not-read = تتعذر قراءتها: { $why }
 found-in-the-wallet =
     { $count ->
-        [0] لا شيء في هذه المحفظة.
-        [one] في هذه المحفظة شيء واحد.
-        [two] في هذه المحفظة شيئان.
-        [few] في هذه المحفظة { $count } أشياء.
-        [many] في هذه المحفظة { $count } شيئًا.
-       *[other] في هذه المحفظة { $count } شيء.
+        [0] لا شيء فيها.
+        [one] فيها شيء واحد.
+        [two] فيها شيئان.
+        [few] فيها { $count } أشياء.
+        [many] فيها { $count } شيئًا.
+       *[other] فيها { $count } شيء.
     }
 there-already =
     { $count ->
@@ -308,10 +309,10 @@ asked-when-a-program-reads-them = ستُسأل في أول مرة يريد في�
 comes-over = جارٍ الجلب…
 came-over =
     { $count ->
-        [one] جُلب شيء واحد من KDE
-        [two] جُلب شيئان من KDE
-        [few] جُلبت { $count } أشياء من KDE
-        [many] جُلب { $count } شيئًا من KDE
-       *[other] جُلب { $count } شيء من KDE
+        [one] جُلب شيء واحد
+        [two] جُلب شيئان
+        [few] جُلبت { $count } أشياء
+        [many] جُلب { $count } شيئًا
+       *[other] جُلب { $count } شيء
     }
 not-come-over = لم يُجلب شيء: { $why }

@@ -20,11 +20,11 @@ use vde_toolkit::{
 use vde_vault::{
     Bytes, Change, Listed, PASSING, Place, Recipe, Request, RingChange, Rule, Stands, USUAL,
 };
-use vde_wallets::Wallet;
+use vde_wallets::{Desktop, Wallet};
 use vde_work::{Asked, Choosing, Wanted};
 
 use crate::{
-    error::{NotBroughtBack, NotFromKde, Refusal},
+    error::{NotBroughtBack, NotBroughtOver, Refusal},
     keeper::{Answer, Courier, Door, Errand, Hands, InTheWallet, Purpose},
     looking::{Face, Faces, Looker},
     model::{self, NOBODY},
@@ -87,9 +87,9 @@ pub enum Editing {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FromKde {
+pub enum BroughtOver {
     Asked,
-    Refused(NotFromKde),
+    Refused(NotBroughtOver),
     Opens,
     Opened(InTheWallet),
     ComesOver,
@@ -114,10 +114,10 @@ pub enum Asks {
         problem: Option<NotBroughtBack>,
         is_working: bool,
     },
-    BringFromKde {
+    BringOver {
         wallet: Wallet,
         password: Secret,
-        stage: FromKde,
+        stage: BroughtOver,
     },
 }
 
@@ -179,7 +179,7 @@ pub enum Message {
     AsksToBringBack,
     TypedTheCopyPassword(Secret),
     BringsTheCopyBack,
-    AsksToBringFromKde,
+    AsksToBringOver(Desktop),
     ChoosesTheWallet(Wallet),
     TypedTheWalletPassword(Secret),
     OpensTheWallet,
@@ -888,8 +888,8 @@ impl Keyring {
             Answer::FoundWallets(wallets) => self.wallets = wallets,
 
             Answer::WalletOpened(opened) => {
-                if let Some(Asks::BringFromKde { stage, .. }) = &mut self.asking {
-                    *stage = opened.map_or_else(FromKde::Refused, FromKde::Opened);
+                if let Some(Asks::BringOver { stage, .. }) = &mut self.asking {
+                    *stage = opened.map_or_else(BroughtOver::Refused, BroughtOver::Opened);
                 } else {
                     self.sends(Errand::LeavesTheWallet);
                 }
@@ -1318,21 +1318,33 @@ impl Keyring {
                 ),
             ]
             .into_iter()
-            .chain((!self.wallets.is_empty()).then(|| {
+            .chain(self.others_that_keep().into_iter().map(|desktop| {
                 entry(
                     Icon::Key,
-                    words::bring_from_kde_ellipsis(),
-                    Message::AsksToBringFromKde,
+                    words::bring_over_from_ellipsis(name_of(desktop)),
+                    Message::AsksToBringOver(desktop),
                 )
             }))
             .collect(),
         ]
     }
 
+    pub fn others_that_keep(&self) -> Vec<Desktop> {
+        [Desktop::Kde, Desktop::Gnome]
+            .into_iter()
+            .filter(|desktop| self.wallets_of(*desktop).next().is_some())
+            .collect()
+    }
+
+    pub fn wallets_of(&self, desktop: Desktop) -> impl Iterator<Item = &Wallet> {
+        self.wallets
+            .iter()
+            .filter(move |wallet| wallet.of == desktop)
+    }
+
     pub fn wallets_menu(&self, chosen: &Wallet) -> Vec<Vec<Entry<Message>>> {
         vec![
-            self.wallets
-                .iter()
+            self.wallets_of(chosen.of)
                 .map(|wallet| {
                     ticked(
                         wallet.name.clone(),
@@ -1638,62 +1650,64 @@ impl Keyring {
                 }
             }
 
-            Message::AsksToBringFromKde => {
-                self.asking = self.wallets.first().map(|wallet| Asks::BringFromKde {
-                    wallet: wallet.clone(),
+            Message::AsksToBringOver(desktop) => {
+                let first = self.wallets_of(desktop).next().cloned();
+
+                self.asking = first.map(|wallet| Asks::BringOver {
+                    wallet,
                     password: Secret::default(),
-                    stage: FromKde::Asked,
+                    stage: BroughtOver::Asked,
                 });
             }
 
             Message::ChoosesTheWallet(chosen) => {
-                if let Some(Asks::BringFromKde { wallet, stage, .. }) = &mut self.asking
-                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                if let Some(Asks::BringOver { wallet, stage, .. }) = &mut self.asking
+                    && matches!(stage, BroughtOver::Asked | BroughtOver::Refused(_))
                 {
                     *wallet = chosen;
-                    *stage = FromKde::Asked;
+                    *stage = BroughtOver::Asked;
                 }
             }
 
             Message::TypedTheWalletPassword(typed) => {
-                if let Some(Asks::BringFromKde {
+                if let Some(Asks::BringOver {
                     password, stage, ..
                 }) = &mut self.asking
-                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                    && matches!(stage, BroughtOver::Asked | BroughtOver::Refused(_))
                 {
                     *password = typed;
-                    *stage = FromKde::Asked;
+                    *stage = BroughtOver::Asked;
                 }
             }
 
             Message::OpensTheWallet => {
-                if let Some(Asks::BringFromKde {
+                if let Some(Asks::BringOver {
                     wallet,
                     password,
                     stage,
                 }) = &mut self.asking
-                    && matches!(stage, FromKde::Asked | FromKde::Refused(_))
+                    && matches!(stage, BroughtOver::Asked | BroughtOver::Refused(_))
                 {
                     let wallet = wallet.clone();
                     let password = password.clone();
 
-                    *stage = FromKde::Opens;
+                    *stage = BroughtOver::Opens;
                     self.sends(Errand::OpensAWallet { wallet, password });
                 }
             }
 
             Message::TakesTheWalletIn => {
-                if let Some(Asks::BringFromKde { stage, .. }) = &mut self.asking
-                    && matches!(stage, FromKde::Opened(_))
+                if let Some(Asks::BringOver { stage, .. }) = &mut self.asking
+                    && matches!(stage, BroughtOver::Opened(_))
                 {
-                    *stage = FromKde::ComesOver;
+                    *stage = BroughtOver::ComesOver;
                     self.sends(Errand::TakesTheWalletIn);
                 }
             }
 
             Message::ClosesTheDialog => {
-                if let Some(Asks::BringFromKde {
-                    stage: FromKde::Opened(_),
+                if let Some(Asks::BringOver {
+                    stage: BroughtOver::Opened(_),
                     ..
                 }) = self.asking.take()
                 {
@@ -2054,6 +2068,13 @@ pub fn entry(icon: Icon, text: impl Into<String>, means: Message) -> Entry<Messa
         about: String::new(),
         chords: Vec::new(),
         marked: None,
+    }
+}
+
+pub const fn name_of(desktop: Desktop) -> &'static str {
+    match desktop {
+        Desktop::Kde => "KDE",
+        Desktop::Gnome => "GNOME",
     }
 }
 

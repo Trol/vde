@@ -691,7 +691,7 @@ vde-dm, vde-greeter   bins
   └── vde-password        a password checked by PAM's helper, how long a guess must wait, who may log in
 vde-secrets           bin: the keyring, for programs and for VDE's own
   └── vde-vault           the sealed file, who may read what, and the words spoken at its door
-vde-wallets                 lib: reads a copy of what KDE keeps, for vde-keyring
+vde-wallets                 lib: reads what KDE and GNOME keep, for vde-keyring
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
         ├── vde-render
@@ -1123,6 +1123,9 @@ those in a sandbox. No keyring of another desktop is started or asked.
   found by stands in `<wallet>_attributes.json`. An entry that has nothing there gets what KDE itself would give it, and the keys of Chrome and Chromium what
   those browsers ask a secret service for. It reaches the keeper as a sealed copy does, so what is in the keyring already stays as it is, and it belongs to no
   program: the first that wants to read an entry is asked about.
+- **GNOME's keyrings come over the same way** (`keyring.rs` of `vde-wallets`), read as they lie, since one file is all there is. A keyring is AES-128 under a
+  key mixed by SHA-256 and says by an MD5 sum whether it was opened. One without a password is plain text, in which GNOME writes secrets unescaped, so what
+  follows one goes on until a key that is known. The files in `tests/keyrings` were written by GNOME's own daemon.
 - What is told to last for the session is held in memory alone. Every secret is wiped when it is let go of, and other programs cannot look into
   `vde-secrets`.
 

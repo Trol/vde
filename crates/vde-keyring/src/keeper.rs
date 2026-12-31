@@ -18,11 +18,11 @@ use vde_vault::{
     By, Bytes, Closed, Content, Key, Line, Listed, Place, Recipe, Reply, Request, Stands, Vault,
     door,
 };
-use vde_wallets::{Wallet, kept_in};
+use vde_wallets::{Wallet, kept_in, keyrings_in};
 
 use crate::{
     app::Message,
-    error::{NotBroughtBack, NotFromKde, NotSaved, Refusal},
+    error::{NotBroughtBack, NotBroughtOver, NotSaved, Refusal},
 };
 
 const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
@@ -86,8 +86,8 @@ pub enum Answer {
     CopySaved(Result<(), NotSaved>),
     BroughtBack(Result<usize, NotBroughtBack>),
     FoundWallets(Vec<Wallet>),
-    WalletOpened(Result<InTheWallet, NotFromKde>),
-    CameOver(Result<usize, NotFromKde>),
+    WalletOpened(Result<InTheWallet, NotBroughtOver>),
+    CameOver(Result<usize, NotBroughtOver>),
     ChoseWhere(PathBuf, Secret),
     ChoseACopy(PathBuf),
     NoChooser { why: String },
@@ -118,9 +118,9 @@ pub struct Hands {
     pause: fn(u32) -> Duration,
     wrong: u32,
     is_shut: bool,
-    wallets: Option<PathBuf>,
+    data: Option<PathBuf>,
     copied_into: PathBuf,
-    from_kde: Option<Content>,
+    in_the_wallet: Option<Content>,
 }
 
 #[derive(Debug)]
@@ -177,9 +177,9 @@ impl Hands {
             pause: waits_after,
             wrong: 0,
             is_shut: false,
-            wallets: of_data().first().map(|folder| folder.join("kwalletd")),
+            data: of_data().first().cloned(),
             copied_into: door().parent().map(Path::to_path_buf).unwrap_or_default(),
-            from_kde: None,
+            in_the_wallet: None,
         }
     }
 
@@ -199,7 +199,7 @@ impl Hands {
     #[cfg(test)]
     pub fn with_wallets_in(self, folder: &Path) -> Self {
         Self {
-            wallets: Some(folder.join("kwalletd")),
+            data: Some(folder.to_path_buf()),
             copied_into: folder.to_path_buf(),
             ..self
         }
@@ -244,9 +244,15 @@ impl Hands {
             }
 
             Errand::FindsWallets => {
-                vec![Answer::FoundWallets(
-                    self.wallets.as_deref().map(kept_in).unwrap_or_default(),
-                )]
+                vec![Answer::FoundWallets(self.data.as_deref().map_or_else(
+                    Vec::new,
+                    |data| {
+                        let mut wallets = kept_in(&data.join("kwalletd"));
+
+                        wallets.extend(keyrings_in(&data.join("keyrings")));
+                        wallets
+                    },
+                ))]
             }
 
             Errand::OpensAWallet { wallet, password } => {
@@ -263,7 +269,7 @@ impl Hands {
             }
 
             Errand::LeavesTheWallet => {
-                self.from_kde = None;
+                self.in_the_wallet = None;
                 Vec::new()
             }
 
@@ -453,14 +459,14 @@ impl Hands {
         &mut self,
         wallet: &Wallet,
         password: &Secret,
-    ) -> Result<InTheWallet, NotFromKde> {
+    ) -> Result<InTheWallet, NotBroughtOver> {
         let found = wallet.read(password, &self.copied_into)?;
         let mut kept = Content::default();
 
         kept.rings = match self.asks(&Request::Lists) {
             Ok(Reply::Listed(listed)) => listed.rings,
-            Ok(other) => return Err(NotFromKde::Refused(refusal_in(other))),
-            Err(refusal) => return Err(NotFromKde::Refused(refusal)),
+            Ok(other) => return Err(NotBroughtOver::Refused(refusal_in(other))),
+            Err(refusal) => return Err(NotBroughtOver::Refused(refusal)),
         };
 
         let counted = InTheWallet {
@@ -468,22 +474,22 @@ impl Hands {
             missing: kept.lacks(&found),
         };
 
-        self.from_kde = Some(found);
+        self.in_the_wallet = Some(found);
         Ok(counted)
     }
 
-    fn takes_the_wallet_in(&mut self) -> Result<usize, NotFromKde> {
-        let Some(found) = self.from_kde.take() else {
+    fn takes_the_wallet_in(&mut self) -> Result<usize, NotBroughtOver> {
+        let Some(found) = self.in_the_wallet.take() else {
             return Ok(0);
         };
-        let (copy, key) = sealed(found).map_err(|error| NotFromKde::NotSealed {
+        let (copy, key) = sealed(found).map_err(|error| NotBroughtOver::NotSealed {
             why: error.to_string(),
         })?;
 
         match self.asks(&Request::BringsBack { copy, key }) {
             Ok(Reply::BroughtBack { many }) => Ok(many),
-            Ok(other) => Err(NotFromKde::Refused(refusal_in(other))),
-            Err(refusal) => Err(NotFromKde::Refused(refusal)),
+            Ok(other) => Err(NotBroughtOver::Refused(refusal_in(other))),
+            Err(refusal) => Err(NotBroughtOver::Refused(refusal)),
         }
     }
 }

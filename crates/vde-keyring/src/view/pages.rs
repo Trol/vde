@@ -9,8 +9,8 @@ use vde_vault::{Item, Outcome, PASSING, Place, Read, Rule};
 
 use crate::{
     app::{
-        Editing, Keyring, Message, NEW_NAME, NEW_SECRET, RING_NAME, first_button_key, rest_time,
-        row_key,
+        Editing, Keyring, Message, NEW_NAME, NEW_SECRET, RING_NAME, first_button_key, name_of,
+        rest_time, row_key,
     },
     model::{self, Held, NOBODY},
     parts::{
@@ -849,22 +849,26 @@ fn for_every_keyring(app: &Keyring) -> Vec<View> {
         )
     };
 
-    let from_kde = padded(
-        "from-kde",
-        (BESIDE_A_ROW, 8.0),
-        50.0,
-        Element::row(vec![
-            two_lines(
-                "from-kde-words",
-                plain(words::kde_keeps_passwords_too()),
-                prose(words::kde_stays_as_it_is(), Size::Small, Tone::Faint),
-            ),
-            button(
-                words::bring_over_ellipsis(),
-                Some(Message::AsksToBringFromKde),
-            ),
-        ]),
-    );
+    let from_another = |desktop| {
+        let name = name_of(desktop);
+
+        padded(
+            format!("from-{name}"),
+            (BESIDE_A_ROW, 8.0),
+            50.0,
+            Element::row(vec![
+                two_lines(
+                    format!("from-{name}-words"),
+                    plain(words::keeps_passwords_too(name)),
+                    prose(words::stays_as_it_is(name), Size::Small, Tone::Faint),
+                ),
+                button(
+                    words::bring_over_ellipsis(),
+                    Some(Message::AsksToBringOver(desktop)),
+                ),
+            ]),
+        )
+    };
 
     let mut all = vec![
         row(
@@ -903,10 +907,7 @@ fn for_every_keyring(app: &Keyring) -> Vec<View> {
         padded("locked-copy", (BESIDE_A_ROW, 8.0), 50.0, copy),
     ];
 
-    if !app.wallets.is_empty() {
-        all.push(from_kde);
-    }
-
+    all.extend(app.others_that_keep().into_iter().map(from_another));
     all
 }
 

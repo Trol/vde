@@ -6,7 +6,7 @@ use vde_toolkit::{
 };
 
 use crate::{
-    app::{Keyring, Message, PASSWORD, Unlocking},
+    app::{Keyring, Message, PASSWORD, Unlocking, name_of},
     parts::{
         View, button, centred, fill, fixed, gap, icon, padded, pictured, prose, signed_button,
         small,
@@ -172,14 +172,14 @@ pub fn nothing_kept(app: &Keyring) -> View {
         false,
     )];
 
-    if !app.wallets.is_empty() {
-        ways.push(signed_button(
+    ways.extend(app.others_that_keep().into_iter().map(|desktop| {
+        signed_button(
             Icon::Key,
-            words::bring_from_kde(),
-            Message::AsksToBringFromKde,
+            words::bring_over_from(name_of(desktop)),
+            Message::AsksToBringOver(desktop),
             false,
-        ));
-    }
+        )
+    }));
 
     page(vec![
         own_sign(app, SMALLER_OWN_SIGN),

@@ -246,23 +246,24 @@ it-is-gone = Już tego nie ma.
 not-understood = Nie zrozumiano odpowiedzi pęku kluczy.
 no-file-chooser = Nie można wybrać pliku: { $why }
 
-bring-from-kde = Przenieś hasła z KDE
-bring-from-kde-ellipsis = Przenieś hasła z KDE…
-bring-from-kde-about = Wpisz hasło portfela KDE. Zwykle to hasło, którym się logujesz. Portfel KDE pozostanie bez zmian.
-kde-keeps-passwords-too = KDE też przechowuje tu hasła
-kde-stays-as-it-is = Przenieś je do tego pęku kluczy. Te w KDE pozostaną bez zmian.
+bring-over-from = Przenieś hasła z { $desktop }
+bring-over-from-ellipsis = Przenieś hasła z { $desktop }…
+bring-over-from-about = Wpisz hasło, którym { $desktop } je chroni. Zwykle to hasło, którym się logujesz. To, co przechowuje { $desktop }, pozostanie bez zmian.
+bring-over-without-a-password = { $desktop } przechowuje je bez hasła, więc żadne nie jest potrzebne. To, co przechowuje { $desktop }, pozostanie bez zmian.
+keeps-passwords-too = { $desktop } też przechowuje tu hasła
+stays-as-it-is = Przenieś je do tego pęku kluczy. Te w { $desktop } pozostaną bez zmian.
 bring-over-ellipsis = Przenieś…
 bring-over = Przenieś
-wallet = Portfel
-not-the-wallet-password = To nie jest hasło tego portfela.
+wallet = Które
+not-the-wallet-password = To hasło nie pasuje.
 sealed-with-gnupg = Ten portfel jest zablokowany kluczem GnuPG i nie można go tu otworzyć.
-wallet-not-read = Nie można odczytać portfela: { $why }
+wallet-not-read = Nie można tego odczytać: { $why }
 found-in-the-wallet =
     { $count ->
-        [0] W tym portfelu nic nie ma.
-        [one] W tym portfelu jest { $count } wpis.
-        [few] W tym portfelu są { $count } wpisy.
-       *[many] W tym portfelu jest { $count } wpisów.
+        [0] Nic tu nie ma.
+        [one] Jest tu { $count } wpis.
+        [few] Są tu { $count } wpisy.
+       *[many] Jest tu { $count } wpisów.
     }
 there-already =
     { $count ->
@@ -280,8 +281,8 @@ asked-when-a-program-reads-them = Zobaczysz pytanie, gdy program po raz pierwszy
 comes-over = Przenoszenie…
 came-over =
     { $count ->
-        [one] Przeniesiono z KDE { $count } wpis
-        [few] Przeniesiono z KDE { $count } wpisy
-       *[many] Przeniesiono z KDE { $count } wpisów
+        [one] Przeniesiono { $count } wpis
+        [few] Przeniesiono { $count } wpisy
+       *[many] Przeniesiono { $count } wpisów
     }
 not-come-over = Nic nie przeniesiono: { $why }

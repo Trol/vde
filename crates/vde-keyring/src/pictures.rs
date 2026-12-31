@@ -10,12 +10,12 @@ use vde_toolkit::{Offscreen, config::Settings, render::Renderer, theme::Appearan
 use vde_vault::{
     Bytes, Id, Item, Listed, Outcome, PASSING, Place, Read, Recipe, Ring, Stands, USUAL,
 };
-use vde_wallets::kept_in;
+use vde_wallets::{Desktop, kept_in, keyrings_in};
 use vde_words::Language;
 
 use crate::{
     app::{Keyring, Message, Page},
-    error::{NotBroughtBack, NotFromKde},
+    error::{NotBroughtBack, NotBroughtOver},
     keeper::{Answer, InTheWallet, Purpose},
     looking::Face,
     tests::made_wallets,
@@ -396,23 +396,32 @@ impl Stage<'_> {
                 Message::Answered(Answer::BroughtBack(Err(NotBroughtBack::NotThePassword))),
             ],
         );
-        let found = || Message::Answered(Answer::FoundWallets(kept_in(&made_wallets())));
+        let found = || {
+            let mut wallets = kept_in(&made_wallets());
+
+            wallets.extend(keyrings_in(&made_wallets().join("../keyrings")));
+            Message::Answered(Answer::FoundWallets(wallets))
+        };
 
         self.after(
             "22-from-kde",
             vec![
                 Message::Goes(Page::Ring(USUAL.to_owned())),
                 found(),
-                Message::AsksToBringFromKde,
+                Message::AsksToBringOver(Desktop::Kde),
                 Message::OpensTheWallet,
-                Message::Answered(Answer::WalletOpened(Err(NotFromKde::NotThePassword))),
+                Message::Answered(Answer::WalletOpened(Err(NotBroughtOver::NotThePassword))),
             ],
+        );
+        self.after(
+            "24-from-gnome",
+            vec![found(), Message::AsksToBringOver(Desktop::Gnome)],
         );
         self.after(
             "23-in-the-wallet",
             vec![
                 found(),
-                Message::AsksToBringFromKde,
+                Message::AsksToBringOver(Desktop::Kde),
                 Message::OpensTheWallet,
                 Message::Answered(Answer::WalletOpened(Ok(InTheWallet {
                     many: 16,

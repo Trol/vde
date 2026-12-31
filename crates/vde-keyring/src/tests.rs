@@ -15,11 +15,11 @@ use vde_vault::{
     Bytes, Change, Id, Item, Listed, Outcome, PASSING, Place, Read, Recipe, Reply, Request, Ring,
     RingChange, Rule, Stands, USUAL,
 };
-use vde_wallets::{Wallet, kept_in};
+use vde_wallets::{Desktop, Wallet, kept_in};
 
 use crate::{
     app::{Asks, CLIPBOARD_KEEPS, Editing, Keyring, Message, Page, Stage, UNDO_LASTS, Unlocking},
-    error::{NotBroughtBack, NotFromKde, Refusal},
+    error::{NotBroughtBack, NotBroughtOver, Refusal},
     keeper::{
         Answer, Errand, Hands, InTheWallet, Keeper, Purpose, Reach, Who,
         written_for_the_person_alone,
@@ -957,7 +957,7 @@ fn passwords_of_kde_are_offered_only_where_it_keeps_some() {
 
     assert!(!window.drawn().contains("KDE"));
 
-    window.says(Message::AsksToBringFromKde);
+    window.says(Message::AsksToBringOver(Desktop::Kde));
 
     assert!(window.app().asking.is_none());
 
@@ -979,16 +979,16 @@ fn a_wallet_is_opened_counted_and_brought_over_only_when_it_is_wished() {
     };
 
     window.answers(Answer::FoundWallets(wallets.clone()));
-    window.says(Message::AsksToBringFromKde);
+    window.says(Message::AsksToBringOver(Desktop::Kde));
     window.says(Message::TypedTheWalletPassword(Secret::of("wrong")));
     window.says(Message::OpensTheWallet);
     window.says(Message::OpensTheWallet);
 
     assert_eq!(window.errands(), [opens(usual, "wrong")]);
 
-    window.answers(Answer::WalletOpened(Err(NotFromKde::NotThePassword)));
+    window.answers(Answer::WalletOpened(Err(NotBroughtOver::NotThePassword)));
 
-    assert!(window.drawn().contains("That is not the password"));
+    assert!(window.drawn().contains("does not open it"));
 
     window.says(Message::ChoosesTheWallet(old.clone()));
     window.says(Message::TypedTheWalletPassword(Secret::default()));
@@ -1001,7 +1001,7 @@ fn a_wallet_is_opened_counted_and_brought_over_only_when_it_is_wished() {
         missing: 2,
     })));
 
-    assert!(window.drawn().contains("3 things are in this wallet."));
+    assert!(window.drawn().contains("3 things are in it."));
 
     window.says(Message::TakesTheWalletIn);
     window.says(Message::TakesTheWalletIn);
@@ -1011,6 +1011,51 @@ fn a_wallet_is_opened_counted_and_brought_over_only_when_it_is_wished() {
     window.answers(Answer::CameOver(Ok(2)));
 
     assert!(window.app().asking.is_none());
+}
+
+#[test]
+fn what_gnome_keeps_is_found_beside_kde_and_asks_for_no_password_where_it_has_none() {
+    let folder = env::temp_dir().join(format!("vde-keyring-gnome-{}", process::id()));
+    let made = made_wallets().join("../keyrings");
+
+    fs::create_dir_all(folder.join("keyrings")).unwrap();
+    fs::create_dir_all(folder.join("kwalletd")).unwrap();
+    fs::copy(
+        made.join("Open_for_all.keyring"),
+        folder.join("keyrings/Open_for_all.keyring"),
+    )
+    .unwrap();
+    fs::copy(
+        made_wallets().join("kdewallet.kwl"),
+        folder.join("kwalletd/kdewallet.kwl"),
+    )
+    .unwrap();
+
+    let (hands, _) = hands(Vec::new());
+    let found = hands.with_wallets_in(&folder).does(Errand::FindsWallets);
+    let mut window = Window::with(listed());
+
+    for answer in found {
+        window.answers(answer);
+    }
+
+    window.says(Message::Goes(Page::Ring(USUAL.to_owned())));
+
+    assert_eq!(
+        window.app().others_that_keep(),
+        [Desktop::Kde, Desktop::Gnome]
+    );
+    assert!(window.drawn().contains("GNOME keeps passwords here too"));
+
+    window.says(Message::AsksToBringOver(Desktop::Gnome));
+
+    assert!(window.drawn().contains("without a password"));
+
+    window.says(Message::AsksToBringOver(Desktop::Kde));
+
+    assert!(window.drawn().contains("Type the password that KDE"));
+
+    fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
@@ -1024,7 +1069,7 @@ fn a_wallet_that_was_opened_is_let_go_of_once_nobody_waits_for_it() {
     };
 
     window.answers(Answer::FoundWallets(kept_in(&made_wallets())));
-    window.says(Message::AsksToBringFromKde);
+    window.says(Message::AsksToBringOver(Desktop::Kde));
     window.says(Message::OpensTheWallet);
     window.answers(opened());
     window.errands();
@@ -1084,7 +1129,7 @@ fn what_is_in_a_wallet_reaches_the_keeper_sealed_and_what_is_there_is_not_counte
 
     assert_eq!(
         opens("wrong"),
-        [Answer::WalletOpened(Err(NotFromKde::NotThePassword))]
+        [Answer::WalletOpened(Err(NotBroughtOver::NotThePassword))]
     );
     assert_eq!(opens("password"), [holds(0)]);
     assert_eq!(opens("password"), [holds(1)]);

@@ -49,7 +49,7 @@ pub enum NotBroughtBack {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum NotFromKde {
+pub enum NotBroughtOver {
     #[error("{}", words::not_the_wallet_password())]
     NotThePassword,
 
@@ -74,7 +74,7 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-impl From<vde_wallets::Error> for NotFromKde {
+impl From<vde_wallets::Error> for NotBroughtOver {
     fn from(error: vde_wallets::Error) -> Self {
         match error {
             vde_wallets::Error::NotThePassword => Self::NotThePassword,

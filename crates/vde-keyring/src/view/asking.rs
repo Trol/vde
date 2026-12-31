@@ -8,7 +8,9 @@ use vde_toolkit::{
 use vde_wallets::Wallet;
 
 use crate::{
-    app::{Asks, COPY_PASSWORD, COPY_PASSWORD_AGAIN, FromKde, Keyring, Message, NEW_RING},
+    app::{
+        Asks, BroughtOver, COPY_PASSWORD, COPY_PASSWORD_AGAIN, Keyring, Message, NEW_RING, name_of,
+    },
     keeper::InTheWallet,
     parts::{View, button, dangerous, gap, main_button, prose},
     words,
@@ -209,23 +211,23 @@ pub fn dialog(app: &Keyring) -> Option<Dialog<Message>> {
             dialog_of(words::bring_back_title(), Icon::Upload, all)
         }
 
-        Asks::BringFromKde {
+        Asks::BringOver {
             wallet,
             password,
             stage,
         } => {
             let all = match stage {
-                FromKde::Opened(found) => what_was_found(app, *found),
-                FromKde::ComesOver => vec![
+                BroughtOver::Opened(found) => what_was_found(app, *found),
+                BroughtOver::ComesOver => vec![
                     said(words::comes_over()),
                     Element::answers(vec![main_button(words::bring_over(), None)]),
                 ],
-                FromKde::Asked | FromKde::Opens | FromKde::Refused(_) => {
+                BroughtOver::Asked | BroughtOver::Opens | BroughtOver::Refused(_) => {
                     asks_for_the_wallet(app, wallet, password, stage)
                 }
             };
 
-            dialog_of(words::bring_from_kde(), Icon::Key, all)
+            dialog_of(&words::bring_over_from(name_of(wallet.of)), Icon::Key, all)
         }
     })
 }
@@ -234,11 +236,16 @@ fn asks_for_the_wallet(
     app: &Keyring,
     wallet: &Wallet,
     password: &Secret,
-    stage: &FromKde,
+    stage: &BroughtOver,
 ) -> Vec<View> {
-    let mut all = vec![said(words::bring_from_kde_about())];
+    let desktop = name_of(wallet.of);
+    let mut all = vec![said(if wallet.is_open_to_all {
+        words::bring_over_without_a_password(desktop)
+    } else {
+        words::bring_over_from_about(desktop)
+    })];
 
-    if app.wallets.len() > 1 {
+    if app.wallets_of(wallet.of).count() > 1 {
         let menu = app.wallets_menu(wallet);
         let drops: Menus<Message> = Rc::new(move || menu.clone());
 
@@ -253,16 +260,18 @@ fn asks_for_the_wallet(
         ));
     }
 
-    all.push(secret_field(
-        COPY_PASSWORD,
-        password.clone(),
-        words::password(),
-        true,
-        Message::TypedTheWalletPassword,
-        Some(Message::OpensTheWallet),
-    ));
+    if !wallet.is_open_to_all {
+        all.push(secret_field(
+            COPY_PASSWORD,
+            password.clone(),
+            words::password(),
+            true,
+            Message::TypedTheWalletPassword,
+            Some(Message::OpensTheWallet),
+        ));
+    }
 
-    if let FromKde::Refused(why) = stage {
+    if let BroughtOver::Refused(why) = stage {
         all.push(prose(why.to_string(), Size::Small, Tone::Danger));
     }
 
@@ -270,7 +279,7 @@ fn asks_for_the_wallet(
         cancel(),
         main_button(
             vde_words::common::open(),
-            (*stage != FromKde::Opens).then_some(Message::OpensTheWallet),
+            (*stage != BroughtOver::Opens).then_some(Message::OpensTheWallet),
         ),
     ]));
     all

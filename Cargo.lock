@@ -3485,11 +3485,16 @@ dependencies = [
 name = "vde-wallets"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "cbc",
  "kwallet-parser",
+ "md-5",
  "serde_json",
+ "sha2",
  "thiserror 2.0.27",
  "vde-core",
  "vde-vault",
+ "zeroize",
 ]
 
 [[package]]

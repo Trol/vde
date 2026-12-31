@@ -233,22 +233,23 @@ it-is-gone = It is not there any more.
 not-understood = The answer of the keyring was not understood.
 no-file-chooser = No file can be chosen: { $why }
 
-bring-from-kde = Bring passwords from KDE
-bring-from-kde-ellipsis = Bring passwords from KDE…
-bring-from-kde-about = Type the password of KDE's wallet. Mostly it is the one you sign in with. KDE's wallet stays as it is.
-kde-keeps-passwords-too = KDE keeps passwords here too
-kde-stays-as-it-is = Bring them into this keyring. KDE's own stay as they are.
+bring-over-from = Bring passwords from { $desktop }
+bring-over-from-ellipsis = Bring passwords from { $desktop }…
+bring-over-from-about = Type the password that { $desktop } keeps them under. Mostly it is the one you sign in with. What { $desktop } keeps stays as it is.
+bring-over-without-a-password = { $desktop } keeps these without a password, so none is needed. What { $desktop } keeps stays as it is.
+keeps-passwords-too = { $desktop } keeps passwords here too
+stays-as-it-is = Bring them into this keyring. Those of { $desktop } stay as they are.
 bring-over-ellipsis = Bring over…
 bring-over = Bring over
-wallet = Wallet
-not-the-wallet-password = That is not the password of this wallet.
+wallet = Which ones
+not-the-wallet-password = This password does not open it.
 sealed-with-gnupg = This wallet is locked with a GnuPG key and cannot be opened here.
-wallet-not-read = The wallet cannot be read: { $why }
+wallet-not-read = It cannot be read: { $why }
 found-in-the-wallet =
     { $count ->
-        [0] Nothing is in this wallet.
-        [one] { $count } thing is in this wallet.
-       *[other] { $count } things are in this wallet.
+        [0] Nothing is in it.
+        [one] { $count } thing is in it.
+       *[other] { $count } things are in it.
     }
 there-already =
     { $count ->
@@ -264,7 +265,7 @@ asked-when-a-program-reads-them = You are asked the first time a program wants t
 comes-over = Bringing them over…
 came-over =
     { $count ->
-        [one] { $count } thing came over from KDE
-       *[other] { $count } things came over from KDE
+        [one] { $count } thing came over
+       *[other] { $count } things came over
     }
 not-come-over = Nothing came over: { $why }

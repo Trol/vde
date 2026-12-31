@@ -233,22 +233,23 @@ it-is-gone = Es ist nicht mehr da.
 not-understood = Die Antwort des Schlüsselbunds wurde nicht verstanden.
 no-file-chooser = Es kann keine Datei gewählt werden: { $why }
 
-bring-from-kde = Passwörter von KDE holen
-bring-from-kde-ellipsis = Passwörter von KDE holen…
-bring-from-kde-about = Gib das Passwort der KDE-Brieftasche ein. Meist ist es das, mit dem du dich anmeldest. Die Brieftasche von KDE bleibt, wie sie ist.
-kde-keeps-passwords-too = Auch KDE bewahrt hier Passwörter auf
-kde-stays-as-it-is = Hol sie in diesen Schlüsselbund. Die von KDE bleiben, wie sie sind.
+bring-over-from = Passwörter von { $desktop } holen
+bring-over-from-ellipsis = Passwörter von { $desktop } holen…
+bring-over-from-about = Gib das Passwort ein, unter dem { $desktop } sie aufbewahrt. Meist ist es das, mit dem du dich anmeldest. Was { $desktop } aufbewahrt, bleibt, wie es ist.
+bring-over-without-a-password = { $desktop } bewahrt diese ohne Passwort auf, darum brauchst du keins. Was { $desktop } aufbewahrt, bleibt, wie es ist.
+keeps-passwords-too = Auch { $desktop } bewahrt hier Passwörter auf
+stays-as-it-is = Hol sie in diesen Schlüsselbund. Die von { $desktop } bleiben, wie sie sind.
 bring-over-ellipsis = Übernehmen…
 bring-over = Übernehmen
-wallet = Brieftasche
-not-the-wallet-password = Das ist nicht das Passwort dieser Brieftasche.
+wallet = Welche
+not-the-wallet-password = Dieses Passwort öffnet es nicht.
 sealed-with-gnupg = Diese Brieftasche ist mit einem GnuPG-Schlüssel gesperrt und lässt sich hier nicht öffnen.
-wallet-not-read = Die Brieftasche lässt sich nicht lesen: { $why }
+wallet-not-read = Es lässt sich nicht lesen: { $why }
 found-in-the-wallet =
     { $count ->
-        [0] In dieser Brieftasche ist nichts.
-        [one] In dieser Brieftasche ist { $count } Eintrag.
-       *[other] In dieser Brieftasche sind { $count } Einträge.
+        [0] Darin ist nichts.
+        [one] Darin ist { $count } Eintrag.
+       *[other] Darin sind { $count } Einträge.
     }
 there-already =
     { $count ->
@@ -264,7 +265,7 @@ asked-when-a-program-reads-them = Du wirst gefragt, wenn ein Programm zum ersten
 comes-over = Wird übernommen…
 came-over =
     { $count ->
-        [one] { $count } Eintrag wurde von KDE übernommen
-       *[other] { $count } Einträge wurden von KDE übernommen
+        [one] { $count } Eintrag wurde übernommen
+       *[other] { $count } Einträge wurden übernommen
     }
 not-come-over = Es wurde nichts übernommen: { $why }
