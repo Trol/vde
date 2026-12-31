@@ -815,6 +815,7 @@ impl Graphics {
             && !monitor.is_the_raised_stale()
             && monitor.draw(None, Raise::AsBefore, pointed, now)? == Course::Taken
         {
+            monitor.answer_the_cursors(shell.due_of_the_cursors_on(monitor.name()));
             return Ok(());
         }
 

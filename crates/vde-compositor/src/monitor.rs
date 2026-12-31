@@ -224,6 +224,7 @@ pub struct Monitor {
     drawing: Option<OwnedFd>,
     above: Option<Above>,
     is_stale: bool,
+    holds_the_pointer: bool,
     comes: Option<Comes>,
     follows_what_was_drawn: bool,
     shown: Option<AsItIs>,
@@ -368,6 +369,7 @@ impl Monitor {
             drawing: None,
             above,
             is_stale: true,
+            holds_the_pointer: false,
             comes: None,
             follows_what_was_drawn: false,
             shown: None,
@@ -774,7 +776,10 @@ impl Monitor {
     }
 
     pub const fn needs_the_whole(&self, pointed: Option<&Pointed>) -> bool {
-        self.is_stale || !self.output.is_lit() || !self.is_whole_without_the_pointer(pointed)
+        self.is_stale
+            || self.holds_the_pointer
+            || !self.output.is_lit()
+            || !self.is_whole_without_the_pointer(pointed)
     }
 
     pub const fn output(&self) -> &Output {
@@ -862,6 +867,14 @@ impl Monitor {
 
     pub fn wait_with(&mut self, due: Due) {
         self.waiting.join(due);
+    }
+
+    pub fn answer_the_cursors(&mut self, mut due: Due) {
+        if self.rhythm.under_way().is_some() {
+            self.waiting.join(due);
+        } else {
+            due.was_never_shown();
+        }
     }
 
     pub fn draw(
@@ -1007,6 +1020,11 @@ impl Monitor {
 
         if let (Some(above), Some(next)) = (&mut self.above, &next) {
             above.went_to(next);
+        }
+
+        if let Some(whole) = &whole {
+            self.holds_the_pointer =
+                matches!(whole, Whole::Drawn(_)) && !is_above && pointed.is_some();
         }
 
         self.follows_what_was_drawn = match &whole {

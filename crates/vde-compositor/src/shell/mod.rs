@@ -1229,7 +1229,12 @@ impl Shell {
             }
 
             Some(Role::ShellPart) => self.settle_part(id),
-            Some(Role::Pointer | Role::Tool(_)) => self.shift_the_look(id, moved),
+
+            Some(Role::Pointer | Role::Tool(_)) => {
+                self.shift_the_look(id, moved);
+                self.has_the_pointer_moved = true;
+            }
+
             Some(Role::Loose | Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
             _ => {}
         }

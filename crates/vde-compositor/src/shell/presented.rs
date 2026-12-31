@@ -9,7 +9,13 @@ use wayland_server::{
     protocol::{wl_callback::WlCallback, wl_output::WlOutput},
 };
 
-use super::{Shell, locking::Told, offering::Audience, pacing::Haste, surface::SurfaceId};
+use super::{
+    Shell,
+    locking::Told,
+    offering::Audience,
+    pacing::Haste,
+    surface::{Surface, SurfaceId},
+};
 
 #[derive(Debug, Default)]
 pub struct Due {
@@ -83,6 +89,16 @@ impl Due {
 impl Shell {
     pub fn due_on(&mut self, screen: &str) -> Due {
         let locks = self.told_on(screen).into_iter().collect();
+        let due = self.due_of(screen, |_| true);
+
+        Due { locks, ..due }
+    }
+
+    pub fn due_of_the_cursors_on(&mut self, screen: &str) -> Due {
+        self.due_of(screen, Surface::is_a_cursor)
+    }
+
+    fn due_of(&mut self, screen: &str, is_meant: impl Fn(&Surface) -> bool) -> Due {
         let put_away: Vec<SurfaceId> = self
             .surfaces
             .keys()
@@ -95,15 +111,12 @@ impl Shell {
             .find(|known| known.shown.name == screen)
             .map(|known| known.bound.as_slice())
             .unwrap_or_default();
-        let mut due = Due {
-            locks,
-            ..Due::default()
-        };
+        let mut due = Due::default();
 
         for (id, surface) in &mut self.surfaces {
             let is_elsewhere = surface.on.first().is_some_and(|first| first != screen);
 
-            if is_elsewhere || put_away.contains(id) {
+            if is_elsewhere || put_away.contains(id) || !is_meant(surface) {
                 continue;
             }
 
