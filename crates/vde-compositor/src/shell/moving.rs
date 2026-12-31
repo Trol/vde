@@ -31,6 +31,7 @@ pub enum Kind {
         placement: Placement,
         is_led_by_hand: bool,
         has_a_desk: bool,
+        is_still: bool,
     },
     Menu {
         grows_from: Option<Point>,
@@ -141,6 +142,10 @@ impl Kind {
                 ..
             }
         )
+    }
+
+    const fn is_still(self) -> bool {
+        matches!(self, Self::Window { is_still: true, .. })
     }
 
     const fn has_a_desk(self) -> bool {
@@ -469,6 +474,10 @@ impl Moving {
     }
 
     fn plan(&self, wished: &Motion, actor: &Actor, cause: Cause, passage: Passage) -> Option<Plan> {
+        if actor.kind.is_still() {
+            return None;
+        }
+
         if wished.style == Movement::Custom {
             return self.plan_of_ones_own(wished, actor, cause, passage);
         }
@@ -667,6 +676,8 @@ impl Moving {
                 {
                     self.courses
                         .retain(|who, course| *who != actor.who || !course.is_over(stage.now));
+                } else if actor.kind.is_still() {
+                    self.courses.remove(&actor.who);
                 } else if let Some(sizes) = sizes {
                     let start = self.start_of(before, stage.now);
 

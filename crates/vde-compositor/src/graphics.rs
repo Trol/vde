@@ -9,9 +9,9 @@ use std::{
 
 use rustix::fs::makedev;
 use vde_color::Filter;
-use vde_core::{DeviceNumber, Layout, Point, Rect, Scale, Size};
+use vde_core::{DeviceNumber, Layout, Point, Rect, Rgba, Scale, Size};
 use vde_edid::Edid;
-use vde_render::{Content, Framed, Image, Picture, Renderer, Scene};
+use vde_render::{Content, Framed, Image, Picture, Quad, Renderer, Scene};
 use vde_widgets::Measure;
 
 use crate::{
@@ -27,8 +27,8 @@ use crate::{
     screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Blurred, Buffer, Drawn, Gpu, Haste, Head, HeadMode, HeadShown, Laid, Look,
-        Piece, Placed, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
+        Attached, Beat, Blurred, Buffer, Drawn, Fill, Gpu, Haste, Head, HeadMode, HeadShown, Laid,
+        Look, Piece, Placed, Plate, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
     },
     titles::{Titles, cut_of},
 };
@@ -229,7 +229,7 @@ impl Graphics {
         for monitor in &mut self.monitors {
             let filling = shell.what_fills(&monitor.stage.of);
 
-            monitor.is_filled(filling.map(|surface| shell.haste_of(surface)));
+            monitor.is_filled(filling.map(|surface| shell.how_it_fills(surface)));
         }
     }
 
@@ -709,6 +709,7 @@ impl Graphics {
                 ..Rect::default()
             },
             subject: Subject::AllAsItMoves,
+            is_for_others: false,
         };
 
         let frames = shell.frames_on(monitor.name());
@@ -756,6 +757,11 @@ impl Graphics {
             let placed = match laid {
                 Laid::Picture(placed) => *placed,
 
+                Laid::Plate(Plate {
+                    fill: Fill::Title(frame),
+                    ..
+                }) if view.is_for_others && shell.is_kept_from_captures(frame) => continue,
+
                 Laid::Plate(plate) => {
                     self.titles.draw_a_plate(
                         &plate,
@@ -797,6 +803,21 @@ impl Graphics {
             });
 
             scene.round(cut);
+
+            if view.is_for_others && piece != Piece::Shadow && shell.is_kept_from_captures(surface)
+            {
+                scene.quad(Quad {
+                    area: on_screen(area),
+                    colour: Rgba {
+                        red: 0,
+                        green: 0,
+                        blue: 0,
+                        alpha: (opacity * 255.0).round() as u8,
+                    },
+                    corner: 0,
+                });
+                continue;
+            }
 
             if let (true, Some(round)) = (piece != Piece::Picture, round) {
                 self.titles.draw(

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use vde_config::Allowed;
 use wayland_protocols::wp::{
     alpha_modifier::v1::server::{
         wp_alpha_modifier_surface_v1::{self, WpAlphaModifierSurfaceV1},
@@ -88,7 +89,13 @@ impl Shell {
     pub fn haste_of(&self, id: SurfaceId) -> Haste {
         self.surfaces
             .get(&id)
-            .map(|surface| surface.haste)
+            .map(
+                |surface| match self.ruled_of(id).and_then(|ruled| ruled.tearing) {
+                    Some(Allowed::Always) => Haste::AtOnce,
+                    Some(Allowed::Never) => Haste::AtTheBeat,
+                    None => surface.haste,
+                },
+            )
             .unwrap_or_default()
     }
 

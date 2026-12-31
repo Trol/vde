@@ -6,12 +6,15 @@ use std::{
 };
 
 use serde::Serialize;
-use toml_edit::{Array, DocumentMut, Item, Table, Value, ser::ValueSerializer};
+use toml_edit::{
+    Array, ArrayOfTables, DocumentMut, Item, Table, Value,
+    ser::{ValueSerializer, to_document},
+};
 use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Settings, VERSION,
+    DeviceSound, Does, Numbered, Numbers, OwnText, Power, Rule, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -821,6 +824,7 @@ impl Settings {
         self.write_who_may_capture(file.as_table_mut());
         self.write_the_powers(file.as_table_mut());
         self.write_the_sound(file.as_table_mut());
+        self.write_the_rules(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -866,6 +870,34 @@ impl Settings {
         }
 
         Ok(file.to_string())
+    }
+
+    fn write_the_rules(&self, file: &mut Table) {
+        const RULES: &str = "rules";
+
+        let before: Vec<Rule> = file
+            .get(RULES)
+            .and_then(Item::as_array_of_tables)
+            .into_iter()
+            .flat_map(ArrayOfTables::iter)
+            .filter_map(|rule| toml::from_str(&rule.to_string()).ok())
+            .collect();
+
+        if before == self.rules {
+            return;
+        }
+
+        let rules: ArrayOfTables = self
+            .rules
+            .iter()
+            .filter_map(|rule| Some(to_document(rule).ok()?.as_table().clone()))
+            .collect();
+
+        if rules.is_empty() {
+            file.remove(RULES);
+        } else {
+            file.insert(RULES, Item::ArrayOfTables(rules));
+        }
     }
 
     fn write_who_may_capture(&self, file: &mut Table) {
@@ -1267,11 +1299,11 @@ mod tests {
         Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does,
         Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, InACorner,
         Keyboard, Keyring, LastPart, Lid, Marking, Motion, Movement, NightLight, Notifications,
-        Numbered, OfDay, Offered, Opens, OwnText, Pace, Painted, Panel, Part, PictureFile,
-        Pictures, Pointer, Power, Powers, Preferences, ProgramSound, Resampling, Rest, Screen,
-        ScreenWallpaper, Settings, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, Switcher,
-        Text, Time, TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When,
-        WhenEmpty, Windows, X11Scale,
+        Numbered, OfDay, Offered, OnDesktop, Opens, OpensAt, OwnText, Pace, Painted, Panel, Part,
+        PictureFile, Pictures, Pointer, Power, Powers, Preferences, ProgramSound, Resampling, Rest,
+        Rule, Ruled, Screen, ScreenWallpaper, Settings, Sorted, Sound, Start, Strangers, Stroked,
+        SuperAlone, Switcher, Text, Time, TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies,
+        Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1396,6 +1428,27 @@ mod tests {
                 comes_forward: true,
                 come_back: true,
             },
+            rules: vec![
+                Rule {
+                    program: "spotify".to_owned(),
+                    ruled: Ruled {
+                        desktop: Some(OnDesktop::One(3)),
+                        opens_at: Some(OpensAt::Place { x: 20, y: 40 }),
+                        ..Ruled::default()
+                    },
+                    ..Rule::default()
+                },
+                Rule {
+                    is_on: false,
+                    program: "org.mozilla.firefox".to_owned(),
+                    title: "Picture-in-Picture".to_owned(),
+                    ruled: Ruled {
+                        stays_on_top: Some(true),
+                        ..Ruled::default()
+                    },
+                    ..Rule::default()
+                },
+            ],
             motion: Motion {
                 is_on: false,
                 speed: 1.5,

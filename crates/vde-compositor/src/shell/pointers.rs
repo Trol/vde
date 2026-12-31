@@ -194,6 +194,10 @@ impl Shell {
             } else if is_wanted && !hold.is_active && !hold.is_over && hold.holds(place) {
                 hold.is_active = true;
                 hold.by.begins();
+
+                if matches!(hold.by, Holder::Locks(_)) {
+                    self.has_locked_the_pointer(hold.surface);
+                }
             }
         }
 

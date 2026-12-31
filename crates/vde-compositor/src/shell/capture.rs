@@ -55,6 +55,7 @@ pub struct View {
     pub screen: String,
     pub area: Rect,
     pub subject: Subject,
+    pub is_for_others: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -559,6 +560,7 @@ impl Shell {
                         ..Rect::default()
                     },
                     subject: Subject::AllAsItMoves,
+                    is_for_others: true,
                 })
             }
 
@@ -595,6 +597,7 @@ impl Shell {
                     screen: screen.shown.name.clone(),
                     area: screen.shown.scale.area(within),
                     subject: Subject::Window(*id),
+                    is_for_others: true,
                 })
             }
         }

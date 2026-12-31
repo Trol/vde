@@ -107,6 +107,8 @@ impl Shell {
     }
 
     pub(super) fn keep_where_it_was(&mut self, window: WindowId) {
+        self.remember_its_place(window);
+
         if self.remember_in_the_sessions(window) {
             self.sessions.write();
         }

@@ -243,6 +243,16 @@ impl Shell {
             return Some(program.unwrap_or_default());
         }
 
+        let by_its_rule = self
+            .toplevels
+            .values()
+            .filter(|toplevel| toplevel.ruled.keeps_awake == Some(true))
+            .find(|toplevel| self.is_seen(toplevel.surface));
+
+        if let Some(toplevel) = by_its_rule {
+            return Some(toplevel.app_id.clone());
+        }
+
         self.idle
             .awake
             .values()

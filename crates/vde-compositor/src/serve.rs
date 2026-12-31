@@ -223,6 +223,10 @@ impl Server {
                 .keeps_the_windows_at(path.into(), now());
         }
 
+        if let Some(path) = vde_config::state_file("vde/window-places") {
+            server.wayland.shell.keeps_the_places_at(path);
+        }
+
         if let Some(path) = vde_config::state_file("vde/window-sessions") {
             server.wayland.shell.keeps_the_sessions_at(path);
         }
@@ -1056,6 +1060,7 @@ impl Server {
         shell.sharpens_x11(self.settings.windows.x11_scale == X11Scale::Sharp);
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
+        shell.is_ruled_by(&self.settings.rules);
         self.lens.moves_at_once(!self.settings.motion.is_on);
 
         if let Some(graphics) = self.graphics.first() {

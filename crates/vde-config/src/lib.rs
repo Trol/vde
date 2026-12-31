@@ -19,6 +19,7 @@ mod pictures;
 mod pointers;
 mod powers;
 mod protocols;
+mod rules;
 mod screens;
 mod seen;
 mod settings;
@@ -51,6 +52,7 @@ pub use crate::{
     pictures::{Afterwards, Backing, Filling, LastPart, Marking, PictureFile, Pictures, Stroked},
     powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
+    rules::{Allowed, Bar, Kinds, Large, Meets, OnDesktop, OpensAs, OpensAt, Reads, Rule, Ruled},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by, turning},
     seen::SeenIcon,
     settings::{

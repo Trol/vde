@@ -22,6 +22,7 @@ use crate::{
     pictures::Pictures,
     powers::Powers,
     protocols::Offered,
+    rules::Rule,
     screens::Screen,
     sound::Sound,
 };
@@ -536,6 +537,7 @@ pub struct Settings {
     pub pointer: Pointer,
     pub touchpad: Touchpad,
     pub windows: Windows,
+    pub rules: Vec<Rule>,
     pub corners: Corners,
     pub motion: Motion,
     pub panel: Panel,
@@ -1115,6 +1117,7 @@ impl Default for Settings {
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
             windows: Windows::default(),
+            rules: Vec::new(),
             corners: Corners::default(),
             motion: Motion::default(),
             panel: Panel::default(),

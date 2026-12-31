@@ -32,9 +32,17 @@ impl Shell {
         self.stop_following_the_pointer();
 
         let has_a_focus = self.desktop.focused().is_some();
+        let mut latest_first = self.desktop.latest_first_here();
+
+        latest_first.retain(|(window, _)| {
+            self.toplevels
+                .get(window)
+                .is_none_or(|toplevel| toplevel.ruled.in_the_switcher != Some(false))
+        });
+
         let begins = self.switching.is_none();
-        let switching = self.switching.get_or_insert_with(|| Switching {
-            latest_first: self.desktop.latest_first_here(),
+        let switching = self.switching.get_or_insert(Switching {
+            latest_first,
             at: 0,
         });
         let count = switching.latest_first.len();

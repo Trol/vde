@@ -331,7 +331,12 @@ impl Shell {
             placed.push(of_the_frame(Piece::Line, lies));
         }
 
-        let seen_through = self.seen_through(Some(window.id));
+        let is_used = self
+            .desktop
+            .focused()
+            .is_some_and(|focused| focused.id == window.id);
+        let seen_through =
+            self.seen_through(Some(window.id)) * toplevel.ruled.is_seen_through(is_used);
 
         for placed in &mut placed[before..] {
             placed.opacity *= seen_through;
@@ -576,11 +581,15 @@ impl Shell {
         }
     }
 
-    pub(super) fn wears_a_bar(&mut self, window: WindowId, wants_a_bar: bool) {
+    pub(super) fn wears_a_bar(&mut self, window: WindowId, asks_for_a_bar: bool) {
         let height = self.height_of_a_bar();
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
+
+        toplevel.asks_for_a_bar = asks_for_a_bar;
+
+        let wants_a_bar = toplevel.wears();
 
         if std::mem::replace(&mut toplevel.wants_a_bar, wants_a_bar) == wants_a_bar {
             return;
@@ -606,14 +615,35 @@ impl Shell {
         }
     }
 
+    pub(super) fn wears_what_it_should(&mut self, window: WindowId) {
+        let Some(toplevel) = self.toplevels.get(&window) else {
+            return;
+        };
+        let asks = toplevel.asks_for_a_bar;
+
+        if toplevel.decoration.is_some() {
+            self.is_decorated_by_us(window, asks);
+        } else if toplevel.is_of_x11() {
+            self.wears_a_bar(window, asks);
+
+            if self.toplevels.get(&window).is_some_and(Toplevel::was_told) {
+                self.tell(window);
+            }
+        }
+    }
+
     fn is_decorated_by_us(&mut self, window: WindowId, wishes: bool) {
-        let mode = if wishes && self.frames.bars.is_some() {
+        let is_ruled = self
+            .toplevels
+            .get(&window)
+            .is_some_and(|toplevel| toplevel.ruled.title_bar.is_some());
+        let mode = if (wishes || is_ruled) && self.frames.bars.is_some() {
             Mode::ServerSide
         } else {
             Mode::ClientSide
         };
 
-        self.wears_a_bar(window, mode == Mode::ServerSide);
+        self.wears_a_bar(window, wishes && mode == Mode::ServerSide);
 
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;

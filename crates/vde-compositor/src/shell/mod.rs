@@ -43,6 +43,7 @@ mod popup;
 mod presented;
 mod representation;
 mod returning;
+mod ruling;
 mod sandbox;
 mod scaling;
 mod screencopy;
@@ -215,6 +216,7 @@ use self::{
     pointers::Pointers,
     popup::Popup,
     returning::Returning,
+    ruling::Ruling,
     sandbox::Gate,
     screens::Screen,
     seat::Seat,
@@ -243,6 +245,7 @@ pub use self::{
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
     presented::Due,
+    ruling::Filling,
     sandbox::{Guest, Visitor},
     screens::Shown,
     seat::{Look, Pointer},
@@ -363,6 +366,7 @@ pub struct Shell {
     corner: Corner,
     landing: Option<Landing>,
     indicator: Option<Indicator>,
+    ruling: Ruling,
     film_frames: Vec<FilmFrame>,
     buttons: HashMap<(WindowId, String), Rect>,
     buttons_elsewhere: HashMap<WindowId, (SurfaceId, Rect)>,
@@ -549,6 +553,7 @@ impl Shell {
             corner: Corner::default(),
             landing: None,
             indicator: None,
+            ruling: Ruling::default(),
             film_frames: Vec::new(),
             buttons: HashMap::new(),
             buttons_elsewhere: HashMap::new(),
@@ -803,6 +808,7 @@ impl Shell {
             placement: window.placement,
             is_led_by_hand: self.is_led_by_hand(window.id),
             has_a_desk: self.desktop.desk_of(window.id).is_some(),
+            is_still: toplevel.ruled.animated == Some(false),
         };
         let screen = self.screen_area_below(area);
 

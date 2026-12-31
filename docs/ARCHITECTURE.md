@@ -657,6 +657,12 @@ turning the sound with a key, asking about a hung program or answering Bluetooth
 does, and the start menu opens on the one whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
 the panel keeps the order of what is pinned once it is let go.
 
+**Windows go by the rules of the person** (`rules` in the settings, `ruling.rs`). A rule names a program, a part of a title and a kind of window, and
+says some of what may be said of a window; the later of two has the last word on what both say. What all rules together say of a window is worked out when
+it is called something else, belongs to another or the rules change, never while it is drawn. How it opens is settled before it is told its first size, so that
+its first picture is right. A window kept from captures is black in every picture and film that leaves the compositor, with its title, its menus and the
+small pictures of it. A window that gets all keys gives them back by the keys that always do that.
+
 **What moves is only drawn as if it moved** (`moving.rs`). Whenever something changes, who was on the screen is
 held against who is now, and the difference takes a short way: from where it was seen last to where it lies. Where
 it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. The way is a `Course` (`springs.rs`): each edge, the
@@ -1279,7 +1285,10 @@ keys from the keyboard.
   is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time`.
-- **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is
+- **Variable refresh** is for games unless the screen or a rule says otherwise: a browser that fills the screen would make a lit screen flicker for nothing.
+  A window that fills the screen is taken for a game if it says so (`wp_content_type_v1`), asks to be shown at once, holds the pointer still while it
+  fills the screen, or is named as Steam, gamescope and Minecraft name theirs. One that says it shows a film or a photo never is.
+  It needs both the connector's word and a range in the EDID. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.

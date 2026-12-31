@@ -792,6 +792,7 @@ fn what_it_shows(sheet: &mut Sheet, app: &SettingsApp, picked: usize) -> Row {
 fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
     let name = known.name();
     let varies = [
+        (words::screens_vrr_for_games(), Varies::ForGames),
         (words::screens_vrr_full_screen(), Varies::WhenFilled),
         (words::always(), Varies::Always),
         (words::never(), Varies::Never),

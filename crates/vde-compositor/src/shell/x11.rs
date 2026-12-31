@@ -425,6 +425,7 @@ impl Shell {
             Toplevel::new(surface, frame, wanted, Voice::X11(raw)),
         );
         self.describe(window, true);
+        self.opens_by_its_rule(window);
         self.tell(window);
         self.frame_the_window(window);
         self.settle(window);
@@ -464,6 +465,7 @@ impl Shell {
         toplevel.margins = (!now.margins.is_none()).then_some(now.margins);
         toplevel.is_bounded(now.least, now.most);
         self.is_stale |= !is_bare;
+        self.rule(window);
 
         if is_new || before.parent != now.parent {
             self.belongs_to(window, now.parent);
@@ -726,7 +728,7 @@ impl Shell {
             .focused()
             .is_none_or(|focused| self.x11.window(focused.id).is_some());
 
-        if is_of_the_same_kind {
+        if is_of_the_same_kind && self.may_come_forward(window) {
             self.bring(window);
         } else if let Some(raw) = self
             .toplevels

@@ -124,6 +124,9 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
+- [M] Settings → Window rules: the page on which rules are made, in the design that is chosen, and "Rules for this program…" in the menu of a title bar. They are
+  heeded already where they are written into the settings by hand.
+- [S] Variable refresh: a program whose desktop entry says it is a game is taken for one, which the finder of icons could tell.
 - [S] Movement, all styles: the old picture of a window kept until the new one is there and faded over it, as a window that gets smaller is squeezed in Hinge and
   Depth for a moment now.
 - [S] Movement, Depth: windows that are not used a little darker, and what is behind an open leaf of the panel blurred. It is only darkened now.

@@ -29,6 +29,7 @@ pub struct Screen {
 #[serde(rename_all = "kebab-case")]
 pub enum Varies {
     #[default]
+    ForGames,
     WhenFilled,
     Always,
     Never,

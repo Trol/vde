@@ -437,6 +437,7 @@ impl Shell {
             .toplevels
             .iter()
             .filter(|(id, _)| self.desktop.head_of(**id) == **id)
+            .filter(|(_, toplevel)| toplevel.ruled.in_the_taskbar != Some(false))
             .filter_map(|(id, toplevel)| {
                 let window = self.desktop.window(*id)?;
                 let screen = self.screen_below(self.area_of_window(window));

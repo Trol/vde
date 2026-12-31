@@ -9,7 +9,7 @@ use std::{
 };
 
 use vde_color::{Described, Display, Filter, Primaries};
-use vde_config::{Screen as Wished, Stands, Varies};
+use vde_config::{Allowed, Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
 use vde_pace::Refresh;
@@ -22,7 +22,7 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Haste, HeadShown, Shown, Table},
+    shell::{Attached, Due, Filling, Haste, HeadShown, Shown, Table},
     stage::Stage,
     titles::Letterhead,
 };
@@ -158,7 +158,7 @@ pub struct Monitor {
     fixed: Refresh,
     variable: Option<Refresh>,
     varies: Varies,
-    filled: Option<Haste>,
+    filled: Option<Filling>,
     tears: bool,
     refused_at_once: u8,
     varies_now: Option<bool>,
@@ -524,7 +524,7 @@ impl Monitor {
         self.has_changed();
     }
 
-    pub fn is_filled(&mut self, filled: Option<Haste>) {
+    pub fn is_filled(&mut self, filled: Option<Filling>) {
         if self.filled != filled {
             self.refused_at_once = 0;
         }
@@ -542,11 +542,14 @@ impl Monitor {
     }
 
     fn choose_a_refresh(&mut self) {
-        let variable = self.variable.filter(|_| match self.varies {
+        let by_a_rule = self.filled.and_then(|filled| filled.refresh);
+        let variable = self.variable.filter(|_| match (by_a_rule, self.varies) {
             _ if self.was_varying_refused => false,
-            Varies::Always => true,
-            Varies::WhenFilled => self.filled.is_some(),
-            Varies::Never => false,
+            (Some(refresh), _) => refresh == Allowed::Always,
+            (None, Varies::Always) => true,
+            (None, Varies::WhenFilled) => self.filled.is_some(),
+            (None, Varies::ForGames) => self.filled.is_some_and(|filled| filled.is_a_game),
+            (None, Varies::Never) => false,
         });
 
         self.rhythm.turns_to(variable.unwrap_or(self.fixed));
@@ -563,7 +566,9 @@ impl Monitor {
         let hurries = self.tears
             && self.refused_at_once < MOST_REFUSED
             && self.output.can_show_at_once()
-            && self.filled == Some(Haste::AtOnce);
+            && self
+                .filled
+                .is_some_and(|filled| filled.haste == Haste::AtOnce);
 
         self.rhythm.hurries(if hurries {
             Haste::AtOnce

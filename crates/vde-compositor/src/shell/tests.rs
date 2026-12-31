@@ -33,6 +33,7 @@ mod pointers;
 mod powers;
 mod representation;
 mod returning;
+mod ruling;
 mod screens;
 mod sessions;
 mod sight;
