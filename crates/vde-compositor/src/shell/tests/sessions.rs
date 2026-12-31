@@ -513,7 +513,9 @@ fn a_program_that_floated_before_is_arranged_when_it_is_launched_and_floats_when
         desk.shell.arranges_windows(true);
 
         let mut again = started(&mut desk, reason, Some(&id));
+
         let (width, height, _) = last_told(&again);
+
         let window = shown(&mut desk, &mut again, (width, height));
 
         assert_eq!(
@@ -537,7 +539,9 @@ fn a_window_that_was_arranged_floats_where_nothing_is_arranged_any_more() {
     let id = left_behind(&folder, |desk, _| desk.shell.arranges_windows(true));
 
     let mut desk = desk_keeping_at(&folder);
+
     let mut again = started(&mut desk, Reason::Launch, Some(&id));
+
     let window = shown(&mut desk, &mut again, (300, 200));
 
     assert_eq!(

@@ -71,6 +71,7 @@ impl Chrome {
             .of(TALL)
             .max((measure.small.height + measure.of(AROUND_THE_NAME)).ceil());
         let side = look.side_of_an_icon(measure.scale);
+
         let icon = look
             .has_an_icon
             .then(|| Rect::new(measure.of(ASIDE), 0.0, side, height).centered(side, side));
@@ -119,6 +120,7 @@ impl Chrome {
         };
 
         on.fill(self.whole, ground, 0.0);
+
         let ink = if look.is_a_strip {
             Ink::of(colour, ground).small().bold_if(look.is_active)
         } else {
@@ -251,6 +253,7 @@ mod tests {
             ..ChromeLook::default()
         };
         let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+
         let chrome = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
         let icon = chrome.part_rect(Part::Icon).unwrap();
 

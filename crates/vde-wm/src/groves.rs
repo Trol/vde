@@ -113,6 +113,7 @@ impl Desktop {
                 .iter()
                 .filter(|grove| grove.tree.holds(window))
         };
+
         let grove = holding().find(is_at_home).or_else(|| holding().next())?;
 
         Some(Root {
@@ -154,6 +155,7 @@ impl Desktop {
         let Some((screen, desk)) = home else {
             return;
         };
+
         let is_there_already = self
             .groves
             .on(&screen, desk)
@@ -168,6 +170,7 @@ impl Desktop {
             .find(|(name, _)| *name == screen)
             .map_or_else(Rect::default, |(_, free)| *free);
         let seen = self.tree_seen_by(window, &screen, desk);
+
         let room = seen.room_for_another(self.used_last_in(&seen), self.ground(free));
 
         self.groves.on_mut(&screen, desk).put(window, room);
@@ -239,6 +242,7 @@ impl Desktop {
     fn area_and_gap_around(&self, window: &Window, free: Rect) -> Option<(Rect, bool)> {
         let (screen, desk) = self.home_of(window)?;
         let is_there = |other| other == window.id || self.takes_room(other);
+
         let tree = self.groves.on(&screen, desk)?;
 
         Some((
@@ -263,6 +267,7 @@ impl Desktop {
         free: Rect,
     ) -> Rect {
         let mut seen = self.tree_seen_by(window, screen, desk);
+
         let room = seen.room_for_another(self.used_last_in(&seen), self.ground(free));
 
         seen.put(window, room);
@@ -305,6 +310,7 @@ impl Desktop {
 
     pub fn beside(&self, window: WindowId, toward: Edge, free: Rect) -> Option<WindowId> {
         let (tree, there) = self.tree_around(window)?;
+
         let found =
             tree.only(&|other| there.contains(&other))
                 .beside(window, toward, self.ground(free));
@@ -341,12 +347,14 @@ impl Desktop {
         const THICKEST: i32 = 4;
 
         let (tree, there) = self.tree_around(window)?;
+
         let (at, parted) =
             tree.line_and_what_it_parts(window, edge, self.ground(free), &|other| {
                 there.contains(&other)
             })?;
         let within = within_half_a_gap(parted, self.gap);
         let thick = self.gap.clamp(THINNEST, THICKEST);
+
         let start = at - thick + thick / 2;
 
         Some(match edge {
@@ -375,6 +383,7 @@ impl Desktop {
 
     fn tree_around(&self, window: WindowId) -> Option<(&Tree, Vec<WindowId>)> {
         let (screen, desk) = self.home_of(self.window(window)?)?;
+
         let tree = self
             .groves
             .on(&screen, desk)
@@ -537,6 +546,7 @@ mod tests {
     #[test]
     fn a_minimized_window_leaves_its_room_and_comes_back_to_it() {
         let mut desktop = with_windows([1, 2, 3]);
+
         let before = [1, 2, 3].map(|id| area(&desktop, id));
 
         turn(&mut desktop, 2, |window| window.is_minimized = true);
@@ -715,6 +725,7 @@ mod tests {
             let told = desktop.area_at_the_spot(spot, WindowId(3), home, LEFT);
 
             desktop.takes_the_spot(WindowId(3), spot);
+
             assert_eq!(area(desktop, 3), told);
             told
         };

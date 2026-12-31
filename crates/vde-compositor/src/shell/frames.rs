@@ -431,6 +431,7 @@ impl Shell {
         let known = self.desktop.window(window)?;
         let bars = self.frames.bars.as_ref()?;
         let drawn = toplevel.geometry?.size;
+
         let size = if known.placement == Placement::Arranged {
             let place = self.area_of_window(known).size;
 

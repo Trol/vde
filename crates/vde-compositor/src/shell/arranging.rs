@@ -91,6 +91,7 @@ impl Shell {
 
             (screen, desk)
         });
+
         let is_arranged = !self.arranges_on(&screen, desk);
 
         self.arranged_otherwise
@@ -177,10 +178,10 @@ impl Shell {
     fn could_be_arranged(&self, window: WindowId) -> bool {
         self.toplevels.get(&window).is_some_and(|toplevel| {
             toplevel.parent.is_none() && !toplevel.is_modal && toplevel.can_be_resized()
-        }) && self
-            .desktop
-            .window(window)
-            .is_none_or(|known| known.desk.is_some())
+        }) && match self.desktop.window(window) {
+            Some(known) => known.desk.is_some(),
+            None => self.desk_by_its_rule(window) != Some(None),
+        }
     }
 
     fn joins_the_others(&self, window: WindowId) -> bool {
@@ -261,6 +262,7 @@ impl Shell {
 
         match placement {
             Placement::Fullscreen => {}
+            Placement::Maximized if !self.may_be_arranged(window) => {}
 
             Placement::Floating | Placement::Tiled(_) => {
                 if self.may_be_arranged(window) {
@@ -359,6 +361,7 @@ impl Shell {
             .filter(|window| window.placement == Placement::Arranged)
             .filter_map(|window| Some((window.id, self.desktop.area_with_its_gap(window, free)?)))
             .find(|(_, area)| area.holds(at))?;
+
         let is_at =
             |edge, away: i32| away < grip && self.desktop.line_at(window, edge, free).is_some();
         let lines = Lines {

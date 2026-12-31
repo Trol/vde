@@ -53,6 +53,7 @@ fn pieces_of(desk: &Desk, area: Rect) -> Vec<(Piece, f32)> {
 #[test]
 fn cards_lie_apart_and_the_one_that_is_used_has_a_ring_while_the_others_are_paler() {
     let mut desk = dressed(Tiles::Cards);
+
     let [first, second] = two_on(&mut desk);
 
     assert_eq!(first.area(&desk), LEFT_CARD);
@@ -77,6 +78,7 @@ fn cards_lie_apart_and_the_one_that_is_used_has_a_ring_while_the_others_are_pale
 #[test]
 fn a_window_alone_fills_the_screen_and_has_nothing_around_it() {
     let mut desk = dressed(Tiles::Cards);
+
     let first = Shown::on(&mut desk);
     let whole = Rect::new(0, 0, 1000, 800);
 
@@ -97,6 +99,7 @@ fn a_window_alone_fills_the_screen_and_has_nothing_around_it() {
 #[test]
 fn windows_without_gaps_share_one_line_and_the_one_that_is_used_has_a_crown() {
     let mut desk = dressed(Tiles::NoGaps);
+
     let _windows = two_on(&mut desk);
     let kinds = |area| -> Vec<Piece> {
         pieces_of(&desk, area)
@@ -118,6 +121,7 @@ fn windows_without_gaps_share_one_line_and_the_one_that_is_used_has_a_crown() {
 #[test]
 fn nothing_marks_the_window_that_is_used_where_that_is_not_wished() {
     let mut desk = dressed(Tiles::Cards);
+
     let _windows = two_on(&mut desk);
 
     desk.shell.dresses_the_arranged(SideBySide {
@@ -136,6 +140,7 @@ fn nothing_marks_the_window_that_is_used_where_that_is_not_wished() {
 #[test]
 fn the_line_is_seen_and_taken_in_the_gap() {
     let mut desk = dressed(Tiles::Cards);
+
     let [first, second] = two_on(&mut desk);
     let handles = |desk: &Desk| -> Vec<Rect> {
         desk.shell
@@ -147,9 +152,11 @@ fn the_line_is_seen_and_taken_in_the_gap() {
     };
 
     desk.point_at(300, 300);
+
     assert_eq!(handles(&desk), []);
 
     desk.point_at(500, 300);
+
     assert_eq!(handles(&desk), [Rect::new(498, 8, 4, 784)]);
 
     desk.press(LEFT);
@@ -207,6 +214,7 @@ fn a_window_pales_little_by_little_once_another_is_used() {
 #[test]
 fn a_window_that_is_filmed_alone_is_not_pale() {
     let mut desk = dressed(Tiles::Cards);
+
     let [first, _second] = two_on(&mut desk);
 
     let filmed = desk.shell.placed_of(Subject::Window(first.window));
@@ -221,6 +229,7 @@ fn a_window_that_is_filmed_alone_is_not_pale() {
 
 fn named(desk: &mut Desk, title: &str) -> (Program, Pane, ZxdgToplevelDecorationV1) {
     let mut program = desk.enter();
+
     let pane = program.pane();
     let decoration = program
         .global::<ZxdgDecorationManagerV1>()
@@ -378,6 +387,7 @@ fn every_look_is_drawn() {
             for [blue, green, red, _] in pixels.bytes.as_chunks::<4>().0 {
                 written.extend([red, green, blue]);
             }
+
             fs::write(path, written).unwrap();
         }
     }

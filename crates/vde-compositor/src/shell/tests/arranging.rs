@@ -1,6 +1,6 @@
 use std::{env, fs, process, time::Duration};
 
-use vde_config::{Large, OpensAs, Rule, Ruled};
+use vde_config::{Large, OnDesktop, OpensAs, Rule, Ruled};
 use vde_core::{Edge, Point, Rect};
 use vde_wm::{Placement, WindowId};
 use wayland_client::protocol::wl_region::WlRegion;
@@ -37,6 +37,7 @@ pub(super) struct Shown {
 impl Shown {
     pub(super) fn on(desk: &mut Desk) -> Self {
         let mut program = desk.enter();
+
         let pane = program.pane();
 
         desk.talk(&mut program);
@@ -78,11 +79,13 @@ impl Shown {
 #[test]
 fn a_window_is_told_its_place_before_it_draws_and_those_there_make_room() {
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
 
     assert_eq!(last_told(&first.program), (1000, 800));
 
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -120,6 +123,7 @@ fn a_window_is_told_its_place_before_it_draws_and_those_there_make_room() {
 #[test]
 fn a_dialog_and_a_window_of_one_size_float_above_the_others() {
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
 
     let dialog = first.program.pane();
@@ -133,6 +137,7 @@ fn a_dialog_and_a_window_of_one_size_float_above_the_others() {
     desk.talk(&mut first.program);
 
     let mut other = desk.enter();
+
     let fixed = other.pane();
 
     fixed.toplevel.set_min_size(300, 200);
@@ -159,6 +164,7 @@ fn a_dialog_and_a_window_of_one_size_float_above_the_others() {
 #[test]
 fn a_window_that_becomes_a_dialog_later_floats_from_then_on() {
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
 
     let later = first.program.pane();
@@ -191,6 +197,7 @@ fn a_window_that_becomes_a_dialog_later_floats_from_then_on() {
 #[test]
 fn a_window_put_away_leaves_its_room_and_finds_it_again() {
     let mut desk = arranging();
+
     let mut windows = [(); 3].map(|()| Shown::on(&mut desk));
 
     windows
@@ -232,6 +239,7 @@ fn a_window_put_away_leaves_its_room_and_finds_it_again() {
 fn a_window_that_filled_the_screen_goes_back_to_its_place() {
     for placement in [Placement::Maximized, Placement::Fullscreen] {
         let mut desk = arranging();
+
         let first = Shown::on(&mut desk);
         let second = Shown::on(&mut desk);
 
@@ -250,9 +258,11 @@ fn a_window_that_filled_the_screen_goes_back_to_its_place() {
 #[test]
 fn a_window_that_opens_over_the_whole_screen_has_a_place_to_go_back_to() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
 
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     pane.toplevel.set_fullscreen(None);
@@ -277,8 +287,10 @@ fn a_window_that_opens_over_the_whole_screen_has_a_place_to_go_back_to() {
 #[test]
 fn windows_that_are_open_are_arranged_once_it_is_wished_and_float_again_after() {
     let mut desk = Desk::new();
+
     let mut windows = [(); 2].map(|()| {
         let mut program = desk.enter();
+
         let pane = program.opened(&mut desk, 200, 100);
         let window = desk.shell.desktop.latest_first()[0].0;
 
@@ -312,6 +324,7 @@ fn a_window_too_large_for_its_place_is_cut_and_covers_no_other() {
     let mut desk = arranging();
 
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     pane.toplevel.set_min_size(700, 300);
@@ -345,6 +358,7 @@ fn a_window_too_large_for_its_place_is_cut_and_covers_no_other() {
 #[test]
 fn a_window_sent_to_another_desktop_is_arranged_there() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let second = Shown::on(&mut desk);
 
@@ -402,6 +416,7 @@ fn a_window_sent_to_the_screen_beside_is_arranged_there() {
 #[test]
 fn a_window_that_is_pulled_out_floats_and_the_others_close_up_until_it_is_dropped() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let mut second = Shown::on(&mut desk);
 
@@ -428,6 +443,7 @@ fn a_window_that_is_pulled_out_floats_and_the_others_close_up_until_it_is_droppe
 #[test]
 fn a_window_that_floats_joins_the_others_only_at_the_edge_of_the_screen() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let mut second = Shown::on(&mut desk);
 
@@ -473,37 +489,46 @@ fn the_arrows_go_from_window_to_window_and_on_to_the_next_screen() {
     let third = Shown::on(&mut desk);
 
     desk.shell.step_the_focused(Edge::Top);
+
     assert_eq!(focused(&desk), second.window);
 
     desk.shell.step_the_focused(Edge::Left);
+
     assert_eq!(focused(&desk), first.window);
 
     desk.shell.step_the_focused(Edge::Left);
+
     assert_eq!(focused(&desk), first.window);
 
     desk.shell.step_the_focused(Edge::Right);
+
     assert_eq!(focused(&desk), second.window);
 
     desk.shell.step_the_focused(Edge::Right);
+
     assert_eq!(focused(&desk), second.window, "nothing is there");
 
     desk.shell.bring(third.window);
     desk.shell.send_the_focused(Edge::Right);
     desk.shell.bring(second.window);
     desk.shell.step_the_focused(Edge::Right);
+
     assert_eq!(focused(&desk), third.window);
 
     desk.shell.step_the_focused(Edge::Left);
+
     assert_eq!(focused(&desk), second.window);
 
     desk.shell.float_the_focused_or_not();
     desk.shell.step_the_focused(Edge::Right);
+
     assert_eq!(focused(&desk), third.window);
 }
 
 #[test]
 fn a_window_changes_places_with_the_one_beside_and_turns_with_it() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let second = Shown::on(&mut desk);
 
@@ -522,6 +547,7 @@ fn a_window_changes_places_with_the_one_beside_and_turns_with_it() {
 #[test]
 fn a_window_floats_and_takes_a_place_again() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let mut second = Shown::on(&mut desk);
 
@@ -582,6 +608,7 @@ fn one_desktop_is_arranged_while_the_others_are_not() {
 #[test]
 fn a_window_goes_to_another_desktop_alone_where_that_is_wished() {
     let mut desk = arranging();
+
     let first = Shown::on(&mut desk);
     let second = Shown::on(&mut desk);
 
@@ -602,6 +629,7 @@ fn the_line_between_two_windows_is_dragged_by_its_edge_or_from_anywhere_on_them(
     const RIGHT: u16 = 0x111;
 
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
     let mut second = Shown::on(&mut desk);
 
@@ -641,6 +669,7 @@ fn the_line_between_two_windows_is_dragged_by_its_edge_or_from_anywhere_on_them(
 #[test]
 fn a_window_resized_by_hand_is_told_the_next_size_once_it_drew_the_last_one() {
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
     let mut second = Shown::on(&mut desk);
 
@@ -680,6 +709,7 @@ fn a_window_resized_by_hand_is_told_the_next_size_once_it_drew_the_last_one() {
 #[test]
 fn a_window_that_never_draws_the_size_it_was_told_hears_of_the_next_one_all_the_same() {
     let mut desk = arranging();
+
     let mut first = Shown::on(&mut desk);
     let _second = Shown::on(&mut desk);
 
@@ -716,6 +746,7 @@ fn the_compositor_that_comes_after_one_that_failed_arranges_the_windows_as_they_
 
     let mut program = desk.enter();
     let names = ["First", "Second", "Third", "Fourth"];
+
     let _panes = names.map(|name| program.named(&mut desk, name));
     let places = |desk: &Desk| {
         let mut places: Vec<(String, Rect)> = desk
@@ -755,6 +786,7 @@ fn the_compositor_that_comes_after_one_that_failed_arranges_the_windows_as_they_
     desk.shell.keeps_the_windows_at(path.clone(), later(2));
 
     let mut program = desk.enter();
+
     let _panes = ["Third", "Second", "Fourth", "First"].map(|name| program.named(&mut desk, name));
 
     assert_eq!(places(&desk), before);
@@ -783,6 +815,7 @@ fn a_program_that_opens_as_normal_by_its_rule_floats_until_it_is_arranged_by_han
 
     let other = Shown::on(&mut desk);
     let mut program = desk.enter();
+
     let pane = program.uncommitted();
 
     pane.toplevel.set_app_id("org.example.Notes".to_owned());
@@ -808,4 +841,136 @@ fn a_program_that_opens_as_normal_by_its_rule_floats_until_it_is_arranged_by_han
     desk.shell.float_the_focused_or_not();
 
     assert_eq!(placement(&desk), Placement::Arranged);
+}
+
+fn on_all_desktops() -> [Rule; 1] {
+    [Rule {
+        program: "org.example.Notes".to_owned(),
+        ruled: Ruled {
+            desktop: Some(OnDesktop::All),
+            ..Ruled::default()
+        },
+        ..Rule::default()
+    }]
+}
+
+#[test]
+fn a_window_that_its_rule_keeps_on_all_desktops_floats_on_each_of_them() {
+    let mut desk = arranging();
+
+    desk.shell.is_ruled_by(&on_all_desktops());
+
+    let other = Shown::on(&mut desk);
+    let mut program = desk.enter();
+
+    let pane = program.uncommitted();
+
+    pane.toplevel.set_app_id("org.example.Notes".to_owned());
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert_eq!(last_told(&program), (0, 0));
+
+    program.show(&pane, 300, 200);
+    desk.talk(&mut program);
+
+    let notes = desk.shell.desktop.latest_first()[0].0;
+    let lies = |desk: &Desk| {
+        let known = desk.shell.desktop.window(notes).unwrap();
+
+        (known.desk, known.placement, known.floating.size)
+    };
+    let floats = (None, Placement::Floating, Rect::new(0, 0, 300, 200).size);
+
+    assert_eq!(lies(&desk), floats);
+    assert_eq!(other.area(&desk), WHOLE);
+
+    desk.shell.go_straight_to(1, false);
+
+    let there = Shown::on(&mut desk);
+
+    assert_eq!(lies(&desk), floats);
+    assert_eq!(there.area(&desk), WHOLE);
+}
+
+#[test]
+fn an_arranged_window_floats_once_a_rule_keeps_it_on_all_desktops() {
+    let mut desk = arranging();
+
+    let other = Shown::on(&mut desk);
+    let mut program = desk.enter();
+
+    let pane = program.uncommitted();
+
+    pane.toplevel.set_app_id("org.example.Notes".to_owned());
+    pane.surface.commit();
+    desk.talk(&mut program);
+    program.show(&pane, 500, 800);
+    desk.talk(&mut program);
+
+    let notes = desk.shell.desktop.latest_first()[0].0;
+    let placement = |desk: &Desk| desk.shell.desktop.window(notes).unwrap().placement;
+
+    assert_eq!(placement(&desk), Placement::Arranged);
+
+    desk.shell.is_ruled_by(&on_all_desktops());
+
+    assert_eq!(placement(&desk), Placement::Floating);
+    assert_eq!(other.area(&desk), WHOLE);
+}
+
+#[test]
+fn a_maximized_window_stays_so_where_nothing_is_arranged() {
+    let mut desk = arranging();
+
+    desk.shell.arranges_windows(false);
+
+    let window = Shown::on(&mut desk);
+
+    desk.shell.turn_the_focused(Placement::Maximized);
+    desk.shell.float_the_focused_or_not();
+
+    assert_eq!(window.placement(&desk), Placement::Maximized);
+}
+
+#[test]
+fn a_window_whose_way_through_the_tree_cannot_be_read_comes_back_all_the_same() {
+    let path = env::temp_dir().join(format!("vde-unreadable-way-{}", process::id()));
+    let later = |seconds| Duration::from_secs(seconds);
+    let mut desk = arranging();
+
+    desk.shell.keeps_the_windows_at(path.clone(), later(0));
+
+    let mut program = desk.enter();
+
+    let _pane = program.named(&mut desk, "Notes");
+    let notes = desk.shell.desktop.latest_first()[0].0;
+
+    desk.shell.send_to_the_desk(notes, Some(2));
+    desk.shell.was_stale(Duration::ZERO);
+    desk.shell.time_is(later(1));
+    drop(desk);
+
+    let kept = fs::read_to_string(&path).unwrap();
+    let the_root = kept.strip_suffix("\tDP-1\t\n").unwrap();
+
+    fs::write(&path, format!("{the_root}\tDP-1\tnowhere?\n")).unwrap();
+
+    let mut desk = arranging();
+
+    desk.shell.keeps_the_windows_at(path.clone(), later(2));
+
+    let mut program = desk.enter();
+
+    let _pane = program.named(&mut desk, "Notes");
+    let notes = desk.shell.desktop.latest_first()[0].0;
+    let known = desk.shell.desktop.window(notes).unwrap();
+
+    assert_eq!(
+        (known.desk, known.placement),
+        (Some(2), Placement::Arranged)
+    );
+    assert!(desk.shell.desktop.is_rooted(notes));
+
+    fs::remove_file(path).unwrap();
 }

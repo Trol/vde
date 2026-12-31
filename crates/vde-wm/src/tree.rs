@@ -161,6 +161,7 @@ impl Fork {
             self.first.side_by_side(self.line),
             self.second.side_by_side(self.line),
         );
+
         let least = NARROWEST.min(length / (2 * (before + behind)));
         let line = at
             .saturating_sub(self.line.start(area))
@@ -236,11 +237,13 @@ impl Node {
         };
         let (first, second) = fork.parts(area);
         let is_first = fork.first.holds(window);
+
         let (node, part, other) = if is_first {
             (&fork.first, first, &fork.second)
         } else {
             (&fork.second, second, &fork.first)
         };
+
         let area = if other.holds_any(is_there) {
             part
         } else {
@@ -417,6 +420,7 @@ impl Node {
         };
         let (first, second) = fork.parts(area);
         let is_first = fork.first.holds(window);
+
         let (node, part, other) = if is_first {
             (&fork.first, first, &fork.second)
         } else {
@@ -446,6 +450,7 @@ impl Node {
         };
         let (first, second) = fork.parts(area);
         let is_first = fork.first.holds(window);
+
         let (node, part, other) = if is_first {
             (&mut fork.first, first, &fork.second)
         } else {
@@ -540,7 +545,9 @@ impl Tree {
         let beside = beside
             .filter(|beside| root.holds(*beside))
             .unwrap_or_else(|| root.last());
+
         let Size { width, height } = root.area_of(beside, free, &|_| true)?.size;
+
         let toward = if width >= height {
             Edge::Right
         } else {
@@ -631,6 +638,7 @@ impl Tree {
             Line::Upright => here.bottom().min(other.bottom()) - here.origin.y.max(other.origin.y),
             Line::Level => here.right().min(other.right()) - here.origin.x.max(other.origin.x),
         };
+
         let mut found: Vec<(WindowId, i32)> = areas
             .iter()
             .filter(|(id, area)| *id != window && touches(area))
@@ -648,10 +656,12 @@ impl Tree {
             .into_iter()
             .find(|(_, area)| area.holds(point))?;
         let share = |at: i32, length: i32| f64::from(at) / f64::from(length.max(1));
+
         let (across, down) = (
             share(point.x - area.origin.x, area.size.width),
             share(point.y - area.origin.y, area.size.height),
         );
+
         let toward = [
             (Edge::Left, across),
             (Edge::Right, 1.0 - across),
@@ -830,6 +840,7 @@ mod tests {
             tree.take(WindowId(id));
 
             assert!(!tree.holds(WindowId(id)));
+
             assert_it_is_filled(&tree, odd);
         }
 
@@ -843,6 +854,7 @@ mod tests {
     #[test]
     fn the_room_of_a_window_that_goes_is_taken_by_what_lay_beside_it() {
         let mut tree = spiral(4);
+
         let (third, fourth) = (area(&tree, 3), area(&tree, 4));
 
         tree.take(WindowId(3));
@@ -874,6 +886,7 @@ mod tests {
         put(&mut tree, 1, 1);
 
         assert_eq!(tree.areas(WIDE).len(), 3);
+
         assert_it_is_filled(&tree, WIDE);
     }
 
@@ -895,6 +908,7 @@ mod tests {
     #[test]
     fn two_windows_change_places_and_no_other_moves() {
         let mut tree = spiral(4);
+
         let before = tree.clone();
 
         tree.exchange(WindowId(1), WindowId(4));
@@ -1029,7 +1043,9 @@ mod tests {
         ]);
 
         assert_eq!(tree.areas(WIDE).len(), 4);
+
         assert_it_is_filled(&tree, WIDE);
+
         assert!(Tree::grown(&[]).is_empty());
 
         for text in ["u", "u5", "x5<", "u<", "u100001<", "u-1>", "u5<l"] {
@@ -1040,6 +1056,7 @@ mod tests {
     #[test]
     fn a_window_stands_in_for_another_right_where_that_was() {
         let mut tree = spiral(4);
+
         let before = area(&tree, 2);
 
         tree.stands_in(WindowId(2), WindowId(9));

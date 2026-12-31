@@ -381,7 +381,8 @@ Super+Escape, which come before all others. Louder, brighter and the like are ch
 unless that has a meaning of its own. Windows are switched for as long as what the chord holds is held, whichever chord that is. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it
 on the layout in use, so that a key that is pressed is compared with numbers only. A chord does one thing: given to another it is
 taken from the first, after the settings have asked. What is held with a number is chosen for all ten at once, of which 0 is the last: they press a
-button of the panel or go to a desktop, and any chord of its own comes first. A program that was given all keys by
+button of the panel or go to a desktop, and any chord of its own comes first. So Super+0 is the usual size of the magnifier, unless numbers with Super
+go to desktops, where it is the tenth and Super+Backspace takes its place (`Bindings::of`). A program that was given all keys by
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
 the compositor starts nothing. While the settings learn a key they are given all of them, those of the volume too.
 Keys that a program asks for by the portal `GlobalShortcuts` are kept in the same file once they were granted, so that the
@@ -748,7 +749,8 @@ its first picture is right. A window kept from captures is black in every pictur
 small pictures of it. A window that gets all keys gives them back by the keys that always do that.
 The menu of its title bar turns that on and off, which writes the rule for all windows of the program and shows what the compositor says of it. Where a rule for
 one title or kind of window decides, the page of rules opens instead.
-Where windows are arranged, one that opens as normal by its rule floats, until it is put among the others by hand.
+Where windows are arranged, one that opens as normal by its rule floats, until it is put among the others by hand, and one that its rule keeps on all
+desktops floats for as long as it does. A half or a quarter of the screen means nothing there: such a window takes a place where there is room, like any other.
 
 The page of the settings changes the rules where they are written: each rule keeps its own table, so that what a person wrote beside it, and keys the page
 does not know, stay with it. The settings are a helper and no part of the shell, so they learn of the open windows through `vde_lookout_v1`. "Pick a window" is a

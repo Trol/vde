@@ -303,7 +303,7 @@ impl Does {
             Self::Film => "shift+super+r",
             Self::Enlarge => "super+plus",
             Self::Reduce => "super+minus",
-            Self::UsualSize => "super+backspace",
+            Self::UsualSize => "super+0",
         }
     }
 
@@ -317,7 +317,28 @@ impl Bindings {
         self.changed
             .get(&does)
             .cloned()
-            .unwrap_or_else(|| does.usual())
+            .unwrap_or_else(|| self.usual(does))
+    }
+
+    fn usual(&self, does: Does) -> Vec<Chord> {
+        const BESIDE_THE_TENTH_DESKTOP: Chord = Chord {
+            held: Modifiers::SUPER,
+            key: Key::Backspace,
+        };
+
+        let goes_to_the_tenth_desktop = |chord: &Chord| {
+            chord.key == Key::Letter('0')
+                && [Numbered::Desktop, Numbered::TakeToTheDesktop]
+                    .into_iter()
+                    .any(|numbered| self.numbers.of(numbered) == Holding(chord.held))
+        };
+        let usual = does.usual();
+
+        if does == Does::UsualSize && usual.iter().any(goes_to_the_tenth_desktop) {
+            vec![BESIDE_THE_TENTH_DESKTOP]
+        } else {
+            usual
+        }
     }
 
     pub fn taken(&self, chord: Chord) -> Option<Taken> {
@@ -416,7 +437,7 @@ impl Bindings {
     }
 
     fn put(&mut self, does: Does, chords: Vec<Chord>) {
-        if chords == does.usual() {
+        if chords == self.usual(does) {
             self.changed.remove(&does);
         } else {
             self.changed.insert(does, chords);
@@ -499,6 +520,38 @@ mod tests {
         bindings.forget("org.example.Talk", "talk");
 
         assert_eq!(bindings, Bindings::default());
+    }
+
+    #[test]
+    fn super_and_0_shows_the_usual_size_unless_numbers_with_super_go_to_desktops() {
+        let mut bindings = Bindings::default();
+        let taken = |bindings: &Bindings, chord: &str| bindings.taken(chord.parse().unwrap());
+
+        assert_eq!(
+            taken(&bindings, "super+0"),
+            Some(Taken::Does(Does::UsualSize))
+        );
+        assert_eq!(taken(&bindings, "super+backspace"), None);
+
+        let of_buttons = bindings.numbers.of(Numbered::Button);
+
+        bindings.numbers.change(Numbered::Desktop, of_buttons);
+
+        assert_eq!(
+            taken(&bindings, "super+0"),
+            Some(Taken::Numbered(Numbered::Desktop, '0'))
+        );
+        assert_eq!(
+            taken(&bindings, "super+backspace"),
+            Some(Taken::Does(Does::UsualSize))
+        );
+
+        bindings.change(Does::UsualSize, vec!["super+0".parse().unwrap()]);
+
+        assert_eq!(
+            taken(&bindings, "super+0"),
+            Some(Taken::Does(Does::UsualSize))
+        );
     }
 
     #[test]

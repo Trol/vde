@@ -201,6 +201,7 @@ fn draw_a_look(look: Tiles, wall: Option<&Scenery>, within: Rect, on: &mut Sketc
     let low = ((tall - gap) / 2.0).round();
     let right = within.x + 2.0 * gap + half;
     let rest = within.right() - gap - right;
+
     let windows = [
         Rect::new(within.x + gap, within.y + gap, half, tall),
         Rect::new(right, within.y + gap, rest, low),

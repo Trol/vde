@@ -111,7 +111,7 @@ impl FromStr for Stood {
             app_id: app_id.to_owned(),
             title: title.to_owned(),
             root: match root {
-                [screen, way] => Some(((*screen).to_owned(), way.parse().map_err(|_| NoWindow)?)),
+                [screen, way] => way.parse().ok().map(|way| ((*screen).to_owned(), way)),
                 _ => None,
             },
         })

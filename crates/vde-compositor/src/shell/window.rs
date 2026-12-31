@@ -402,6 +402,7 @@ impl Shell {
             .wanted_on(window)
             .map_or_else(|| self.free_in_use(), |screen| self.free_on(screen));
         let placement = self.placement_instead_of(window, wanted);
+
         let size = if placement == Placement::Arranged {
             self.size_once_it_floats(window, size, free)
         } else {
