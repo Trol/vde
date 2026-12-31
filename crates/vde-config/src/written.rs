@@ -408,6 +408,20 @@ impl Settings {
                 unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
             ),
             (
+                ["notifications", "quiet-while-filmed"],
+                unless_usual(
+                    &self.notifications.quiet_while_filmed,
+                    &usual.notifications.quiet_while_filmed,
+                ),
+            ),
+            (
+                ["notifications", "quiet-in-full-screen"],
+                unless_usual(
+                    &self.notifications.quiet_in_full_screen,
+                    &usual.notifications.quiet_in_full_screen,
+                ),
+            ),
+            (
                 ["notifications", "silenced"],
                 unless_usual(&self.notifications.silenced, &usual.notifications.silenced),
             ),
@@ -1395,6 +1409,8 @@ mod tests {
                 at_most: 3,
                 seconds: 12,
                 is_quiet: true,
+                quiet_while_filmed: false,
+                quiet_in_full_screen: false,
                 silenced: vec!["Chat".to_owned(), "Mail".to_owned()],
                 sounds: false,
                 sound_theme: Some("ocean".to_owned()),

@@ -134,7 +134,9 @@ impl Panel {
             OwnSign::Network => has_signs && self.status.network().is_some(),
             OwnSign::Sound => has_signs && self.status.sound().and_then(Sound::output).is_some(),
             OwnSign::Power => has_signs && self.status.has_a_sign_of_power(),
-            OwnSign::Notifications => has_signs && !self.basket.signs(self.is_quiet()).is_empty(),
+            OwnSign::Notifications => {
+                has_signs && !self.basket.signs(self.keeps_quiet()).is_empty()
+            }
         }
     }
 
@@ -167,13 +169,16 @@ impl Panel {
                 .signs(self.teeth.sign(), |sign, asks| arrow.shows(sign.id(), asks)),
         };
 
-        let waiting = self.basket.signs(self.is_quiet());
+        let waiting = self.basket.signs(self.keeps_quiet());
         let has_missed = waiting
             .iter()
             .any(|told| matches!(told, Told::Count { .. }));
-        let waiting = waiting
-            .into_iter()
-            .filter(|_| arrow.shows(OwnSign::Notifications.id(), has_missed && !self.is_quiet()));
+        let waiting = waiting.into_iter().filter(|_| {
+            arrow.shows(
+                OwnSign::Notifications.id(),
+                has_missed && !self.keeps_quiet(),
+            )
+        });
         let told: Vec<Told<Message>> = waiting.chain(clock).collect();
         let clock = (!told.is_empty()).then_some(Half {
             leaf: missed::NAME,

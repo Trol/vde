@@ -326,6 +326,8 @@ pub struct Notifications {
     pub seconds: u32,
     #[serde(rename = "quiet")]
     pub is_quiet: bool,
+    pub quiet_while_filmed: bool,
+    pub quiet_in_full_screen: bool,
     pub silenced: Vec<String>,
     pub sounds: bool,
     pub sound_theme: Option<String>,
@@ -983,6 +985,8 @@ impl Default for Notifications {
             at_most: 5,
             seconds: 7,
             is_quiet: false,
+            quiet_while_filmed: true,
+            quiet_in_full_screen: true,
             silenced: Vec::new(),
             sounds: true,
             sound_theme: None,
@@ -991,6 +995,12 @@ impl Default for Notifications {
 }
 
 impl Notifications {
+    pub const fn keeps_quiet(&self, is_filmed: bool, is_filled: bool) -> bool {
+        self.is_quiet
+            || (self.quiet_while_filmed && is_filmed)
+            || (self.quiet_in_full_screen && is_filled)
+    }
+
     pub fn is_silenced(&self, program: &str) -> bool {
         let program = program.trim();
 

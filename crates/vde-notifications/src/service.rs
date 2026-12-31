@@ -325,7 +325,7 @@ impl Service {
         }
 
         let settings = self.settings().notifications;
-        let is_silenced = settings.is_quiet || settings.is_silenced(&sender);
+        let is_silenced = self.board.is_kept_quiet_by(&settings) || settings.is_silenced(&sender);
         let is_kept_back = is_silenced && urgency != Urgency::Critical && !answers_the_person;
 
         if is_kept_back || said(&hints, "x-vde-tray").unwrap_or(false) {
@@ -1319,6 +1319,30 @@ mod tests {
         notify(&client, 0, &named("urgent", 2), 0);
 
         assert!(rung.try_recv().is_err());
+    }
+
+    #[test]
+    fn what_comes_while_the_screen_is_shared_or_filled_waits_unless_that_is_not_wanted() {
+        let mut always = Settings::default();
+
+        always.notifications.quiet_while_filmed = false;
+        always.notifications.quiet_in_full_screen = false;
+
+        for (settings, shows, missed) in [
+            (Settings::default(), (false, false), 0),
+            (Settings::default(), (true, false), 1),
+            (Settings::default(), (false, true), 1),
+            (always, (true, true), 0),
+        ] {
+            let (board, client, _server, rung) = heard_as(settings);
+
+            board.screen_shows(shows.0, shows.1);
+            notify(&client, 0, &named("message", 1), 0);
+            notify(&client, 0, &named("urgent", 2), 0);
+
+            assert_eq!(board.how_many_were_missed(), missed, "{shows:?}");
+            assert_eq!(rung.try_iter().count(), 2 - missed, "{shows:?}");
+        }
     }
 
     #[test]

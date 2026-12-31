@@ -4,7 +4,7 @@ use std::{
 };
 
 use parking_lot::{Condvar, Mutex};
-use vde_toolkit::Left;
+use vde_toolkit::{Left, config::Notifications};
 
 use crate::{
     error::{Error, Result},
@@ -73,6 +73,8 @@ struct Pinned {
     lookers: Vec<Option<String>>,
     is_away: bool,
     is_locked: bool,
+    is_filmed: bool,
+    is_filled: bool,
     last: u32,
     is_lost: bool,
     tells: Option<Tells>,
@@ -232,6 +234,8 @@ impl Board {
                 lookers: Vec::new(),
                 is_away: false,
                 is_locked: false,
+                is_filmed: false,
+                is_filled: false,
                 last: 0,
                 is_lost: false,
                 tells: None,
@@ -422,6 +426,19 @@ impl Board {
 
     pub fn screen_is_locked(&self, is_locked: bool) {
         self.changes_who_sees(|pinned| pinned.is_locked = is_locked);
+    }
+
+    pub fn screen_shows(&self, is_filmed: bool, is_filled: bool) {
+        let mut pinned = self.pinned.lock();
+
+        pinned.is_filmed = is_filmed;
+        pinned.is_filled = is_filled;
+    }
+
+    pub fn is_kept_quiet_by(&self, wanted: &Notifications) -> bool {
+        let pinned = self.pinned.lock();
+
+        wanted.keeps_quiet(pinned.is_filmed, pinned.is_filled)
     }
 
     fn changes_who_sees(&self, change: impl FnOnce(&mut Pinned)) {

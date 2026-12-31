@@ -27,6 +27,16 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.notifications.is_quiet,
         ),
         sheet.switch(
+            words::notifications_quiet_while_filmed(),
+            words::notifications_quiet_while_filmed_about(),
+            |settings| &mut settings.notifications.quiet_while_filmed,
+        ),
+        sheet.switch(
+            words::notifications_quiet_in_full_screen(),
+            words::notifications_quiet_in_full_screen_about(),
+            |settings| &mut settings.notifications.quiet_in_full_screen,
+        ),
+        sheet.switch(
             words::notifications_sounds(),
             words::notifications_sounds_about(),
             |settings| &mut settings.notifications.sounds,
@@ -64,7 +74,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         .iter()
         .any(|theme| !theme.is_the_usual())
     {
-        rows.insert(2, sound_theme_row(sheet, app));
+        rows.insert(4, sound_theme_row(sheet, app));
     }
 
     let programs = programs_of(&app.notifiers, &app.settings.notifications.silenced);

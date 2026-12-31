@@ -182,6 +182,12 @@ impl Desks {
 }
 
 impl Open {
+    pub fn is_filled(&self) -> bool {
+        self.windows
+            .iter()
+            .any(|window| window.is_filling && window.is_active)
+    }
+
     pub fn desks_on(&self, screen: Option<&str>) -> Desks {
         self.desks
             .iter()

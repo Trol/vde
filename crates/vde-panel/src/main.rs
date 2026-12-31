@@ -96,6 +96,7 @@ struct Panel {
     beginning: HashSet<String>,
     kept_lit_by: Option<String>,
     films: u32,
+    is_filled: bool,
     filmed_since: Option<Arc<Instant>>,
     is_asked_to_stay: bool,
     is_unfolded: bool,
@@ -579,6 +580,7 @@ impl Panel {
             beginning: HashSet::new(),
             kept_lit_by: None,
             films: 0,
+            is_filled: false,
             filmed_since: None,
             is_asked_to_stay: false,
             is_unfolded: false,
@@ -993,6 +995,12 @@ impl Panel {
         self.settings.notifications.is_quiet
     }
 
+    const fn keeps_quiet(&self) -> bool {
+        self.settings
+            .notifications
+            .keeps_quiet(self.films > 0, self.is_filled)
+    }
+
     fn can_show_bluetooth(&self) -> bool {
         let is_free = match self.open_leaf {
             None => true,
@@ -1125,6 +1133,7 @@ impl Panel {
 
             Message::Open(open) => {
                 self.desks = open.desks_on(self.on.as_deref());
+                self.is_filled = open.is_filled();
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films_are(open.films, desk);

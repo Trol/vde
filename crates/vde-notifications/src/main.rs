@@ -20,7 +20,7 @@ use vde_status::Guard;
 use vde_toolkit::{
     App, Desk, Element, Lies, Lifting, Pile, Place, Ready,
     config::{Corner, Part, Settings},
-    wayland::Idle,
+    wayland::{Idle, OpenWindows},
     widgets::GrowsFrom,
 };
 use vde_words::common;
@@ -337,6 +337,21 @@ fn see_to_who_is_here(board: &Arc<Board>) -> Option<Idle> {
     Some(idle)
 }
 
+fn see_what_the_screen_shows(board: &Arc<Board>) {
+    let board = Arc::clone(board);
+
+    match OpenWindows::watched() {
+        Ok(windows) => windows.tell(move |open| {
+            board.screen_shows(open.films > 0, open.is_filled());
+            true
+        }),
+
+        Err(error) => {
+            eprintln!("vde-notifications: whether the screen is shared is not seen: {error}");
+        }
+    }
+}
+
 fn show_the_settings() {
     thread::spawn(|| {
         let Some(mut settings) = vde_programs::own("vde-settings") else {
@@ -376,6 +391,8 @@ fn done() -> Result<()> {
     service::offered(&board, said)?;
 
     let _idle = see_to_who_is_here(&board);
+
+    see_what_the_screen_shows(&board);
 
     loop {
         board.wait_for_a_notice()?;
