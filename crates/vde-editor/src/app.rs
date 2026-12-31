@@ -1548,6 +1548,7 @@ impl Editor {
 
             if let Some(tab) = self.tabs.tab_mut(*tab) {
                 tab.is_unsaved = sheet.has_something_to_lose();
+                tab.works(sheet.state == State::Reading);
 
                 if tab.title() != name {
                     tab.rename(&name);

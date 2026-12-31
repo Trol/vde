@@ -13,7 +13,7 @@ use vde_wayland::{
 };
 use vde_widgets::{
     Asked, Book, Control, Entrance, Entry, Field, GrowsFrom, Icon, Measure, Moving, Pane, Part,
-    Question, Rect, Said, Section, Shape, Tab, Tabs,
+    Question, Rect, Said, Section, Shape, Tab, Tabs, named,
 };
 
 use super::{Face, Over};
@@ -1226,6 +1226,64 @@ fn tabs_are_opened_dragged_and_closed() {
     click(&mut face, from, PointerButton::Middle);
 
     assert_eq!(face.app.tabs.as_ref().unwrap().open().len(), 1);
+}
+
+#[test]
+fn tabs_that_no_longer_fit_are_all_listed_and_the_arrows_go_along_them() {
+    let mut tabs = Tabs::with_one("tab 0".to_owned());
+
+    for number in 1..40 {
+        tabs.open_beside_the_focused(Tab::of(Pane::new(format!("tab {number}"))));
+    }
+
+    let mut face = face(Sample {
+        tabs: Some(tabs),
+        ..Sample::default()
+    });
+
+    let shown = |face: &Face<Sample>| face.app.tabs.as_ref().unwrap().focused_place();
+    let press = |face: &mut Face<Sample>, key: Key| {
+        face.typed(&KeyEvent::pressed(key, Modifiers::NONE), Instant::now());
+        face.settle(Instant::now());
+    };
+
+    assert_eq!(shown(&face), 39);
+
+    let all = part(&face, Part::AllTabs);
+
+    click(&mut face, all, PointerButton::Left);
+    face.settle(Instant::now());
+
+    let listed: Vec<&str> = face.menu_in_use().unwrap().texts().collect();
+
+    assert_eq!((listed.len(), listed[2]), (40, "tab 2"));
+
+    press(&mut face, Key::Home);
+    press(&mut face, Key::Down);
+    press(&mut face, Key::Down);
+    press(&mut face, Key::Enter);
+
+    assert_eq!(shown(&face), 2);
+
+    press(&mut face, Key::Right);
+
+    assert_eq!(shown(&face), 2);
+
+    let the_tab = named(("tab", face.app.tabs.as_ref().unwrap().focused().id));
+
+    for _ in 0..200 {
+        if face.focused != Some(the_tab) {
+            press(&mut face, Key::Tab);
+        }
+    }
+
+    assert_eq!(face.focused, Some(the_tab));
+
+    press(&mut face, Key::Right);
+    press(&mut face, Key::Right);
+    press(&mut face, Key::Left);
+
+    assert_eq!(shown(&face), 3);
 }
 
 #[test]

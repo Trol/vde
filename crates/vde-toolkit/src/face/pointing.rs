@@ -1372,6 +1372,11 @@ impl<A: App> Face<A> {
                 self.moves_to(tab, window, now);
             }
 
+            Picked::Taken(Meant::ShowTheTab(tab)) => {
+                self.put_away_what_was_picked_from();
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
             Picked::Taken(Meant::ByKeysInTheField(chord)) => {
                 self.put_away_what_was_picked_from();
                 self.does_in_the_field(chord, now);
@@ -1446,6 +1451,12 @@ impl<A: App> Face<A> {
             (Part::Icon, PointerButton::Left) if self.app.about().is_some() => {
                 if !self.has_just_closed_the_menu_of_the_program(now) {
                     self.open_the_menu_of_the_program();
+                }
+            }
+
+            (Part::AllTabs, PointerButton::Left) => {
+                if !self.has_just_closed(super::titlebar::who_of_all_tabs(), now) {
+                    self.open_the_list_of_tabs();
                 }
             }
 

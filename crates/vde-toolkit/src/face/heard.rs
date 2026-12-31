@@ -303,6 +303,7 @@ impl<A: App> Face<A> {
         all.extend(
             [
                 part_button(Part::OpenTab, words::new_tab()),
+                part_button(Part::AllTabs, words::all_tabs()),
                 part_button(Part::Settings, common::settings()),
                 part_button(Part::SettingsTab, common::settings()),
                 part_button(Part::LeaveSettings, words::close_the_tab()),
@@ -627,6 +628,7 @@ impl<A: App> Face<A> {
             }
             Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
             Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
+            Part::AllTabs => self.open_the_list_of_tabs(),
             Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
             Part::Tab(_) | Part::Icon | Part::Empty | Part::Own(_) => {}
         }

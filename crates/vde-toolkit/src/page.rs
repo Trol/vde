@@ -254,6 +254,7 @@ pub enum Deed<M> {
     Copy(String),
     LeaveTheAbout,
     Nothing,
+    GoAlongTheTabs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -368,7 +368,7 @@ fn role_of<M>(deed: &Deed<M>) -> Option<Role> {
         Deed::Picks(_) => Role::List,
         Deed::Pick { .. } => Role::ListItem,
         Deed::Stroke { .. } | Deed::Look(_) => Role::Canvas,
-        Deed::Widen(_) | Deed::Nothing => return None,
+        Deed::Widen(_) | Deed::GoAlongTheTabs | Deed::Nothing => return None,
     })
 }
 
@@ -588,6 +588,8 @@ fn node_of<M>(
         Deed::Stroke { .. } | Deed::Look(_) => {}
 
         Deed::Widen(_) => return None,
+
+        Deed::GoAlongTheTabs => {}
 
         Deed::Nothing => {
             node.acts.focus = false;

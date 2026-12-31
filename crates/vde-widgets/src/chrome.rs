@@ -8,7 +8,7 @@ use vde_core::{Picture, Rgb};
 
 use crate::{
     Coming, Entrance, Host, Icon, Ink, Joint, Measure, Moving, Rect, Size, Sketch, State, Tab,
-    TabId, Tabs, Tint, Wear, mixed,
+    TabId, Tabs, Tint, Wear, mixed, named,
 };
 
 const ICON: f32 = 14.0;
@@ -37,6 +37,7 @@ pub enum Part {
     Tab(TabId),
     CloseTab(TabId),
     OpenTab,
+    AllTabs,
     Settings,
     SettingsTab,
     LeaveSettings,
@@ -548,10 +549,16 @@ impl Chrome {
 
     fn draw_buttons(&self, radius: f32, ground: Rgb, seen: &Seen<'_>, on: &mut Sketch<'_>) {
         for (part, rect) in self.buttons() {
-            if *part == Part::OpenTab {
+            let entrance = match part {
+                Part::OpenTab => Some(Entrance::OpenTab),
+                Part::AllTabs => Some(Entrance::Of(named("all the tabs"))),
+                _ => None,
+            };
+
+            if let Some(entrance) = entrance {
                 let at = (rect.x, rect.y);
 
-                on.come(Coming::from(Entrance::OpenTab, (0.0, 0.0)).at(at));
+                on.come(Coming::from(entrance, (0.0, 0.0)).at(at));
             }
 
             draw_button(
@@ -563,7 +570,7 @@ impl Chrome {
                 on,
             );
 
-            if *part == Part::OpenTab {
+            if entrance.is_some() {
                 on.entered();
             }
         }
@@ -661,6 +668,7 @@ fn draw_button(
     };
     let icon = match part {
         Part::OpenTab => Icon::Plus,
+        Part::AllTabs => Icon::Down,
         Part::Settings => Icon::Settings,
         Part::Minimize => Icon::Minimize,
         Part::Maximize if is_maximized => Icon::Restore,
@@ -1474,6 +1482,8 @@ mod tests {
         assert_eq!(few.is_cut, (false, false));
         assert!(widths_of(&few).iter().all(|width| *width >= 28.0));
 
+        assert_eq!(few.part_rect(Part::AllTabs), None);
+
         let mut folds = Folds::default();
         let mut tabs = many(60);
 
@@ -1493,8 +1503,14 @@ mod tests {
 
         let chrome = folded(&tabs, window, &mut folds);
 
+        let (plus, all) = (
+            chrome.part_rect(Part::OpenTab).unwrap(),
+            chrome.part_rect(Part::AllTabs).unwrap(),
+        );
+
         assert_eq!(chrome.is_cut, (true, false));
         assert!(chrome.tab_rect(last).unwrap().width > 140.0);
+        assert!(plus.right() < all.x && all.right() < chrome.part_rect(Part::Minimize).unwrap().x);
         assert!(!folds.scroll(50.0));
     }
 
@@ -1587,7 +1603,7 @@ mod tests {
                 .names_cut_short(&tabs, &measure)
                 .all(|(tab, _)| tab.id != tabs.focused().id)
         );
-        assert!(chrome.names_cut_short(&tabs, &measure).count() > 10);
+        assert!(chrome.names_cut_short(&tabs, &measure).count() > 9);
 
         let awaited = tabs.open()[3].id;
 

@@ -72,6 +72,7 @@ enum Meant<M> {
     MoveOut(TabId),
     ChooseAWindow(TabId),
     MoveTo(TabId, RoomKey),
+    ShowTheTab(TabId),
     ByKeysInTheField(Chord),
 }
 

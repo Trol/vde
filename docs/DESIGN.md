@@ -191,6 +191,8 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
 - The shown tab is open, 150 to 220 wide, and every other is folded towards its icon, 28 to 112 wide and all alike. No name decides a width, and the sum
   of the widths stays when another tab is shown, so the pressed tab stays under the pointer.
 - A name that does not fit fades out over 16 and is told in full below the bar. It never ends in "…", so nothing changes while a tab opens.
+- Where the tabs no longer fit folded, the bar scrolls and an arrow beside the plus lists them all. A tab whose file or folder takes longer than 0.15 s says so in
+  the place of its icon, never sooner, so that nothing flickers.
 - A tab pulled off its bar becomes a small window around itself, the tab staying under the pointer. Over a bar it folds back into a tab, and a gap as wide as
   it opens there.
 - Where a tab was closed, the next one's cross comes to lie. Widths are kept until the pointer leaves the bar.

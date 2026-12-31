@@ -368,6 +368,19 @@ impl Files {
         }
     }
 
+    fn mark_the_tabs_that_are_read(&mut self) {
+        for (tab, seen) in &self.seen {
+            let is_read = seen
+                .asked
+                .as_ref()
+                .is_some_and(|asked| !seen.is_read || asked.path != seen.path());
+
+            if let Some(tab) = self.tabs.tab_mut(*tab) {
+                tab.works(is_read);
+            }
+        }
+    }
+
     pub fn take(
         &mut self,
         tab: TabId,
@@ -1414,6 +1427,8 @@ impl App for Files {
                 desk.copy(lines.join("\n"));
             }
         }
+
+        self.mark_the_tabs_that_are_read();
     }
 
     fn commands(&self) -> Vec<Command<Message>> {

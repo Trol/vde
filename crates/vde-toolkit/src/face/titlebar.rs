@@ -1,12 +1,14 @@
 use std::time::Instant;
 
-use vde_widgets::{Chrome, Entry, Icon, Ink, Measure, Menu, Part, Rect, Size, Sketch, named};
+use vde_widgets::{
+    Chrome, Entry, Icon, Ink, Measure, Menu, Part, Rect, Size, Sketch, TabId, TabSign, Tabs, named,
+};
 use vde_words::common;
 
 use super::{Face, Meant, Over};
 use crate::{
     about::Shown,
-    app::{App, Looking, TitleButton},
+    app::{App, Looking, TabAsked, TitleButton},
     element::Tone,
     page::{Deed, Page, draw_a_sign_that_answers, pressed, said_of},
     words,
@@ -68,10 +70,12 @@ impl<A: App> Face<A> {
         }
 
         if let Some(tabs) = self.strip_tabs() {
-            for (tab, rect) in chrome.names_cut_short(&tabs, &self.measure) {
-                page.take_a_button(chrome.whole, rect, named(("tab", tab.id)), Deed::Nothing);
-                page.tell_of_the_last(tab.title().to_owned());
-            }
+            self.take_the_tabs(&tabs, chrome, page);
+        }
+
+        if let Some(rect) = chrome.part_rect(Part::AllTabs) {
+            page.take_a_button(chrome.whole, rect, who_of_all_tabs(), Deed::Nothing);
+            page.tell_of_the_last(words::all_tabs().to_owned());
         }
 
         if let Some(rect) = chrome.part_rect(Part::Icon)
@@ -86,6 +90,107 @@ impl<A: App> Face<A> {
             page.take_a_button(chrome.whole, rect, who_of_the_icon(), Deed::Nothing);
             page.tell_of_the_last(told);
         }
+    }
+
+    fn take_the_tabs(&self, tabs: &Tabs, chrome: &Chrome, page: &mut Page<A::Message>) {
+        let shown = tabs.focused().id;
+        let cut: Vec<TabId> = chrome
+            .names_cut_short(tabs, &self.measure)
+            .map(|(tab, _)| tab.id)
+            .collect();
+
+        for tab in tabs.open() {
+            let is_cut = cut.contains(&tab.id);
+            let is_shown = tab.id == shown;
+            let Some(rect) = chrome
+                .tab_rect(tab.id)
+                .filter(|rect| rect.width > 0.0 && (is_cut || is_shown))
+            else {
+                continue;
+            };
+
+            let deed = if is_shown && tabs.open().len() > 1 {
+                Deed::GoAlongTheTabs
+            } else {
+                Deed::Nothing
+            };
+
+            page.take_a_button(chrome.whole, rect, who_of_a_tab(tab.id), deed);
+
+            if is_cut {
+                page.tell_of_the_last(tab.title().to_owned());
+            }
+        }
+    }
+
+    pub(super) fn goes_along_the_tabs(&mut self, by: isize, now: Instant) -> bool {
+        let Some((shown, next)) = self.strip_tabs().and_then(|tabs| {
+            let next = tabs.focused_place().checked_add_signed(by)?;
+
+            Some((tabs.focused().id, tabs.open().get(next)?.id))
+        }) else {
+            return false;
+        };
+
+        if self.focused != Some(who_of_a_tab(shown)) {
+            return false;
+        }
+
+        self.ask_for_a_tab(TabAsked::Focus(next), now);
+        self.focused = Some(who_of_a_tab(next));
+        self.is_led_by_keys = true;
+        true
+    }
+
+    pub(super) fn open_the_list_of_tabs(&mut self) {
+        let Some(tabs) = self.strip_tabs() else {
+            return;
+        };
+        let Some(button) = self
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.part_rect(Part::AllTabs))
+        else {
+            return;
+        };
+        let shown = tabs.focused().id;
+        let place = tabs.focused_place();
+        let entries = tabs
+            .open()
+            .iter()
+            .map(|tab| Entry {
+                means: Meant::ShowTheTab(tab.id),
+                icon: match self.app.sign_of_tab(tab.id) {
+                    _ if tab.id == shown => Icon::Check,
+                    Some(TabSign::Icon(icon)) => icon,
+                    _ => Icon::File,
+                },
+                text: tab.name().what.clone(),
+                about: tab.name().folder.clone().unwrap_or_default(),
+                chords: Vec::new(),
+                marked: None,
+            })
+            .collect();
+
+        let menu = Menu::of(vec![entries], (button.x, button.bottom()))
+            .map(|menu| menu.of_a_few_rows_around(place, self.measure_for_what_is_raised()));
+
+        self.hang_a_menu(menu, button, who_of_all_tabs());
+    }
+
+    fn hang_a_menu(&mut self, menu: Option<Menu<Meant<A::Message>>>, below: Rect, who: u64) {
+        let Some(menu) = menu else {
+            return;
+        };
+
+        self.begin_to_rise();
+        self.menu_of = Some(who);
+        self.menu_beside = Some(self.beside(below));
+        self.menu_at = Some((below.x, below.bottom()));
+        self.menu_owner_at = None;
+        self.menu_takes_the_keys = self.takes_the_keys_now();
+        self.over = Some(Over::Menu(menu));
+        self.is_stale = true;
     }
 
     fn room_of_a_title_button(&self, chrome: &Chrome, place: usize) -> Option<Rect> {
@@ -140,6 +245,9 @@ impl<A: App> Face<A> {
         let Some(chrome) = &self.chrome else {
             return;
         };
+
+        self.ring_the_tab_with_the_keys(chrome, on);
+
         let wear = *on.wear;
         let is_behind = self.dialog.is_some()
             || matches!(self.over, Some(Over::Question(_) | Over::Palette(_)));
@@ -236,6 +344,26 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn ring_the_tab_with_the_keys(&self, chrome: &Chrome, on: &mut Sketch<'_>) {
+        const CLOSER: f32 = 2.0;
+        const CORNER: f32 = 7.0;
+
+        let shown = self.strip_tabs().map(|tabs| tabs.focused().id);
+
+        if let Some(shown) = shown
+            && self.is_led_by_keys
+            && self.over.is_none()
+            && self.focused == Some(who_of_a_tab(shown))
+            && let Some(rect) = chrome.tab_rect(shown)
+        {
+            on.ring(
+                vde_widgets::Glider::Ring,
+                rect.inset(on.of(CLOSER)),
+                on.of(CORNER),
+            );
+        }
+    }
+
     pub(super) fn open_the_menu_of_the_program(&mut self) {
         let Some(about) = self.app.about() else {
             return;
@@ -281,20 +409,10 @@ impl<A: App> Face<A> {
                 Meant::TheAbout,
             )],
         ];
-        let at = (icon.x, icon.bottom());
 
-        let Some(menu) = Menu::of(groups, at) else {
-            return;
-        };
+        let menu = Menu::of(groups, (icon.x, icon.bottom()));
 
-        self.begin_to_rise();
-        self.menu_of = Some(who_of_the_icon());
-        self.menu_beside = Some(self.beside(icon));
-        self.menu_at = Some(at);
-        self.menu_owner_at = None;
-        self.menu_takes_the_keys = self.takes_the_keys_now();
-        self.over = Some(Over::Menu(menu));
-        self.is_stale = true;
+        self.hang_a_menu(menu, icon, who_of_the_icon());
     }
 
     pub(super) fn has_just_closed_the_menu_of_the_program(&mut self, now: Instant) -> bool {
@@ -347,6 +465,14 @@ pub(super) fn slots_of<M>(button: &TitleButton<M>, measure: &Measure) -> usize {
 
 pub(super) fn who_of_a_button(place: usize) -> u64 {
     named(("title button", place))
+}
+
+fn who_of_a_tab(tab: TabId) -> u64 {
+    named(("tab", tab))
+}
+
+pub(super) fn who_of_all_tabs() -> u64 {
+    named("all the tabs")
 }
 
 pub(super) fn who_of_the_icon() -> u64 {

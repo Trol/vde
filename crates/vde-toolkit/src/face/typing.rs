@@ -567,6 +567,10 @@ impl<A: App> Face<A> {
             Key::Right => 1,
             _ => 0,
         };
+        if by != 0 && held.is_empty() && self.goes_along_the_tabs(by, now) {
+            return;
+        }
+
         let turns_the_dialog = by != 0
             && self.dialog.is_some()
             && self.over.is_none()

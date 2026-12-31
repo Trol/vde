@@ -104,6 +104,12 @@ impl Folds {
         has_moved
     }
 
+    fn are_too_many(&self, count: usize, room: f32, measure: &Measure) -> bool {
+        let Widths { open, each } = self.widths(count, room, measure);
+
+        open + (each + measure.of(GAP)) * count.saturating_sub(1) as f32 > room
+    }
+
     fn widths(&self, count: usize, room: f32, measure: &Measure) -> Widths {
         const OF_THE_ROOM: f32 = 0.42;
         const LEAST_OPEN: f32 = 150.0;
@@ -178,8 +184,12 @@ pub fn laid_out(
     } = chrome.strip;
 
     let button = chrome.part_rect(Part::OpenTab).unwrap_or_default();
-    let room = (free - button.width - gap - measure.of(LEAST_TO_MOVE_BY)).max(button.width);
     let count = tabs.open().len() + usize::from(look.has_the_settings);
+    let beside = button.width + gap;
+    let room =
+        |buttons: f32| (free - buttons * beside - measure.of(LEAST_TO_MOVE_BY)).max(button.width);
+    let are_too_many = folds.are_too_many(count, room(1.0), measure);
+    let room = room(if are_too_many { 2.0 } else { 1.0 });
 
     let awaited = folds.awaited.and_then(|awaited| tabs.place_of(awaited));
     let place = awaited.unwrap_or_else(|| beside::place_of_what_is_open(tabs, look));
@@ -231,10 +241,18 @@ pub fn laid_out(
         ..chrome.strip
     };
     chrome.is_cut = (scrolled > 0.0, scrolled < folds.most);
-    chrome.puts_the_plus(Rect {
+
+    let plus = Rect {
         x: left + shown + gap,
         ..button
-    });
+    };
+
+    chrome.puts_the_plus(plus);
+
+    if are_too_many {
+        chrome.parts.push((Part::AllTabs, plus.moved(beside, 0.0)));
+    }
+
     chrome
 }
 
@@ -338,19 +356,34 @@ fn draw_a_tab(chrome: &Chrome, tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: 
     };
 
     draw_a_face(&face, seen, on, |sign, colour, behind, on| {
-        match (tab.state(), chrome.sign_of(tab.id)) {
-            (State::Idle, Some(TabSign::Picture(picture))) => {
-                on.picture_amid(sign, on.of(SIGN), picture);
-            }
+        let state = tab.state();
 
-            (State::Idle, Some(TabSign::Icon(icon))) => {
-                on.icon_within(sign, SIGN, *icon, colour, behind);
+        if matches!(state, State::Idle | State::Working) {
+            match chrome.sign_of(tab.id) {
+                Some(TabSign::Picture(picture)) => on.picture_amid(sign, on.of(SIGN), picture),
+                Some(TabSign::Icon(icon)) => on.icon_within(sign, SIGN, *icon, colour, behind),
+                None => on.icon_within(sign, SIGN, Icon::File, colour, behind),
             }
+        }
 
-            (State::Idle, None) => on.icon_within(sign, SIGN, Icon::File, colour, behind),
-            (state, _) => draw_state(state, sign, behind, on),
+        match state {
+            State::Idle => {}
+            State::Working => draw_that_it_takes_long(tab.id, sign, behind, on),
+            state => draw_state(state, sign, behind, on),
         }
     });
+    on.entered();
+}
+
+fn draw_that_it_takes_long(tab: TabId, sign: Rect, behind: Rgb, on: &mut Sketch<'_>) {
+    const SECONDS_BEFORE_IT_IS_LONG: f32 = 0.15;
+
+    on.come(Coming {
+        waits: SECONDS_BEFORE_IT_IS_LONG,
+        ..Coming::from(Entrance::Of(named(("takes long", tab))), (0.0, 0.0)).at((sign.x, sign.y))
+    });
+    on.fill(sign.centered(on.of(SIGN), on.of(SIGN)), behind, 0.0);
+    draw_state(State::Working, sign, behind, on);
     on.entered();
 }
 
