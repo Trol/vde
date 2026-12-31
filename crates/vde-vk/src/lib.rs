@@ -16,7 +16,8 @@ mod version;
 
 pub use crate::{
     adapter::{Adapter, Extension, Kind},
-    changed::Content,
+    blurring::{kept_within_in_a_blur, read_by_a_blur},
+    changed::{Content, pixels_around},
     device::{Depth, Device},
     error::{Error, Op, Result},
     filming::{Filmer, Parted, Parting, Sheet},

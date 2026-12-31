@@ -99,6 +99,10 @@ impl Shell {
                 .is_some_and(|surface| surface.is_opaque() && surface.opacity >= 1.0)
     }
 
+    pub fn hides_what_is_below(&self, surface: SurfaceId) -> bool {
+        self.surfaces.get(&surface).is_some_and(Surface::is_opaque)
+    }
+
     pub(super) fn stale_once_applied(&self, id: SurfaceId, change: &Change) -> Stale {
         let Some(surface) = self.surfaces.get(&id) else {
             return Stale::Nowhere;

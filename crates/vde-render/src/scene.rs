@@ -19,6 +19,7 @@ pub struct Image {
     pub opacity: f32,
     pub colours: Described,
     pub stored: Stored,
+    pub is_opaque: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +123,18 @@ impl Scene {
 
     pub fn items(&self) -> &[Item] {
         &self.items
+    }
+
+    pub fn shows(&self, picture: &Picture) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, Item::Image(image) if image.picture == *picture))
+    }
+
+    pub(crate) fn keep_the_items(&mut self, is_kept: &[bool]) {
+        let mut is_kept = is_kept.iter();
+
+        self.items.retain(|_| is_kept.next() != Some(&false));
     }
 }
 

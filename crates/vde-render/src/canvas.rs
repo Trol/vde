@@ -499,7 +499,11 @@ const fn round_of(round: Round) -> vde_vk::Round {
     }
 }
 
-fn shadow_of(window: vde_widgets::Rect, corner: f32, shadow: f32) -> Option<Stroke<'static>> {
+pub(crate) fn shadow_of(
+    window: vde_widgets::Rect,
+    corner: f32,
+    shadow: f32,
+) -> Option<Stroke<'static>> {
     const DARKNESS: f32 = 110.0 / 255.0;
     const FALLS_BY: f32 = 0.2;
 
@@ -517,7 +521,7 @@ fn shadow_of(window: vde_widgets::Rect, corner: f32, shadow: f32) -> Option<Stro
     }))
 }
 
-fn sides_of(area: &Rect) -> [f32; 4] {
+pub(crate) fn sides_of(area: &Rect) -> [f32; 4] {
     [
         area.origin.x,
         area.origin.y,
@@ -625,6 +629,7 @@ mod tests {
             opacity: 1.0,
             colours: Described::SRGB,
             stored: Stored::default(),
+            is_opaque: false,
         });
         reader.draw_to_read(&again).unwrap();
 
@@ -708,6 +713,7 @@ mod tests {
                     opacity: 1.0,
                     colours: Described::SRGB,
                     stored: Stored::default(),
+                    is_opaque: false,
                 });
             }
 
@@ -765,6 +771,7 @@ mod tests {
     }
 
     mod drawn {
+        mod hidden;
         mod measured;
         mod shrunk;
         mod yuv;
@@ -925,6 +932,7 @@ mod tests {
                 opacity: 1.0,
                 colours: Described::SRGB,
                 stored: Stored::default(),
+                is_opaque: false,
             });
             canvas.draw_to_read(&scene).unwrap();
 
@@ -968,6 +976,7 @@ mod tests {
                 opacity: 1.0,
                 colours: Described::SRGB,
                 stored: Stored::default(),
+                is_opaque: false,
             });
             canvas.draw_to_read(&scene).unwrap();
 
@@ -1204,6 +1213,7 @@ mod tests {
                 opacity: 1.0,
                 colours: Described::SRGB,
                 stored: Stored::default(),
+                is_opaque: false,
             });
             canvas.draw_to_read(&scene).unwrap();
             drop(scene);
@@ -1542,6 +1552,7 @@ mod tests {
                 opacity: 1.0,
                 colours: described,
                 stored,
+                is_opaque: false,
             });
             canvas.draw_to_read(&scene).unwrap();
 
@@ -1683,6 +1694,7 @@ mod tests {
                 opacity: 1.0,
                 colours: described,
                 stored: Stored::default(),
+                is_opaque: false,
             });
             canvas.draw_to_read(&scene).unwrap();
 
@@ -2102,6 +2114,7 @@ mod tests {
                     opacity: 1.0,
                     colours: bt2020_described,
                     stored: Stored::default(),
+                    is_opaque: false,
                 });
                 expected.push((Some(bt2020_described), primary));
             }
@@ -2141,6 +2154,7 @@ mod tests {
                     opacity: 1.0,
                     colours: pq_described,
                     stored: Stored::default(),
+                    is_opaque: false,
                 });
                 expected.push((Some(pq_described), [nits / 203.0; 3]));
             }
@@ -2376,6 +2390,7 @@ mod tests {
                         opacity: 1.0,
                         colours: described,
                         stored: Stored::default(),
+                        is_opaque: false,
                     });
                 }
 

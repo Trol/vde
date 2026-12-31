@@ -1251,6 +1251,14 @@ whole, which a test does with 160 made up ones. At 3840 by 2160 a line that chan
 out a window is not worth saving: it takes 0.1 to 0.3 ms. The same parts are told to
 the screen (`FB_DAMAGE_CLIPS`), so that a panel that refreshes itself reads no more, and to who films it by `ext-image-copy-capture`.
 
+**What is hidden is not drawn.** Before a scene is drawn, what lies wholly behind one opaque thing above it is left out of it
+(`Scene::leave_out_what_is_hidden`), so a video behind another window costs no area, its buffer is not borrowed and its light
+is not measured, as for one that is off the screen. A flat rectangle without see-through hides, and so does a picture whose
+program says it is opaque, only as far as the whole pixels it surely covers: a rounded window hides the two bands clear of its
+corners, and several things that hide something only together do not count. What a blur reads stays unless something between
+it and the blur hides it, and there a `Within` reaches to the whole blocks of four pixels that the small picture is drawn in.
+The result is the same to the bit, which a test does with random scenes. What a program is told about its frames does not change.
+
 **What is blurred is drawn small and kept.** A program that is seen through may ask for what lies behind it to be blurred, by
 `ext-background-effect-v1` or by the older way of KDE. All that lies below the asked area is drawn once more at a quarter of the size, blurred across
 and then down, and kept in a picture of its own. It is made anew only where something below it has changed, so typing in a terminal over a

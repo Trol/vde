@@ -1,5 +1,6 @@
 mod canvas;
 mod error;
+mod hidden;
 mod lender;
 mod letters;
 mod meter;

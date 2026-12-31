@@ -850,7 +850,13 @@ impl Graphics {
         }
     }
 
-    fn measure_the_light(&mut self, monitor: &Monitor, shell: &Shell, now: Duration) {
+    fn measure_the_light(
+        &mut self,
+        monitor: &Monitor,
+        shell: &Shell,
+        scene: &Scene,
+        now: Duration,
+    ) {
         if self.lights.knows_nothing() && !shell.leaves_light_unsaid() {
             return;
         }
@@ -870,6 +876,10 @@ impl Graphics {
             let (Some(kept), Some(seen)) = (self.kept.get(&surface), shell.seen_of(surface)) else {
                 continue;
             };
+
+            if !scene.shows(&kept.picture) {
+                continue;
+            }
 
             let shown = lights::Shown {
                 surface,
@@ -937,21 +947,22 @@ impl Graphics {
                 (up, is_drawn_beneath)
             });
 
-        let mut was_drawn = false;
+        let mut last_drawn = None;
 
         drawn_in_order(raised, |is_drawn, raise| {
             let scene = is_drawn.then(|| self.scene_on(monitor, shell, drawn_in));
+            let course = monitor.draw(scene.as_ref().map(Whole::Drawn), raise, pointed, now);
 
-            was_drawn |= is_drawn;
-            monitor.draw(scene.as_ref().map(Whole::Drawn), raise, pointed, now)
+            last_drawn = scene.or(last_drawn.take());
+            course
         })?;
 
         if let Some(surface) = monitor.raising().surface() {
             self.lights.forget(surface);
         }
 
-        if was_drawn {
-            self.measure_the_light(monitor, shell, now);
+        if let Some(scene) = last_drawn {
+            self.measure_the_light(monitor, shell, &scene, now);
         }
 
         Ok(())
@@ -1299,6 +1310,7 @@ impl Graphics {
                     opacity,
                     colours: self.lights.colours_of(surface, written_in(&placed)),
                     stored,
+                    is_opaque: former.is_none() && shell.hides_what_is_below(surface),
                 });
             }
         }
@@ -1325,6 +1337,7 @@ impl Graphics {
         }
 
         stage.darken_around(monitor.size(), &mut scene);
+        scene.leave_out_what_is_hidden();
         scene
     }
 

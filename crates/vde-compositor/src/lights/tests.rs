@@ -509,6 +509,7 @@ fn a_picture_past_1000_nits_is_drawn_by_its_own_light_after_the_first_frame() {
             opacity: 1.0,
             colours,
             stored: Stored::AS_USUAL,
+            is_opaque: false,
         });
         canvas.draw_to_read(&scene).unwrap();
 

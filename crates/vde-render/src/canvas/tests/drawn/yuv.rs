@@ -200,6 +200,7 @@ fn image(picture: Picture, seen: Seen, colours: Described, stored: Stored) -> Im
         opacity: 1.0,
         colours,
         stored,
+        is_opaque: false,
     }
 }
 
@@ -478,6 +479,7 @@ fn a_film_shrunk_far_is_the_mean_of_the_light_of_all_it_covers() {
 
     scene.image(Image {
         area: Rect::new(0, 0, 8, 6),
+        is_opaque: false,
         ..image(
             film.picture(&renderer),
             Seen::WHOLE,

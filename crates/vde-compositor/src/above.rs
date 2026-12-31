@@ -65,6 +65,7 @@ impl Pointed {
             opacity: 1.0,
             colours: self.colours,
             stored: self.stored,
+            is_opaque: false,
         }
     }
 }
