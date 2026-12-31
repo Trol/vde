@@ -1,17 +1,20 @@
 use std::{
     fs::{self, File},
     path::Path,
+    time::Duration,
 };
 
-use vde_core::{Edge, Pixels, Size};
+use vde_core::{Edge, Picture, Pixels, Size};
 use vde_picture::write_a_png;
 use vde_status::{Battery, Device, Emblem, Image, Link, Missed, Network, Power, Radios, Sound};
 use vde_toolkit::{
-    BESIDE_WHAT_IS_RAISED, Crew, Offscreen,
+    App, BESIDE_WHAT_IS_RAISED, Crew, Desk, Dock, Docked, Element, Leaf, Offscreen, Peek, Place,
+    Preview, Previews, Tile,
     config::{Part, Settings, Shows},
     render::Renderer,
     theme::Appearance,
-    wayland::{Pointed, PointerButton},
+    wayland::{Bearing, Pointed, PointerButton},
+    widgets::Icon,
 };
 use vde_words::Language;
 
@@ -35,6 +38,97 @@ struct Look {
 struct Stage<'a> {
     renderer: &'a Renderer,
     look: Look,
+}
+
+#[derive(Clone)]
+struct Taskbar {
+    edge: Edge,
+    thickness: u32,
+    room: f32,
+    titles: Vec<&'static str>,
+}
+
+impl App for Taskbar {
+    type Message = ();
+
+    fn title(&self) -> String {
+        String::new()
+    }
+
+    fn place(&self) -> Place {
+        Place::Panel {
+            edge: self.edge,
+            thickness: self.thickness,
+            bearing: Bearing::default(),
+            yields: false,
+        }
+    }
+
+    fn view(&self) -> Element<()> {
+        let tile = |name: &str, colour, windows: usize| {
+            Docked::Program(Box::new(Tile {
+                key: name.to_owned(),
+                name: name.to_owned(),
+                shows_its_name: false,
+                icon: Icon::Window,
+                picture: Some(picture_of(&square(colour))),
+                windows: (0..windows).map(|window| window.to_string()).collect(),
+                is_chosen: windows > 0,
+                is_put_away: false,
+                is_beginning: false,
+                asks_to_be_seen: false,
+                count: None,
+                percent: None,
+                means: None,
+                menu: None,
+                shuffled: None,
+                peek: (windows > 0).then_some(Peek {
+                    leaf: "windows",
+                    chosen: (),
+                }),
+            }))
+        };
+
+        Element::from(Dock {
+            thick: self.thickness as f32,
+            edge: self.edge,
+            parts: vec![
+                tile("Editor", [0x5b, 0x8d, 0xd9], 0),
+                tile("Web", [0xd9, 0x7a, 0x4a], 0),
+                tile("Files", [0x4c, 0xa8, 0x73], self.titles.len()),
+                tile("Terminal", [0x6b, 0x6b, 0x78], 0),
+            ],
+        })
+    }
+
+    fn leaf(&self, _: &str) -> Option<Leaf<()>> {
+        let windows = self
+            .titles
+            .iter()
+            .enumerate()
+            .map(|(at, title)| Preview {
+                window: at.to_string(),
+                title: (*title).to_owned(),
+                picture: Some(picture_of(&square([0x4c, 0xa8, 0x73]))),
+                is_in_front: at == 0,
+                is_put_away: at == 2,
+                brought: (),
+                closed: (),
+                menu: None,
+            })
+            .collect();
+
+        Some(
+            Previews {
+                is_upright: matches!(self.edge, Edge::Left | Edge::Right),
+                room: self.room,
+                windows,
+            }
+            .into_leaf(),
+        )
+    }
+
+    fn update(&mut self, (): (), _: &mut Desk<()>) {}
 }
 
 impl Stage<'_> {
@@ -162,6 +256,100 @@ impl Stage<'_> {
         };
 
         (x - BESIDE_WHAT_IS_RAISED, y - BESIDE_WHAT_IS_RAISED)
+    }
+
+    fn takes_the_windows(&self, name: &str, titles: &[&'static str]) {
+        let (width, height) = self.screen();
+        let settings = self.settings();
+        let measure = Offscreen::<Taskbar>::measure_of(self.renderer, &settings);
+        let thick = settings.panel.thick();
+        let app = Taskbar {
+            edge: self.look.edge,
+            thickness: thick,
+            room: if self.is_upright() { height } else { width } as f32,
+            titles: titles.to_vec(),
+        };
+
+        vde_words::settle(settings.language);
+
+        let mut bar = Offscreen::of(app, &settings, measure);
+
+        if self.is_upright() {
+            bar.is_sized(thick, height);
+        } else {
+            bar.is_sized(width, thick);
+        }
+
+        bar.raises_what_opens();
+
+        let tile = bar.lies_at("Files").unwrap();
+        let at = Pointed::Moved {
+            x: f64::from(tile.x + tile.width / 2.0),
+            y: f64::from(tile.y + tile.height / 2.0),
+        };
+
+        bar.points(at);
+        bar.points(at);
+        bar.waits(Duration::from_millis(500));
+
+        let card = bar.raised().unwrap();
+        let strip = bar.pictured(self.renderer).unwrap();
+        let raised = bar.pictured_raised(self.renderer).unwrap().unwrap();
+
+        let is_leftward = self.look.language == Language::Arabic;
+        let along = if self.is_upright() {
+            tile.y + tile.height / 2.0 - card.height / 2.0
+        } else if is_leftward {
+            width as f32 - tile.x - tile.width / 2.0 - card.width / 2.0
+        } else {
+            tile.x + tile.width / 2.0 - card.width / 2.0
+        };
+
+        let most = if self.is_upright() {
+            height as f32 - card.height
+        } else {
+            width as f32 - card.width
+        };
+        let along = along.clamp(6.0, most.max(6.0) - 6.0).round() as i32;
+        let across = thick as i32 + 8;
+        let beside = BESIDE_WHAT_IS_RAISED;
+
+        let (strip_at, leaf_at) = match self.look.edge {
+            Edge::Bottom => (
+                (0, height as i32 - strip.size.height),
+                (along, height as i32 - across - card.height.ceil() as i32),
+            ),
+            Edge::Top => ((0, 0), (along, across)),
+            Edge::Left => ((0, 0), (across, along)),
+            Edge::Right => (
+                (width as i32 - strip.size.width, 0),
+                (width as i32 - across - card.width.ceil() as i32, along),
+            ),
+        };
+
+        let behind = if self.look.appearance == Appearance::Light {
+            BEHIND_IN_THE_LIGHT
+        } else {
+            BEHIND
+        };
+        let mut screen = Pixels {
+            size: Size {
+                width: width as i32,
+                height: height as i32,
+            },
+            bytes: behind.repeat((width * height) as usize),
+        };
+
+        laid_over(&mut screen, &strip, strip_at);
+        laid_over(
+            &mut screen,
+            &raised,
+            (leaf_at.0 - beside, leaf_at.1 - beside),
+        );
+
+        let path = Path::new(INTO).join(format!("{}-windows-{name}.png", self.look.name));
+
+        write_a_png(&screen, File::create(path).unwrap()).unwrap();
     }
 
     fn takes_the_arranging(&self) {
@@ -307,6 +495,16 @@ fn square(colour: [u8; 3]) -> Image {
     }
 }
 
+fn picture_of(image: &Image) -> Picture {
+    Picture::from(Pixels {
+        size: Size {
+            width: image.width,
+            height: image.height,
+        },
+        bytes: image.bytes.clone(),
+    })
+}
+
 fn emblem(id: &str, name: &str, colour: [u8; 3]) -> Emblem {
     Emblem {
         key: id.to_owned(),
@@ -432,5 +630,83 @@ fn the_taskbar_is_drawn_in_every_look() {
         };
 
         stage.takes_the_arranging();
+    }
+}
+
+#[test]
+#[ignore = "draws with a graphics card and is looked at by a person"]
+fn the_windows_of_a_button_are_drawn_in_every_look() {
+    const TITLES: [&str; 3] = [
+        "Home",
+        "Holiday pictures from the mountains and the sea",
+        "Music",
+    ];
+    const IN_ARABIC: [&str; 3] = ["المنزل", "صور العطلة من الجبال والبحر", "الموسيقى"];
+
+    fs::create_dir_all(INTO).unwrap();
+
+    let renderer = Renderer::open(None).unwrap();
+
+    for (name, appearance, language, edge, thickness) in [
+        (
+            "dark",
+            Appearance::Dark,
+            Language::English,
+            Edge::Bottom,
+            48,
+        ),
+        (
+            "light",
+            Appearance::Light,
+            Language::English,
+            Edge::Bottom,
+            48,
+        ),
+        (
+            "arabic",
+            Appearance::Dark,
+            Language::Arabic,
+            Edge::Bottom,
+            48,
+        ),
+        (
+            "upright",
+            Appearance::Dark,
+            Language::English,
+            Edge::Left,
+            48,
+        ),
+        (
+            "upright-light",
+            Appearance::Light,
+            Language::Arabic,
+            Edge::Right,
+            48,
+        ),
+        ("top", Appearance::Dark, Language::English, Edge::Top, 36),
+    ] {
+        let stage = Stage {
+            renderer: &renderer,
+            look: Look {
+                name,
+                appearance,
+                language,
+                edge,
+                thickness,
+            },
+        };
+        let titles = if language == Language::Arabic {
+            IN_ARABIC
+        } else {
+            TITLES
+        };
+
+        let many: Vec<&str> = titles.into_iter().cycle().take(5).collect();
+        let very_many: Vec<&str> = titles.into_iter().cycle().take(16).collect();
+
+        stage.takes_the_windows("one", &titles[..1]);
+        stage.takes_the_windows("three", &titles);
+        stage.takes_the_windows("many", &many);
+        stage.takes_the_windows("very-many", &very_many);
     }
 }
