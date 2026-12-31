@@ -263,6 +263,12 @@
       <entry name="when_touched" value="1" summary="while a window lies where it is"/>
       <entry name="always" value="2" summary="whenever the pointer is not on it"/>
     </enum>
+    <request name="thicken">
+      <description summary="changes how thick a panel is while it is shown">
+        A size for it follows where that changes. Only panels heed it.
+      </description>
+      <arg name="thickness" type="uint" summary="logical pixels that windows are kept off its edge"/>
+    </request>
     <request name="float">
       <description summary="lets a panel stand off its edge">
         Its surface is larger by that much and by what its shade needs, away from the edge, while windows are kept off no more than

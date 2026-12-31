@@ -406,29 +406,32 @@ pub fn draw_choice(
 
     on.fill(rect, style.inset, style.radius);
 
-    if let Some(chosen) = chosen {
-        on.gliding(
-            thumb_of(key),
-            Along::Across,
-            parts[chosen],
-            wear.accent,
-            style.radius,
-        );
-    }
-
-    for (place, (name, part)) in names.iter().zip(parts).enumerate() {
-        let is_pointed = pointed == Some(place);
-
-        let ink = if Some(place) == chosen {
-            Ink::of(wear.on_accent, wear.accent)
-        } else if is_pointed {
-            Ink::of(wear.text, style.inset)
+    for (place, (name, part)) in names.iter().zip(&parts).enumerate() {
+        let ink = if pointed == Some(place) {
+            wear.text
         } else {
-            Ink::of(wear.faint, style.inset)
+            wear.faint
         };
 
-        on.middle(part, name, ink.small());
+        on.middle(*part, name, Ink::of(ink, style.inset).small());
     }
+
+    let Some(chosen) = chosen else {
+        return;
+    };
+
+    on.gliding(
+        thumb_of(key),
+        Along::Across,
+        parts[chosen],
+        wear.accent,
+        style.radius,
+    );
+    on.on_what_glides(thumb_of(key), |on| {
+        for (name, part) in names.iter().zip(parts) {
+            on.middle(part, name, Ink::of(wear.on_accent, wear.accent).small());
+        }
+    });
 }
 
 pub fn draw_slider(

@@ -474,24 +474,31 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.fill(rect, style.inset, style.radius);
 
+        for ((icon, _), part) in options.iter().zip(&parts) {
+            let ink = if self.is_pointed(*part) {
+                wear.text
+            } else {
+                wear.faint
+            };
+
+            self.on.icon_within(*part, ICON, *icon, ink, style.inset);
+        }
+
         if let Some(chosen) = chosen {
+            let thumb = Glider::Of(named(("thumb", key)));
+
             self.on.gliding(
-                Glider::Of(named(("thumb", key))),
+                thumb,
                 Along::Across,
                 parts[chosen],
                 wear.accent,
                 style.radius,
             );
-        }
-
-        for (place, ((icon, _), part)) in options.iter().zip(parts).enumerate() {
-            let (ink, behind) = match (Some(place) == chosen, self.is_pointed(part)) {
-                (true, _) => (wear.on_accent, wear.accent),
-                (false, true) => (wear.text, style.inset),
-                (false, false) => (wear.faint, style.inset),
-            };
-
-            self.on.icon_within(part, ICON, *icon, ink, behind);
+            self.on.on_what_glides(thumb, |on| {
+                for ((icon, _), part) in options.iter().zip(parts) {
+                    on.icon_within(part, ICON, *icon, wear.on_accent, wear.accent);
+                }
+            });
         }
 
         Deed::Choose {

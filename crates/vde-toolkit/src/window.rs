@@ -15,7 +15,7 @@ use vde_wayland::{
 use vde_widgets::Stand;
 
 use crate::{
-    app::{App, own_name, reached},
+    app::{App, Place, own_name, reached},
     desk::{Desk, Wish},
     desktop::Desktop,
     error::{Error, Result},
@@ -45,6 +45,7 @@ pub struct Window<A: App> {
     touch: Touch,
     raised: Option<Raised>,
     card: Option<vde_core::Rect>,
+    stands: Place,
     mirror: Mirror,
     real_states: States,
     last_at: Option<(f64, f64)>,
@@ -63,6 +64,7 @@ impl<A: App> Window<A> {
     ) -> Result<Self> {
         const LONGEST: Duration = Duration::from_millis(120);
 
+        let stands = app.place();
         let least = app.least_size();
 
         wire.set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
@@ -112,6 +114,7 @@ impl<A: App> Window<A> {
             touch: Touch::default(),
             raised: None,
             card: None,
+            stands,
             stage: Stage::on(wire.canvas(), format),
             desktop,
             wire,
@@ -137,6 +140,21 @@ impl<A: App> Window<A> {
             .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
         self.face.is_still = self.desktop.is_still() || !self.desktop.settings().motion.is_on;
+        self.stand_as_wished();
+    }
+
+    fn stand_as_wished(&mut self) {
+        let now = self.face.place();
+
+        if let Place::Panel {
+            thickness, bearing, ..
+        } = now
+            && now != self.stands
+        {
+            self.wire.bears_itself(thickness, bearing);
+        }
+
+        self.stands = now;
     }
 
     pub fn run(mut self) -> Result<Ended> {

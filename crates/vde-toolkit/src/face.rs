@@ -864,6 +864,10 @@ impl<A: App> Face<A> {
             || self.is_a_book() && self.panel.as_ref().is_some_and(Panel::is_typing)
     }
 
+    pub fn place(&self) -> Place {
+        self.app.place()
+    }
+
     pub fn is_a_window(&self) -> bool {
         self.app.place() == Place::Window
     }

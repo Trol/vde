@@ -160,6 +160,7 @@ while something is dragged.
 - A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
 - What comes among others waits for the room it needs, and what goes is gone before the others close over it: words never lie on words.
 - The tab that is shown lies over all others while it moves.
+- Words that a mark glides over change their colour where the mark is, not all at once (`on_what_glides`).
 - What is dragged or slid is under the finger in the same frame, without a spring. The place it would take is shown and glides.
 - Only what works moves by itself (`Working`), and only while it is seen. At rest nothing draws.
 

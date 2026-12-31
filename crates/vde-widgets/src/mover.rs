@@ -100,6 +100,7 @@ struct Level {
     start: usize,
     clip: Option<Rect>,
     outer: Option<Rect>,
+    asked: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +125,7 @@ pub struct Mover {
     leaving: Vec<Leaving>,
     hopping: Option<Spring>,
     clip: Option<Rect>,
+    asked: Option<Rect>,
     placed: Vec<Shape>,
     before: Vec<Shape>,
     wakes_at: Option<Instant>,
@@ -183,6 +185,34 @@ impl Offset {
 
         self.apply(&mut shape);
         shape
+    }
+}
+
+impl Level {
+    fn carried(&self, rect: Rect) -> Rect {
+        let moved = self.by.rect(rect);
+
+        let Some((asked, outer)) = self.asked.zip(self.outer) else {
+            return moved;
+        };
+        let side = |own: f32, asked: f32, outer: f32, moved: f32| {
+            if own == asked { outer } else { moved }
+        };
+        let (left, top) = (
+            side(rect.x, asked.x, outer.x, moved.x),
+            side(rect.y, asked.y, outer.y, moved.y),
+        );
+        let (right, bottom) = (
+            side(rect.right(), asked.right(), outer.right(), moved.right()),
+            side(
+                rect.bottom(),
+                asked.bottom(),
+                outer.bottom(),
+                moved.bottom(),
+            ),
+        );
+
+        Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
     }
 }
 
@@ -246,6 +276,7 @@ impl Mover {
         mem::swap(&mut self.placed, &mut self.before);
         self.placed.clear();
         self.clip = None;
+        self.asked = None;
         self.gliding
             .values_mut()
             .for_each(|gliding| gliding.is_seen = false);
@@ -264,6 +295,7 @@ impl Mover {
             start: 0,
             clip: None,
             outer: None,
+            asked: None,
         };
         let mut around = Vec::new();
 
@@ -311,7 +343,8 @@ impl Mover {
                 Shape::Moving(moving) => self.moved(moving, &level, began, &moment),
 
                 Shape::ClipTo(rect) => {
-                    self.clip_to(rect.map(|rect| level.by.rect(rect)), level.clip);
+                    self.asked = *rect;
+                    self.clip_to(rect.map(|rect| level.carried(rect)), level.clip);
                 }
 
                 shape => self.placed.push(level.by.applied(shape)),
@@ -604,6 +637,7 @@ impl Mover {
             start: self.placed.len(),
             clip: narrowed(level.clip, within),
             outer,
+            asked: self.asked,
         }
     }
 
@@ -832,6 +866,14 @@ impl Mover {
                         radius: 0.0,
                     });
                 }
+            }
+
+            Moving::ShownOn(who) => {
+                let shown = who
+                    .and_then(|who| self.gliding.get(&who))
+                    .map(|gliding| gliding.shown);
+
+                self.placed.push(Shape::ClipTo(narrowed(shown, self.clip)));
             }
 
             Moving::Enter(_) | Moving::Entered | Moving::ClipTo(_) => {}
@@ -1350,6 +1392,47 @@ mod tests {
         let (gone, moves) = (62..90).map(|frame| watched.at(frame, &[])).last().unwrap();
 
         assert!(gone.is_empty() && !moves);
+    }
+
+    #[test]
+    fn the_edge_of_what_is_seen_stays_where_it_is_while_things_glide_within() {
+        let mut watched = Watched::new();
+        let view = Rect::new(0.0, 0.0, 100.0, 200.0);
+        let page = |down: f32| {
+            let mut shapes = vec![Shape::ClipTo(Some(view))];
+
+            shapes.extend(within(
+                Coming {
+                    is_there: true,
+                    ..Coming::from(Entrance::Of(1), (0.0, 0.0)).at((0.0, down))
+                },
+                vec![
+                    Shape::ClipTo(Some(Rect::new(0.0, down, 50.0, 200.0 - down))),
+                    fill(0.0, down),
+                    Shape::ClipTo(Some(view)),
+                    fill(0.0, down + 40.0),
+                ],
+            ));
+            shapes
+        };
+
+        watched.at(1, &page(50.0));
+
+        let (fills, _) = watched.at(2, &page(100.0));
+        let clips: Vec<Rect> = watched
+            .mover
+            .placed()
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::ClipTo(rect) => *rect,
+                _ => None,
+            })
+            .collect();
+        let down = fills[0].0.y;
+
+        assert!(down < 100.0);
+        assert_eq!(clips[1], Rect::new(0.0, down, 50.0, 200.0 - down));
+        assert_eq!(clips[2], view);
     }
 
     #[test]

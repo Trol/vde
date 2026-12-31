@@ -13,7 +13,7 @@ const HALF_WAY: Duration = Duration::from_millis(50);
 const AT_REST: Duration = Duration::from_secs(2);
 
 impl Desk {
-    fn moving() -> Self {
+    pub fn moving() -> Self {
         let mut desk = Self::new();
 
         desk.shell.moves_as(Motion::default());
@@ -21,7 +21,7 @@ impl Desk {
         desk
     }
 
-    fn at(&mut self, now: Duration) -> Stale {
+    pub fn at(&mut self, now: Duration) -> Stale {
         self.shell.time_is(now);
         self.shell.was_stale(now)
     }

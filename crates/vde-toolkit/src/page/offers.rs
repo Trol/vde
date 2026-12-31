@@ -43,21 +43,17 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.fill(rect, track, self.on.of(ROUND_THE_TABS));
 
-        let parts = options_in(choices.len(), within);
-
-        for (place, (choice, part)) in choices.iter().zip(parts).enumerate() {
-            let is_chosen = chosen == Some(place);
-            let is_pointed = !is_chosen && self.is_pointed(part);
-            let shown = Rect {
+        let parts: Vec<Rect> = options_in(choices.len(), within)
+            .into_iter()
+            .map(|part| Rect {
                 x: part.x + apart,
                 width: (part.width - 2.0 * apart).max(0.0),
                 ..part
-            };
+            })
+            .collect();
 
-            if is_chosen {
-                self.on
-                    .gliding(Glider::Of(who), Along::Across, shown, tint, radius);
-            }
+        for (place, (choice, &shown)) in choices.iter().zip(&parts).enumerate() {
+            let is_pointed = chosen != Some(place) && self.is_pointed(shown);
 
             self.on.glow(
                 ("switcher", who, place),
@@ -67,15 +63,22 @@ impl<M: Clone> Pen<'_, '_, M> {
                 is_pointed,
             );
 
-            let ink = if is_chosen {
-                Ink::of(wear.text, tint).bold()
-            } else {
-                let behind = if is_pointed { wear.lifted } else { track };
-
-                Ink::of(mixed(wear.text, wear.faint, SAID_SHARE), behind)
-            };
+            let behind = if is_pointed { wear.lifted } else { track };
+            let ink = Ink::of(mixed(wear.text, wear.faint, SAID_SHARE), behind);
 
             self.on.middle(shown, &choice.text, ink);
+        }
+
+        if let Some(chosen) = chosen {
+            let marked = Glider::Of(who);
+
+            self.on
+                .gliding(marked, Along::Across, parts[chosen], tint, radius);
+            self.on.on_what_glides(marked, |on| {
+                for (choice, part) in choices.iter().zip(parts) {
+                    on.middle(part, &choice.text, Ink::of(wear.text, tint).bold());
+                }
+            });
         }
 
         let deed = Deed::Choose {

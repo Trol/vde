@@ -548,6 +548,7 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
         },
 
         Moving::ClipTo(who) => Moving::ClipTo(*who),
+        Moving::ShownOn(who) => Moving::ShownOn(*who),
 
         Moving::Drain {
             rect: r,

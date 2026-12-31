@@ -172,6 +172,7 @@ fn sample_shapes() -> Vec<Shape> {
             reach: 12.0,
         }),
         Shape::Moving(Moving::ClipTo(Glider::Lens)),
+        Shape::Moving(Moving::ShownOn(Some(Glider::Lens))),
         Shape::Moving(Moving::Drain {
             rect: Rect::new(72.0, 74.0, 90.0, 4.0),
             tint,
@@ -237,7 +238,7 @@ fn turning_each_kind_of_shape_mirrors_it_about_the_window_middle() {
         other => panic!("unexpected shape: {other:?}"),
     }
 
-    match &turned[21] {
+    match &turned[22] {
         Shape::Moving(Moving::Enter(coming)) => {
             assert_eq!(coming.from, (-16.0, 8.0));
             assert_eq!(coming.at, (-4.0, 2.0));

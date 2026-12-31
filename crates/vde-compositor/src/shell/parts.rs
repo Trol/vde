@@ -27,7 +27,7 @@ use super::{
     layer::{Layered, Wants},
     moving::{Cast, Kind, Who},
     offering::Audience,
-    panels::{Bearing, Hides},
+    panels::Bearing,
     screens::Screen,
     surface::{Role, Surface, SurfaceId},
 };
@@ -189,7 +189,7 @@ impl ShellPart {
 
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
-            Station::Panel { .. } if self.bearing.hides != Hides::Never => free,
+            Station::Panel { .. } if self.bearing.takes_no_place() => free,
             Station::Panel { edge, thickness } => free.without(edge, thickness),
             Station::Wallpaper
             | Station::Notices
@@ -539,7 +539,8 @@ impl Shell {
         Some(match part.station {
             Station::Overlay | Station::List => centred(size, area),
             Station::Notices => in_the_corner(self.corner, size, area),
-            Station::Wallpaper | Station::Panel { .. } | Station::Lock => area.origin,
+            Station::Wallpaper | Station::Lock => area.origin,
+            Station::Panel { edge, .. } => along_the(edge, size, area),
 
             Station::Layered(layered) => {
                 let screen = self.screen_named(&part.screen)?.area;
@@ -600,6 +601,11 @@ impl Shell {
         }
 
         let was_shown = std::mem::replace(&mut part.is_shown, has_a_picture);
+
+        if !was_shown && has_a_picture && matches!(part.station, Station::Panel { .. }) {
+            part.bearing.comes_back = self.moving.is_on() && !part.bearing.takes_no_place();
+        }
+
         let has_come = !was_shown && has_a_picture && part.station == Station::Overlay;
 
         if was_shown && !has_a_picture {
@@ -868,6 +874,20 @@ fn in_the_corner(corner: Corner, size: Size, area: Rect) -> Point {
     }
 }
 
+const fn along_the(edge: Edge, size: Size, area: Rect) -> Point {
+    match edge {
+        Edge::Top | Edge::Left => area.origin,
+        Edge::Right => Point {
+            x: area.right() - size.width,
+            ..area.origin
+        },
+        Edge::Bottom => Point {
+            y: area.bottom() - size.height,
+            ..area.origin
+        },
+    }
+}
+
 const fn centred(size: Size, within: Rect) -> Point {
     Point {
         x: within.origin.x + (within.size.width - size.width) / 2,
@@ -1113,6 +1133,10 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
                 if let Some(part) = shell.parts.iter_mut().find(|part| part.surface == id) {
                     part.card = Some(Rect::new(x, y, width.max(0), height.max(0)));
                 }
+            }
+
+            vde_shell_surface_v1::Request::Thicken { thickness } => {
+                shell.is_as_thick_as(id, i32::try_from(thickness).unwrap_or(i32::MAX));
             }
 
             vde_shell_surface_v1::Request::Float { by, shade } => {

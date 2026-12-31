@@ -56,6 +56,16 @@ pub(crate) enum Frame {
     Popup(Raised),
 }
 
+impl From<Hides> for Hiding {
+    fn from(hides: Hides) -> Self {
+        match hides {
+            Hides::Never => Self::Never,
+            Hides::WhenTouched => Self::WhenTouched,
+            Hides::Always => Self::Always,
+        }
+    }
+}
+
 impl Frame {
     pub fn is_seen_as(&self, (left, top, width, height): (i32, i32, i32, i32)) {
         match self {
@@ -78,6 +88,14 @@ impl Frame {
     pub fn asks_for_the_keys(&self, wanted: bool) {
         if let Self::Part(part) = self {
             part.take_keys(u32::from(wanted));
+        }
+    }
+
+    pub fn bears_itself(&self, thickness: u32, bearing: Bearing) {
+        if let Self::Part(part) = self {
+            part.thicken(thickness);
+            part.float(bearing.floats, bearing.shades);
+            part.hide(bearing.hides.into());
         }
     }
 
@@ -167,11 +185,7 @@ impl Station {
                 }
 
                 if bearing.hides != Hides::Never {
-                    panel.hide(match bearing.hides {
-                        Hides::Never => Hiding::Never,
-                        Hides::WhenTouched => Hiding::WhenTouched,
-                        Hides::Always => Hiding::Always,
-                    });
+                    panel.hide(bearing.hides.into());
                 }
 
                 panel

@@ -10,7 +10,7 @@ use wayland_client::{
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 
-use super::{Desk, Heard, parts::PART};
+use super::{Desk, Heard, Program, parts::PART};
 
 fn floating(
     shell: &VdeShellV1,
@@ -120,4 +120,136 @@ fn a_panel_that_hides_takes_no_place_and_is_there_while_the_pointer_is_at_its_ed
     desk.talk(&mut shell);
 
     assert!(seen(&mut desk).contains(&bar));
+}
+
+#[test]
+fn a_window_gives_a_panel_its_place_only_once_the_panel_has_come_back() {
+    let mut desk = Desk::moving();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let panel = shell.shown_part(&mut desk, floating);
+    let pane = program.opened(&mut desk, 100, 100);
+
+    panel.raw.hide(Hiding::WhenTouched);
+    desk.talk(&mut shell);
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+    desk.at(Duration::from_millis(1_000));
+
+    panel.raw.thicken(40);
+    panel.raw.float(8, 12);
+    panel.raw.hide(Hiding::Never);
+    desk.talk(&mut shell);
+    desk.at(Duration::from_millis(2_000));
+    desk.talk(&mut program);
+
+    let told = |program: &Program| {
+        let (width, height, _) = *program.heard.configured.last().unwrap();
+
+        (width, height)
+    };
+
+    assert_eq!(told(&program), (1000, 800));
+
+    desk.at(Duration::from_millis(2_050));
+    desk.talk(&mut program);
+
+    assert_eq!(told(&program), (1000, 800));
+
+    desk.at(Duration::from_millis(3_000));
+    desk.talk(&mut program);
+
+    assert_eq!(told(&program), (1000, 760));
+
+    program.show(&pane, 1000, 760);
+    desk.talk(&mut program);
+    desk.at(Duration::from_millis(3_010));
+
+    assert!(desk.pictures().contains(&Rect::new(0, 0, 1000, 760)));
+}
+
+#[test]
+fn a_panel_keeps_to_its_edge_while_its_picture_is_of_another_size() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+
+    let panel = shell.shown_part(&mut desk, floating);
+
+    panel.raw.float(0, 0);
+    desk.talk(&mut shell);
+
+    assert!(seen(&mut desk).contains(&Rect::new(0, 740, 1000, 60)));
+}
+
+#[test]
+fn a_panel_is_made_thicker_and_let_go_of_while_it_is_shown() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let panel = shell.shown_part(&mut desk, floating);
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_maximized();
+    panel.raw.thicken(60);
+    panel.raw.float(0, 0);
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    let (width, height, _) = *program.heard.configured.last().unwrap();
+
+    assert_eq!((width, height), (1000, 740));
+    assert!(
+        shell
+            .heard
+            .told_sizes
+            .last()
+            .is_some_and(|(_, width, height)| (*width, *height) == (1000, 60))
+    );
+}
+
+#[test]
+fn a_window_that_was_given_the_place_of_a_panel_is_never_stretched_into_it() {
+    let mut desk = Desk::moving();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let panel = shell.shown_part(&mut desk, floating);
+
+    desk.at(Duration::ZERO);
+    desk.at(Duration::from_millis(500));
+
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 760);
+    desk.talk(&mut program);
+    desk.at(Duration::from_millis(600));
+    desk.at(Duration::from_millis(2_000));
+
+    panel.raw.hide(Hiding::WhenTouched);
+    desk.talk(&mut shell);
+    desk.at(Duration::from_millis(2_010));
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+
+    for now in [2_020, 2_100, 4_000] {
+        desk.at(Duration::from_millis(now));
+
+        assert!(desk.pictures().contains(&Rect::new(0, 0, 1000, 800)));
+    }
+
+    panel.raw.hide(Hiding::Never);
+    desk.talk(&mut shell);
+    desk.at(Duration::from_millis(4_010));
+
+    assert!(desk.pictures().contains(&Rect::new(0, 0, 1000, 800)));
 }

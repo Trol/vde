@@ -63,7 +63,7 @@ use crate::{
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
     state::{Pressed, State},
-    station::{Frame, Screen, Station},
+    station::{Bearing, Frame, Screen, Station},
 };
 
 pub const SCALE_ONE: u32 = 120;
@@ -251,6 +251,10 @@ impl Window {
 
     pub fn asks_for_the_keys(&self, wanted: bool) {
         self.canvas.frame.asks_for_the_keys(wanted);
+    }
+
+    pub fn bears_itself(&self, thickness: u32, bearing: Bearing) {
+        self.canvas.frame.bears_itself(thickness, bearing);
     }
 
     pub fn stays(&self, wanted: bool) {

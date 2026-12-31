@@ -24,6 +24,7 @@ pub struct Bearing {
     pub stays: bool,
     pub is_crowded: bool,
     pub is_away: bool,
+    pub comes_back: bool,
 }
 
 impl From<vde_shell_surface_v1::Hiding> for Hides {
@@ -37,6 +38,10 @@ impl From<vde_shell_surface_v1::Hiding> for Hides {
 }
 
 impl Bearing {
+    pub const fn takes_no_place(&self) -> bool {
+        !matches!(self.hides, Hides::Never) || self.comes_back
+    }
+
     const fn wants_to_be_away(&self) -> bool {
         match self.hides {
             Hides::Never => false,
@@ -48,6 +53,8 @@ impl Bearing {
 
 impl Shell {
     pub(super) fn bears_itself(&mut self, id: SurfaceId, how: impl FnOnce(&mut Bearing)) {
+        let moves = self.moving.is_on();
+
         let Some(part) = self
             .parts
             .iter_mut()
@@ -58,6 +65,8 @@ impl Shell {
         let before = part.bearing;
 
         how(&mut part.bearing);
+        part.bearing.comes_back =
+            part.bearing.hides == Hides::Never && (before.comes_back || before.is_away && moves);
 
         let now = part.bearing;
 
@@ -73,6 +82,38 @@ impl Shell {
         }
 
         self.is_stale = true;
+    }
+
+    pub(super) fn is_as_thick_as(&mut self, id: SurfaceId, now: i32) {
+        let Some(part) = self.parts.iter_mut().find(|part| part.surface == id) else {
+            return;
+        };
+        let Station::Panel { thickness, .. } = &mut part.station else {
+            return;
+        };
+
+        if std::mem::replace(thickness, now) != now && part.is_shown {
+            self.settle_the_parts();
+            self.tell_windows();
+        }
+    }
+
+    pub(super) fn give_the_panels_their_place(&mut self) {
+        let mut has_come_back = false;
+
+        for part in &mut self.parts {
+            let is_there = part.bearing.comes_back
+                && !part.bearing.is_away
+                && self.moving.has_arrived(part.surface, self.now);
+
+            part.bearing.comes_back &= !is_there;
+            has_come_back |= is_there;
+        }
+
+        if has_come_back {
+            self.settle_the_parts();
+            self.tell_windows();
+        }
     }
 
     pub(super) fn look_at_the_panels(&mut self) {
@@ -103,7 +144,7 @@ impl Shell {
         };
         let bearing = part.bearing;
 
-        if !part.is_shown || bearing.floats == 0 && bearing.hides == Hides::Never {
+        if !part.is_shown {
             return None;
         }
 

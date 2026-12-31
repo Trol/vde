@@ -384,6 +384,7 @@ pub enum Moving {
         reach: f32,
     },
     ClipTo(Glider),
+    ShownOn(Option<Glider>),
     Drain {
         rect: Rect,
         tint: Tint,

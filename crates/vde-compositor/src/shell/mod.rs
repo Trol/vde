@@ -1028,6 +1028,7 @@ impl Shell {
 
                 _ => None,
             });
+        let former = self.size_of(id);
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
@@ -1125,6 +1126,8 @@ impl Shell {
         }
 
         self.is_stale |= self.origin_of(id) != before;
+        self.is_stale |= matches!(role, Some(Role::Toplevel { .. } | Role::ShellPart))
+            && self.size_of(id) != former;
         self.stale.join(stale);
 
         if covered.is_some_and(|(window, before)| self.cover_of(window) != before) {

@@ -275,6 +275,12 @@ impl<'a> Sketch<'a> {
         });
     }
 
+    pub fn on_what_glides(&mut self, who: Glider, draw: impl FnOnce(&mut Self)) {
+        self.moving(Moving::ShownOn(Some(who)));
+        draw(self);
+        self.moving(Moving::ShownOn(None));
+    }
+
     pub fn scrolled(&mut self, who: &str, view: Rect, (scrolled, most): (f32, f32), is_held: bool) {
         if most <= 0.0 {
             return;

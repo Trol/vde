@@ -115,7 +115,7 @@ struct Panel {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Stand {
-    place: Place,
+    edge: Edge,
     screen: Option<String>,
     is_everywhere: bool,
 }
@@ -183,7 +183,7 @@ enum Message {
 impl Stand {
     fn of(settings: &Settings) -> Self {
         Self {
-            place: place_for(settings),
+            edge: settings.panel.edge,
             screen: settings.panel.screen.clone(),
             is_everywhere: settings.panel.is_everywhere,
         }

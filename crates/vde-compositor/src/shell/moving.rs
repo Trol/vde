@@ -103,12 +103,19 @@ struct Gone {
     above: Option<Who>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Free {
+    area: Rect,
+    since: Option<Duration>,
+}
+
 #[derive(Debug, Default)]
 pub struct Moving {
     wished: Option<Motion>,
     cast: Cast,
     shown: Vec<u32>,
     screens: Vec<Rect>,
+    free: Vec<Free>,
     put_away: HashSet<WindowId>,
     courses: HashMap<Who, Course>,
     gone: Vec<Gone>,
@@ -118,6 +125,7 @@ pub struct Moving {
 
 struct Stage<'a> {
     now: Duration,
+    made_room: Vec<Rect>,
     turned: Vec<(Rect, bool)>,
     put_away: &'a HashSet<WindowId>,
     elsewhere: &'a HashSet<WindowId>,
@@ -193,6 +201,12 @@ impl Actor {
         let is_put = placement != Placement::Floating || self.goes.size == before.goes.size;
 
         self.goes != before.goes && (placement != former || is_put && !is_led)
+    }
+
+    fn keeps_its_placement(&self, before: &Self) -> bool {
+        self.kind.placement() == before.kind.placement()
+            && self.kind.placement() != Some(Placement::Floating)
+            && self.screen == before.screen
     }
 
     fn aside(&self, way: Way) -> Look {
@@ -376,7 +390,7 @@ impl Moving {
                 .any(|gone| gone.placed.iter().any(|placed| placed.surface == surface))
     }
 
-    fn is_on(&self, screen: Rect, now: Duration) -> bool {
+    fn moves_on(&self, screen: Rect, now: Duration) -> bool {
         let of_the_gone = self
             .gone
             .iter()
@@ -390,6 +404,20 @@ impl Moving {
                         .get(&actor.who)
                         .is_some_and(|course| !course.is_over(now))
             })
+    }
+
+    pub(super) fn is_on(&self) -> bool {
+        self.wished.is_some_and(|wished| wished.is_on)
+    }
+
+    pub(super) fn has_arrived(&self, surface: SurfaceId, now: Duration) -> bool {
+        let who = Who::Of(surface);
+
+        self.cast.of(who).is_some()
+            && self
+                .courses
+                .get(&who)
+                .is_none_or(|course| course.is_over(now))
     }
 
     fn is_going_on(&self, now: Duration) -> bool {
@@ -543,10 +571,26 @@ impl Moving {
                     && lasts > Duration::ZERO
                     && actor.moves_by_itself(before)
                 {
+                    let mut from = self.look_of(before, stage.now);
+
+                    if stage.made_room.contains(&actor.screen) && actor.keeps_its_placement(before)
+                    {
+                        let is_on_its_way = self
+                            .courses
+                            .get(&actor.who)
+                            .is_some_and(|course| !course.is_over(stage.now));
+
+                        if is_on_its_way || from.area.origin == actor.goes.origin {
+                            continue;
+                        }
+
+                        from.area.size = actor.goes.size;
+                    }
+
                     self.courses.insert(
                         actor.who,
                         Course {
-                            from: self.look_of(before, stage.now),
+                            from,
                             began,
                             lasts,
                             curve: Curve::Settles,
@@ -758,6 +802,8 @@ impl Shell {
     }
 
     pub(super) fn set_in_motion(&mut self) {
+        const FOLLOWS_WITHIN: Duration = Duration::from_millis(400);
+
         let Some(wished) = self.moving.wished.filter(|wished| wished.is_on) else {
             self.moving = Moving {
                 wished: self.moving.wished,
@@ -778,8 +824,35 @@ impl Shell {
 
         cast.grows_as_before(&moving.cast);
 
+        let free: Vec<Free> = self
+            .screens
+            .iter()
+            .enumerate()
+            .map(|(at, screen)| {
+                let area = self.free_on(screen);
+
+                match moving.free.get(at) {
+                    Some(before) if before.area == area => *before,
+
+                    before => Free {
+                        area,
+                        since: before.map(|_| self.now),
+                    },
+                }
+            })
+            .collect();
+
         let stage = Stage {
             now: self.now,
+            made_room: screens
+                .iter()
+                .zip(&free)
+                .filter(|(_, free)| {
+                    free.since
+                        .is_some_and(|since| self.now.saturating_sub(since) < FOLLOWS_WITHIN)
+                })
+                .map(|(screen, _)| *screen)
+                .collect(),
             turned: screens
                 .iter()
                 .zip(shown.iter().zip(&moving.shown))
@@ -803,6 +876,7 @@ impl Shell {
         moving.put_away.extend(&put_away);
         moving.shown = shown;
         moving.screens = screens;
+        moving.free = free;
         moving.was_locked = self.is_locked();
         moving.cast = cast;
         self.moving = moving;
@@ -836,13 +910,14 @@ impl Shell {
             self.moving.comes_to_rest();
         }
 
+        self.give_the_panels_their_place();
         self.forget_the_landing_once_unseen();
 
         self.moving.was_moving = is_moving;
     }
 
     pub(super) fn is_something_moving_on(&self, screen: Rect) -> bool {
-        self.moving.is_on(screen, self.now)
+        self.moving.moves_on(screen, self.now)
     }
 
     pub(super) fn laid_as_it_moves(&self) -> Vec<Laid> {

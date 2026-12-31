@@ -14,6 +14,7 @@ pub struct Afloat {
     share: f32,
     glide: Option<(f32, Instant)>,
     is_crowded: bool,
+    has_floated: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +31,7 @@ impl Default for Afloat {
             share: 1.0,
             glide: None,
             is_crowded: false,
+            has_floated: false,
         }
     }
 }
@@ -46,7 +48,13 @@ impl Afloat {
 
 impl Strip {
     fn lies_in(&self, whole: Rect, share: f32) -> Rect {
-        let off = (self.floats * share).round();
+        let deep = match self.edge {
+            Edge::Top | Edge::Bottom => whole.height,
+            Edge::Left | Edge::Right => whole.width,
+        };
+        let off = (self.floats * share)
+            .round()
+            .min((deep - self.thickness).max(0.0));
 
         match self.edge {
             Edge::Top => Rect::new(off, off, whole.width - 2.0 * off, self.thickness),
@@ -112,9 +120,16 @@ impl<A: App> Face<A> {
             return None;
         };
 
-        (bearing.floats > 0).then(|| Strip {
+        let window = self.extent.window();
+        let deep = match edge {
+            Edge::Top | Edge::Bottom => window.height,
+            Edge::Left | Edge::Right => window.width,
+        };
+        let thick = self.extent.pixels(thickness) as f32;
+
+        (bearing.floats > 0 || self.afloat.has_floated && deep > thick).then(|| Strip {
             edge,
-            thickness: self.extent.pixels(thickness) as f32,
+            thickness: thick,
             round: round_of_a_bar(thickness as f32),
             floats: self.extent.pixels(bearing.floats) as f32,
         })
@@ -137,9 +152,22 @@ impl<A: App> Face<A> {
     }
 
     pub fn is_crowded(&mut self, is_crowded: bool, now: Instant) {
-        let Place::Panel { yields: true, .. } = self.app.place() else {
+        let Place::Panel { yields, .. } = self.app.place() else {
             return;
         };
+
+        if !self.is_afloat() {
+            self.afloat = Afloat {
+                is_crowded,
+                ..Afloat::default()
+            };
+            self.afloat.share = self.afloat.goal();
+            return;
+        }
+
+        self.afloat.has_floated = true;
+
+        let is_crowded = is_crowded && yields;
 
         if self.afloat.is_crowded != is_crowded {
             self.afloat.is_crowded = is_crowded;
@@ -175,7 +203,12 @@ impl<A: App> Face<A> {
         let Some(strip) = self.strip() else {
             return;
         };
-        let (share, lies) = (self.afloat.share, self.room.window);
+        let share = if strip.floats > 0.0 {
+            self.afloat.share
+        } else {
+            0.0
+        };
+        let lies = self.room.window;
         let (ground, line) = (on.wear.ground, on.wear.line);
         let thin = on.thin();
         let radius = (on.of(strip.round) * share).round();
