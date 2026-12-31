@@ -142,7 +142,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] Which parts the session starts, from the settings.
 - [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
-- [S] Settings → Notifications: the sound theme chosen from those installed. Now only `sound-theme` in the settings file names one.
 - [S] A wallet of KDE that is sealed with a key of GnuPG cannot be opened, only told of.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now.
 - [S] Programs built on Chromium that are begun from a terminal, or that live in a sandbox, are not told of the keyring.

@@ -207,6 +207,8 @@ night-light-sunset-city = الغروب كما هو في { $city }، مدينة �
 
 notifications-sounds = الأصوات
 notifications-sounds-about = يمكن للبرامج إصدار صوت مع إشعاراتها، وللعاجلة فقط عند عدم الإزعاج
+notifications-sound-theme = سمة الأصوات
+notifications-sound-theme-about = كيف تُسمع رسالة أو تحذير أو عمل انتهى
 notifications-quiet-about = تظهر الإشعارات العاجلة فقط، وتنتظر الأخرى في الشريط
 notifications-at-once = في الوقت نفسه
 notifications-at-once-about = عدد الإشعارات الظاهرة قبل انتظار البقية

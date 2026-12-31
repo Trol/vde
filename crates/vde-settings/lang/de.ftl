@@ -203,6 +203,8 @@ night-light-sunset-city = Sonnenuntergang wie in { $city }, der Stadt der Zeitzo
 
 notifications-sounds = Töne
 notifications-sounds-about = Programme dürfen bei Benachrichtigungen tönen, bei „Nicht stören“ nur dringende
+notifications-sound-theme = Klangdesign
+notifications-sound-theme-about = Wie eine Nachricht, eine Warnung oder etwas Fertiges klingt
 notifications-quiet-about = Nur dringende werden gezeigt, die anderen warten in der Leiste
 notifications-at-once = Gleichzeitig
 notifications-at-once-about = Wie viele gezeigt werden, bevor die anderen warten

@@ -20,7 +20,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     .into_iter()
     .map(|(name, corner)| (name.to_owned(), corner))
     .collect();
-    let rows = vec![
+    let mut rows = vec![
         sheet.switch(
             common::do_not_disturb(),
             words::notifications_quiet_about(),
@@ -57,6 +57,16 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.notifications.seconds,
         ),
     ];
+
+    if app
+        .choices
+        .sound_themes
+        .iter()
+        .any(|theme| !theme.is_the_usual())
+    {
+        rows.insert(2, sound_theme_row(sheet, app));
+    }
+
     let programs = programs_of(&app.notifiers, &app.settings.notifications.silenced);
     let by_program = if programs.is_empty() {
         vec![Row::of(
@@ -78,6 +88,35 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     sheet.group("", rows);
     sheet.group(words::programs(), by_program);
+}
+
+fn sound_theme_row(sheet: &mut Sheet, app: &SettingsApp) -> Row {
+    let chosen = &app.settings.notifications.sound_theme;
+    let mut themes: Vec<(String, Option<String>)> =
+        vec![(words::quality_as_usual().to_owned(), None)];
+
+    themes.extend(
+        app.choices
+            .sound_themes
+            .iter()
+            .filter(|theme| !theme.is_the_usual())
+            .map(|theme| (theme.name.clone(), Some(theme.id.clone()))),
+    );
+
+    if let Some(gone) = chosen.clone().filter(|chosen| {
+        themes
+            .iter()
+            .all(|(_, theme)| theme.as_ref() != Some(chosen))
+    }) {
+        themes.push((gone.clone(), Some(gone)));
+    }
+
+    sheet.drops(
+        words::notifications_sound_theme(),
+        words::notifications_sound_theme_about(),
+        themes,
+        |settings| &mut settings.notifications.sound_theme,
+    )
 }
 
 fn programs_of(notifiers: &Notifiers, silenced: &[String]) -> Vec<String> {

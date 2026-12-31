@@ -30,7 +30,7 @@ use vde_config::{
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_dates::Place;
-use vde_programs::{Dress, own_icons};
+use vde_programs::{Dress, SoundTheme, own_icons};
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
@@ -76,6 +76,7 @@ pub struct Choices {
     fixed_fonts: Vec<String>,
     icon_themes: Vec<String>,
     pointer_themes: Vec<String>,
+    sound_themes: Vec<SoundTheme>,
     layouts: Vec<Layout>,
 }
 
@@ -190,6 +191,7 @@ impl Choices {
             fixed_fonts: fonts.fixed_families(),
             icon_themes: vde_programs::icon_themes(),
             pointer_themes: vde_programs::pointer_themes(),
+            sound_themes: vde_programs::sound_themes(),
             layouts: Layout::all(),
         }
     }

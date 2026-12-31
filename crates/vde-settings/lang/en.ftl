@@ -203,6 +203,8 @@ night-light-sunset-city = Sunset as it is in { $city }, the city of the time zon
 
 notifications-sounds = Sounds
 notifications-sounds-about = Programs may sound as they notify, only urgent ones while not disturbed
+notifications-sound-theme = Sound theme
+notifications-sound-theme-about = How a message, a warning or a finished job sounds
 notifications-quiet-about = Only urgent ones are shown, the others wait in the taskbar
 notifications-at-once = At once
 notifications-at-once-about = How many are shown before the others wait

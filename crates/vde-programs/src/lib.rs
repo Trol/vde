@@ -10,6 +10,7 @@ mod monitors;
 mod openers;
 pub mod own_icons;
 mod programs;
+mod sounds;
 mod terminals;
 mod used;
 mod words;
@@ -27,6 +28,7 @@ pub use crate::{
     monitors::{task_manager, task_managers},
     openers::Openers,
     programs::{all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own},
+    sounds::{SoundTheme, sound_themes},
     terminals::{choose_the_terminal, terminals},
     used::Used,
 };
