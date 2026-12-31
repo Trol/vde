@@ -65,6 +65,18 @@ pub enum Error {
     NoCommonLayout,
 }
 
+impl Error {
+    pub const fn is_of_a_lost_device(&self) -> bool {
+        matches!(
+            self,
+            Self::Vulkan {
+                source: vk::Result::ERROR_DEVICE_LOST,
+                ..
+            }
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     AskingTheLoaderItsVersion,
@@ -122,7 +134,18 @@ impl fmt::Display for Op {
 
 #[cfg(test)]
 mod tests {
-    use super::Error;
+    use ash::vk;
+
+    use super::{Error, Op};
+
+    #[test]
+    fn only_a_device_that_was_reset_is_lost() {
+        let failed = |source| Op::Drawing.failed()(source);
+
+        assert!(failed(vk::Result::ERROR_DEVICE_LOST).is_of_a_lost_device());
+        assert!(!failed(vk::Result::ERROR_OUT_OF_HOST_MEMORY).is_of_a_lost_device());
+        assert!(!Error::NoCommonLayout.is_of_a_lost_device());
+    }
 
     #[test]
     fn error_stays_small_enough_for_result_large_err() {

@@ -2238,6 +2238,25 @@ fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_bo
 }
 
 #[test]
+fn programs_are_told_of_their_gpu_again_once_it_was_reset() {
+    let mut desk = Desk::with_a_gpu(None);
+    let mut program = desk.enter();
+
+    let surface = program.surface();
+    let gpu: ZwpLinuxDmabufV1 = program.global();
+    let _of_all = gpu.get_default_feedback(&program.handle, ());
+    let _of_one = gpu.get_surface_feedback(&surface, &program.handle, ());
+
+    desk.talk(&mut program);
+    program.heard.told.clear();
+
+    desk.shell.advise_all_anew();
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.told, [(PLAIN.format, PLAIN.modifier); 2]);
+}
+
+#[test]
 fn a_picture_of_a_gpu_that_is_none_cuts_its_program_off() {
     let breaks: [(u32, Breaks); 7] = [
         (0, |program| {

@@ -37,7 +37,7 @@ const MOST_TRIES: usize = 4;
 struct Kept {
     number: u64,
     picture: Picture,
-    written: Option<(Size, bool)>,
+    written: Option<Written>,
     attached: Option<Rc<Attached>>,
     content: Rc<Content>,
     kind: PictureKind,
@@ -74,6 +74,8 @@ pub struct Graphics {
     is_ours: bool,
     darkened: HashSet<String>,
     last_number: u64,
+    is_lost: bool,
+    missed: HashMap<SurfaceId, Rc<Attached>>,
 }
 
 impl PictureKind {
@@ -264,9 +266,23 @@ impl Graphics {
         let kind = PictureKind::of(&attached.buffer);
         let content = Rc::new(self.content_of(surface, kind, rows));
 
-        match &attached.buffer {
-            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer, rows)?,
-            Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached)?,
+        let taken = match &attached.buffer {
+            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer, rows),
+            Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached),
+        };
+
+        match taken {
+            Ok(()) => {
+                self.missed.remove(&surface);
+            }
+
+            Err(error) if error.is_of_a_lost_device() => {
+                self.is_lost = true;
+                self.missed.insert(surface, Rc::clone(attached));
+                return Ok(());
+            }
+
+            Err(error) => return Err(error),
         }
 
         if let Some(kept) = self.kept.get_mut(&surface) {
@@ -293,12 +309,14 @@ impl Graphics {
     }
 
     fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written, rows: &Rows) -> Result<()> {
-        let written = Some((buffer.size, buffer.has_alpha));
+        let is_alike = |written: &Written| {
+            (written.size, written.has_alpha) == (buffer.size, buffer.has_alpha)
+        };
 
         if self
             .kept
             .get(&surface)
-            .is_some_and(|kept| kept.written != written)
+            .is_some_and(|kept| !kept.written.as_ref().is_some_and(is_alike))
         {
             self.kept.remove(&surface);
         }
@@ -310,7 +328,7 @@ impl Graphics {
                 free.insert(Kept {
                     number: self.last_number,
                     picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
-                    written,
+                    written: None,
                     attached: None,
                     content: Rc::default(),
                     kind: PictureKind::Written {
@@ -321,6 +339,8 @@ impl Graphics {
                 &Rows::ALL,
             ),
         };
+
+        kept.written = Some(buffer.clone());
 
         Ok(kept
             .picture
@@ -365,6 +385,61 @@ impl Graphics {
         }
 
         Ok(())
+    }
+
+    pub const fn has_to_draw_anew(&self) -> bool {
+        self.is_lost && self.is_ours
+    }
+
+    pub fn draw_anew(&mut self) -> Result<()> {
+        let renderer = self.renderer.opened_anew(Some(self.card.number()?))?;
+
+        std::mem::take(&mut self.captures).fail();
+        self.imported.clear();
+        self.as_they_are.clear();
+        self.titles = self.titles.written_with(renderer.letters());
+
+        for monitor in &mut self.monitors {
+            monitor.is_drawn_by(&renderer)?;
+        }
+
+        self.renderer = renderer;
+        self.is_lost = false;
+
+        let missed = std::mem::take(&mut self.missed);
+
+        for (surface, kept) in std::mem::take(&mut self.kept) {
+            if missed.contains_key(&surface) {
+                continue;
+            }
+
+            let taken = match (&kept.written, &kept.attached) {
+                (Some(written), _) => self.keep_a_copy(surface, written, &Rows::ALL),
+                (None, Some(attached)) => self.keep(surface, attached, &Rows::ALL),
+                (None, None) => Ok(()),
+            };
+
+            self.is_told_of_what_is_not_kept(surface, taken);
+        }
+
+        for (surface, attached) in missed {
+            let taken = self.keep(surface, &attached, &Rows::ALL);
+
+            self.is_told_of_what_is_not_kept(surface, taken);
+        }
+
+        Ok(())
+    }
+
+    fn is_told_of_what_is_not_kept(&mut self, surface: SurfaceId, taken: Result<()>) {
+        if let Err(error) = taken {
+            self.is_lost |= error.is_of_a_lost_device();
+            self.forget(surface);
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "a program's picture is not shown until it draws again"
+            );
+        }
     }
 
     pub fn discard(&mut self, drawn: u64) {
@@ -420,6 +495,7 @@ impl Graphics {
 
     pub fn forget(&mut self, surface: SurfaceId) {
         self.kept.remove(&surface);
+        self.missed.remove(&surface);
         self.titles.forget(surface);
     }
 
@@ -499,6 +575,11 @@ impl Graphics {
                     }
 
                     self.looks_again = true;
+                }
+
+                Err(error) if error.is_of_a_lost_device() => {
+                    self.is_lost = true;
+                    kept.push(monitor);
                 }
 
                 Err(error) => return Err(error),
@@ -991,6 +1072,8 @@ impl Graphics {
             is_ours: false,
             darkened: HashSet::new(),
             last_number: 0,
+            is_lost: false,
+            missed: HashMap::new(),
         };
 
         if taken.is_active {

@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{Modifiers, Secret};
+use vde_core::{DeviceNumber, Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Carried, Carrier, Clipboard, Configured, Dragged, Event, Files, Hung, Margins, Opening,
@@ -204,6 +204,8 @@ impl<A: App> Window<A> {
                     self.comes_back(error)?;
                 }
 
+                Err(error) if error.is_of_a_lost_device() => self.draws_anew()?,
+
                 Err(error) => return Err(error),
             }
         }
@@ -301,10 +303,29 @@ impl<A: App> Window<A> {
             self.do_as_the_desktop();
         }
 
+        if self.wire.is_told_of_its_card_anew() {
+            self.draws_anew()?;
+        }
+
         self.face.take_what_is_posted(now);
         self.face.hears_the_house(now);
         self.do_what_is_wished();
         self.open_what_departs();
+        Ok(())
+    }
+
+    fn draws_anew(&mut self) -> Result<()> {
+        let card = self.wire.main_device().map(DeviceNumber::of);
+
+        self.renderer = Rc::new(self.renderer.opened_anew(card)?);
+        self.stage.forget_what_is_drawn();
+
+        if let Some(raised) = &mut self.raised {
+            raised.stage.forget_what_is_drawn();
+            self.face.what_is_raised_needs_a_frame();
+        }
+
+        self.face.needs_a_frame();
         Ok(())
     }
 

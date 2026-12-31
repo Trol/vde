@@ -177,6 +177,7 @@ pub struct State {
     pub(crate) has_fractional_scale: bool,
     pub(crate) is_configured: bool,
     pub(crate) main_device: Option<u64>,
+    pub(crate) was_card_told_anew: bool,
     pub(crate) layouts: Vec<(u32, u64)>,
     pub(crate) clerk: Clerk,
     pub(crate) arrived: Sender<Arrived>,
@@ -221,6 +222,7 @@ impl State {
             has_fractional_scale: false,
             is_configured: false,
             main_device: None,
+            was_card_told_anew: false,
             layouts: Vec::new(),
             clerk,
             arrived,
@@ -584,6 +586,7 @@ impl Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for State {
     ) {
         match event {
             zwp_linux_dmabuf_feedback_v1::Event::MainDevice { device } => {
+                state.was_card_told_anew |= state.main_device.is_some();
                 state.main_device = device.try_into().ok().map(u64::from_ne_bytes);
             }
 

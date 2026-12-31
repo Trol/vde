@@ -60,7 +60,12 @@ neither the GPU, nor Wayland, nor the toolkit.
   as the session asks them to.
 - Where windows lay, in which order and how large is written down in the runtime folder half a second after they moved.
   The next compositor knows them again by the process and the title, and puts them there.
-- A lost Vulkan device is built anew inside the process that lost it *(open)*.
+- A lost Vulkan device is built anew inside the process that lost it. When the graphics card is reset, the compositor opens it
+  again, takes the last picture of every window anew from the memory that program gave it, and draws on; only where the card does
+  not come back within five seconds does it end, and is started again. Then it tells every program of its card once more, as if it were another
+  (`linux-dmabuf` feedback): programs of the toolkit open it anew and draw all they show, even those that had nothing new to show, and
+  others may make new pictures by it. Fonts and measures stay as they were, so no text is laid out again. A program that does not
+  handle a reset itself is not helped by this.
 
 **A program finds its windows where they were**, after it was started again and after logging in again, where it asks by
 `xdg-session-management-v1`. Place, size, desktop and how a window lay are kept under a name of 128 bits drawn by chance, which only

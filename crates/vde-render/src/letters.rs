@@ -212,6 +212,13 @@ impl Letters {
         }
     }
 
+    pub(crate) fn of(fonts: Arc<Mutex<Fonts>>, pipelines: Rc<Pipelines>) -> Self {
+        Self {
+            fonts: OnceCell::from(fonts),
+            ..Self::new(pipelines)
+        }
+    }
+
     pub fn fonts(&self) -> &Arc<Mutex<Fonts>> {
         self.fonts.get_or_init(Arc::default)
     }

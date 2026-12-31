@@ -580,6 +580,10 @@ impl Window {
         Some(maker.made(drawn, &self.canvas.queue))
     }
 
+    pub const fn is_told_of_its_card_anew(&mut self) -> bool {
+        std::mem::replace(&mut self.state.was_card_told_anew, false)
+    }
+
     pub fn main_device(&self) -> Option<u64> {
         self.state.main_device
     }

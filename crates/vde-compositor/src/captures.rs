@@ -58,6 +58,12 @@ impl Captures {
         }
     }
 
+    pub fn fail(self) {
+        for taking in self.taking {
+            taking.capture.has_failed();
+        }
+    }
+
     pub fn forget(&mut self, drawn: u64) {
         self.papers.remove(&drawn);
     }

@@ -60,6 +60,12 @@ impl Stage {
         self.serial.is_some() && !self.awaits_a_frame && self.drawing.is_none()
     }
 
+    pub fn forget_what_is_drawn(&mut self) {
+        self.drawing = None;
+        self.sheets = None;
+        self.former.clear();
+    }
+
     pub fn takes_input_at(&mut self, parts: Option<&[vde_core::Rect]>) {
         self.canvas.takes_input_at(parts.map(<[_]>::to_vec));
     }

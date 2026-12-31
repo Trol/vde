@@ -42,6 +42,11 @@ impl Titles {
         }
     }
 
+    #[must_use]
+    pub fn written_with(&self, letters: &Letters) -> Self {
+        Self::of(self.head.clone(), letters)
+    }
+
     pub fn heed(&mut self, head: &Letterhead, letters: &Letters) {
         if self.head != *head {
             *self = Self::of(head.clone(), letters);

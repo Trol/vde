@@ -10,6 +10,12 @@ pub enum Error {
     Vulkan(#[from] vde_vk::Error),
 }
 
+impl Error {
+    pub const fn is_of_a_lost_device(&self) -> bool {
+        matches!(self, Self::Vulkan(error) if error.is_of_a_lost_device())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Error;

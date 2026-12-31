@@ -83,6 +83,10 @@ impl Shapes {
         }
     }
 
+    pub fn forget_what_is_drawn(&mut self) {
+        self.kept.clear();
+    }
+
     pub const fn changes_at(&self) -> Option<Duration> {
         self.changes_at
     }

@@ -664,7 +664,10 @@ mod tests {
     }
 
     fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
-        let renderer = Renderer::open(None).unwrap();
+        drawn_by(&Renderer::open(None).unwrap(), size, shapes, scale)
+    }
+
+    fn drawn_by(renderer: &Renderer, size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
         let modifiers = renderer.modifiers(size).unwrap();
 
         let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB).unwrap();
@@ -730,6 +733,34 @@ mod tests {
 
         assert!(red.as_chunks::<4>().0.iter().any(|pixel| pixel[2] > 250));
         assert!(red.as_chunks::<4>().0.iter().all(|pixel| pixel[1] < 3));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_renderer_opened_anew_draws_what_the_former_one_drew_with_the_same_letters() {
+        let words = || {
+            vec![Shape::Text {
+                x: 0.0,
+                y: 0.0,
+                text: "H".to_owned(),
+                size: Written::Plain,
+                tint: Tint::solid(Rgb::new(255, 255, 255)),
+                behind: Rgb::new(0, 0, 0),
+                is_bold: false,
+            }]
+        };
+        let former = Renderer::open(None).unwrap();
+        let drawn = drawn_by(&former, SIZE, words(), 1.0);
+        let renderer = former.opened_anew(None).unwrap();
+
+        assert!(Arc::ptr_eq(
+            renderer.letters().fonts(),
+            former.letters().fonts()
+        ));
+
+        drop(former);
+
+        assert_eq!(drawn_by(&renderer, SIZE, words(), 1.0), drawn);
     }
 
     #[test]

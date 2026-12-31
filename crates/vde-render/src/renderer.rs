@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc, thread, time::Duration};
 
 use vde_color::Display;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
@@ -37,6 +37,36 @@ impl Renderer {
             pipelines,
             adapter,
             device,
+        })
+    }
+
+    pub fn opened_anew(&self, card: Option<DeviceNumber>) -> Result<Self> {
+        const TRIES: u32 = 25;
+        const BETWEEN_TRIES: Duration = Duration::from_millis(200);
+
+        let mut opened = Self::open(card);
+
+        for _ in 1..TRIES {
+            if opened
+                .as_ref()
+                .is_ok_and(|opened| is_of(&opened.adapter, card))
+            {
+                break;
+            }
+
+            thread::sleep(BETWEEN_TRIES);
+            opened = Self::open(card);
+        }
+
+        let opened = opened?;
+        let letters = Letters::of(
+            Arc::clone(self.letters.fonts()),
+            Rc::clone(&opened.pipelines),
+        );
+
+        Ok(Self {
+            letters: Rc::new(letters),
+            ..opened
         })
     }
 
@@ -92,11 +122,11 @@ pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<A
     adapters
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)
-        .min_by_key(|adapter| {
-            let is_another_card = card.is_some() && adapter.card != card && adapter.render != card;
+        .min_by_key(|adapter| (!is_of(adapter, card), woken_last(adapter.kind)))
+}
 
-            (is_another_card, woken_last(adapter.kind))
-        })
+fn is_of(adapter: &Adapter, card: Option<DeviceNumber>) -> bool {
+    card.is_none() || adapter.card == card || adapter.render == card
 }
 
 const fn woken_last(kind: Kind) -> u8 {

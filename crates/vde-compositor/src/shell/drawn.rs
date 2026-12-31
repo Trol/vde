@@ -40,7 +40,7 @@ pub struct Drawn {
 
 #[derive(Debug)]
 pub struct Advised {
-    surface: SurfaceId,
+    surface: Option<SurfaceId>,
     raw: ZwpLinuxDmabufFeedbackV1,
     gpu: Arc<Gpu>,
 }
@@ -257,7 +257,14 @@ impl Dispatch<ZwpLinuxDmabufV1, Arc<Gpu>> for Shell {
             }
 
             zwp_linux_dmabuf_v1::Request::GetDefaultFeedback { id } => {
-                gpu.tell(&data.init(id, ()), &[]);
+                let raw = data.init(id, ());
+
+                gpu.tell(&raw, &[]);
+                shell.advised.push(Advised {
+                    surface: None,
+                    raw,
+                    gpu: Arc::clone(gpu),
+                });
             }
 
             zwp_linux_dmabuf_v1::Request::GetSurfaceFeedback { id, surface } => {
@@ -274,7 +281,7 @@ impl Dispatch<ZwpLinuxDmabufV1, Arc<Gpu>> for Shell {
 
                 gpu.tell(&raw, shell.shown_as_they_are_on(screen.as_deref()));
                 shell.advised.push(Advised {
-                    surface,
+                    surface: Some(surface),
                     raw,
                     gpu: Arc::clone(gpu),
                 });
@@ -317,14 +324,21 @@ impl Shell {
 
     pub(super) fn is_advised_by(&mut self, gpu: &Arc<Gpu>) {
         for advised in &mut self.advised {
+            advised.gpu = Arc::clone(gpu);
+        }
+
+        self.advise_all_anew();
+    }
+
+    pub fn advise_all_anew(&self) {
+        for Advised { surface, raw, gpu } in &self.advised {
             let screen = self
                 .filling
                 .iter()
-                .find(|(_, filling)| **filling == advised.surface)
+                .find(|(_, filling)| Some(**filling) == *surface)
                 .and_then(|(screen, _)| self.shown_as_they_are.get(screen));
 
-            advised.gpu = Arc::clone(gpu);
-            gpu.tell(&advised.raw, screen.map_or(&[], Vec::as_slice));
+            gpu.tell(raw, screen.map_or(&[], Vec::as_slice));
         }
     }
 
@@ -343,10 +357,10 @@ impl Shell {
             return;
         }
 
-        let screen_of = |filling: &HashMap<String, SurfaceId>, surface| {
+        let screen_of = |filling: &HashMap<String, SurfaceId>, surface: Option<SurfaceId>| {
             filling
                 .iter()
-                .find(|(_, known)| **known == surface)
+                .find(|(_, known)| Some(**known) == surface)
                 .map(|(screen, _)| screen.clone())
         };
 

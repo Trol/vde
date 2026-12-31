@@ -90,7 +90,6 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [S] The programs of `vde-toolkit` asking by `xdg-session-management-v1` to find their windows where they were, and their order on top of one
   another kept too.
-- [S] A lost Vulkan device built anew.
 
 ## 5. Right colours, on time
 

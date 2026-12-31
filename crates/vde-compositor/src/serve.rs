@@ -604,10 +604,21 @@ impl Server {
     fn draw(&mut self) -> Result<()> {
         let now = now();
         let before = self.screens();
+        let mut was_lost = false;
 
         for graphics in &mut self.graphics {
             graphics.draw(&mut self.wayland.shell, now)?;
             graphics.hand_over_pictures(now);
+
+            if graphics.has_to_draw_anew() {
+                tracing::warn!("the graphics card was reset, and all is drawn anew");
+                graphics.draw_anew()?;
+                was_lost = true;
+            }
+        }
+
+        if was_lost {
+            self.wayland.shell.advise_all_anew();
         }
 
         if self.screens() < before {

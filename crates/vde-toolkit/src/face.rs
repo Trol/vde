@@ -459,6 +459,10 @@ impl<A: App> Face<A> {
         self.is_risen_unseen = false;
     }
 
+    pub const fn needs_a_frame(&mut self) {
+        self.is_unseen = true;
+    }
+
     pub const fn what_is_raised_needs_a_frame(&mut self) {
         self.is_risen_unseen = true;
     }

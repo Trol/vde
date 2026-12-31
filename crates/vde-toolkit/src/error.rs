@@ -23,6 +23,10 @@ pub enum Error {
 }
 
 impl Error {
+    pub const fn is_of_a_lost_device(&self) -> bool {
+        matches!(self, Self::Render(error) if error.is_of_a_lost_device())
+    }
+
     pub fn is_of_a_lost_connection(&self) -> bool {
         matches!(self, Self::Wayland(error) if error.is_of_a_lost_connection())
     }

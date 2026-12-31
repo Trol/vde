@@ -302,6 +302,32 @@ impl Monitor {
         self.has_changed();
     }
 
+    pub fn is_drawn_by(&mut self, renderer: &Renderer) -> Result<()> {
+        let warmth = self.warmth_to_draw();
+        let mut easel = Easel::on(&self.output, renderer, &self.display, self.turn)?;
+
+        easel.canvas.corrects_for(&self.display, warmth)?;
+
+        let above = match &self.above {
+            Some(_) => Above::on(&self.output, renderer, &self.display, self.turn)?,
+            None => None,
+        };
+
+        self.darken()?;
+        self.easel = easel;
+        self.front = Half::default();
+        self.above = above;
+        self.above_at_rest = None;
+        self.shapes.forget_what_is_drawn();
+
+        if let Some(above) = &mut self.above {
+            above.corrects_for(&self.display, warmth)?;
+        }
+
+        self.has_changed();
+        Ok(())
+    }
+
     pub fn goes_without_hdr(&mut self, renderer: &Renderer) -> bool {
         let gives_in = self.was_hdr_refused && self.display.is_hdr();
 
