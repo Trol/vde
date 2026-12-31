@@ -310,7 +310,8 @@ through while another window takes what it holds. A window that anything is drag
 tab that goes to another window, or to one of its own, is handed over as a value in memory (`Parcel`). The drag carries only a
 type of data named after the process and nothing to read, so no other program can take a tab or push one in, and a second
 launch can only ask for what its command line says. It costs that a panic ends every window of the program. An editor started
-from a terminal stays a process of its own, so that whoever started it can wait for it, as for `$EDITOR`.
+from a terminal stays a process of its own, so that whoever started it can wait for it, as for `$EDITOR`, and so does `vde-files`
+when it is asked to choose a file.
 
 **A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
 `App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection

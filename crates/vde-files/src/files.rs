@@ -14,8 +14,8 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    About, App, Command, Desk, Dialog, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Pick,
-    SettingsTab, TabAsked, Zoom,
+    About, App, Command, Desk, Dialog, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Parcel,
+    Pick, SettingsTab, TabAsked, Zoom,
     config::{self, Arranged, Detail, Settings, Sorted},
     sheet::Change,
     theme::Appearance,
@@ -151,7 +151,7 @@ pub struct Files {
     chooses: Vec<OsString>,
     tells_about: Option<Vec<PathBuf>>,
     watch: Option<Watch>,
-    in_the_settings: config::Files,
+    pub(crate) in_the_settings: config::Files,
     keeper: Option<Keeper>,
 }
 
@@ -251,12 +251,35 @@ impl Files {
 
     fn read_the_first_folder(&mut self, orders: Orders, desk: &Desk<Message>) {
         self.orders = orders;
-        self.step(self.tabs.focused().id, Step::Again, desk);
+        self.read_anew(self.tabs.focused().id, desk);
 
         let chooses = std::mem::take(&mut self.chooses);
 
         if !chooses.is_empty() {
             self.shown_mut().choose_once_read(chooses);
+        }
+    }
+
+    pub(crate) fn read_anew(&mut self, tab: TabId, desk: &Desk<Message>) {
+        self.asked += 1;
+
+        let number = self.asked;
+        let Some(seen) = self.seen.get_mut(&tab) else {
+            return;
+        };
+        let is_searching = seen.search.as_ref().is_some_and(|search| search.is_going);
+
+        match &mut seen.asked {
+            Some(asked) => {
+                asked.number = number;
+                self.read(tab, desk);
+            }
+
+            None => self.step(tab, Step::Again, desk),
+        }
+
+        if is_searching {
+            self.look(tab, desk);
         }
     }
 
@@ -1414,6 +1437,25 @@ impl App for Files {
         self.chooser.is_none().then_some(&self.tabs)
     }
 
+    fn can_give_away(&self, tab: TabId) -> bool {
+        self.may_move(tab)
+    }
+
+    fn tab_leaves(&mut self, tab: TabId, _desk: &mut Desk<Message>) -> Option<Parcel> {
+        self.gives_away(tab).map(Parcel::of)
+    }
+
+    fn tab_arrives(&mut self, parcel: Parcel, place: usize, desk: &mut Desk<Message>) {
+        match parcel.opened() {
+            Some(moved) => self.takes_in(moved, place, desk),
+            None => eprintln!("vde-files: what arrived is not a tab of Files"),
+        }
+    }
+
+    fn glimpse_of(&self, tab: TabId) -> Vec<String> {
+        self.seen.get(&tab).map(Seen::glimpse).unwrap_or_default()
+    }
+
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
         self.typed = None;
 
@@ -1453,7 +1495,7 @@ fn open_a_terminal(folder: PathBuf, desk: &Desk<Message>) {
     });
 }
 
-fn tab_of(path: &Path) -> Tab {
+pub(crate) fn tab_of(path: &Path) -> Tab {
     let mut tab = Tab::of(Pane::new(String::new()));
 
     tab.rename(&title_of(path));

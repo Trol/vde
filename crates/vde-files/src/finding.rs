@@ -2,7 +2,6 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
-    rc::Rc,
     sync::Arc,
     thread,
     time::Duration,
@@ -195,8 +194,8 @@ impl Seen {
         search.is_outdated |= !names(&folder);
         search.before = Listing {
             folder: Arc::new(folder),
-            order: Rc::new(order),
-            chosen: Rc::default(),
+            order: Arc::new(order),
+            chosen: Arc::default(),
         };
     }
 
@@ -211,7 +210,7 @@ impl Seen {
             .collect();
 
         self.listing = search.before.clone();
-        self.listing.chosen = Rc::default();
+        self.listing.chosen = Arc::default();
         self.choose(&chosen);
     }
 

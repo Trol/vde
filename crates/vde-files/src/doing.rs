@@ -157,7 +157,7 @@ impl Naming {
 }
 
 impl Doing {
-    fn is_at_work(&self) -> bool {
+    pub(crate) fn is_at_work(&self) -> bool {
         !self.running.is_empty() || !self.looking.is_empty()
     }
 

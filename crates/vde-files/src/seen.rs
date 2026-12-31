@@ -3,7 +3,6 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -49,8 +48,8 @@ pub struct Stood {
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
     pub folder: Arc<Folder>,
-    pub order: Rc<Vec<usize>>,
-    pub chosen: Rc<Chosen>,
+    pub order: Arc<Vec<usize>>,
+    pub chosen: Arc<Chosen>,
 }
 
 #[derive(Clone, Debug)]
@@ -401,7 +400,7 @@ impl Seen {
             .collect();
 
         if !places.is_empty() {
-            self.listing.chosen = Rc::new(Chosen::these(places));
+            self.listing.chosen = Arc::new(Chosen::these(places));
         }
     }
 
@@ -472,15 +471,15 @@ impl Seen {
                 place_of.get(at).copied().flatten()
             });
 
-            self.listing.chosen = Rc::new(chosen);
+            self.listing.chosen = Arc::new(chosen);
         }
 
-        self.listing.order = Rc::new(order);
+        self.listing.order = Arc::new(order);
         self.listing.folder = folder;
     }
 
     pub fn keep_only(&mut self, place: Option<usize>) {
-        self.listing.chosen = Rc::new(place.map_or_else(Chosen::default, Chosen::only));
+        self.listing.chosen = Arc::new(place.map_or_else(Chosen::default, Chosen::only));
     }
 
     pub fn pick(&mut self, pick: &Pick, now: Instant) {
@@ -493,7 +492,7 @@ impl Seen {
             pick => pick.clone(),
         };
 
-        Rc::make_mut(&mut self.listing.chosen).take(&pick, count);
+        Arc::make_mut(&mut self.listing.chosen).take(&pick, count);
     }
 
     fn found_by(&mut self, letter: char, now: Instant) -> Option<usize> {

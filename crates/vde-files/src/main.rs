@@ -11,6 +11,7 @@ mod finding;
 mod keeper;
 mod media;
 mod menus;
+mod moving;
 mod orders;
 mod pictures;
 mod places;
@@ -25,6 +26,7 @@ mod words;
 
 use std::{env, ffi::OsString, io, path::PathBuf, process::ExitCode};
 
+use vde_toolkit::{Arrival, Started};
 use vde_work::Choosing;
 
 use crate::{
@@ -32,36 +34,74 @@ use crate::{
     files::Files,
 };
 
+const SHOWS: &str = "--show";
+const TELLS_ABOUT: &str = "--about";
+
 fn main() -> ExitCode {
     vde_toolkit::config::speak();
     vde_core::outcome("vde-files", done())
 }
 
 fn done() -> Result<()> {
-    let said = env::args_os().nth(1);
+    let mut given = env::args_os().skip(1).peekable();
 
-    if said
-        .as_deref()
-        .is_some_and(|said| said == Choosing::ASKED_BY)
-    {
+    if given.peek().is_some_and(|said| said == Choosing::ASKED_BY) {
         let asked =
             Choosing::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
 
         return Ok(vde_toolkit::run(Files::choosing(asked))?);
     }
 
-    let tells_about = said.as_deref().is_some_and(|said| said == "--about");
+    let how = given
+        .next_if(|said| said == SHOWS || said == TELLS_ABOUT)
+        .and_then(|said| said.into_string().ok())
+        .unwrap_or_default();
+    let mut paths: Vec<PathBuf> = given.map(path_said).collect();
 
-    if tells_about || said.as_deref().is_some_and(|said| said == "--show") {
-        let paths: Vec<PathBuf> = env::args_os().skip(2).map(path_said).collect();
+    if how.is_empty() {
+        paths.truncate(1);
 
-        return Ok(vde_toolkit::run(Files::showing(&paths, tells_about))?);
+        if paths.is_empty() {
+            paths.push(env::home_dir().ok_or(Error::NoHome)?);
+        }
     }
 
-    let said = said.map(path_said);
-    let path = said.or_else(env::home_dir).ok_or(Error::NoHome)?;
+    opened(format!("{how}\n{}", vde_toolkit::paths_as_said(&paths)))
+}
 
-    Ok(vde_toolkit::run(Files::new(path))?)
+fn opened(said: String) -> Result<()> {
+    let alone = match Started::as_the_only("vde-files", &said) {
+        Ok(Started::Already) => return Ok(()),
+        Ok(Started::Alone(alone)) => Some(alone),
+
+        Err(error) => {
+            eprintln!("vde-files: it runs on its own: {error}");
+            None
+        }
+    };
+
+    vde_toolkit::run_in_a_house(alone, said, |arrival| match arrival {
+        Arrival::Asked(said) => asked_for(&said),
+        Arrival::Moved(parcel) => Files::welcoming(parcel),
+    })?;
+
+    Ok(())
+}
+
+fn asked_for(said: &str) -> Files {
+    let (how, paths) = said.split_once('\n').unwrap_or((said, ""));
+    let paths = vde_toolkit::paths_heard(paths);
+
+    match how {
+        SHOWS => Files::showing(&paths, false),
+        TELLS_ABOUT => Files::showing(&paths, true),
+        _ => Files::new(
+            paths
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| PathBuf::from("/")),
+        ),
+    }
 }
 
 fn path_said(said: OsString) -> PathBuf {

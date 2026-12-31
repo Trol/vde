@@ -774,7 +774,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         tall,
         made: Rc::new(move |place| shown.element(place)),
         picks: Some(Picks {
-            chosen: Rc::clone(&seen.listing.chosen),
+            chosen: Rc::new((*seen.listing.chosen).clone()),
             said: Rc::new(Message::Picked),
             menu: Some(menu_from(files, menus::of_the_folder)),
             gives: Some(what_is_carried(files, &seen.listing)),
