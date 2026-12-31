@@ -1,4 +1,4 @@
-use vde_core::Rgb;
+use vde_core::{Rgb, is_read_leftward};
 use vde_widgets::{
     Coming, Entrance, GrowsFrom, Icon, Ink, Measure, Moving, Rect, Size, TextField, Tint, Wear,
     contrast, draw_field, mixed, named, wrapped,
@@ -1249,18 +1249,7 @@ pub(super) fn tall_of_nothing(measure: &Measure) -> f32 {
 }
 
 fn is_leftward(text: &str) -> bool {
-    text.chars()
-        .find(|letter| letter.is_alphabetic())
-        .is_some_and(|letter| {
-            matches!(
-                u32::from(letter),
-                0x0590..=0x08FF
-                    | 0xFB1D..=0xFDFF
-                    | 0xFE70..=0xFEFF
-                    | 0x10800..=0x10FFF
-                    | 0x1E800..=0x1EFFF
-            )
-        })
+    is_read_leftward(text) == Some(true)
 }
 
 fn facing_fill(facing: Facing, track: Rect, full: Rect) -> Rect {

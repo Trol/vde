@@ -174,7 +174,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
 - [S] Arabic looked at on a real screen in every program of VDE, with the pointer, a finger, popups and a change of language while they run: the turning is
   known from tests alone.
-- [S] Fields begin at the right where what is typed is Arabic. They begin at the left now.
 - [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.

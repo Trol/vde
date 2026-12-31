@@ -96,8 +96,11 @@ impl Shows {
             Self::OnlyTheOthers => (None, Some(second)),
         };
 
+        let island = on.island_within(within);
+
         draw_a_screen(on_the_first, left, on);
         draw_a_screen(on_the_second, right, on);
+        on.island_to(island);
     }
 }
 

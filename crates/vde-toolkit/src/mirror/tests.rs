@@ -13,7 +13,7 @@ use super::{Mirror, along, edge, icon, is_leftward_now, key_event, margins, poin
 use crate::{
     app::App,
     desk::Desk,
-    element::{Button, Element, Setting, Typing},
+    element::{Button, Drawn, Element, Setting, Stroke, Typing},
     extent::Extent,
     face::{Face, Rise},
     news::News,
@@ -406,12 +406,89 @@ impl App for Demo {
     }
 }
 
+#[derive(Default)]
+struct Painting {
+    strokes: Vec<Stroke>,
+}
+
+impl App for Painting {
+    type Message = Stroke;
+
+    fn title(&self) -> String {
+        "Painting".to_owned()
+    }
+
+    fn view(&self) -> Element<Stroke> {
+        const WIDE: f32 = 100.0;
+
+        let paper = Element::Drawn(Drawn {
+            wide: Some(WIDE),
+            tall: WIDE,
+            draw: Rc::new(|_, _| {}),
+        });
+
+        Element::row(vec![paper.stroked(|stroke| stroke), Element::Spread])
+    }
+
+    fn update(&mut self, stroke: Stroke, _: &mut Desk<Stroke>) {
+        self.strokes.push(stroke);
+    }
+}
+
+#[test]
+fn what_is_drawn_in_is_not_turned_but_only_changes_place() {
+    let mut face = face_of(Painting::default());
+    let now = Instant::now();
+    let mut mirror = Mirror::for_window(true, face.extent.window().width);
+
+    mirror.shapes(&face.shapes, &face.measure);
+
+    let paper = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, crate::page::Deed::Stroke { .. }))
+        .expect("paper target")
+        .rect;
+    let seen = mirror.seen(paper);
+    let (x, y) = (seen.x + seen.width / 4.0, seen.y + seen.height / 2.0);
+    let margins = face.extent.margins();
+
+    assert!(seen.x > paper.right());
+
+    mirror.press_at(x, y);
+    face.point(
+        Pointed::Moved {
+            x: mirror.x_in(f64::from(x), f64::from(y), 400.0, 1.0) + f64::from(margins.left),
+            y: f64::from(y) + f64::from(margins.top),
+        },
+        now,
+    );
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 3,
+        },
+        now,
+    );
+    face.settle(now);
+
+    assert!(face.app.strokes.contains(&Stroke::Begins {
+        across: 0.25,
+        down: 0.5
+    }));
+    assert!(mirror.is_on_an_island(face.pointed_at()));
+}
+
 fn demo_face() -> Face<Demo> {
-    let app = Demo {
+    face_of(Demo {
         pressed: false,
         text: "abcdef".to_owned(),
         value: 20.0,
-    };
+    })
+}
+
+fn face_of<A: App>(app: A) -> Face<A> {
     let mut face = Face::new(app, &Settings::default(), Desk::default(), measure());
     let now = Instant::now();
 

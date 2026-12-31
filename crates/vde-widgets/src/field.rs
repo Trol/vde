@@ -1341,4 +1341,32 @@ mod tests {
 
         assert_eq!(marked, [(0.0, 30.0), (50.0, 70.0)]);
     }
+
+    #[test]
+    fn what_is_read_from_the_right_begins_there_and_follows_the_caret_once_it_is_long() {
+        const CARET: f32 = 2.0;
+
+        let measure = both_ways();
+        let written = "\u{5d0}\u{5d1}\u{5d2}";
+        let field = TextField::with(written);
+        let wide = Rect::new(100.0, 0.0, 200.0, 20.0);
+        let narrow = Rect::new(100.0, 0.0, 22.0, 20.0);
+
+        assert_eq!(field.x_of(0, wide, &measure), wide.right() - CARET);
+        assert_eq!(
+            field.x_of(written.len(), wide, &measure),
+            wide.right() - CARET - 30.0
+        );
+        assert_eq!(field.x_of(written.len(), narrow, &measure), narrow.x);
+
+        let mut at_the_start = field;
+
+        at_the_start.put_the_cursor(0, false);
+
+        assert_eq!(
+            at_the_start.x_of(0, narrow, &measure),
+            narrow.right() - CARET
+        );
+        assert_eq!(TextField::with("abc").x_of(0, wide, &measure), wide.x);
+    }
 }

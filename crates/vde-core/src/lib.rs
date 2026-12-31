@@ -24,7 +24,7 @@ pub use crate::{
     filmed::door_of_the_film,
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
-    letters::{LetterSpan, columns},
+    letters::{LetterSpan, columns, is_read_leftward},
     outcome::outcome,
     pixels::{Drawing, Picture, Pixels},
     scale::Scale,

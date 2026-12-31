@@ -17,9 +17,31 @@ pub fn columns(letter: char) -> usize {
     }
 }
 
+pub fn is_read_leftward(text: &str) -> Option<bool> {
+    text.chars()
+        .find(|letter| letter.is_alphabetic())
+        .map(|letter| {
+            matches!(
+                u32::from(letter),
+                0x0590..=0x08FF
+                    | 0xFB1D..=0xFDFF
+                    | 0xFE70..=0xFEFF
+                    | 0x10800..=0x10FFF
+                    | 0x1E800..=0x1EFFF
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::columns;
+    use super::{columns, is_read_leftward};
+
+    #[test]
+    fn the_first_letter_says_which_way_a_text_is_read() {
+        assert_eq!(is_read_leftward("12 مرحبا abc"), Some(true));
+        assert_eq!(is_read_leftward("(abc) مرحبا"), Some(false));
+        assert_eq!(is_read_leftward("•• 12"), None);
+    }
 
     #[test]
     fn an_emoji_takes_two_columns_whatever_it_is_made_of() {

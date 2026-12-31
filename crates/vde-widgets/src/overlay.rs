@@ -19,7 +19,7 @@ pub use self::{
 };
 use crate::{
     Chrome, Glider, Ink, Measure, Part, Rect, SecretField, Sketch, TabId, TextField, Wear,
-    caret::{Caret, runs_of, scrolled_to_show},
+    caret::{Caret, begins_at_the_right, runs_of, scrolled_to_show},
     mixed,
 };
 
@@ -217,16 +217,17 @@ fn draw_written(
 
     if text.is_empty() {
         let aside = 2.0 * caret;
+        let ink = Ink::of(wear.faint, behind);
+        let beside_the_caret = Rect {
+            width: rect.width - aside,
+            ..rect
+        };
 
-        on.left(
-            Rect {
-                x: rect.x + aside,
-                width: rect.width - aside,
-                ..rect
-            },
-            unless_typed,
-            Ink::of(wear.faint, behind),
-        );
+        if begins_at_the_right(text) {
+            on.right(beside_the_caret, unless_typed, ink);
+        } else {
+            on.left(beside_the_caret.moved(aside, 0.0), unless_typed, ink);
+        }
     }
 
     let spans = on.measure.letter_spans(text);
@@ -242,7 +243,7 @@ fn draw_written(
             Caret::behind(end).x_among(&spans),
         )
     };
-    let scrolled = scrolled_to_show(before, rect, on.measure);
+    let scrolled = scrolled_to_show(text, &spans, before, rect, on.measure);
 
     let outer = on.clip_within(rect);
 

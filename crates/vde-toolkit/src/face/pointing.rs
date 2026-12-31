@@ -2014,6 +2014,10 @@ impl<A: App> Face<A> {
         self.is_stale |= has_stepped;
     }
 
+    pub const fn pointed_at(&self) -> Option<(f32, f32)> {
+        self.pointed
+    }
+
     pub fn shape(&self) -> PointerShape {
         let (Some((x, y)), Some((inner_x, inner_y))) = (self.surface, self.pointed) else {
             return PointerShape::Arrow;

@@ -1015,7 +1015,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Pill(typing) => self.draw_a_pill(typing, rect, who),
 
             Element::Stroked(said, inner) => {
+                let island = self.on.island_within(rect);
+
                 self.draw(inner, rect, named((who, "stroked")));
+                self.on.island_to(island);
                 self.target(
                     who,
                     rect,
@@ -1192,7 +1195,8 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 let island = match self.easels.get(easels) {
                     Some((_, easel)) => Some(easel.view),
-                    None => matches!(below.bare(), Element::Editor(_)).then_some(rect),
+                    None => matches!(below.bare(), Element::Editor(_) | Element::Stroked(..))
+                        .then_some(rect),
                 };
 
                 for (place, one) in afloat.iter().enumerate() {

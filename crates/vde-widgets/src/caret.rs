@@ -1,6 +1,7 @@
 use std::ops::Range;
 
-use vde_core::LetterSpan;
+use vde_core::{LetterSpan, is_read_leftward};
+use vde_words::spoken;
 
 use crate::{Measure, Rect};
 
@@ -27,7 +28,7 @@ impl Caret {
 
     pub fn under(self, text: &str, rect: Rect, x: f32, measure: &Measure) -> Self {
         let spans = measure.letter_spans(text);
-        let scrolled = scrolled_to_show(self.x_among(&spans), rect, measure);
+        let scrolled = scrolled_to_show(text, &spans, self.x_among(&spans), rect, measure);
 
         Self::nearest(&spans, x - rect.x + scrolled)
     }
@@ -40,7 +41,7 @@ impl Caret {
         measure: &Measure,
     ) -> Option<LetterSpan> {
         let spans = measure.letter_spans(text);
-        let scrolled = scrolled_to_show(self.x_among(&spans), rect, measure);
+        let scrolled = scrolled_to_show(text, &spans, self.x_among(&spans), rect, measure);
         let within = x - rect.x + scrolled;
 
         spans
@@ -51,7 +52,7 @@ impl Caret {
 
     pub fn x_of(self, other: Self, text: &str, rect: Rect, measure: &Measure) -> f32 {
         let spans = measure.letter_spans(text);
-        let scrolled = scrolled_to_show(self.x_among(&spans), rect, measure);
+        let scrolled = scrolled_to_show(text, &spans, self.x_among(&spans), rect, measure);
 
         rect.x + other.x_among(&spans) - scrolled
     }
@@ -118,10 +119,26 @@ impl Caret {
     }
 }
 
-pub(crate) fn scrolled_to_show(caret_at: f32, rect: Rect, measure: &Measure) -> f32 {
+pub(crate) fn begins_at_the_right(text: &str) -> bool {
+    is_read_leftward(text).unwrap_or_else(|| spoken().is_leftward())
+}
+
+pub(crate) fn scrolled_to_show(
+    text: &str,
+    spans: &[LetterSpan],
+    caret_at: f32,
+    rect: Rect,
+    measure: &Measure,
+) -> f32 {
     let caret = measure.of(2.0).max(1.0);
 
-    (caret_at + caret - rect.width).max(0.0)
+    if !begins_at_the_right(text) {
+        return (caret_at + caret - rect.width).max(0.0);
+    }
+
+    let whole = spans.iter().map(|span| span.right).fold(0.0, f32::max);
+
+    (whole + caret - rect.width).min(caret_at)
 }
 
 pub(crate) fn runs_of(spans: &[LetterSpan], within: Range<usize>, mut run: impl FnMut(f32, f32)) {

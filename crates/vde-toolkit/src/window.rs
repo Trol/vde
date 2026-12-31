@@ -257,7 +257,7 @@ impl<A: App> Window<A> {
     }
 
     fn pointer_shape(&self) -> vde_wayland::PointerShape {
-        pointer_shape_of(&self.face, self.mirror.is_leftward)
+        pointer_shape_of(&self.face, &self.mirror)
     }
 
     fn press_at(&mut self, (x, y): (f64, f64)) {
@@ -457,7 +457,7 @@ impl<A: App> Window<A> {
                 self.face.settle(now);
                 raised
                     .wire
-                    .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
+                    .point_with(pointer_shape_of(&self.face, &self.mirror));
             }
         }
 
@@ -465,7 +465,7 @@ impl<A: App> Window<A> {
             self.face.settle(now);
             raised
                 .wire
-                .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
+                .point_with(pointer_shape_of(&self.face, &self.mirror));
         }
 
         self.do_what_is_wished();
@@ -532,7 +532,7 @@ impl<A: App> Window<A> {
         {
             raised
                 .wire
-                .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
+                .point_with(pointer_shape_of(&self.face, &self.mirror));
         } else if self.wire.is_pointed_at() {
             self.wire.point_with(self.pointer_shape());
         }
@@ -1281,10 +1281,10 @@ impl<A: App> Window<A> {
     }
 }
 
-fn pointer_shape_of<A: App>(face: &Face<A>, is_leftward: bool) -> vde_wayland::PointerShape {
+fn pointer_shape_of<A: App>(face: &Face<A>, mirror: &Mirror) -> vde_wayland::PointerShape {
     let shape = face.shape();
 
-    if is_leftward {
+    if mirror.is_leftward && !mirror.is_on_an_island(face.pointed_at()) {
         mirror::pointer_shape(shape)
     } else {
         shape

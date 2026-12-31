@@ -142,6 +142,16 @@ impl Mirror {
         }
     }
 
+    pub fn is_on_an_island(&self, pointed: Option<(f32, f32)>) -> bool {
+        match self.held {
+            Held::Nothing => {
+                pointed.is_some_and(|(x, y)| self.island_of(Rect::new(x, y, 0.0, 0.0)).is_some())
+            }
+            Held::Mainland => false,
+            Held::Island(_) => true,
+        }
+    }
+
     pub fn press_at(&mut self, x: f32, y: f32) {
         self.held = self
             .island_seen_at(x, y)

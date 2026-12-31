@@ -94,6 +94,10 @@ editor or a picture, keeps it and only changes place.
 
 - **An island** is what keeps its direction. A field, an editor, a canvas and code are drawn between `Sketch::island_within` and `island_to`: what is drawn there is
   moved with the island and not turned, and the pointer is moved back the same way. Every field of `vde-widgets` is one by itself.
+- **A field begins where its text is read from**: the first letter in it decides, and where there is none, as in an empty one, a number or a hidden
+  password, the language of VDE does (`begins_at_the_right`).
+- **What one draws or drags in** (`Element::stroked`) is an island too: a map of the screens, a field of colours, the picture a part is cut from.
+  What only shows where things really stand, as the card of the second screen does, makes one by itself.
 - **What lies over islands** says so with `Sketch::mainland`, as dialogs, the palette and what floats over a canvas do. Otherwise the pointer is
   taken for one in the island beneath.
 - **A drag stays on the ground it began on**, inside an island or outside, wherever it goes.
