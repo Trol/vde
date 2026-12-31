@@ -440,14 +440,17 @@ impl<A: App> Face<A> {
 
         let measure = self.measure_for_what_is_raised().clone();
 
-        match &mut self.over {
-            Some(Over::Menu(menu)) => menu.scroll(by, at, for_menus, &measure),
+        if let Some(menu) = self.menu_in_use() {
+            menu.scroll(by, at, for_menus, &measure);
+            return;
+        }
 
+        match &mut self.over {
             Some(Over::Palette(palette)) => {
                 palette.scroll(by, at, is_by_hand, &room, &self.measure);
             }
 
-            Some(Over::Question(_)) => {}
+            Some(Over::Question(_) | Over::Menu(_)) => {}
 
             None | Some(Over::Leaf(_)) if let Some(wheeled) = wheeled => {
                 self.wheel(&wheeled, by, now);
@@ -572,11 +575,15 @@ impl<A: App> Face<A> {
             return;
         }
 
-        match (&mut self.over, at) {
-            (Some(Over::Menu(menu)), Some((x, y))) => {
+        if let Some(menu) = self.menu_in_use() {
+            if let Some((x, y)) = at {
                 self.is_stale |= menu.point(x, y, for_menus, &raised_measure);
             }
 
+            return;
+        }
+
+        match (&mut self.over, at) {
             (Some(Over::Palette(palette)), Some((x, y))) if has_moved => {
                 self.is_stale |= palette.point(x, y, &room, &self.measure);
             }
@@ -1238,6 +1245,18 @@ impl<A: App> Face<A> {
             return self.press_beside_the_windows((x, y), button, now);
         }
 
+        if self.has_a_menu_on_the_leaf() && !for_menus.holds(x, y) {
+            self.leave_what_is_raised();
+            return true;
+        }
+
+        if let Some(menu) = self.menu_in_use() {
+            let picked = menu.pressed(x, y, for_menus, &raised_measure);
+
+            self.take(picked, now);
+            return true;
+        }
+
         let picked = match &mut self.over {
             None => return false,
 
@@ -1252,8 +1271,6 @@ impl<A: App> Face<A> {
 
                 return !is_within;
             }
-
-            Some(Over::Menu(menu)) => menu.pressed(x, y, for_menus, &raised_measure),
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
                 palette.pressed(x, y, &room, &self.measure)
@@ -1286,58 +1303,51 @@ impl<A: App> Face<A> {
 
         match picked {
             Picked::Taken(Meant::ByTheApp(means)) => {
-                self.has_just_picked = matches!(self.over.take(), Some(Over::Menu(_)));
-                self.clear_risen_scale();
+                self.has_just_picked = self.menu_in_use().is_some();
+                self.put_away_what_was_picked_from();
                 self.say(means, now);
                 self.has_just_picked = false;
             }
 
             Picked::Taken(Meant::AllTheCommands) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.show_the_commands();
             }
 
             Picked::Taken(Meant::TheAbout) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.open_the_about();
                 self.take_back(now);
             }
 
             Picked::Taken(Meant::MoveOut(tab)) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.moves_out(tab);
             }
 
             Picked::Taken(Meant::ChooseAWindow(tab)) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.offer_the_windows(tab);
             }
 
             Picked::Taken(Meant::MoveTo(tab, window)) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.moves_to(tab, window, now);
             }
 
             Picked::Taken(Meant::ByKeysInTheField(chord)) => {
-                self.over = None;
-                self.clear_risen_scale();
+                self.put_away_what_was_picked_from();
                 self.does_in_the_field(chord, now);
             }
 
             Picked::Left => {
                 let was_what_is_shown = matches!(self.over, Some(Over::Palette(_)));
 
-                self.over = None;
+                self.put_away_what_was_picked_from();
                 self.menu_of = None;
                 self.menu_beside = None;
                 self.menu_at = None;
                 self.menu_owner_at = None;
-                self.clear_risen_scale();
 
                 if was_what_is_shown && self.app.place() == Place::Overlay {
                     self.wish(Wish::Close);
@@ -1711,6 +1721,23 @@ impl<A: App> Face<A> {
 
     pub(super) fn open_the_menu(&mut self, who: u64, at: (f32, f32), is_led_by_keys: bool) {
         let was_in_a_leaf = self.has_a_leaf();
+        let of_the_leaf = self
+            .page
+            .of(who)
+            .filter(|_| was_in_a_leaf)
+            .and_then(|target| Menu::of(all_by_the_app(target.menu.as_ref()?()), at))
+            .map(|menu| {
+                if is_led_by_keys {
+                    menu.led_by_keys()
+                } else {
+                    menu
+                }
+            });
+
+        if of_the_leaf.is_some_and(|menu| self.lays_on_the_leaf(&menu, at)) {
+            return;
+        }
+
         let ratio = if was_in_a_leaf {
             self.extent.factor() / self.risen_factor()
         } else {
@@ -1806,7 +1833,9 @@ impl<A: App> Face<A> {
         let for_menus = self.room_for_menus();
         let raised_measure = self.measure_for_what_is_raised().clone();
 
-        if let (Some(Over::Menu(menu)), Some((x, y))) = (&mut self.over, self.pointed) {
+        if let Some((x, y)) = self.pointed
+            && let Some(menu) = self.menu_in_use()
+        {
             let picked = menu.released(x, y, for_menus, &raised_measure);
 
             self.take(picked, now);

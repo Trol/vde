@@ -5341,3 +5341,193 @@ fn a_leaf_is_as_it_was_at_first_after_two_clicks_on_its_side() {
 
     assert_eq!(face.app.size, (400.0, 300.0));
 }
+
+struct Cupboard {
+    tallest: f32,
+    sought: String,
+    said: Vec<u8>,
+    is_open: bool,
+}
+
+impl App for Cupboard {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Cupboard".to_owned()
+    }
+
+    fn view(&self) -> Element<u8> {
+        Element::text("A room")
+    }
+
+    fn leaf(&self, _: &str) -> Option<Leaf<u8>> {
+        let menu = || {
+            vec![
+                [1, 2]
+                    .map(|means| Entry {
+                        means,
+                        icon: Icon::Open,
+                        text: format!("Shelf {means}"),
+                        about: String::new(),
+                        chords: Vec::new(),
+                        marked: None,
+                    })
+                    .to_vec(),
+            ]
+        };
+
+        Some(Leaf {
+            view: Element::column(vec![
+                Element::Item(Item {
+                    icon: None,
+                    picture: None,
+                    text: "A cup".to_owned(),
+                    about: String::new(),
+                    tone: Tone::Plain,
+                    is_chosen: false,
+                    means: Some(9),
+                    menu: Some(Rc::new(menu)),
+                }),
+                Element::Typing(Typing {
+                    key: "sought".to_owned(),
+                    text: self.sought.clone(),
+                    unless_typed: String::new(),
+                    icon: None,
+                    takes_the_keys: true,
+                    is_wide: true,
+                    selects: None,
+                    typed: Rc::new(|text| text.len() as u8 + 100),
+                    entered: None,
+                }),
+                Element::gap(self.tallest),
+            ]),
+            wide: 300.0,
+            tallest: self.tallest,
+        })
+    }
+
+    fn leaf_turned(&mut self, _: &str, is_open: bool, _: &mut Desk<u8>) {
+        self.is_open = is_open;
+    }
+
+    fn update(&mut self, message: u8, desk: &mut Desk<u8>) {
+        self.said.push(message);
+
+        if message == 0 {
+            desk.raise("cupboard");
+        }
+    }
+}
+
+fn cupboard_with_a_menu_open(tallest: f32) -> (Face<Cupboard>, Instant) {
+    let now = Instant::now();
+    let mut face = Face::new(
+        Cupboard {
+            tallest,
+            sought: String::new(),
+            said: Vec::new(),
+            is_open: false,
+        },
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.raises_menus = true;
+    face.say(0, now);
+    face.settle(now);
+    face.is_put(face.to_raise().unwrap().card);
+    face.settle(now);
+
+    let cup = face
+        .page
+        .targets
+        .iter()
+        .find(|target| target.menu.is_some())
+        .unwrap()
+        .rect;
+
+    face.pointed = Some((cup.x + 20.0, cup.y + 5.0));
+    face.press(PointerButton::Right, 0, now);
+    face.settle(now);
+    (face, now)
+}
+
+fn strike(face: &mut Face<Cupboard>, key: Key, now: Instant) {
+    face.typed(&KeyEvent::pressed(key, Modifiers::NONE), now);
+    face.settle(now);
+}
+
+#[test]
+fn a_menu_within_a_leaf_lies_on_it_and_leaves_it_open() {
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+    let leaf = face.to_raise().unwrap();
+
+    assert!(face.has_a_menu_on_the_leaf());
+
+    strike(&mut face, Key::Down, now);
+    strike(&mut face, Key::Down, now);
+    strike(&mut face, Key::Enter, now);
+
+    assert_eq!(face.app.said, [0, 2]);
+    assert!(face.app.is_open);
+    assert!(!face.has_a_menu_on_the_leaf());
+    assert_eq!(face.to_raise(), Some(leaf));
+}
+
+#[test]
+fn escape_closes_the_menu_and_then_the_leaf_below_it() {
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+
+    strike(&mut face, Key::Escape, now);
+
+    assert!(!face.has_a_menu_on_the_leaf());
+    assert!(face.app.is_open);
+
+    strike(&mut face, Key::Escape, now);
+
+    assert!(!face.app.is_open);
+}
+
+#[test]
+fn letters_go_to_the_search_of_a_leaf_again_after_something_else_was_pressed_in_it() {
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+
+    strike(&mut face, Key::Escape, now);
+    face.typed(
+        &KeyEvent {
+            text: "x".to_owned(),
+            ..KeyEvent::pressed(Key::Letter('x'), Modifiers::NONE)
+        },
+        now,
+    );
+
+    assert_eq!(face.app.said, [0, 101]);
+}
+
+#[test]
+fn a_press_beside_the_menu_closes_it_and_one_beside_the_leaf_closes_both() {
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+    let put = face.put.unwrap();
+
+    face.pointed = Some((put.right() - 5.0, put.bottom() - 5.0));
+    face.press(PointerButton::Left, 0, now);
+
+    assert!(!face.has_a_menu_on_the_leaf());
+    assert!(face.app.is_open);
+
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+
+    face.pointed = Some((put.right() + 50.0, put.y));
+    face.press(PointerButton::Left, 0, now);
+
+    assert!(!face.app.is_open);
+}
+
+#[test]
+fn a_menu_that_is_larger_than_the_leaf_takes_its_place() {
+    let (face, _) = cupboard_with_a_menu_open(50.0);
+
+    assert!(!face.app.is_open);
+    assert!(matches!(face.over, Some(Over::Menu(_))));
+}

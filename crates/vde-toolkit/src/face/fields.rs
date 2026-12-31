@@ -25,7 +25,9 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn offer_about_a_field(&mut self, who: u64, (x, y): (f32, f32)) {
-        if self.over.is_some() || self.app.place() == Place::Lock {
+        let is_under_something = self.over.is_some() && !self.has_a_leaf();
+
+        if is_under_something || self.app.place() == Place::Lock {
             return;
         }
 

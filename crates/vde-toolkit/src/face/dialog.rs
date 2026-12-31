@@ -280,7 +280,15 @@ impl<A: App> Face<A> {
             return;
         };
         let menu = menu.as_a_list(offers.chosen, pictures, wide);
-        let is_led_by_keys = self.is_led_by_keys;
+        let menu = if self.is_led_by_keys {
+            menu.led_by_keys()
+        } else {
+            menu
+        };
+
+        if self.lays_on_the_leaf(&menu, at) {
+            return;
+        }
 
         self.begin_to_rise();
         self.menu_of = Some(who);
@@ -288,11 +296,7 @@ impl<A: App> Face<A> {
         self.menu_at = Some(at);
         self.menu_owner_at = None;
         self.menu_takes_the_keys = self.takes_the_keys_now();
-        self.over = Some(Over::Menu(if is_led_by_keys {
-            menu.led_by_keys()
-        } else {
-            menu
-        }));
+        self.over = Some(Over::Menu(menu));
         self.is_stale = true;
     }
 

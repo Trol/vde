@@ -4,7 +4,7 @@ use vde_core::Edge;
 use vde_wayland::Along;
 use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch, draw_chords, width_of_chords};
 
-use super::{Face, Over};
+use super::{Face, Meant, Over};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
@@ -36,6 +36,7 @@ pub struct Open<M> {
     focused: Option<u64>,
     scrolled: f32,
     takes_the_keys: bool,
+    menu: Option<Menu<Meant<M>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -294,6 +295,7 @@ impl<A: App> Face<A> {
             focused: self.focused.take(),
             scrolled: std::mem::take(&mut self.scrolled),
             takes_the_keys,
+            menu: None,
         })));
         self.was_there.clear();
         self.rests();
@@ -350,7 +352,59 @@ impl<A: App> Face<A> {
     }
 
     pub(super) const fn is_covered(&self) -> bool {
-        self.over.is_some() && !self.has_a_leaf()
+        self.over.is_some() && (!self.has_a_leaf() || self.has_a_menu_on_the_leaf())
+    }
+
+    pub(super) const fn has_a_menu_on_the_leaf(&self) -> bool {
+        matches!(&self.over, Some(Over::Leaf(open)) if open.menu.is_some())
+    }
+
+    pub(super) const fn menu_in_use(&mut self) -> Option<&mut Menu<Meant<A::Message>>> {
+        match &mut self.over {
+            Some(Over::Menu(menu)) => Some(menu),
+            Some(Over::Leaf(open)) => open.menu.as_mut(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn lays_on_the_leaf(
+        &mut self,
+        menu: &Menu<Meant<A::Message>>,
+        at: (f32, f32),
+    ) -> bool {
+        let Some(Over::Leaf(open)) = &self.over else {
+            return false;
+        };
+        let measure = self.measure_for_what_is_raised();
+        let room = self.shown_card_of(open);
+
+        let wanted =
+            Menu::<A::Message>::window_for(menu.card(Self::unconstrained_room(), measure), measure);
+        let fits = wanted.width <= room.width && wanted.height <= room.height;
+
+        if !fits || open.is_of_windows() {
+            return false;
+        }
+
+        if let Some(Over::Leaf(open)) = &mut self.over {
+            open.menu = Some(menu.clone());
+        }
+
+        self.offered_at = Some(at);
+        self.hint = None;
+        self.is_stale = true;
+        true
+    }
+
+    pub(super) fn put_away_what_was_picked_from(&mut self) {
+        if let Some(Over::Leaf(open)) = &mut self.over
+            && open.menu.take().is_some()
+        {
+            return;
+        }
+
+        self.over = None;
+        self.clear_risen_scale();
     }
 
     pub(super) fn view_in_use(&self) -> &Element<A::Message> {
@@ -367,6 +421,12 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn room_for_menus(&self) -> Rect {
+        if let Some(Over::Leaf(open)) = &self.over
+            && open.menu.is_some()
+        {
+            return self.shown_card_of(open);
+        }
+
         match self.put {
             Some(card) => Menu::<A::Message>::window_for(card, self.measure_for_what_is_raised()),
             None if self.raises_menus => Self::unconstrained_room(),
@@ -377,7 +437,7 @@ impl<A: App> Face<A> {
     pub(super) fn hint_at(&mut self, now: Instant) {
         let is_within_a_leaf = self.has_a_leaf();
         let can_be_told = match &self.over {
-            Some(Over::Leaf(open)) => !open.is_of_windows(),
+            Some(Over::Leaf(open)) => !open.is_of_windows() && open.menu.is_none(),
             over => over.is_none(),
         };
         let under = self
@@ -563,6 +623,13 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn shown_card_of(&self, open: &Open<A::Message>) -> Rect {
+        let natural = self.card_of(open);
+
+        self.put
+            .map_or(natural, |put| self.card_within(open, put, natural))
+    }
+
     fn card_of_a_hint(&self, hint: &str) -> Rect {
         let measure = self.measure_for_what_is_raised();
         let (text, chord) = told_and_chord(hint);
@@ -587,8 +654,7 @@ impl<A: App> Face<A> {
             Some(Over::Menu(menu)) => menu.draw(self.room_for_menus(), on),
 
             Some(Over::Leaf(open)) => {
-                let natural = self.card_of(open);
-                let card = put.map_or(natural, |put| self.card_within(open, put, natural));
+                let card = self.shown_card_of(open);
 
                 on.enter(Entrance::Menu, (0.0, 0.0));
 
@@ -608,7 +674,7 @@ impl<A: App> Face<A> {
                         around: self.around_a_leaf(open.name),
                         is_in_the_middle: false,
                         is_a_list: self.app.is_a_list(open.name),
-                        pointed: self.pointed,
+                        pointed: self.pointed.filter(|_| open.menu.is_none()),
                         focused: self.focused,
                         is_led_by_keys: self.is_led_by_keys,
                         held: self.held(),
@@ -654,6 +720,11 @@ impl<A: App> Face<A> {
                 }
 
                 on.entered();
+
+                if let Some(menu) = &open.menu {
+                    menu.draw(card, on);
+                }
+
                 self.scrolled = page.scrolled;
                 self.page = page;
                 self.keep_the_regions();

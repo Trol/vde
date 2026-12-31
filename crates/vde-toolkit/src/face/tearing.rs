@@ -602,6 +602,16 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn open_at(&mut self, menu: Vec<Vec<Entry<Meant<A::Message>>>>, at: (f32, f32)) {
+        let menu = Menu::of(menu, at);
+
+        if self.has_a_leaf() {
+            if let Some(menu) = menu {
+                self.lays_on_the_leaf(&menu, at);
+            }
+
+            return;
+        }
+
         self.begin_to_rise();
         self.menu_of = None;
         self.menu_beside = None;
@@ -609,7 +619,7 @@ impl<A: App> Face<A> {
         self.menu_takes_the_keys = self.takes_the_keys_now();
         self.menu_at = Some(at);
         self.offered_at = Some(at);
-        self.over = Menu::of(menu, at).map(Over::Menu);
+        self.over = menu.map(Over::Menu);
     }
 }
 

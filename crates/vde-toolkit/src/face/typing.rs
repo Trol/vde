@@ -40,6 +40,8 @@ impl<A: App> Face<A> {
             return;
         }
 
+        self.gives_the_keys_back_to_the_leaf(event);
+
         if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
             let asked = self.with_the_panel(|panel, around| panel.typed(as_struck, around));
 
@@ -55,6 +57,34 @@ impl<A: App> Face<A> {
             && !self.walk_through_a_list(event, now)
         {
             self.walk(event, now);
+        }
+    }
+
+    fn gives_the_keys_back_to_the_leaf(&mut self, event: &KeyEvent) {
+        let is_text = event.text.chars().any(|letter| !letter.is_whitespace())
+            && !event.text.contains(char::is_control);
+        let is_plain = (event.modifiers.without_locks() & !Modifiers::SHIFT).is_empty();
+
+        if !self.has_a_leaf() || !is_text || !is_plain || self.is_typing_in_a_field() {
+            return;
+        }
+
+        let mut first = None;
+        let mut has_an_editor = false;
+
+        self.view_in_use()
+            .each_editor(&mut |_| has_an_editor = true);
+        self.view_in_use().each_field(&mut |shown| {
+            if let ShownField::Plain(typing) = shown
+                && typing.takes_the_keys
+                && first.is_none()
+            {
+                first = Some(vde_widgets::named(("typing", &typing.key)));
+            }
+        });
+
+        if !has_an_editor && first.is_some() {
+            self.focused = first;
         }
     }
 
@@ -113,6 +143,13 @@ impl<A: App> Face<A> {
             return true;
         }
 
+        if let Some(menu) = self.menu_in_use() {
+            let picked = menu.typed(event, window, &raised_measure);
+
+            self.take(picked, now);
+            return true;
+        }
+
         let picked = match &mut self.over {
             None => return false,
 
@@ -129,8 +166,6 @@ impl<A: App> Face<A> {
                 return leaves;
             }
 
-            Some(Over::Menu(menu)) => menu.typed(event, window, &raised_measure),
-
             Some(Over::Palette(_)) if is_pasting(event) => {
                 self.wish(Wish::Paste);
                 return true;
@@ -143,6 +178,8 @@ impl<A: App> Face<A> {
             }
 
             Some(Over::Palette(palette)) => palette.typed(event),
+
+            Some(Over::Menu(_)) => return true,
 
             Some(Over::Question(question)) => {
                 let answer = question.typed(event);
@@ -247,6 +284,7 @@ impl<A: App> Face<A> {
 
         match self.over {
             Some(Over::Menu(_) | Over::Question(_)) => return true,
+            Some(Over::Leaf(_)) if self.has_a_menu_on_the_leaf() => return true,
             Some(Over::Palette(_)) => return false,
             None if self.dialog.is_none() && !self.page.easels.is_empty() => return false,
             Some(Over::Leaf(_)) | None => {}

@@ -986,6 +986,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A panel that is made thicker, floats or hides stays the panel it was.** It tells the compositor so while it is shown, and only another
   edge or screen opens it anew. A window grows into the place of one that goes at once, and gives it back once the panel lies there
   (`comes_back`), so that no wallpaper shows between them. Such a window is never stretched: its picture is that of its size.
+- **A menu that is opened within a leaf lies on that leaf** and is drawn into its picture, so that nothing new is asked of the compositor and what it was
+  opened from stays in sight. Escape or a press beside it closes the menu alone, a press beside the leaf both. One that is larger than the leaf takes its
+  place instead. Letters typed into a leaf go to its search field again, whatever was pressed in it before.
 - **A leaf that stretches has its largest size while it is dragged** (`App::stretches`). The popup is asked to grow once, only the card in it follows
   the hand, held to the panel, and the popup shrinks to it when it is let go of. So the popup never moves below the pointer that pulls it.
 - **What is dragged to another width is the toolkit's until it is let go of.** The side of a `Frame` and the columns of

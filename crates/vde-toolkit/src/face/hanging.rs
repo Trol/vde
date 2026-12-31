@@ -319,6 +319,19 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn open_what_is_offered(&mut self, offered: Offered<A::Message>) {
+        if self.has_a_leaf() && offered.at.is_none() {
+            let at = self
+                .offered_at
+                .filter(|_| self.has_just_picked)
+                .or(self.pointed)
+                .unwrap_or_default();
+            let menu = Menu::of(all_by_the_app(offered.menu.clone()), at);
+
+            if menu.is_some_and(|menu| self.lays_on_the_leaf(&menu, at)) {
+                return;
+            }
+        }
+
         let window = self.extent.window();
         let wished = offered
             .at
