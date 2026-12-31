@@ -7,6 +7,7 @@ mod carried;
 mod clipboard;
 mod colours;
 mod compositor;
+mod corners;
 mod density;
 mod desks;
 mod dragging;
@@ -48,6 +49,7 @@ mod screencopy;
 mod screens;
 mod seat;
 mod sessions;
+mod shaken;
 mod sharing;
 mod shm;
 mod sight;
@@ -184,6 +186,7 @@ use self::{
     capture::Captures,
     clipboard::Clipboard,
     colours::Preferring,
+    corners::AtTheCorners,
     desks::Pager,
     dragging::Dragging,
     drawn::{Advised, Assembled},
@@ -241,6 +244,7 @@ pub use self::{
     sandbox::{Guest, Visitor},
     screens::Shown,
     seat::{Look, Pointer},
+    shaken::Shaken,
     shm::Buffer as Written,
     surface::{Rows, SurfaceId, Unread},
 };
@@ -369,6 +373,8 @@ pub struct Shell {
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     following: Following,
+    shaken: Shaken,
+    corners: AtTheCorners,
     writing: Writing,
     methods: Methods,
     typed: Typed,
@@ -552,6 +558,8 @@ impl Shell {
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             following: Following::default(),
+            shaken: Shaken::default(),
+            corners: AtTheCorners::default(),
             writing: Writing::default(),
             methods: Methods::default(),
             typed: Typed::default(),

@@ -1,8 +1,8 @@
-use vde_config::{Desks, Switcher, TitleBars, TitleButtons, Typing};
+use vde_config::{Desks, InACorner, Settings, Switcher, TitleBars, TitleButtons, Typing};
 
 use crate::{
     SettingsApp,
-    sheet::{Reach, Row, Sheet},
+    sheet::{Lens, Reach, Row, Sheet},
     words,
 };
 
@@ -39,6 +39,52 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.group(words::windows_group_typing(), typing);
     sheet.group(words::windows_group_switching(), vec![switcher]);
     sheet.group(words::group_desktops(), vec![desks, are_apart]);
+
+    let corners = of_the_corners(sheet);
+
+    sheet.group(words::windows_group_corners(), corners);
+}
+
+fn of_the_corners(sheet: &mut Sheet) -> Vec<Row> {
+    fn corner(sheet: &mut Sheet, name: &str, lens: impl Lens<InACorner>) -> Row {
+        let options = [
+            (words::nothing(), InACorner::Nothing),
+            (words::shortcuts_all_windows(), InACorner::AllWindows),
+            (words::windows_corner_desktop(), InACorner::TheDesktop),
+            (words::shortcuts_start_menu(), InACorner::StartMenu),
+            (words::windows_corner_lock(), InACorner::Lock),
+        ];
+
+        sheet.drops(
+            name,
+            "",
+            options.map(|(name, does)| (name.to_owned(), does)).into(),
+            lens,
+        )
+    }
+
+    vec![
+        corner(
+            sheet,
+            words::corner_top_left(),
+            |settings: &mut Settings| &mut settings.corners.top_left,
+        ),
+        corner(
+            sheet,
+            words::corner_top_right(),
+            |settings: &mut Settings| &mut settings.corners.top_right,
+        ),
+        corner(
+            sheet,
+            words::corner_bottom_left(),
+            |settings: &mut Settings| &mut settings.corners.bottom_left,
+        ),
+        corner(
+            sheet,
+            words::corner_bottom_right(),
+            |settings: &mut Settings| &mut settings.corners.bottom_right,
+        ),
+    ]
 }
 
 fn typed_into(sheet: &mut Sheet, typing: Typing) -> Vec<Row> {

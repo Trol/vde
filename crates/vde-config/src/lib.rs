@@ -2,6 +2,7 @@ mod administrator;
 mod aeroplane;
 mod bindings;
 mod console;
+mod corners;
 mod ease;
 mod error;
 mod films;
@@ -35,6 +36,7 @@ pub use crate::{
         THE_TASK_MANAGER, Taken,
     },
     console::Console,
+    corners::{Corners, InACorner},
     ease::{Colours, Ease},
     error::{Error, Result},
     films::Films,

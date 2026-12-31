@@ -13,7 +13,7 @@ pub enum Colours {
     ForWeakBlue,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Ease {
     #[serde(rename = "high-contrast")]
@@ -25,6 +25,21 @@ pub struct Ease {
     pub are_keys_held_for: u32,
     #[serde(rename = "keys-rest-for")]
     pub do_keys_rest_for: u32,
+    #[serde(rename = "shaking-finds-the-pointer")]
+    pub enlarges_a_shaken_pointer: bool,
+}
+
+impl Default for Ease {
+    fn default() -> Self {
+        Self {
+            is_in_high_contrast: false,
+            colours: Colours::default(),
+            do_keys_stick: false,
+            are_keys_held_for: 0,
+            do_keys_rest_for: 0,
+            enlarges_a_shaken_pointer: true,
+        }
+    }
 }
 
 impl Ease {

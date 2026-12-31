@@ -69,14 +69,14 @@ impl Shared {
                 .collect()
         };
 
-        for promise in promises {
-            promise.keep(Err(Cut));
-        }
-
         let hang_up = self.hang_up.lock().take();
 
         if let Some(hang_up) = hang_up {
             hang_up();
+        }
+
+        for promise in promises {
+            promise.keep(Err(Cut));
         }
     }
 

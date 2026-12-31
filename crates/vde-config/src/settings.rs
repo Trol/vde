@@ -12,6 +12,7 @@ use vde_words::Language;
 
 use crate::{
     bindings::Bindings,
+    corners::Corners,
     ease::Ease,
     error::{Error, Result},
     films::Films,
@@ -535,6 +536,7 @@ pub struct Settings {
     pub pointer: Pointer,
     pub touchpad: Touchpad,
     pub windows: Windows,
+    pub corners: Corners,
     pub motion: Motion,
     pub panel: Panel,
     #[serde(rename = "desktops")]
@@ -1113,6 +1115,7 @@ impl Default for Settings {
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
             windows: Windows::default(),
+            corners: Corners::default(),
             motion: Motion::default(),
             panel: Panel::default(),
             desks: Desks::default(),

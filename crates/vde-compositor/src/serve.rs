@@ -1046,6 +1046,8 @@ impl Server {
             self.settings.windows.typing,
             self.settings.windows.comes_forward,
         );
+        shell.enlarges_a_shaken_pointer(self.settings.ease.enlarges_a_shaken_pointer);
+        shell.has_corners_that_do(self.settings.corners);
         shell.has_desks(
             self.settings.desks.there_are(),
             self.settings.desks.are_apart,

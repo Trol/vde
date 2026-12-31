@@ -866,6 +866,7 @@ impl Graphics {
         let Pointer {
             exactly_at: [x, y],
             look,
+            larger_by,
             ..
         } = shell.pointer()?;
         let screen = shell.area_of(&monitor.stage.of)?;
@@ -881,11 +882,14 @@ impl Graphics {
             stored,
         } = match look {
             Look::Nothing => return None,
-            Look::Shape(shape) => monitor.shapes.shaped(shape, now, &self.renderer).ok()?,
+            Look::Shape(shape) => monitor
+                .shapes
+                .shaped(shape, larger_by, now, &self.renderer)
+                .ok()?,
 
             Look::Surface { surface, tip } => {
                 let kept = self.kept.get(&surface)?;
-                Shaped {
+                let shaped = Shaped {
                     number: kept.number,
                     picture: kept.picture.clone(),
                     tip: shell.tip_as_drawn(surface, tip, scale),
@@ -893,7 +897,9 @@ impl Graphics {
                     seen: shell.seen_of(surface)?,
                     colours: shell.colours_of(surface)?,
                     stored: shell.stored_of(surface)?,
-                }
+                };
+
+                shaped.larger_by(larger_by)
             }
         };
         let pixel = |place: f64, start: i32, tip: i32| {

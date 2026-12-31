@@ -61,6 +61,7 @@ pub struct Pointer {
     pub at: Point,
     pub exactly_at: [f64; 2],
     pub look: Look,
+    pub larger_by: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -482,6 +483,7 @@ impl Shell {
             } else {
                 self.seat.look
             },
+            larger_by: self.pointer_is_larger_by(),
         })
     }
 

@@ -121,6 +121,22 @@ impl Settings {
                 unless_usual(&self.windows.come_back, &usual.windows.come_back),
             ),
             (
+                ["corners", "top-left"],
+                unless_usual(&self.corners.top_left, &usual.corners.top_left),
+            ),
+            (
+                ["corners", "top-right"],
+                unless_usual(&self.corners.top_right, &usual.corners.top_right),
+            ),
+            (
+                ["corners", "bottom-left"],
+                unless_usual(&self.corners.bottom_left, &usual.corners.bottom_left),
+            ),
+            (
+                ["corners", "bottom-right"],
+                unless_usual(&self.corners.bottom_right, &usual.corners.bottom_right),
+            ),
+            (
                 ["panel", "edge"],
                 (self.panel.edge != usual.panel.edge)
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
@@ -706,6 +722,13 @@ impl Settings {
                 unless_usual(&self.ease.do_keys_rest_for, &usual.ease.do_keys_rest_for),
             ),
             (
+                ["ease", "shaking-finds-the-pointer"],
+                unless_usual(
+                    &self.ease.enlarges_a_shaken_pointer,
+                    &usual.ease.enlarges_a_shaken_pointer,
+                ),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -1237,14 +1260,14 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Colours, Comes, Corner, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does, Ease,
-        Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring,
-        LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered, OfDay, Offered, Opens,
-        OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer, Power, Powers,
-        Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper, Settings, Sorted,
-        Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
-        TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When, WhenEmpty, Windows,
-        X11Scale,
+        Colours, Comes, Corner, Corners, Crosses, Day, Depth, Desks, Detail, DeviceSound, Does,
+        Ease, Editor, Error, Files, Filling, Films, Fitting, Hiding, Hours, Icons, InACorner,
+        Keyboard, Keyring, LastPart, Lid, Marking, Motion, NightLight, Notifications, Numbered,
+        OfDay, Offered, Opens, OwnText, Pace, Painted, Panel, Part, PictureFile, Pictures, Pointer,
+        Power, Powers, Preferences, ProgramSound, Resampling, Rest, Screen, ScreenWallpaper,
+        Settings, Sorted, Sound, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time,
+        TitleBars, TitleButtons, Touchpad, Turns, Typing, Varies, Wallpaper, When, WhenEmpty,
+        Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1551,6 +1574,13 @@ mod tests {
                 do_keys_stick: true,
                 are_keys_held_for: 250,
                 do_keys_rest_for: 300,
+                enlarges_a_shaken_pointer: false,
+            },
+            corners: Corners {
+                top_left: InACorner::AllWindows,
+                top_right: InACorner::TheDesktop,
+                bottom_left: InACorner::StartMenu,
+                bottom_right: InACorner::Lock,
             },
             preferences: Preferences { sidebar: Some(280) },
             programs: BTreeMap::from([
