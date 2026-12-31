@@ -2014,6 +2014,6 @@ const fn typed(Struck { code, is_pressed }: Struck) -> Input {
     Input::Key { code, is_pressed }
 }
 
-fn now() -> Duration {
+pub fn now() -> Duration {
     Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap_or_default()
 }

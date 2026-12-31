@@ -22,6 +22,7 @@ use crate::{
     raised::{Pace, Raise, Raising, Spot, Up},
     rhythm::Rhythm,
     screen::Screen,
+    serve::now,
     shapes::{Pointers, Shapes},
     shell::{Attached, Due, Filling, Haste, HeadShown, Shown, SurfaceId, Table},
     stage::Stage,
@@ -869,11 +870,11 @@ impl Monitor {
         self.waiting.join(due);
     }
 
-    pub fn answer_the_cursors(&mut self, mut due: Due) {
+    pub fn answer_the_cursors(&mut self, mut due: Due, now: Duration) {
         if self.rhythm.under_way().is_some() {
             self.waiting.join(due);
         } else {
-            due.was_never_shown();
+            due.was_never_shown(now);
         }
     }
 
@@ -1357,7 +1358,7 @@ fn glow_of(display: &Display) -> Option<Glow> {
 
 impl Drop for Monitor {
     fn drop(&mut self) {
-        self.waiting.was_never_shown();
+        self.waiting.was_never_shown(now());
 
         if let Err(error) = self.output.takes_the_table_off() {
             tracing::debug!(
