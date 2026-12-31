@@ -1075,12 +1075,11 @@ impl<A: App> Window<A> {
         self.carrier = Some(carrier);
     }
 
-    fn as_it_lies(&self, (x, y): (i32, i32)) -> (i32, i32) {
-        if self.mirror.is_leftward {
-            (self.face.extent.width as i32 - x, y)
-        } else {
-            (x, y)
-        }
+    fn as_it_lies(&self, at: (i32, i32)) -> (i32, i32) {
+        self.face
+            .extent
+            .once_floating(self.floating)
+            .hangs_at(at, self.mirror.is_leftward)
     }
 
     fn raise_another(&self, window: RoomKey) {

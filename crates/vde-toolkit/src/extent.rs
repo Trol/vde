@@ -120,6 +120,26 @@ impl Extent {
         )
     }
 
+    pub fn once_floating(self, (width, height): (u32, u32)) -> Self {
+        Self {
+            width,
+            height,
+            states: States::default(),
+            ..self
+        }
+    }
+
+    pub fn hangs_at(&self, (x, y): (i32, i32), is_leftward: bool) -> (i32, i32) {
+        let margins = self.margins();
+        let x = if is_leftward {
+            self.width as i32 - x
+        } else {
+            x
+        };
+
+        (x + margins.left as i32, y + margins.top as i32)
+    }
+
     pub fn edges_at(&self, x: f64, y: f64) -> Option<Sides> {
         let margins = self.margins();
 
@@ -199,6 +219,25 @@ mod tests {
         );
         assert_eq!(maximized.radius(), 0.0);
         assert_eq!(maximized.edges_at(0.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_tab_hangs_below_the_pointer_with_the_shadow_of_its_new_window_counted_in() {
+        let maximized = Extent {
+            width: 1920,
+            height: 1080,
+            states: States {
+                is_maximized: true,
+                ..States::default()
+            },
+            ..floating(120)
+        };
+        let new = maximized.once_floating((800, 500));
+        let shadow = SHADOW as i32;
+
+        assert_eq!(new, floating(120));
+        assert_eq!(new.hangs_at((98, 20), false), (98 + shadow, 20 + shadow));
+        assert_eq!(new.hangs_at((98, 20), true), (702 + shadow, 20 + shadow));
     }
 
     #[test]
