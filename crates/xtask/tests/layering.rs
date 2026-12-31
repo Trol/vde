@@ -197,7 +197,14 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-stream", &["vde-core"]),
     (
         "vde-cast",
-        &["vde-core", "vde-render", "vde-stream", "vde-wayland"],
+        &[
+            "vde-color",
+            "vde-core",
+            "vde-protocol",
+            "vde-render",
+            "vde-stream",
+            "vde-wayland",
+        ],
     ),
     (
         "vde-film",

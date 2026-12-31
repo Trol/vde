@@ -168,6 +168,14 @@ folder of its own and leaves the one of the desktop alone:
 cargo nextest run -p vde-stream --run-ignored all
 ```
 
+The whole way is measured as well: `vde-cast` itself films a compositor that is made up and draws patches of
+colour and light, and a viewer reads each picture by what its format says. It needs a Vulkan driver besides,
+lavapipe among them:
+
+```sh
+cargo nextest run -p vde-cast --run-ignored all
+```
+
 `cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
 part in turn, opens windows and kills their programs, types and clicks in one, switches the console and
 leaves by the keyboard. It is no part of the gate either.

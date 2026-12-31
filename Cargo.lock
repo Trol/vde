@@ -2925,10 +2925,14 @@ version = "0.1.0"
 dependencies = [
  "rustix",
  "thiserror 2.0.27",
+ "vde-color",
  "vde-core",
+ "vde-protocol",
  "vde-render",
  "vde-stream",
  "vde-wayland",
+ "wayland-protocols",
+ "wayland-server",
 ]
 
 [[package]]

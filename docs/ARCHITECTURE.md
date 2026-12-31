@@ -846,6 +846,17 @@ a format PipeWire chose from a list that was replaced meanwhile is refused and c
 covers, multiplied into the encoded colours, as PipeWire's users expect. `BGRA` and half floats hand that on. `BGRx` and the ten
 bits have no alpha to say it with, so what is clear lies over black there. Of a screen alpha is 1.0.
 
+**What arrives is measured** (`crates/vde-cast/tests/cast`). The real `vde-cast` films a screen and a window of a compositor that
+is made up: it speaks the protocols of capture and of film colours and draws patches with `vde-render` in the colours it is told.
+A viewer of our own (`stand_ins` of `vde-stream`) names pixels, curve and corners as OBS would, takes each patch apart by nothing
+but the agreed format and the nits of the node, and holds it to the light that was drawn within one step of its depth, in every
+look: black, sRGB white, mid grey, the corners of BT.709, P3 and BT.2020, 100, 203, 600 and 1000 nits and, in a window, a half
+see-through white. A step is one code either side, which is what dithering and the rounding of a half float may cost. It proves
+that what is written, what the format says and what the node tells agree from end to end. It does not prove what the compositor
+of VDE draws or how it reads a session's colours: that is a program and no library, which `vde-cast` cannot drive without
+reaching above itself, so its own drawn tests hold it and the made-up one repeats it. Nor does it prove anything of OBS or a
+browser, which read a format their own way, nor of dma-bufs, of which it has none.
+
 **A film says what changed in it** where who looks asks for `SPA_META_VideoDamage`: up to sixteen areas, clipped to the picture,
 past that the one area around them, and an empty one ends the list. They are what changed since the picture handed over before,
 from what the compositor says of each capture. Those of a picture that was taken and never handed over, or that who looks had not
