@@ -27,6 +27,7 @@ pub enum Piece {
     Picture,
     Shadow,
     Bar,
+    Shade,
     Line,
 }
 
@@ -96,7 +97,12 @@ impl Placed {
         }
     }
 
-    const fn of_a_frame(frame: SurfaceId, piece: Piece, area: Rect, round: Round) -> Self {
+    pub(super) const fn of_a_frame(
+        frame: SurfaceId,
+        piece: Piece,
+        area: Rect,
+        round: Round,
+    ) -> Self {
         Self {
             surface: frame,
             piece,
@@ -170,6 +176,17 @@ impl Edges {
             (_, _, _, true) => Shape::EResize,
             _ => Shape::Default,
         }
+    }
+}
+
+fn is_round(window: &Window, toplevel: &Toplevel) -> bool {
+    toplevel.is_bare && matches!(window.placement, Placement::Floating | Placement::Tiled(_))
+}
+
+const fn round_at(area: Rect, is_round: bool) -> Round {
+    Round {
+        area,
+        corner: if is_round { CORNER } else { 0.0 },
     }
 }
 
@@ -288,13 +305,8 @@ impl Shell {
             return;
         };
         let bar = toplevel.bar();
-        let has_an_edge = matches!(window.placement, Placement::Floating | Placement::Tiled(_));
-        let is_round = toplevel.is_bare && has_an_edge;
-
-        let round = Round {
-            area: lies,
-            corner: if is_round { CORNER } else { 0.0 },
-        };
+        let is_round = is_round(window, toplevel);
+        let round = round_at(lies, is_round);
         let of_the_frame = |piece, area| Placed::of_a_frame(toplevel.frame, piece, area, round);
         let before = placed.len();
 
@@ -342,6 +354,13 @@ impl Shell {
         for placed in &mut placed[before..] {
             placed.opacity *= seen_through;
         }
+    }
+
+    pub(super) fn round_of_a_window(&self, window: &Window) -> Option<Round> {
+        let toplevel = self.toplevels.get(&window.id)?;
+        let lies = self.where_a_window_lies(window)?;
+
+        Some(round_at(lies, is_round(window, toplevel)))
     }
 
     pub(super) fn window_framed_by(&self, frame: SurfaceId) -> Option<WindowId> {
@@ -407,7 +426,7 @@ impl Shell {
                         .is_some_and(|window| self.is_resized_from_around(window))
             }
 
-            (Piece::Shadow | Piece::Line, _) => false,
+            (Piece::Shadow | Piece::Shade | Piece::Line, _) => false,
         }
     }
 

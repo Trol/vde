@@ -74,7 +74,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
-- [S] `vde-editor`: its buttons behind the three dots in a narrow window.
 - [S] `vde-toolkit`: a tab pulled off its window by a finger, which stays where it was now, as a finger cannot start that drag.
 - [S] Tabs dragged out of Files, the editor, Firefox and Chromium tried in a real session, on a scaled screen and on two screens.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
@@ -146,7 +145,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Settings → Window rules: the list scrolls along while a rule is dragged beyond what is seen of it. Alt with Up and Down moves it there already.
 - [S] Settings → Window rules: when the settings are started by hand from a terminal and by no part of the shell, they are not told which windows are open,
   and the page says nothing about it: "Open now" is missing and "Pick a window" picks nothing.
-- [S] Movement, Depth: windows that are not used a little darker, for who turns that on.
 - [S] Movement, Flow and Hinge: the rows of menus and leaves after one another, the icon in the taskbar that answers a window put away, and the lock's clock
   that rises.
 - [S] The picker of emoji: a tone of its own for each of two people, which `vde-emoji` knows and only both together are given now, and signs that count how often one is used.

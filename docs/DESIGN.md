@@ -184,6 +184,7 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
   turned off.
 - A window that gets another size is seen as it was until that has faded: Flow stretches both pictures to where the window is by then, Depth and Hinge show each at its
   own size, so that no letter is ever squeezed.
+- For who turns it on, the windows that are not used are 28 % darker, which goes over from one to the next in 180 ms. One that fills the screen never is.
 - The numbers of a style are springs (`styles.rs`): how quick, how damped, how much of its speed it starts with, and after how long. What turns back half way
   keeps its place and its speed. A new surface gets a plan in each style, not a movement of its own.
 - Coming is a little slower than going. Nothing takes longer than about a quarter of a second, and nothing can only be done once it rests.

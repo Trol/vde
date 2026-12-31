@@ -106,6 +106,12 @@ fn typed_into(sheet: &mut Sheet, typing: Typing) -> Vec<Row> {
         ));
     }
 
+    rows.push(sheet.switch(
+        words::windows_darken_unused(),
+        words::windows_darken_unused_about(),
+        |settings| &mut settings.windows.darkens_unused,
+    ));
+
     rows
 }
 

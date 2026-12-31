@@ -67,6 +67,7 @@ mod timeline;
 mod toplevels;
 mod touching;
 mod typed;
+mod unused;
 mod watcher;
 mod window;
 mod writing;
@@ -229,6 +230,7 @@ use self::{
     toplevels::{ForeignManager, Listener},
     touching::Touches,
     typed::Typed,
+    unused::Unused,
     watcher::Watcher,
     window::Toplevel,
     writing::Writing,
@@ -382,6 +384,7 @@ pub struct Shell {
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     following: Following,
+    unused: Unused,
     shaken: Shaken,
     corners: AtTheCorners,
     writing: Writing,
@@ -572,6 +575,7 @@ impl Shell {
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             following: Following::default(),
+            unused: Unused::default(),
             shaken: Shaken::default(),
             corners: AtTheCorners::default(),
             writing: Writing::default(),
@@ -674,6 +678,7 @@ impl Shell {
             self.sessions_have_moved();
             self.tell_x11_where_windows_lie();
             self.tell_the_input_popups_where_the_text_is();
+            self.look_which_are_unused();
             self.set_in_motion();
         }
 
@@ -732,7 +737,9 @@ impl Shell {
         let mut placed = self.placed();
 
         if let Subject::Window(window) = subject {
-            placed.retain(|placed| self.window_of(placed.surface) == Some(window));
+            placed.retain(|placed| {
+                placed.piece != Piece::Shade && self.window_of(placed.surface) == Some(window)
+            });
         }
 
         placed
@@ -822,7 +829,10 @@ impl Shell {
             (Who::Window(window.id), kind),
             (lies, if is_nearly_so { lies } else { area }),
             screen,
-            |placed| self.place_a_window(window, placed),
+            |placed| {
+                self.place_a_window(window, placed);
+                self.darken_if_unused(window, placed);
+            },
         );
 
         for popup in self.popups.iter().filter(|popup| popup.is_shown) {

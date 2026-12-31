@@ -861,6 +861,23 @@ fn titles_of_the_buttons(editor: &Editor) -> Vec<(&'static str, Tone, bool)> {
 }
 
 #[test]
+fn a_narrow_window_leaves_its_room_to_the_tabs_and_keeps_the_buttons_in_the_menu() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::New);
+
+    assert!(!trial.editor.is_fitted(900.0, 660.0));
+    assert_eq!(titles_of_the_buttons(&trial.editor).len(), 4);
+    assert!(trial.editor.is_fitted(640.0, 660.0));
+    assert!(!trial.editor.is_fitted(620.0, 660.0));
+    assert_eq!(
+        titles_of_the_buttons(&trial.editor),
+        [("More", Tone::Plain, true)]
+    );
+    assert!(trial.editor.is_fitted(900.0, 660.0));
+}
+
+#[test]
 fn a_start_without_a_file_shows_no_tab_until_a_text_is_begun_or_opened() {
     let folder = Folder::new("start");
     let path = folder.holds("a.txt", "a");

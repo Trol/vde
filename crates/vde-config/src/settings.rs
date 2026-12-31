@@ -196,6 +196,7 @@ pub struct Windows {
     pub typing: Typing,
     pub comes_forward: bool,
     pub come_back: bool,
+    pub darkens_unused: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -678,6 +679,7 @@ impl Default for Windows {
             typing: Typing::Click,
             comes_forward: false,
             come_back: false,
+            darkens_unused: false,
         }
     }
 }

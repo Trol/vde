@@ -1194,6 +1194,7 @@ impl Shell {
         let is_moving = self.moving.is_going_on(self.now)
             || self.is_the_landing_moving()
             || self.is_what_is_carried_fading()
+            || self.is_an_unused_one_fading()
             || self.is_a_film_frame_fading();
 
         if is_moving || self.moving.was_moving {
@@ -1330,7 +1331,7 @@ fn uncovered(placed: Placed, shown: Rect) -> Option<Placed> {
             )
         }
 
-        (Piece::Line | Piece::Shadow, round) => {
+        (Piece::Line | Piece::Shade | Piece::Shadow, round) => {
             let whole = round?;
             let rest = cut(whole);
             let around = (placed.area.size.width - whole.area.size.width) / 2;

@@ -1058,6 +1058,7 @@ impl Server {
             self.settings.windows.typing,
             self.settings.windows.comes_forward,
         );
+        shell.darkens_the_unused(self.settings.windows.darkens_unused);
         shell.enlarges_a_shaken_pointer(self.settings.ease.enlarges_a_shaken_pointer);
         shell.has_corners_that_do(self.settings.corners);
         shell.has_desks(

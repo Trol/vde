@@ -280,6 +280,7 @@ pub struct Editor {
     pub shows_lately: bool,
     pub big_icon: Option<Picture>,
     awaits_a_text: bool,
+    is_narrow: bool,
     is_raised: bool,
     post: Option<Post<Message>>,
     kept: config::Editor,
@@ -548,6 +549,7 @@ impl Editor {
             big_icon: None,
             own: OwnSettings::new(),
             awaits_a_text: paths.is_empty(),
+            is_narrow: false,
             is_raised: false,
             post: None,
             kept: choice,
@@ -1950,6 +1952,10 @@ impl App for Editor {
             ..TitleButton::of(Icon::More, words::more())
         };
 
+        if self.is_narrow {
+            return vec![more];
+        }
+
         if is_at_the_start {
             return vec![open, more];
         }
@@ -1975,6 +1981,14 @@ impl App for Editor {
         };
 
         vec![open, find, save, more]
+    }
+
+    fn is_fitted(&mut self, width: f32, _: f32) -> bool {
+        const NARROW: f32 = 720.0;
+
+        let was_narrow = std::mem::replace(&mut self.is_narrow, width < NARROW);
+
+        was_narrow != self.is_narrow
     }
 
     fn page(&self) -> String {

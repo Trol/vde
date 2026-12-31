@@ -124,6 +124,10 @@ impl Settings {
                 unless_usual(&self.windows.come_back, &usual.windows.come_back),
             ),
             (
+                ["windows", "darkens-unused"],
+                unless_usual(&self.windows.darkens_unused, &usual.windows.darkens_unused),
+            ),
+            (
                 ["corners", "top-left"],
                 unless_usual(&self.corners.top_left, &usual.corners.top_left),
             ),
@@ -1540,6 +1544,7 @@ mod tests {
                 typing: Typing::Follows,
                 comes_forward: true,
                 come_back: true,
+                darkens_unused: true,
             },
             rules: vec![
                 Rule {

@@ -3,8 +3,8 @@ mod from_above;
 use std::{cell::RefCell, collections::HashMap, time::Instant};
 
 use from_above::Below;
-use vde_core::{Picture, Rect, Scale};
-use vde_render::{Letters, Round as Cut, Scene, Sketched, Writing};
+use vde_core::{Picture, Rect, Rgba, Scale};
+use vde_render::{Letters, Quad, Round as Cut, Scene, Sketched, Writing};
 use vde_theme::Wear;
 use vde_widgets::{Chrome, Measure, Moment, Mover, Shape, Sketch, Stand, Tiles};
 
@@ -75,6 +75,17 @@ impl Titles {
             Piece::Shadow => {
                 scene.shadow((area.size.width - whole.size.width).max(0) as f32 / 4.0);
             }
+
+            Piece::Shade => scene.quad(Quad {
+                area,
+                colour: Rgba {
+                    red: 0,
+                    green: 0,
+                    blue: 0,
+                    alpha: u8::MAX,
+                },
+                corner: 0,
+            }),
 
             Piece::Line => self.draw_the_line(placed, whole, scale, scene),
 
