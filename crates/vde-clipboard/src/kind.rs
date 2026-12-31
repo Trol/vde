@@ -15,6 +15,7 @@ pub const PLAIN: [&str; 4] = [
 pub const FILES: &str = "text/uri-list";
 pub const MOST_LETTERS: usize = 20_000;
 pub const LARGE_SIDE: u32 = 384;
+const LARGE_ENOUGH: u32 = 1024;
 pub const SMALL: Size = Size {
     width: 168,
     height: 84,
@@ -278,18 +279,18 @@ fn files_of(copied: &Copied) -> Option<What> {
         names,
         count: paths.len(),
         seen: seen_in(copied).map(|(seen, _)| seen).or_else(|| {
-            let whole = vde_picture::read(first, LARGE_SIDE).ok()?;
+            let small = vde_picture::preview(first, LARGE_ENOUGH, false).ok()?;
 
-            Some(seen_of(&whole))
+            Some(seen_of(&small))
         }),
     })
 }
 
 fn seen_in(copied: &Copied) -> Option<(Seen, Size)> {
     let (_, bytes) = picture_bytes(copied)?;
-    let whole = vde_picture::decoded(bytes, LARGE_SIDE).ok()?;
+    let small = vde_picture::made_small(bytes, LARGE_ENOUGH).ok()?;
 
-    Some((seen_of(&whole), whole.size))
+    Some((seen_of(&small.pixels), small.whole))
 }
 
 fn seen_of(whole: &Pixels) -> Seen {

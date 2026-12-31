@@ -22,7 +22,7 @@ pub use crate::{
     entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
     folders::{of_data, own_folder, own_folder_said_in, own_folders},
-    icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},
+    icons::{Dress, Icons, Shelf, icon_of, icon_themes, pointer_themes},
     mimes::{FOLDER, Mimes},
     monitors::{task_manager, task_managers},
     openers::Openers,

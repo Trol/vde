@@ -547,7 +547,7 @@ fn said_of_the_theme<'text>(text: &'text str, key: &str) -> Option<&'text str> {
         .map(|(_, value)| value.trim_start())
 }
 
-pub fn picture_of(path: &Path, size: u32) -> Option<Picture> {
+fn picture_of(path: &Path, size: u32) -> Option<Picture> {
     let pixels = vde_picture::read(path, size).ok()?;
     let Size { width, height } = pixels.size;
 

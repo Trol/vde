@@ -700,11 +700,13 @@ may have made. `vde_picture::made_small_outside` has them made small by a proces
 the pixels that were asked for, or none. The login screen reads faces in the same way. Of what plays, the lock tells the title, the
 artist and the cover, and can pause it or go to another song; a setting keeps all of it back.
 
-**Previews are made by a process that can do nothing else.** `vde-files` and `vde-view` hand each file, already open, to a process of
+**Previews are made by a process that can do nothing else.** `vde-files`, `vde-view`, `vde-notifications` and `vde-clipboard`, which take pictures from programs in
+sandboxes too, hand each file, already open, to a process of
 their own program that was started anew (`crates/vde-picture/src/outside.rs`). `seccomp` leaves it reading what it was given, writing its
 answer, memory that cannot be run, and threads; it opens no file, starts no program and reaches no network (`bounds.rs`). A picture that
 breaks a decoder or asks for all memory ends that process and nobody else, and the next picture gets another. One lives on for ten
 seconds after its last picture, so that a folder of pictures starts one and not hundreds, and the memory that decoding took goes with it.
+A notification waits two seconds for its picture, which may lie on a share that is gone, and is shown without it then.
 A program has to call `makes_pictures_small` first in its `main`; one that does not decodes by itself, as tests do.
 
 **A document is an archive, and Files reads only the parts it needs.** `vde_work::Document` knows which parts of an OpenDocument, Office or EPUB

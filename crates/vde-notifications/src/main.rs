@@ -352,6 +352,10 @@ fn show_the_settings() {
 }
 
 fn main() -> ExitCode {
+    if let Some(made) = vde_picture::makes_pictures_small() {
+        return made;
+    }
+
     vde_toolkit::config::speak();
     vde_core::outcome("vde-notifications", done())
 }

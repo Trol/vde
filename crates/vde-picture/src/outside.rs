@@ -33,7 +33,7 @@ use vde_core::{Pixels, Size, covering};
 use crate::{
     bounds::may_only_reckon,
     error::{Error, Result},
-    preview::preview_in,
+    preview::{Small, preview_in},
     read::{MOST_BYTES, decoded, opened, whole},
     round::in_a_circle,
 };
@@ -122,7 +122,7 @@ impl Order {
         })
     }
 
-    fn made_of(self, file: File, path: &Path) -> Result<Pixels> {
+    fn made_of(self, file: File, path: &Path) -> Result<Small> {
         match self.shape {
             Shape::Whole { is_far_away } => {
                 preview_in(file, self.length, path, self.side, is_far_away)
@@ -131,7 +131,12 @@ impl Order {
             Shape::Cut(cut) => {
                 let bytes = whole(file, path, self.length, MOST_BYTES)?;
 
-                Ok(cut.made_of(&decoded(&bytes, self.side)?, self.side))
+                let decoded = decoded(&bytes, self.side)?;
+
+                Ok(Small {
+                    whole: decoded.size,
+                    pixels: cut.made_of(&decoded, self.side),
+                })
             }
         }
     }
@@ -248,11 +253,11 @@ fn serve(talk: &mut File) -> io::Result<()> {
 
         match order.made_of(file, Path::new("")) {
             Ok(made) => {
-                talk.write_all(&said_of(made.size))?;
-                talk.write_all(&made.bytes)?;
+                talk.write_all(&said_of(made.pixels.size, made.whole))?;
+                talk.write_all(&made.pixels.bytes)?;
             }
 
-            Err(_) => talk.write_all(&said_of(Size::default()))?,
+            Err(_) => talk.write_all(&said_of(Size::default(), Size::default()))?,
         }
     }
 }
@@ -262,32 +267,31 @@ fn asked(
     order: Order,
     file: &File,
     until: Instant,
-) -> io::Result<Option<Pixels>> {
+) -> io::Result<Option<Small>> {
     hand_over(talk, &order.written(), file)?;
 
-    let mut told = [0; 8];
+    let mut told = [0; 16];
 
     hears(talk, &mut told, until)?;
 
-    let [width @ .., _, _, _, _] = told;
-    let [_, _, _, _, height @ ..] = told;
-    let size = Size {
-        width: i32::from_ne_bytes(width),
-        height: i32::from_ne_bytes(height),
-    };
+    let [size, whole] = sizes_in(told);
 
     if size == Size::default() {
         return Ok(None);
     }
 
-    if !order.could_have_made(size) {
+    if !order.could_have_made(size) || whole.width < 1 || whole.height < 1 {
         return Err(io::ErrorKind::InvalidData.into());
     }
 
     let mut bytes = vec![0; size.width as usize * size.height as usize * Pixels::BYTES_OF_ONE];
 
     hears(talk, &mut bytes, until)?;
-    Ok(Some(Pixels { size, bytes }))
+
+    Ok(Some(Small {
+        pixels: Pixels { size, bytes },
+        whole,
+    }))
 }
 
 fn hears(mut talk: &UnixStream, mut into: &mut [u8], until: Instant) -> io::Result<()> {
@@ -311,12 +315,26 @@ fn hears(mut talk: &UnixStream, mut into: &mut [u8], until: Instant) -> io::Resu
     Ok(())
 }
 
-fn said_of(size: Size) -> [u8; 8] {
-    let mut said = [0; 8];
+fn said_of(size: Size, whole: Size) -> [u8; 16] {
+    let mut said = [0; 16];
 
-    said[..4].copy_from_slice(&size.width.to_ne_bytes());
-    said[4..].copy_from_slice(&size.height.to_ne_bytes());
+    for (length, into) in [size.width, size.height, whole.width, whole.height]
+        .into_iter()
+        .zip(said.as_chunks_mut::<4>().0)
+    {
+        *into = length.to_ne_bytes();
+    }
+
     said
+}
+
+fn sizes_in(said: [u8; 16]) -> [Size; 2] {
+    let length = |place: usize| i32::from_ne_bytes(said.as_chunks::<4>().0[place]);
+
+    [0, 2].map(|place| Size {
+        width: length(place),
+        height: length(place + 1),
+    })
 }
 
 fn hand_over(talk: &UnixStream, order: &[u8], file: &File) -> io::Result<()> {
@@ -371,14 +389,22 @@ fn taken(talk: &File) -> io::Result<Option<(Order, File)>> {
 }
 
 pub fn made_small_outside(path: &Path, side: u32, cut: Cut) -> Result<Pixels> {
-    made(path, side, Shape::Cut(cut))
+    made(path, side, Shape::Cut(cut)).map(|small| small.pixels)
 }
 
 pub fn preview(path: &Path, side: u32, is_far_away: bool) -> Result<Pixels> {
-    made(path, side, Shape::Whole { is_far_away })
+    made(path, side, Shape::Whole { is_far_away }).map(|small| small.pixels)
 }
 
 pub fn preview_of(bytes: &[u8], path: &Path, side: u32) -> Result<Pixels> {
+    small_of(bytes, path, side).map(|small| small.pixels)
+}
+
+pub fn made_small(bytes: &[u8], side: u32) -> Result<Small> {
+    small_of(bytes, Path::new(""), side)
+}
+
+fn small_of(bytes: &[u8], path: &Path, side: u32) -> Result<Small> {
     let not_kept = |source| Error::NoHelper { source };
     let held =
         memfd_create("a picture", MemfdFlags::CLOEXEC).map_err(|errno| not_kept(errno.into()))?;
@@ -394,7 +420,7 @@ pub fn preview_of(bytes: &[u8], path: &Path, side: u32) -> Result<Pixels> {
     })
 }
 
-fn made(path: &Path, side: u32, shape: Shape) -> Result<Pixels> {
+fn made(path: &Path, side: u32, shape: Shape) -> Result<Small> {
     made_from(path, side, shape, || opened(path))
 }
 
@@ -403,7 +429,7 @@ fn made_from(
     side: u32,
     shape: Shape,
     opened: impl Fn() -> Result<(File, u64)>,
-) -> Result<Pixels> {
+) -> Result<Small> {
     let side = side.clamp(1, LARGEST_SIDE);
     let given = || {
         let (file, length) = opened()?;
@@ -438,7 +464,7 @@ fn made_by(
     program: impl Fn() -> Command,
     path: &Path,
     given: impl Fn() -> Result<(Order, File)>,
-) -> Result<Pixels> {
+) -> Result<Small> {
     const PATIENCE: Duration = Duration::from_secs(20);
 
     let not_made = || Error::NotMadeSmall {
@@ -499,7 +525,9 @@ mod tests {
 
     use vde_core::{Pixels, Size};
 
-    use super::{AT_REST, Cut, Order, Shape, asked, made_by, made_until_left, opened, serve};
+    use super::{
+        AT_REST, Cut, Order, Shape, Small, asked, made_by, made_until_left, opened, serve,
+    };
     use crate::{
         bounds::may_only_reckon,
         error::Error,
@@ -545,7 +573,7 @@ mod tests {
         }
     }
 
-    fn told_by(told: &'static [u8], order: Order) -> std::io::Result<Option<Pixels>> {
+    fn told_by(told: &'static [u8], order: Order) -> std::io::Result<Option<Small>> {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let file = File::open("/dev/null").unwrap();
 
@@ -632,9 +660,16 @@ mod tests {
             .unwrap()
             .unwrap_or_else(|| panic!("{}", path.display()));
 
-            assert_eq!(made.size.width, 20, "{}", path.display());
+            let whole = if *path == pictures[3] {
+                (20, 10)
+            } else {
+                (2400, 1600)
+            };
+
+            assert_eq!(made.pixels.size.width, 20, "{}", path.display());
+            assert_eq!((made.whole.width, made.whole.height), whole);
             assert!(
-                made.bytes[2] > 240 && made.bytes[0] < 16,
+                made.pixels.bytes[2] > 240 && made.pixels.bytes[0] < 16,
                 "{}",
                 path.display()
             );
@@ -649,33 +684,35 @@ mod tests {
 
     #[test]
     fn no_more_is_believed_than_was_asked_for() {
-        const FOUR_BY_FOUR: [u8; 72] = {
-            let mut told = [7; 72];
+        const FOUR_BY_FOUR: [u8; 80] = {
+            let mut told = [7; 80];
             let mut place = 0;
 
-            while place < 8 {
+            while place < 16 {
                 told[place] = 0;
                 place += 1;
             }
 
             told[0] = 4;
             told[4] = 4;
+            told[8] = 90;
+            told[12] = 60;
             told
         };
 
         let square = |side| order(Shape::Cut(Cut::Square), side, 1);
         let whole = |side| order(Shape::Whole { is_far_away: false }, side, 1);
 
-        assert_eq!(
-            told_by(&FOUR_BY_FOUR, square(4)).unwrap().unwrap().bytes,
-            [7; 64]
-        );
+        let small = told_by(&FOUR_BY_FOUR, square(4)).unwrap().unwrap();
+
+        assert_eq!(small.pixels.bytes, [7; 64]);
+        assert_eq!((small.whole.width, small.whole.height), (90, 60));
         assert!(told_by(&FOUR_BY_FOUR, whole(9)).unwrap().is_some());
-        assert!(told_by(&[0; 8], square(4)).unwrap().is_none());
+        assert!(told_by(&[0; 16], square(4)).unwrap().is_none());
         assert!(told_by(&FOUR_BY_FOUR, square(5)).is_err());
         assert!(told_by(&FOUR_BY_FOUR, whole(3)).is_err());
-        assert!(told_by(&FOUR_BY_FOUR[..71], square(4)).is_err());
-        assert!(told_by(&[0xff; 72], whole(4)).is_err());
+        assert!(told_by(&FOUR_BY_FOUR[..79], square(4)).is_err());
+        assert!(told_by(&[0xff; 80], whole(4)).is_err());
     }
 
     #[test]
@@ -705,12 +742,12 @@ mod tests {
         };
         let at_rest = || AT_REST.lock().iter().map(process_of).collect::<Vec<_>>();
 
-        assert_eq!(made(&good).unwrap().size.width, 8);
+        assert_eq!(made(&good).unwrap().pixels.size.width, 8);
 
         let first = at_rest();
 
         assert!(matches!(made(&bad), Err(Error::NotMadeSmall { .. })));
-        assert_eq!(made(&good).unwrap().size.width, 8);
+        assert_eq!(made(&good).unwrap().pixels.size.width, 8);
         assert_eq!(at_rest(), first);
         assert_eq!(first.len(), 1);
 
@@ -719,7 +756,7 @@ mod tests {
             rustix::process::Signal::KILL,
         );
 
-        assert_eq!(made(&good).unwrap().size.width, 8);
+        assert_eq!(made(&good).unwrap().pixels.size.width, 8);
         assert_ne!(at_rest(), first);
 
         AT_REST.lock().clear();

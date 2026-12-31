@@ -1103,10 +1103,8 @@ fn looked_at_closer(copied: Arc<Copied>, desk: &mut Desk<Message>) {
             return;
         };
 
-        if let Ok(pixels) = vde_picture::decoded(bytes, SIDE) {
-            let picture = kind::fitted(&pixels, SIDE as i32).into();
-
-            post.send(Message::Seen(copied, picture));
+        if let Ok(small) = vde_picture::made_small(bytes, SIDE) {
+            post.send(Message::Seen(copied, small.pixels.into()));
         }
     });
 }

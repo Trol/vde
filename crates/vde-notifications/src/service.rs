@@ -1,7 +1,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{Arc, mpsc::Receiver},
+    sync::{
+        Arc,
+        mpsc::{Receiver, channel},
+    },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -10,7 +13,7 @@ use parking_lot::Mutex;
 use rustix::process::Pid;
 use vde_core::{Picture, Pixels, Size, path_of};
 use vde_kin::{Kin, Session};
-use vde_programs::{Dress, Shelf, picture_of};
+use vde_programs::{Dress, Shelf};
 use vde_toolkit::{
     Art,
     config::{Notifiers, Settings},
@@ -105,9 +108,9 @@ impl Service {
         let encoded = || {
             let bytes = said::<Vec<u8>>(hints, "x-vde-image-bytes")
                 .filter(|bytes| bytes.len() <= LARGEST_FILE)?;
-            let pixels = vde_picture::decoded(&bytes, LARGEST).ok()?;
+            let small = vde_picture::made_small(&bytes, LARGEST).ok()?;
 
-            Some(art_of(&no_larger(pixels), is_round))
+            Some(art_of(&small.pixels, is_round))
         };
 
         ["image-data", "image_data"]
@@ -138,11 +141,11 @@ impl Service {
         if name.starts_with("file://") {
             let path = path_of(name)?;
 
-            return picture_of(&path, side);
+            return pictured(&path, side);
         }
 
         if name.starts_with('/') {
-            return picture_of(Path::new(name), side);
+            return pictured(Path::new(name), side);
         }
 
         let settings = self.settings();
@@ -670,6 +673,23 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>, board: &Board, desktop: &Des
     }
 }
 
+fn pictured(path: &Path, side: u32) -> Option<Picture> {
+    let path = path.to_path_buf();
+
+    unless_it_takes_long(move || vde_picture::preview(&path, side, false).ok()).map(Picture::from)
+}
+
+fn unless_it_takes_long<T: Send + 'static>(
+    made: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<T> {
+    const PATIENCE: Duration = Duration::from_secs(2);
+
+    let (gives, given) = channel();
+
+    thread::spawn(move || gives.send(made()));
+    given.recv_timeout(PATIENCE).ok().flatten()
+}
+
 fn is_a_file(name: &str) -> bool {
     name.starts_with('/') || name.starts_with("file://")
 }
@@ -786,7 +806,7 @@ mod tests {
 
     use super::{
         Board, CENTRE, Callers, Desktop, NAME, PLACE, Sent, SettingsFrom, laid_out, sent,
-        served_with, tell_of,
+        served_with, tell_of, unless_it_takes_long,
     };
     use crate::{
         board::Said,
@@ -1072,6 +1092,20 @@ mod tests {
         let with_alpha = laid_out((1, 1), 4, true, (8, 4), &[200, 0, 0, 0]).unwrap();
 
         assert_eq!(with_alpha.bytes, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_picture_on_a_drive_that_does_not_answer_is_not_waited_for() {
+        let began = Instant::now();
+        let (keeps_waiting, never) = channel::<()>();
+
+        let made = unless_it_takes_long(move || never.recv().ok());
+
+        assert_eq!(made, None);
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert_eq!(unless_it_takes_long(|| Some(7)), Some(7));
+
+        drop(keeps_waiting);
     }
 
     #[test]

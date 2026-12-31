@@ -16,6 +16,12 @@ use crate::{
 
 const MOST_STORED: u64 = 2 << 20;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Small {
+    pub pixels: Pixels,
+    pub whole: Size,
+}
+
 #[derive(Debug, Default)]
 struct Head {
     size: Option<Size>,
@@ -36,7 +42,7 @@ pub fn preview_in(
     path: &Path,
     side: u32,
     is_far_away: bool,
-) -> Result<Pixels> {
+) -> Result<Small> {
     const MOST_BYTES: u64 = 64 << 20;
     const MOST_BYTES_FAR_AWAY: u64 = 4 << 20;
 
@@ -57,10 +63,15 @@ pub fn preview_in(
     let bytes = whole(file, path, size, most)?;
     let turn = shot_in(&mut Cursor::new(&bytes)).turn;
 
-    Ok(turn.applied(shrunk(stored(&bytes, side)?, side)))
+    let stored = stored(&bytes, side)?;
+
+    Ok(Small {
+        whole: turn.size_of(stored.size),
+        pixels: turn.applied(shrunk(stored, side)),
+    })
 }
 
-fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Pixels> {
+fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Small> {
     let mut head = head_of(from)?;
 
     let size = head.size?;
@@ -78,7 +89,10 @@ fn embedded(from: &mut (impl Read + Seek), side: u32) -> Option<Pixels> {
             })
         })?;
 
-    Some(head.turn.applied(shrunk(small, side)))
+    Some(Small {
+        whole: head.turn.size_of(size),
+        pixels: head.turn.applied(shrunk(small, side)),
+    })
 }
 
 fn head_of(from: &mut (impl Read + Seek)) -> Option<Head> {
@@ -444,7 +458,7 @@ mod tests {
     }
 
     fn small(bytes: &[u8], side: u32) -> Option<Pixels> {
-        embedded(&mut Cursor::new(bytes), side)
+        embedded(&mut Cursor::new(bytes), side).map(|small| small.pixels)
     }
 
     fn written(name: &str, bytes: &[u8]) -> PathBuf {
