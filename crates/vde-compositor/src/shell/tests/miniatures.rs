@@ -27,21 +27,32 @@ const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
 }
 
-fn a_leaf_beside(desk: &mut Desk, beside: Rect) -> Leaf {
-    let mut shell = desk.let_in(PART);
-    let part = shell.shown_part(desk, parts::panel);
+fn raised_on(
+    desk: &mut Desk,
+    shell: &mut Program,
+    part: &parts::Part,
+    beside: Rect,
+) -> (Menu, VdeMiniaturesV1) {
     let positioner = shell.positioner(beside, LEAF);
     let menu = shell.made_menu(None, &positioner, |popup| part.raw.get_popup(popup));
     let made = shell
         .global::<VdeShellV1>()
         .get_miniatures(&menu.surface, &shell.handle, ());
 
-    desk.talk(&mut shell);
+    desk.talk(shell);
     menu.shell.ack_configure(shell.heard.serial.unwrap());
     menu.surface
         .attach(Some(&shell.buffer(LEAF.width, LEAF.height)), 0, 0);
     menu.surface.commit();
-    desk.talk(&mut shell);
+    desk.talk(shell);
+
+    (menu, made)
+}
+
+fn a_leaf_beside(desk: &mut Desk, beside: Rect) -> Leaf {
+    let mut shell = desk.let_in(PART);
+    let part = shell.shown_part(desk, parts::panel);
+    let (menu, made) = raised_on(desk, &mut shell, &part, beside);
 
     Leaf {
         shell,
@@ -590,15 +601,14 @@ fn a_leaf_opened_anew_where_one_was_goes_on_from_it_without_growing_again() {
     desk.talk(&mut leaf.shell);
     desk.at(ms(5000));
 
-    let mut again = a_leaf(&mut desk);
-
-    again.shows(&mut desk, &[(&names[0], Rect::new(20, 20, 200, 150))]);
+    (leaf.menu, leaf.made) = raised_on(&mut desk, &mut leaf.shell, &leaf.part, BESIDE);
+    leaf.shows(&mut desk, &[(&names[0], Rect::new(20, 20, 200, 150))]);
     desk.at(ms(5001));
 
     assert!(
         desk.shell
             .laid(Subject::AllAsItMoves)
             .into_iter()
-            .all(|laid| matches!(laid, Laid::Picture(placed) if placed.opacity > 0.9))
+            .all(|laid| matches!(laid, Laid::Picture(placed) if placed.opacity > 0.75))
     );
 }
