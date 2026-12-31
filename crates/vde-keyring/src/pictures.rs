@@ -244,6 +244,7 @@ impl Stage<'_> {
     fn window(&self) -> Offscreen<Keyring> {
         let settings = self.settings();
         let measure = Offscreen::<Keyring>::measure_of(self.renderer, &settings);
+
         let mut window = Offscreen::of(Keyring::default(), &settings, measure);
         let sign =
             |side| vde_programs::own_icons::drawn(vde_programs::own_icons::KEYRING, side, None);
@@ -342,12 +343,14 @@ impl Stage<'_> {
         self.takes("14-keyboard", &mut window);
 
         let mut window = self.open();
+
         let menu = window.app().main_menu();
 
         window.offers(menu);
         self.takes("15-menu", &mut window);
 
         let mut window = self.open();
+
         let menu = window.app().entry_menu(&mail());
 
         window.offers(menu);
@@ -396,6 +399,7 @@ impl Stage<'_> {
                 Message::Answered(Answer::BroughtBack(Err(NotBroughtBack::NotThePassword))),
             ],
         );
+
         let found = || {
             let mut wallets = kept_in(&made_wallets());
 
@@ -539,6 +543,7 @@ fn laid_out(across: usize, pictures: &[&Pixels]) -> Pixels {
     });
     let rows = pictures.len().div_ceil(across);
     let wide = across * cell.0 + (across + 1) * BETWEEN;
+
     let tall = rows * cell.1 + (rows + 1) * BETWEEN;
     let mut bytes = [0x80, 0x40, 0x80, 0xff].repeat(wide * tall);
 
@@ -566,7 +571,7 @@ fn laid_out(across: usize, pictures: &[&Pixels]) -> Pixels {
 #[test]
 #[ignore = "needs a GPU"]
 fn every_state_of_the_design_is_drawn_to_look_at() {
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()

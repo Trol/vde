@@ -38,12 +38,56 @@ impl Canvas {
         modifiers: &[u64],
         display: &Display,
     ) -> Result<Self> {
+        Self::with_painter(
+            Painter::new(pipelines, onto, modifiers)?,
+            letters,
+            pictures,
+            display,
+        )
+    }
+
+    pub(crate) fn to_read(
+        pipelines: &Rc<Pipelines>,
+        letters: &Rc<Letters>,
+        pictures: &Rc<Pictures>,
+        onto: Onto,
+        display: &Display,
+    ) -> Result<Self> {
+        Self::with_painter(
+            Painter::to_read(pipelines, onto)?,
+            letters,
+            pictures,
+            display,
+        )
+    }
+
+    pub(crate) fn onto_papers(
+        pipelines: &Rc<Pipelines>,
+        letters: &Rc<Letters>,
+        pictures: &Rc<Pictures>,
+        onto: Onto,
+        display: &Display,
+    ) -> Result<Self> {
+        Self::with_painter(
+            Painter::onto_papers(pipelines, onto)?,
+            letters,
+            pictures,
+            display,
+        )
+    }
+
+    fn with_painter(
+        painter: Painter,
+        letters: &Rc<Letters>,
+        pictures: &Rc<Pictures>,
+        display: &Display,
+    ) -> Result<Self> {
         let into_light = Primaries::BT709
             .conversion_to(&Primaries::WORKING)
             .ok_or(Error::NoCorrection)?;
 
         Ok(Self {
-            painter: Painter::new(pipelines, onto, modifiers)?,
+            painter,
             correction: correction_for(display, Filter::default())?,
             room: display.room(),
             into_light,
@@ -52,6 +96,10 @@ impl Canvas {
             pictures: Rc::clone(pictures),
             shown: HashMap::new(),
         })
+    }
+
+    pub const fn owned_images(&self) -> usize {
+        self.painter.owned_images()
     }
 
     pub fn corrects_for(&mut self, display: &Display, filter: Filter) -> Result<()> {
@@ -81,6 +129,12 @@ impl Canvas {
         })
     }
 
+    pub fn draw_to_read(&mut self, scene: &Scene) -> Result<Option<OwnedFd>> {
+        self.draw_with(scene, |painter, strokes, correction, cut| {
+            painter.paint_to_read(strokes, correction, cut)
+        })
+    }
+
     pub fn changed(&self) -> &[Rect] {
         self.painter.changed()
     }
@@ -89,10 +143,6 @@ impl Canvas {
         self.draw_with(scene, |painter, strokes, correction, cut| {
             painter.paint_onto(strokes, correction, cut, paper)
         })
-    }
-
-    pub fn reads_back(&mut self) -> Result<()> {
-        Ok(self.painter.reads_back()?)
     }
 
     pub fn read(&mut self) -> Result<Option<&[u8]>> {
@@ -396,15 +446,12 @@ pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
-    use std::{any::Any, rc::Rc, sync::Arc};
+    use std::sync::Arc;
 
-    use vde_color::{
-        Alpha, Chromaticity, Described, Display, Filter, Nits, Primaries, Range, RollOff, Signal,
-        Stored, Transfer,
-    };
+    use vde_color::{Described, Display, Stored};
     use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
-    use vde_vk::{Depth, Half, Onto};
-    use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
+    use vde_vk::{Half, Onto};
+    use vde_widgets::{Shape, Size as Written, Tint};
 
     use crate::{Error, Image, Quad, Renderer, Scene, Sketched};
 
@@ -421,207 +468,20 @@ mod tests {
         Rgba::opaque(0xff, 0xff, 0xff),
     ];
 
-    fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
-        shown_filtered(display, colour, Filter::default())
-    }
-
-    fn shown_filtered(display: &Display, colour: Rgba, filter: Filter) -> [u8; 3] {
-        let renderer = Renderer::open(None).unwrap();
-        let modifiers = renderer.modifiers(SIZE).unwrap();
-
-        let mut canvas = renderer.canvas(SIZE, &modifiers, display).unwrap();
+    fn drawn_by(renderer: &Renderer, size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
+        let mut canvas = renderer
+            .canvas_to_read(Onto::plain(size), &Display::SRGB)
+            .unwrap();
         let mut scene = Scene::default();
 
-        canvas.corrects_for(display, filter).unwrap();
-        scene.quad(Quad {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            colour,
-            corner: 0,
+        scene.sketched(Sketched {
+            shapes,
+            from: (0.0, 0.0),
+            scale,
+            stretched: (1.0, 1.0),
         });
-        canvas.draw(&scene, Half::First).unwrap();
-
-        let pixels = canvas.pixels().unwrap().unwrap();
-
-        [pixels[2], pixels[1], pixels[0]]
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_colour_goes_to_an_srgb_display_and_comes_out_as_it_was() {
-        for colour in COLOURS {
-            assert_eq!(
-                shown(&Display::SRGB, colour),
-                [colour.red, colour.green, colour.blue]
-            );
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_warmed_screen_shows_white_as_warm_as_asked_and_black_as_black() {
-        const KELVIN: f64 = 3400.0;
-
-        let hdr = Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0);
-
-        for display in [Display::SRGB, hdr] {
-            let gains = display
-                .correction_filtered(Filter::warmed(KELVIN))
-                .unwrap()
-                .applied_to([1.0; 3]);
-            let wanted = gains.map(|gain| (display.transfer.encoded(gain) * 255.0).round() as i32);
-
-            let white = shown_filtered(
-                &display,
-                Rgba::opaque(255, 255, 255),
-                Filter::warmed(KELVIN),
-            );
-            let black = shown_filtered(&display, Rgba::opaque(0, 0, 0), Filter::warmed(KELVIN));
-
-            for (found, wanted) in white.into_iter().zip(wanted) {
-                assert!((i32::from(found) - wanted).abs() <= 1, "{white:?}");
-            }
-
-            assert_eq!(black, [0; 3], "{display:?}");
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn greys_warmed_by_drawing_are_those_a_table_of_the_screen_makes() {
-        const KELVIN: f64 = 3400.0;
-
-        let table = Display::SRGB.warm_table(KELVIN, 256).unwrap();
-
-        for grey in [0, 1, 32, 128, 200, 255] {
-            let colour = Rgba::opaque(grey, grey, grey);
-
-            let drawn = shown_filtered(&Display::SRGB, colour, Filter::warmed(KELVIN));
-
-            for (channel, found) in drawn.into_iter().enumerate() {
-                let looked_up = i32::from(table[usize::from(grey)][channel] >> 8);
-
-                assert!(
-                    (i32::from(found) - looked_up).abs() <= 1,
-                    "{grey} {drawn:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_picture_taken_beside_a_warmed_screen_keeps_its_true_colours() {
-        let renderer = Renderer::open(None).unwrap();
-        let modifiers = renderer.modifiers(SIZE).unwrap();
-
-        let mut screen = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
-        let mut taken = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
-        let mut scene = Scene::default();
-
-        screen
-            .corrects_for(&Display::SRGB, Filter::warmed(3400.0))
-            .unwrap();
-        scene.quad(Quad {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            colour: Rgba::opaque(255, 255, 255),
-            corner: 0,
-        });
-        screen.draw(&scene, Half::First).unwrap();
-        taken.draw(&scene, Half::First).unwrap();
-
-        assert!(screen.pixels().unwrap().unwrap()[0] < 200);
-        assert_eq!(taken.pixels().unwrap().unwrap()[..3], [255; 3]);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_picture_in_srgb_comes_out_as_it_was() {
-        let renderer = Renderer::open(None).unwrap();
-        let modifiers = renderer.modifiers(SIZE).unwrap();
-
-        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
-        let picture = renderer.picture(SIZE, false).unwrap();
-        let mut scene = Scene::default();
-
-        let shown: Vec<u8> = (0..=u8::MAX)
-            .flat_map(|value| [value, value.wrapping_mul(7), u8::MAX - value, u8::MAX])
-            .collect();
-
-        picture
-            .fill(SIZE.width as u32 * 4, |bytes| {
-                bytes.copy_from_slice(&shown);
-                Ok(())
-            })
-            .unwrap();
-        scene.image(Image {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            seen: Seen::WHOLE,
-            picture,
-            opacity: 1.0,
-            colours: Described::SRGB,
-            stored: Stored::default(),
-        });
-        canvas.draw(&scene, Half::First).unwrap();
-
-        for (found, wanted) in canvas.pixels().unwrap().unwrap().iter().zip(&shown) {
-            assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn only_the_rows_that_changed_are_read_and_the_others_stay() {
-        const STRIDE: u32 = SIZE.width as u32 * 4;
-
-        let renderer = Renderer::open(None).unwrap();
-        let modifiers = renderer.modifiers(SIZE).unwrap();
-
-        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
-        let picture = renderer.picture(SIZE, false).unwrap();
-        let mut scene = Scene::default();
-        let last = SIZE.height as u32 - 1;
-
-        picture
-            .fill(STRIDE, |bytes| {
-                bytes.fill(40);
-                Ok(())
-            })
-            .unwrap();
-        picture
-            .fill_rows(STRIDE, last..u32::MAX, |rows, bytes| {
-                assert_eq!((rows, bytes.len()), (last..last + 1, STRIDE as usize));
-
-                bytes.fill(200);
-                Ok(())
-            })
-            .unwrap();
-        scene.image(Image {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            seen: Seen::WHOLE,
-            picture,
-            opacity: 1.0,
-            colours: Described::SRGB,
-            stored: Stored::default(),
-        });
-        canvas.draw(&scene, Half::First).unwrap();
-
-        let shown = canvas.pixels().unwrap().unwrap();
-        let (above, below) = shown.split_at(last as usize * STRIDE as usize);
-
-        assert!(
-            above
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[0].abs_diff(40) <= 1)
-        );
-        assert!(
-            below
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[0].abs_diff(200) <= 1)
-        );
+        canvas.draw_to_read(&scene).unwrap();
+        canvas.read().unwrap().unwrap().to_vec()
     }
 
     #[test]
@@ -633,24 +493,36 @@ mod tests {
         let theirs = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let memory = theirs.exported(Half::First).unwrap();
         let paper = renderer.paper(&memory).unwrap();
-        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let mut on_paper = renderer
+            .canvas_for_papers(Onto::plain(SIZE), &Display::SRGB)
+            .unwrap();
+        let mut reader = renderer
+            .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+            .unwrap();
         let mut scene = Scene::default();
         let colour = COLOURS[1];
+
+        assert_eq!(theirs.owned_images(), 2);
+        assert_eq!(reader.owned_images(), 1);
+        assert_eq!(on_paper.owned_images(), 0);
 
         scene.quad(Quad {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             colour,
             corner: 0,
         });
-        canvas.reads_back().unwrap();
-        canvas.draw_onto(&scene, &paper).unwrap();
+        on_paper.draw_onto(&scene, &paper).unwrap();
+        drop(on_paper);
 
-        let read = canvas.read().unwrap().unwrap().to_vec();
+        reader.draw_to_read(&scene).unwrap();
+
+        let direct = reader.read().unwrap().unwrap().to_vec();
         let seen = renderer.imported(&memory).unwrap();
         let mut again = Scene::default();
 
         assert!(
-            read.as_chunks::<4>()
+            direct
+                .as_chunks::<4>()
                 .0
                 .iter()
                 .all(|pixel| pixel[..3] == [colour.blue, colour.green, colour.red])
@@ -664,83 +536,11 @@ mod tests {
             colours: Described::SRGB,
             stored: Stored::default(),
         });
-        canvas.draw(&again, Half::Second).unwrap();
+        reader.draw_to_read(&again).unwrap();
 
-        for (found, wanted) in canvas.read().unwrap().unwrap().iter().zip(&read) {
+        for (found, wanted) in reader.read().unwrap().unwrap().iter().zip(&direct) {
             assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
         }
-    }
-
-    fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
-        drawn_by(&Renderer::open(None).unwrap(), size, shapes, scale)
-    }
-
-    fn drawn_by(renderer: &Renderer, size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
-        let modifiers = renderer.modifiers(size).unwrap();
-
-        let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB).unwrap();
-        let mut scene = Scene::default();
-
-        scene.sketched(Sketched {
-            shapes,
-            from: (0.0, 0.0),
-            scale,
-            stretched: (1.0, 1.0),
-        });
-        canvas.draw(&scene, Half::First).unwrap();
-        canvas.pixels().unwrap().unwrap()
-    }
-
-    fn written(ink: Rgb, behind: Rgb, scale: f32) -> Vec<u8> {
-        const PAPER: Size = Size {
-            width: 64,
-            height: 64,
-        };
-
-        let ground = Shape::Fill {
-            rect: vde_widgets::Rect::new(0.0, 0.0, 64.0, 64.0),
-            tint: Tint::solid(behind),
-            radius: 0.0,
-        };
-        let letter = Shape::Text {
-            x: 4.0,
-            y: 4.0,
-            text: "H".to_owned(),
-            size: Written::Large,
-            tint: Tint::solid(ink),
-            behind,
-            is_bold: false,
-        };
-
-        drawn_on(PAPER, vec![ground, letter], scale)
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn words_are_drawn_in_their_ink_and_as_heavy_on_dark_as_on_bright() {
-        const WHITE: Rgb = Rgb::new(255, 255, 255);
-        const BLACK: Rgb = Rgb::new(0, 0, 0);
-
-        let ink_in = |pixels: Vec<u8>, ground: u8| -> u32 {
-            pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|pixel| u32::from(pixel[0].abs_diff(ground)))
-                .sum()
-        };
-        let on_dark = ink_in(written(WHITE, BLACK, 1.0), 0);
-        let on_bright = ink_in(written(BLACK, WHITE, 1.0), 255);
-        let twice = ink_in(written(WHITE, BLACK, 2.0), 0);
-
-        assert!(on_dark > 30 * 255, "{on_dark}");
-        assert!(on_dark.abs_diff(on_bright) < on_dark / 50);
-        assert!((3 * on_dark..5 * on_dark).contains(&twice));
-
-        let red = written(Rgb::new(255, 0, 0), BLACK, 1.0);
-
-        assert!(red.as_chunks::<4>().0.iter().any(|pixel| pixel[2] > 250));
-        assert!(red.as_chunks::<4>().0.iter().all(|pixel| pixel[1] < 3));
     }
 
     #[test]
@@ -758,6 +558,7 @@ mod tests {
             }]
         };
         let former = Renderer::open(None).unwrap();
+
         let drawn = drawn_by(&former, SIZE, words(), 1.0);
         let renderer = former.opened_anew(None).unwrap();
 
@@ -769,143 +570,6 @@ mod tests {
         drop(former);
 
         assert_eq!(drawn_by(&renderer, SIZE, words(), 1.0), drawn);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn more_letters_than_a_sheet_has_room_for_get_a_larger_one() {
-        let renderer = Renderer::open(None).unwrap();
-        let mut canvas = renderer
-            .canvas(SIZE, &renderer.modifiers(SIZE).unwrap(), &Display::SRGB)
-            .unwrap();
-
-        for start in ['!', 'A', 'a'] {
-            let mut scene = Scene::default();
-
-            scene.sketched(Sketched {
-                shapes: vec![Shape::Text {
-                    x: 0.0,
-                    y: 0.0,
-                    text: (start..).take(32).collect(),
-                    size: Written::Large,
-                    tint: Tint::solid(Rgb::new(255, 255, 255)),
-                    behind: Rgb::new(0, 0, 0),
-                    is_bold: true,
-                }],
-                from: (0.0, 0.0),
-                scale: 8.0,
-                stretched: (1.0, 1.0),
-            });
-            canvas.draw(&scene, Half::First).unwrap();
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn every_shape_there_is_leaves_a_trace_and_keeps_to_its_clip() {
-        const PAPER: Size = Size {
-            width: 160,
-            height: 80,
-        };
-
-        let white = Tint::solid(Rgb::new(255, 255, 255));
-        let behind = Rgb::new(0, 0, 0);
-        let rect = vde_widgets::Rect::new(20.0, 20.0, 100.0, 40.0);
-        let family: Arc<str> = "No such family".into();
-        let word = Word {
-            row: 0,
-            column: 1,
-            text: "word".to_owned(),
-            colour: Rgb::new(255, 255, 255),
-            is_bold: true,
-        };
-
-        let shapes = [
-            Shape::Picture {
-                rect,
-                picture: vde_core::Pixels {
-                    size: Size {
-                        width: 2,
-                        height: 2,
-                    },
-                    bytes: vec![255; 16],
-                }
-                .into(),
-                opacity: 1.0,
-            },
-            Shape::Fill {
-                rect,
-                tint: white,
-                radius: 4.0,
-            },
-            Shape::Light {
-                rect,
-                tint: white,
-                radius: 0.0,
-                middle: 50.0,
-                reach: 20.0,
-                gaps: Some(Gaps {
-                    shown: 3.0,
-                    step: 5.0,
-                }),
-            },
-            Shape::Border {
-                rect,
-                tint: white,
-                radius: 4.0,
-                width: 1.0,
-            },
-            Shape::Shadow {
-                rect,
-                reach: 8.0,
-                tint: white,
-            },
-            Shape::Icon {
-                rect,
-                icon: Icon::Folder,
-                tint: white,
-                behind,
-            },
-            Shape::Named {
-                rect,
-                family: Arc::clone(&family),
-                tint: white,
-                behind,
-            },
-            Shape::Specimen {
-                rect,
-                words: vec![word],
-                lettered: Lettered {
-                    family,
-                    points: 10.0,
-                    weight: 400,
-                    bold_weight: 700,
-                    bold: None,
-                    features: Arc::default(),
-                    letter_spacing: 1.0,
-                    line_spacing: 0.0,
-                    joins: false,
-                },
-                behind,
-                opacity: 1.0,
-            },
-        ];
-
-        for shape in shapes {
-            let clip = Shape::ClipTo(Some(vde_widgets::Rect::new(0.0, 0.0, 70.0, 80.0)));
-            let pixels = drawn_on(PAPER, vec![clip, shape.clone()], 1.0);
-            let lit: Vec<usize> = pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .enumerate()
-                .filter(|(_, pixel)| pixel[0] > 60)
-                .map(|(place, _)| place % PAPER.width as usize)
-                .collect();
-
-            assert!(lit.len() > 10, "{shape:?}");
-            assert!(lit.iter().all(|column| *column < 70), "{shape:?}");
-        }
     }
 
     fn drawn_by_a_program(renderer: &Renderer, modifier: u64) -> DmaBuf {
@@ -1009,325 +673,741 @@ mod tests {
         ));
     }
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn what_was_lent_is_given_back_once_another_frame_is_drawn_without_it() {
-        let renderer = Renderer::open(None).unwrap();
-        let modifiers = renderer.modifiers(SIZE).unwrap();
+    mod drawn {
+        use std::{any::Any, rc::Rc, sync::Arc};
 
-        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
-        let lender = Rc::new(());
-        let mut scene = Scene::default();
-
-        scene.image(Image {
-            area: Rect::new(0, 0, 4, 4),
-            seen: Seen::WHOLE,
-            picture: renderer
-                .picture(SIZE, true)
-                .unwrap()
-                .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
-            opacity: 1.0,
-            colours: Described::SRGB,
-            stored: Stored::default(),
-        });
-        canvas.draw(&scene, Half::First).unwrap();
-        drop(scene);
-
-        assert_eq!(Rc::strong_count(&lender), 2);
-
-        canvas.draw(&Scene::default(), Half::Second).unwrap();
-
-        assert_eq!(Rc::strong_count(&lender), 1);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn the_shader_corrects_as_vde_color_does() {
-        let panel = Primaries {
-            red: Chromaticity { x: 0.664, y: 0.329 },
-            green: Chromaticity { x: 0.279, y: 0.672 },
-            blue: Chromaticity { x: 0.152, y: 0.044 },
-            white: Chromaticity { x: 0.313, y: 0.329 },
+        use vde_color::{
+            Alpha, Chromaticity, Described, Display, Filter, Nits, Primaries, Range, RollOff,
+            Signal, Stored, Transfer,
         };
-        let curves = [
-            Transfer::Srgb,
-            Transfer::Gamma(2.2),
-            Transfer::Pq { white_nits: 203.0 },
-        ];
+        use vde_core::{Rect, Rgb, Rgba, Seen, Size};
+        use vde_vk::{Depth, Onto};
+        use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
 
-        for transfer in curves {
-            let display = Display {
-                primaries: panel,
-                transfer,
-                ..Display::SRGB
-            };
-            let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
+        use super::{COLOURS, SIZE, drawn_by};
+        use crate::{Image, Quad, Renderer, Scene, Sketched};
 
+        fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
+            shown_filtered(display, colour, Filter::default())
+        }
+
+        fn shown_filtered(display: &Display, colour: Rgba, filter: Filter) -> [u8; 3] {
+            let renderer = Renderer::open_to_draw().unwrap();
+
+            let mut canvas = renderer.canvas_to_read(Onto::plain(SIZE), display).unwrap();
+            let mut scene = Scene::default();
+
+            canvas.corrects_for(display, filter).unwrap();
+            scene.quad(Quad {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                colour,
+                corner: 0,
+            });
+            canvas.draw_to_read(&scene).unwrap();
+
+            let pixels = canvas.read().unwrap().unwrap();
+
+            [pixels[2], pixels[1], pixels[0]]
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_colour_goes_to_an_srgb_display_and_comes_out_as_it_was() {
             for colour in COLOURS {
-                let light = conversion.applied_to(
+                assert_eq!(
+                    shown(&Display::SRGB, colour),
                     [colour.red, colour.green, colour.blue]
-                        .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
                 );
-                let wanted = light.map(|light| (transfer.encoded(light) * 255.0).round() as u8);
+            }
+        }
 
-                for (found, wanted) in shown(&display, colour).into_iter().zip(wanted) {
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_warmed_screen_shows_white_as_warm_as_asked_and_black_as_black() {
+            const KELVIN: f64 = 3400.0;
+
+            let hdr = Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0);
+
+            for display in [Display::SRGB, hdr] {
+                let gains = display
+                    .correction_filtered(Filter::warmed(KELVIN))
+                    .unwrap()
+                    .applied_to([1.0; 3]);
+                let wanted =
+                    gains.map(|gain| (display.transfer.encoded(gain) * 255.0).round() as i32);
+
+                let white = shown_filtered(
+                    &display,
+                    Rgba::opaque(255, 255, 255),
+                    Filter::warmed(KELVIN),
+                );
+                let black = shown_filtered(&display, Rgba::opaque(0, 0, 0), Filter::warmed(KELVIN));
+
+                for (found, wanted) in white.into_iter().zip(wanted) {
+                    assert!((i32::from(found) - wanted).abs() <= 1, "{white:?}");
+                }
+
+                assert_eq!(black, [0; 3], "{display:?}");
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn greys_warmed_by_drawing_are_those_a_table_of_the_screen_makes() {
+            const KELVIN: f64 = 3400.0;
+
+            let table = Display::SRGB.warm_table(KELVIN, 256).unwrap();
+
+            for grey in [0, 1, 32, 128, 200, 255] {
+                let colour = Rgba::opaque(grey, grey, grey);
+
+                let drawn = shown_filtered(&Display::SRGB, colour, Filter::warmed(KELVIN));
+
+                for (channel, found) in drawn.into_iter().enumerate() {
+                    let looked_up = i32::from(table[usize::from(grey)][channel] >> 8);
+
                     assert!(
-                        found.abs_diff(wanted) <= 1,
-                        "{transfer:?} {colour:?}: {found} is not {wanted}"
+                        (i32::from(found) - looked_up).abs() <= 1,
+                        "{grey} {drawn:?}"
                     );
                 }
             }
         }
-    }
 
-    fn shown_stored(described: Described, stored: Stored, texels: &[[u8; 4]]) -> Vec<[u8; 3]> {
-        const LINEAR: &[u64] = &[DmaBuf::LINEAR];
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_taken_beside_a_warmed_screen_keeps_its_true_colours() {
+            let renderer = Renderer::open_to_draw().unwrap();
 
-        let renderer = Renderer::open(None).unwrap();
-        let mut canvas = renderer.canvas(SIZE, LINEAR, &Display::SRGB).unwrap();
-        let size = Size {
-            width: texels.len() as i32,
-            height: 1,
-        };
-        let picture = renderer.picture(size, true).unwrap();
-        let mut scene = Scene::default();
+            let mut screen = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let mut taken = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let mut scene = Scene::default();
 
-        picture
-            .fill(size.width as u32 * 4, |bytes| {
-                for (pixel, [red, green, blue, alpha]) in
-                    bytes.as_chunks_mut::<4>().0.iter_mut().zip(texels)
-                {
-                    *pixel = [*blue, *green, *red, *alpha];
-                }
+            screen
+                .corrects_for(&Display::SRGB, Filter::warmed(3400.0))
+                .unwrap();
+            scene.quad(Quad {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                colour: Rgba::opaque(255, 255, 255),
+                corner: 0,
+            });
+            screen.draw_to_read(&scene).unwrap();
+            taken.draw_to_read(&scene).unwrap();
 
-                Ok(())
-            })
-            .unwrap();
-        scene.image(Image {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            seen: Seen::WHOLE,
-            picture,
-            opacity: 1.0,
-            colours: described,
-            stored,
-        });
-        canvas.draw(&scene, Half::First).unwrap();
+            assert!(screen.read().unwrap().unwrap()[0] < 200);
+            assert_eq!(taken.read().unwrap().unwrap()[..3], [255; 3]);
+        }
 
-        let pixels = canvas.pixels().unwrap().unwrap();
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_in_srgb_comes_out_as_it_was() {
+            let renderer = Renderer::open_to_draw().unwrap();
 
-        pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .take(SIZE.width as usize)
-            .map(|[blue, green, red, _]| [*red, *green, *blue])
-            .collect()
-    }
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let picture = renderer.picture(SIZE, false).unwrap();
+            let mut scene = Scene::default();
 
-    fn is_close(found: [u8; 3], wanted: [u8; 3]) -> bool {
-        found
-            .into_iter()
-            .zip(wanted)
-            .all(|(found, wanted)| found.abs_diff(wanted) <= 2)
-    }
+            let shown: Vec<u8> = (0..=u8::MAX)
+                .flat_map(|value| [value, value.wrapping_mul(7), u8::MAX - value, u8::MAX])
+                .collect();
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn the_shader_shows_the_same_colour_however_its_clearness_was_written() {
-        const COLOUR: [u8; 3] = [0xc0, 0x80, 0x40];
-        const COVERS: u8 = 0x80;
+            picture
+                .fill(SIZE.width as u32 * 4, |bytes| {
+                    bytes.copy_from_slice(&shown);
+                    Ok(())
+                })
+                .unwrap();
+            scene.image(Image {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                seen: Seen::WHOLE,
+                picture,
+                opacity: 1.0,
+                colours: Described::SRGB,
+                stored: Stored::default(),
+            });
+            canvas.draw_to_read(&scene).unwrap();
 
-        let gamma = Described {
-            signal: Signal::Gamma(2.2),
-            ..Described::SRGB
-        };
-        let covers = f64::from(COVERS) / 255.0;
-        let written = |share: fn(f64, f64) -> f64| {
-            let [red, green, blue] =
-                COLOUR.map(|value| (share(f64::from(value) / 255.0, covers) * 255.0).round() as u8);
+            for (found, wanted) in canvas.read().unwrap().unwrap().iter().zip(&shown) {
+                assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
+            }
+        }
 
-            [[red, green, blue, COVERS]]
-        };
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn only_the_rows_that_changed_are_read_and_the_others_stay() {
+            const STRIDE: u32 = SIZE.width as u32 * 4;
 
-        for (described, optical) in [
-            (
-                Described::SRGB,
-                (|value, covers| Transfer::Srgb.encoded(Transfer::Srgb.decoded(value) * covers))
-                    as fn(f64, f64) -> f64,
-            ),
-            (gamma, |value, covers: f64| value * covers.powf(1.0 / 2.2)),
-        ] {
-            let found = |alpha, texels: [[u8; 4]; 1]| {
-                let stored = Stored {
-                    alpha,
-                    ..Stored::AS_USUAL
-                };
+            let renderer = Renderer::open_to_draw().unwrap();
 
-                shown_stored(described, stored, &texels)[8]
-            };
-            let electrical = found(Alpha::Electrical, written(|value, covers| value * covers));
-            let straight = found(Alpha::Straight, written(|value, _| value));
-            let optical = found(Alpha::Optical, written(optical));
-            let taken_wrongly = found(Alpha::Straight, written(|value, covers| value * covers));
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let picture = renderer.picture(SIZE, false).unwrap();
+            let mut scene = Scene::default();
+            let last = SIZE.height as u32 - 1;
+
+            picture
+                .fill(STRIDE, |bytes| {
+                    bytes.fill(40);
+                    Ok(())
+                })
+                .unwrap();
+            picture
+                .fill_rows(STRIDE, last..u32::MAX, |rows, bytes| {
+                    assert_eq!((rows, bytes.len()), (last..last + 1, STRIDE as usize));
+
+                    bytes.fill(200);
+                    Ok(())
+                })
+                .unwrap();
+            scene.image(Image {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                seen: Seen::WHOLE,
+                picture,
+                opacity: 1.0,
+                colours: Described::SRGB,
+                stored: Stored::default(),
+            });
+            canvas.draw_to_read(&scene).unwrap();
+
+            let shown = canvas.read().unwrap().unwrap();
+            let (above, below) = shown.split_at(last as usize * STRIDE as usize);
 
             assert!(
-                is_close(straight, electrical),
-                "{straight:?} {electrical:?}"
+                above
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| pixel[0].abs_diff(40) <= 1)
             );
-            assert!(is_close(optical, electrical), "{optical:?} {electrical:?}");
-            assert!(!is_close(taken_wrongly, electrical), "{taken_wrongly:?}");
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn straight_colours_that_are_stretched_take_nothing_from_what_is_clear() {
-        let straight = Stored {
-            alpha: Alpha::Straight,
-            ..Stored::AS_USUAL
-        };
-        let texels = [[255, 0, 0, 255], [0, 255, 0, 0]];
-
-        let found = shown_stored(Described::SRGB, straight, &texels);
-
-        assert_eq!(found[0], [255, 0, 0]);
-        assert_eq!(found[15], [0, 0, 0]);
-        assert!(
-            found
-                .iter()
-                .all(|[_, green, blue]| *green == 0 && *blue == 0)
-        );
-        assert!((1..255).contains(&found[8][0]), "{:?}", found[8]);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_limited_range_is_shown_from_its_black_to_its_white() {
-        let limited = Stored {
-            range: Range::Limited,
-            ..Stored::AS_USUAL
-        };
-
-        for (written, wanted) in [(0, 0), (16, 0), (126, 128), (235, 255), (255, 255)] {
-            let texels = [[written, written, written, 255]];
-
-            let found = shown_stored(Described::SRGB, limited, &texels)[8];
-
             assert!(
-                is_close(found, [wanted; 3]),
-                "{written}: {found:?} is not {wanted}"
+                below
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| pixel[0].abs_diff(200) <= 1)
             );
         }
-    }
 
-    fn shown_as_described(display: &Display, described: Described, value: Rgba) -> [f64; 3] {
-        const LINEAR: &[u64] = &[DmaBuf::LINEAR];
+        fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
+            drawn_by(&Renderer::open_to_draw().unwrap(), size, shapes, scale)
+        }
 
-        let renderer = Renderer::open(None).unwrap();
-        let mut canvas = if display.is_hdr() {
-            let onto = Onto {
-                depth: Depth::Ten,
-                ..Onto::plain(SIZE)
+        fn written(ink: Rgb, behind: Rgb, scale: f32) -> Vec<u8> {
+            const PAPER: Size = Size {
+                width: 64,
+                height: 64,
             };
 
-            renderer.canvas_onto(onto, LINEAR, display).unwrap()
-        } else {
-            renderer.canvas(SIZE, LINEAR, display).unwrap()
-        };
-        let picture = renderer.picture(SIZE, false).unwrap();
-        let mut scene = Scene::default();
+            let ground = Shape::Fill {
+                rect: vde_widgets::Rect::new(0.0, 0.0, 64.0, 64.0),
+                tint: Tint::solid(behind),
+                radius: 0.0,
+            };
+            let letter = Shape::Text {
+                x: 4.0,
+                y: 4.0,
+                text: "H".to_owned(),
+                size: Written::Large,
+                tint: Tint::solid(ink),
+                behind,
+                is_bold: false,
+            };
 
-        picture
-            .fill(SIZE.width as u32 * 4, |bytes| {
-                for pixel in bytes.as_chunks_mut::<4>().0 {
-                    *pixel = [value.blue, value.green, value.red, u8::MAX];
-                }
-
-                Ok(())
-            })
-            .unwrap();
-        scene.image(Image {
-            area: Rect::new(0, 0, SIZE.width, SIZE.height),
-            seen: Seen::WHOLE,
-            picture,
-            opacity: 1.0,
-            colours: described,
-            stored: Stored::default(),
-        });
-        canvas.draw(&scene, Half::First).unwrap();
-
-        let pixels = canvas.pixels().unwrap().unwrap();
-        let first = *pixels.first_chunk::<4>().unwrap();
-        let word = u32::from_le_bytes(first);
-
-        if display.is_hdr() {
-            [20, 10, 0].map(|at| f64::from(word >> at & 0x3ff) / 1023.0)
-        } else {
-            [16, 8, 0].map(|at| f64::from(word >> at & 0xff) / 255.0)
+            drawn_on(PAPER, vec![ground, letter], scale)
         }
-    }
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn the_shader_reads_every_way_to_write_colours_as_vde_color_does() {
-        let written = |primaries, signal: Signal| Described {
-            primaries,
-            signal,
-            nits: signal.usual_nits(),
-            brightest: None,
-            target: None,
-        };
-        let ways = [
-            Described {
-                brightest: Some(60.0),
-                ..Described::SRGB
-            },
-            written(Primaries::DISPLAY_P3, Signal::Gamma(2.2)),
-            written(Primaries::BT2020, Signal::Pq),
-            written(Primaries::BT2020, Signal::Hlg),
-            Described {
-                nits: Nits {
-                    white: 40.0,
-                    ..Signal::Linear.usual_nits()
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn words_are_drawn_in_their_ink_and_as_heavy_on_dark_as_on_bright() {
+            const WHITE: Rgb = Rgb::new(255, 255, 255);
+            const BLACK: Rgb = Rgb::new(0, 0, 0);
+
+            let ink_in = |pixels: Vec<u8>, ground: u8| -> u32 {
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| u32::from(pixel[0].abs_diff(ground)))
+                    .sum()
+            };
+            let on_dark = ink_in(written(WHITE, BLACK, 1.0), 0);
+            let on_bright = ink_in(written(BLACK, WHITE, 1.0), 255);
+            let twice = ink_in(written(WHITE, BLACK, 2.0), 0);
+
+            assert!(on_dark > 30 * 255, "{on_dark}");
+            assert!(on_dark.abs_diff(on_bright) < on_dark / 50);
+            assert!((3 * on_dark..5 * on_dark).contains(&twice));
+
+            let red = written(Rgb::new(255, 0, 0), BLACK, 1.0);
+
+            assert!(red.as_chunks::<4>().0.iter().any(|pixel| pixel[2] > 250));
+            assert!(red.as_chunks::<4>().0.iter().all(|pixel| pixel[1] < 3));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn more_letters_than_a_sheet_has_room_for_get_a_larger_one() {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+
+            for start in ['!', 'A', 'a'] {
+                let mut scene = Scene::default();
+
+                scene.sketched(Sketched {
+                    shapes: vec![Shape::Text {
+                        x: 0.0,
+                        y: 0.0,
+                        text: (start..).take(32).collect(),
+                        size: Written::Large,
+                        tint: Tint::solid(Rgb::new(255, 255, 255)),
+                        behind: Rgb::new(0, 0, 0),
+                        is_bold: true,
+                    }],
+                    from: (0.0, 0.0),
+                    scale: 8.0,
+                    stretched: (1.0, 1.0),
+                });
+                canvas.draw_to_read(&scene).unwrap();
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn every_shape_there_is_leaves_a_trace_and_keeps_to_its_clip() {
+            const PAPER: Size = Size {
+                width: 160,
+                height: 80,
+            };
+
+            let white = Tint::solid(Rgb::new(255, 255, 255));
+            let behind = Rgb::new(0, 0, 0);
+            let rect = vde_widgets::Rect::new(20.0, 20.0, 100.0, 40.0);
+            let family: Arc<str> = "No such family".into();
+            let word = Word {
+                row: 0,
+                column: 1,
+                text: "word".to_owned(),
+                colour: Rgb::new(255, 255, 255),
+                is_bold: true,
+            };
+
+            let shapes = [
+                Shape::Picture {
+                    rect,
+                    picture: vde_core::Pixels {
+                        size: Size {
+                            width: 2,
+                            height: 2,
+                        },
+                        bytes: vec![255; 16],
+                    }
+                    .into(),
+                    opacity: 1.0,
                 },
-                ..written(Primaries::BT709, Signal::Linear)
-            },
-        ];
-        let values = [
-            Rgba::opaque(0xc0, 0x80, 0x40),
-            Rgba::opaque(0x20, 0x90, 0xff),
-            Rgba::opaque(0xff, 0xff, 0xff),
-        ];
+                Shape::Fill {
+                    rect,
+                    tint: white,
+                    radius: 4.0,
+                },
+                Shape::Light {
+                    rect,
+                    tint: white,
+                    radius: 0.0,
+                    middle: 50.0,
+                    reach: 20.0,
+                    gaps: Some(Gaps {
+                        shown: 3.0,
+                        step: 5.0,
+                    }),
+                },
+                Shape::Border {
+                    rect,
+                    tint: white,
+                    radius: 4.0,
+                    width: 1.0,
+                },
+                Shape::Shadow {
+                    rect,
+                    reach: 8.0,
+                    tint: white,
+                },
+                Shape::Icon {
+                    rect,
+                    icon: Icon::Folder,
+                    tint: white,
+                    behind,
+                },
+                Shape::Named {
+                    rect,
+                    family: Arc::clone(&family),
+                    tint: white,
+                    behind,
+                },
+                Shape::Specimen {
+                    rect,
+                    words: vec![word],
+                    lettered: Lettered {
+                        family,
+                        points: 10.0,
+                        weight: 400,
+                        bold_weight: 700,
+                        bold: None,
+                        features: Arc::default(),
+                        letter_spacing: 1.0,
+                        line_spacing: 0.0,
+                        joins: false,
+                    },
+                    behind,
+                    opacity: 1.0,
+                },
+            ];
 
-        for display in [
-            Display::SRGB,
-            Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0),
-        ] {
-            for (described, value) in ways
-                .iter()
-                .flat_map(|way| values.map(|value| (*way, value)))
-            {
-                let signal =
-                    [value.red, value.green, value.blue].map(|value| f64::from(value) / 255.0);
-                let light = described
-                    .into_light()
-                    .unwrap()
-                    .applied_to(described.signal.decoded(signal));
-                let brightest = light.into_iter().fold(0.0, f64::max);
-                let rolled = RollOff::between(described.most_light(), display.room())
-                    .map_or(1.0, |rolls_off| rolls_off.rolled(brightest) / brightest);
-                let wanted = display
-                    .correction()
-                    .unwrap()
-                    .applied_to(light.map(|light| light * rolled))
-                    .map(|light| display.transfer.encoded(light));
-                let found = shown_as_described(&display, described, value);
+            for shape in shapes {
+                let clip = Shape::ClipTo(Some(vde_widgets::Rect::new(0.0, 0.0, 70.0, 80.0)));
+                let pixels = drawn_on(PAPER, vec![clip, shape.clone()], 1.0);
+                let lit: Vec<usize> = pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, pixel)| pixel[0] > 60)
+                    .map(|(place, _)| place % PAPER.width as usize)
+                    .collect();
 
-                for (found, wanted) in found.into_iter().zip(wanted) {
-                    assert!(
-                        (found - wanted).abs() < 6e-3,
-                        "{described:?} {value:?}: {found} is not {wanted}"
+                assert!(lit.len() > 10, "{shape:?}");
+                assert!(lit.iter().all(|column| *column < 70), "{shape:?}");
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn what_was_lent_is_given_back_once_another_frame_is_drawn_without_it() {
+            let renderer = Renderer::open_to_draw().unwrap();
+
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let lender = Rc::new(());
+            let mut scene = Scene::default();
+
+            scene.image(Image {
+                area: Rect::new(0, 0, 4, 4),
+                seen: Seen::WHOLE,
+                picture: renderer
+                    .picture(SIZE, true)
+                    .unwrap()
+                    .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
+                opacity: 1.0,
+                colours: Described::SRGB,
+                stored: Stored::default(),
+            });
+            canvas.draw_to_read(&scene).unwrap();
+            drop(scene);
+
+            assert_eq!(Rc::strong_count(&lender), 2);
+
+            canvas.draw_to_read(&Scene::default()).unwrap();
+
+            assert_eq!(Rc::strong_count(&lender), 1);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn the_shader_corrects_as_vde_color_does() {
+            let panel = Primaries {
+                red: Chromaticity { x: 0.664, y: 0.329 },
+                green: Chromaticity { x: 0.279, y: 0.672 },
+                blue: Chromaticity { x: 0.152, y: 0.044 },
+                white: Chromaticity { x: 0.313, y: 0.329 },
+            };
+            let curves = [
+                Transfer::Srgb,
+                Transfer::Gamma(2.2),
+                Transfer::Pq { white_nits: 203.0 },
+            ];
+
+            for transfer in curves {
+                let display = Display {
+                    primaries: panel,
+                    transfer,
+                    ..Display::SRGB
+                };
+                let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
+
+                for colour in COLOURS {
+                    let light = conversion.applied_to(
+                        [colour.red, colour.green, colour.blue]
+                            .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
                     );
+                    let wanted = light.map(|light| (transfer.encoded(light) * 255.0).round() as u8);
+
+                    for (found, wanted) in shown(&display, colour).into_iter().zip(wanted) {
+                        assert!(
+                            found.abs_diff(wanted) <= 1,
+                            "{transfer:?} {colour:?}: {found} is not {wanted}"
+                        );
+                    }
+                }
+            }
+        }
+
+        fn shown_stored(described: Described, stored: Stored, texels: &[[u8; 4]]) -> Vec<[u8; 3]> {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(SIZE), &Display::SRGB)
+                .unwrap();
+            let size = Size {
+                width: texels.len() as i32,
+                height: 1,
+            };
+
+            let picture = renderer.picture(size, true).unwrap();
+            let mut scene = Scene::default();
+
+            picture
+                .fill(size.width as u32 * 4, |bytes| {
+                    for (pixel, [red, green, blue, alpha]) in
+                        bytes.as_chunks_mut::<4>().0.iter_mut().zip(texels)
+                    {
+                        *pixel = [*blue, *green, *red, *alpha];
+                    }
+
+                    Ok(())
+                })
+                .unwrap();
+            scene.image(Image {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                seen: Seen::WHOLE,
+                picture,
+                opacity: 1.0,
+                colours: described,
+                stored,
+            });
+            canvas.draw_to_read(&scene).unwrap();
+
+            let pixels = canvas.read().unwrap().unwrap();
+
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .take(SIZE.width as usize)
+                .map(|[blue, green, red, _]| [*red, *green, *blue])
+                .collect()
+        }
+
+        fn is_close(found: [u8; 3], wanted: [u8; 3]) -> bool {
+            found
+                .into_iter()
+                .zip(wanted)
+                .all(|(found, wanted)| found.abs_diff(wanted) <= 2)
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn the_shader_shows_the_same_colour_however_its_clearness_was_written() {
+            const COLOUR: [u8; 3] = [0xc0, 0x80, 0x40];
+            const COVERS: u8 = 0x80;
+
+            let gamma = Described {
+                signal: Signal::Gamma(2.2),
+                ..Described::SRGB
+            };
+            let covers = f64::from(COVERS) / 255.0;
+            let written = |share: fn(f64, f64) -> f64| {
+                let [red, green, blue] = COLOUR
+                    .map(|value| (share(f64::from(value) / 255.0, covers) * 255.0).round() as u8);
+
+                [[red, green, blue, COVERS]]
+            };
+
+            for (described, optical) in [
+                (
+                    Described::SRGB,
+                    (|value, covers| Transfer::Srgb.encoded(Transfer::Srgb.decoded(value) * covers))
+                        as fn(f64, f64) -> f64,
+                ),
+                (gamma, |value, covers: f64| value * covers.powf(1.0 / 2.2)),
+            ] {
+                let found = |alpha, texels: [[u8; 4]; 1]| {
+                    let stored = Stored {
+                        alpha,
+                        ..Stored::AS_USUAL
+                    };
+
+                    shown_stored(described, stored, &texels)[8]
+                };
+                let electrical = found(Alpha::Electrical, written(|value, covers| value * covers));
+                let straight = found(Alpha::Straight, written(|value, _| value));
+                let optical = found(Alpha::Optical, written(optical));
+                let taken_wrongly = found(Alpha::Straight, written(|value, covers| value * covers));
+
+                assert!(
+                    is_close(straight, electrical),
+                    "{straight:?} {electrical:?}"
+                );
+                assert!(is_close(optical, electrical), "{optical:?} {electrical:?}");
+                assert!(!is_close(taken_wrongly, electrical), "{taken_wrongly:?}");
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn straight_colours_that_are_stretched_take_nothing_from_what_is_clear() {
+            let straight = Stored {
+                alpha: Alpha::Straight,
+                ..Stored::AS_USUAL
+            };
+            let texels = [[255, 0, 0, 255], [0, 255, 0, 0]];
+
+            let found = shown_stored(Described::SRGB, straight, &texels);
+
+            assert_eq!(found[0], [255, 0, 0]);
+            assert_eq!(found[15], [0, 0, 0]);
+            assert!(
+                found
+                    .iter()
+                    .all(|[_, green, blue]| *green == 0 && *blue == 0)
+            );
+            assert!((1..255).contains(&found[8][0]), "{:?}", found[8]);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_limited_range_is_shown_from_its_black_to_its_white() {
+            let limited = Stored {
+                range: Range::Limited,
+                ..Stored::AS_USUAL
+            };
+
+            for (written, wanted) in [(0, 0), (16, 0), (126, 128), (235, 255), (255, 255)] {
+                let texels = [[written, written, written, 255]];
+
+                let found = shown_stored(Described::SRGB, limited, &texels)[8];
+
+                assert!(
+                    is_close(found, [wanted; 3]),
+                    "{written}: {found:?} is not {wanted}"
+                );
+            }
+        }
+
+        fn shown_as_described(display: &Display, described: Described, value: Rgba) -> [f64; 3] {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let onto = if display.is_hdr() {
+                Onto {
+                    depth: Depth::Ten,
+                    ..Onto::plain(SIZE)
+                }
+            } else {
+                Onto::plain(SIZE)
+            };
+
+            let mut canvas = renderer.canvas_to_read(onto, display).unwrap();
+            let picture = renderer.picture(SIZE, false).unwrap();
+            let mut scene = Scene::default();
+
+            picture
+                .fill(SIZE.width as u32 * 4, |bytes| {
+                    for pixel in bytes.as_chunks_mut::<4>().0 {
+                        *pixel = [value.blue, value.green, value.red, u8::MAX];
+                    }
+
+                    Ok(())
+                })
+                .unwrap();
+            scene.image(Image {
+                area: Rect::new(0, 0, SIZE.width, SIZE.height),
+                seen: Seen::WHOLE,
+                picture,
+                opacity: 1.0,
+                colours: described,
+                stored: Stored::default(),
+            });
+            canvas.draw_to_read(&scene).unwrap();
+
+            let pixels = canvas.read().unwrap().unwrap();
+            let first = *pixels.first_chunk::<4>().unwrap();
+            let word = u32::from_le_bytes(first);
+
+            if display.is_hdr() {
+                [20, 10, 0].map(|at| f64::from(word >> at & 0x3ff) / 1023.0)
+            } else {
+                [16, 8, 0].map(|at| f64::from(word >> at & 0xff) / 255.0)
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn the_shader_reads_every_way_to_write_colours_as_vde_color_does() {
+            let written = |primaries, signal: Signal| Described {
+                primaries,
+                signal,
+                nits: signal.usual_nits(),
+                brightest: None,
+                target: None,
+            };
+            let ways = [
+                Described {
+                    brightest: Some(60.0),
+                    ..Described::SRGB
+                },
+                written(Primaries::DISPLAY_P3, Signal::Gamma(2.2)),
+                written(Primaries::BT2020, Signal::Pq),
+                written(Primaries::BT2020, Signal::Hlg),
+                Described {
+                    nits: Nits {
+                        white: 40.0,
+                        ..Signal::Linear.usual_nits()
+                    },
+                    ..written(Primaries::BT709, Signal::Linear)
+                },
+            ];
+            let values = [
+                Rgba::opaque(0xc0, 0x80, 0x40),
+                Rgba::opaque(0x20, 0x90, 0xff),
+                Rgba::opaque(0xff, 0xff, 0xff),
+            ];
+
+            for display in [
+                Display::SRGB,
+                Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0),
+            ] {
+                for (described, value) in ways
+                    .iter()
+                    .flat_map(|way| values.map(|value| (*way, value)))
+                {
+                    let signal =
+                        [value.red, value.green, value.blue].map(|value| f64::from(value) / 255.0);
+                    let light = described
+                        .into_light()
+                        .unwrap()
+                        .applied_to(described.signal.decoded(signal));
+                    let brightest = light.into_iter().fold(0.0, f64::max);
+                    let rolled = RollOff::between(described.most_light(), display.room())
+                        .map_or(1.0, |rolls_off| rolls_off.rolled(brightest) / brightest);
+                    let wanted = display
+                        .correction()
+                        .unwrap()
+                        .applied_to(light.map(|light| light * rolled))
+                        .map(|light| display.transfer.encoded(light));
+                    let found = shown_as_described(&display, described, value);
+
+                    for (found, wanted) in found.into_iter().zip(wanted) {
+                        assert!(
+                            (found - wanted).abs() < 6e-3,
+                            "{described:?} {value:?}: {found} is not {wanted}"
+                        );
+                    }
                 }
             }
         }

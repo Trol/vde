@@ -8,7 +8,7 @@ use std::{
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_color::Display;
 use vde_core::{Rect, Size};
-use vde_render::{Canvas, Half, Paper, Renderer, Scene};
+use vde_render::{Canvas, Onto, Paper, Renderer, Scene};
 
 use crate::{
     error::Result,
@@ -134,7 +134,7 @@ impl Captures {
         let mut easel = self.easel(capture, renderer)?;
 
         let done = match &capture.buffer {
-            Buffer::Written(_) => easel.canvas.draw(scene, Half::First)?,
+            Buffer::Written(_) => easel.canvas.draw_to_read(scene)?,
 
             Buffer::Drawn(drawn) => {
                 let paper = match self.papers.get(&drawn.number) {
@@ -161,6 +161,7 @@ impl Captures {
 
         let fits = |easel: &Easel| (easel.size, easel.reads_back) == (size, reads_back);
         let is_its_own = |easel: &Easel| easel.drew_for == capture.session();
+
         let known = self
             .idle
             .iter()
@@ -171,11 +172,11 @@ impl Captures {
             return Ok(self.idle.swap_remove(at));
         }
 
-        let mut canvas = renderer.canvas(size, &renderer.modifiers(size)?, &Display::SRGB)?;
-
-        if reads_back {
-            canvas.reads_back()?;
-        }
+        let canvas = if reads_back {
+            renderer.canvas_to_read(Onto::plain(size), &Display::SRGB)?
+        } else {
+            renderer.canvas_for_papers(Onto::plain(size), &Display::SRGB)?
+        };
 
         Ok(Easel {
             canvas,

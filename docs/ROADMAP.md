@@ -102,7 +102,6 @@ the settings say so. For one in a sandbox it is a wall.
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
 - [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
   `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
   takes: PQ in BT.2020 with ten bits for HDR, ten bits for wide gamuts, and half floats for who wants light as it is.

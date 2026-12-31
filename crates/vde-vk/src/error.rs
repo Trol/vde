@@ -23,6 +23,12 @@ pub enum Error {
     },
     #[error("the Vulkan device {name} is no longer there")]
     DeviceGone { name: String },
+    #[error("the Vulkan device {name} cannot draw")]
+    CannotDraw { name: String },
+    #[error("the Vulkan device {name} cannot share pictures")]
+    CannotShare { name: String },
+    #[error("the Vulkan device was not opened to share pictures")]
+    NotOpenedToShare,
     #[error("the Vulkan device {name} has no queue that draws")]
     NoQueue { name: String },
     #[error("the Vulkan device {name} films nothing")]
@@ -63,6 +69,12 @@ pub enum Error {
     OtherSize,
     #[error("the Vulkan device draws none of the layouts the screen takes")]
     NoCommonLayout,
+    #[error("the painter owns no halves to draw into or export")]
+    NoHalves,
+    #[error("the painter does not read pictures back")]
+    NotReading,
+    #[error("the painter does not draw onto papers")]
+    NotOntoPapers,
 }
 
 impl Error {

@@ -29,6 +29,21 @@ impl Renderer {
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
         let device = instance.device(&adapter)?;
 
+        Self::of(adapter, device)
+    }
+
+    pub fn open_to_draw() -> Result<Self> {
+        let instance = Instance::open()?;
+        let adapters = instance.adapters()?;
+        let found = adapters.len();
+
+        let adapter = preferred_to_draw(adapters).ok_or(Error::NoAdapter { found })?;
+        let device = instance.device_to_draw(&adapter)?;
+
+        Self::of(adapter, device)
+    }
+
+    fn of(adapter: Adapter, device: Device) -> Result<Self> {
         let pipelines = Pipelines::new(&device)?;
 
         Ok(Self {
@@ -116,6 +131,26 @@ impl Renderer {
             display,
         )
     }
+
+    pub fn canvas_to_read(&self, onto: Onto, display: &Display) -> Result<Canvas> {
+        Canvas::to_read(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            onto,
+            display,
+        )
+    }
+
+    pub fn canvas_for_papers(&self, onto: Onto, display: &Display) -> Result<Canvas> {
+        Canvas::onto_papers(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            onto,
+            display,
+        )
+    }
 }
 
 pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapter> {
@@ -123,6 +158,13 @@ pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<A
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)
         .min_by_key(|adapter| (!is_of(adapter, card), woken_last(adapter.kind)))
+}
+
+pub fn preferred_to_draw(adapters: Vec<Adapter>) -> Option<Adapter> {
+    adapters
+        .into_iter()
+        .filter(Adapter::can_draw)
+        .min_by_key(|adapter| (woken_last(adapter.kind), !adapter.can_draw_the_desktop()))
 }
 
 fn is_of(adapter: &Adapter, card: Option<DeviceNumber>) -> bool {
@@ -144,7 +186,7 @@ mod tests {
     use vde_core::DeviceNumber;
     use vde_vk::{Adapter, BASELINE, Extension, Kind};
 
-    use super::preferred;
+    use super::{preferred, preferred_to_draw};
 
     fn adapter(kind: Kind, missing: Vec<Extension>) -> Adapter {
         Adapter {
@@ -164,6 +206,10 @@ mod tests {
         let discrete = adapter(Kind::Discrete, Vec::new());
         let integrated = adapter(Kind::Integrated, Vec::new());
         let lacking = adapter(Kind::Integrated, vec![Extension::DmaBuf]);
+        let software = adapter(
+            Kind::Software,
+            vec![Extension::DrmModifiers, Extension::DrmNode],
+        );
 
         assert_eq!(
             preferred(vec![discrete.clone(), integrated.clone()], None),
@@ -171,9 +217,27 @@ mod tests {
         );
         assert_eq!(
             preferred(vec![lacking.clone(), discrete.clone()], None),
+            Some(discrete.clone())
+        );
+        assert_eq!(preferred(vec![lacking, software.clone()], None), None);
+        assert_eq!(
+            preferred_to_draw(vec![software.clone(), discrete.clone()]),
             Some(discrete)
         );
-        assert_eq!(preferred(vec![lacking], None), None);
+        assert_eq!(preferred_to_draw(vec![software.clone()]), Some(software));
+    }
+
+    #[test]
+    fn the_desktop_refuses_an_adapter_without_modifiers() {
+        let without_modifiers = adapter(Kind::Integrated, vec![Extension::DrmModifiers]);
+
+        assert!(without_modifiers.can_draw());
+        assert!(!without_modifiers.can_draw_the_desktop());
+        assert_eq!(preferred(vec![without_modifiers.clone()], None), None);
+        assert_eq!(
+            preferred_to_draw(vec![without_modifiers.clone()]),
+            Some(without_modifiers)
+        );
     }
 
     #[test]

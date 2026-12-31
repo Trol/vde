@@ -124,6 +124,25 @@ impl Image {
         )
     }
 
+    pub fn to_read(opened: &Rc<Opened>, extent: vk::Extent2D, depth: Depth) -> Result<Self> {
+        let asked = described(extent)
+            .format(depth.format())
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(USE_OF_SHOWN);
+
+        Self::created(
+            opened,
+            extent,
+            asked,
+            vk::MemoryAllocateInfo::default(),
+            vk::ComponentSwizzle::IDENTITY,
+        )
+    }
+
+    pub fn is_kept_by(&self, opened: &Rc<Opened>) -> bool {
+        Rc::ptr_eq(&self.opened, opened)
+    }
+
     pub fn of_a_program(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
         Self::imported(opened, drawn, vk::ImageUsageFlags::SAMPLED)
     }
@@ -143,6 +162,7 @@ impl Image {
     }
 
     fn imported(opened: &Rc<Opened>, drawn: &DmaBuf, usage: vk::ImageUsageFlags) -> Result<Self> {
+        let sharing = opened.sharing()?;
         let failed = Op::ImportingAnImage;
         let extent = extent_of(drawn.size)?;
         let known = Drawn::ALL
@@ -197,7 +217,7 @@ impl Image {
         let mut suited = vk::MemoryFdPropertiesKHR::default();
 
         unsafe {
-            opened.memory_fd.get_memory_fd_properties(
+            sharing.memory_fd.get_memory_fd_properties(
                 vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
                 memory.as_raw_fd(),
                 &mut suited,
@@ -236,6 +256,7 @@ impl Image {
         modifiers: &[u64],
         depth: Depth,
     ) -> Result<Self> {
+        let _ = opened.sharing()?;
         let modifiers: Vec<u64> = modifiers
             .iter()
             .copied()
@@ -270,11 +291,12 @@ impl Image {
     }
 
     pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
+        let sharing = self.opened.sharing()?;
         let failed = Op::ExportingAnImage;
         let mut told = vk::ImageDrmFormatModifierPropertiesEXT::default();
 
         unsafe {
-            self.opened
+            sharing
                 .drm_modifier
                 .get_image_drm_format_modifier_properties(self.raw, &mut told)
         }
@@ -306,7 +328,7 @@ impl Image {
         let asked = vk::MemoryGetFdInfoKHR::default()
             .memory(self.memory)
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let memory = unsafe { self.opened.memory_fd.get_memory_fd(&asked) }
+        let memory = unsafe { sharing.memory_fd.get_memory_fd(&asked) }
             .map(|raw| unsafe { OwnedFd::from_raw_fd(raw) })
             .map_err(failed.failed())?;
 

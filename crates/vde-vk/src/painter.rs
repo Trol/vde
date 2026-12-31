@@ -124,6 +124,7 @@ impl<'a> Stroke<'a> {
         match self {
             Self::Within(_) | Self::Round(_) => [0.0; 4],
             Self::Quad(quad) => quad.area,
+
             Self::Picture { area, .. } | Self::Letter { area, .. } | Self::Blurred { area, .. } => {
                 *area
             }
@@ -273,7 +274,41 @@ impl Paper {
 #[derive(Clone, Copy)]
 enum Target<'a> {
     Half(Half),
+    Read,
     Paper(&'a Rc<Paper>),
+}
+
+enum Sheets {
+    Halves {
+        halves: [Image; 2],
+        behind: [Behind; 2],
+        painted: Option<Half>,
+    },
+    Read {
+        image: Image,
+        behind: Behind,
+        read: Mapped,
+        is_drawn: bool,
+    },
+    Papers,
+}
+
+impl Sheets {
+    const fn count(&self) -> usize {
+        match self {
+            Self::Halves { .. } => 2,
+            Self::Read { .. } => 1,
+            Self::Papers => 0,
+        }
+    }
+
+    fn forget(&mut self) {
+        match self {
+            Self::Halves { behind, .. } => *behind = [Behind::default(), Behind::default()],
+            Self::Read { behind, .. } => *behind = Behind::default(),
+            Self::Papers => {}
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,16 +360,14 @@ pub struct Painter {
     done: vk::Semaphore,
     quads: Mapped,
     light: Image,
-    halves: [Image; 2],
-    painted: Option<Half>,
+    sheets: Sheets,
+    extent: vk::Extent2D,
     known: Option<Known>,
-    behind: [Behind; 2],
     changed: Areas,
     blurs: Vec<Blur>,
     is_drawing: bool,
     held: Vec<Rc<Texture>>,
     paper: Option<Rc<Paper>>,
-    read: Option<Mapped>,
     onto: Onto,
     pipelines: Rc<Pipelines>,
 }
@@ -343,9 +376,53 @@ impl Painter {
     pub fn new(pipelines: &Rc<Pipelines>, onto: Onto, modifiers: &[u64]) -> Result<Self> {
         let opened = &pipelines.opened;
         let extent = extent_of(onto.size)?;
-        let upright = extent_of(onto.turn.size(onto.size))?;
 
         let half = || Image::to_show(opened, extent, modifiers, onto.depth);
+
+        Self::with_sheets(
+            pipelines,
+            onto,
+            extent,
+            Sheets::Halves {
+                halves: [half()?, half()?],
+                behind: [Behind::default(), Behind::default()],
+                painted: None,
+            },
+        )
+    }
+
+    pub fn to_read(pipelines: &Rc<Pipelines>, onto: Onto) -> Result<Self> {
+        let opened = &pipelines.opened;
+        let extent = extent_of(onto.size)?;
+        let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
+
+        Self::with_sheets(
+            pipelines,
+            onto,
+            extent,
+            Sheets::Read {
+                image: Image::to_read(opened, extent, onto.depth)?,
+                behind: Behind::default(),
+                read: Mapped::of(opened, length, For::ReadingBack)?,
+                is_drawn: false,
+            },
+        )
+    }
+
+    pub fn onto_papers(pipelines: &Rc<Pipelines>, onto: Onto) -> Result<Self> {
+        let extent = extent_of(onto.size)?;
+
+        Self::with_sheets(pipelines, onto, extent, Sheets::Papers)
+    }
+
+    fn with_sheets(
+        pipelines: &Rc<Pipelines>,
+        onto: Onto,
+        extent: vk::Extent2D,
+        sheets: Sheets,
+    ) -> Result<Self> {
+        let opened = &pipelines.opened;
+        let upright = extent_of(onto.turn.size(onto.size))?;
 
         let mut painter = Self {
             pool: vk::CommandPool::null(),
@@ -356,16 +433,14 @@ impl Painter {
             done: vk::Semaphore::null(),
             quads: Mapped::of(opened, FIRST_QUADS * size_of::<Laid>(), For::Quads)?,
             light: Image::of_light(opened, upright)?,
-            halves: [half()?, half()?],
-            painted: None,
+            sheets,
+            extent,
             known: None,
-            behind: [Behind::default(), Behind::default()],
             changed: Areas::default(),
             blurs: Vec::new(),
             is_drawing: false,
             held: Vec::new(),
             paper: None,
-            read: None,
             onto,
             pipelines: Rc::clone(pipelines),
         };
@@ -376,8 +451,16 @@ impl Painter {
         Ok(painter)
     }
 
+    pub const fn owned_images(&self) -> usize {
+        self.sheets.count()
+    }
+
     pub fn exported(&self, half: Half) -> Result<DmaBuf> {
-        self.half(half).exported(self.onto.size, self.onto.depth)
+        let Sheets::Halves { halves, .. } = &self.sheets else {
+            return Err(Error::NoHalves);
+        };
+
+        halves[half as usize].exported(self.onto.size, self.onto.depth)
     }
 
     pub fn paint(
@@ -387,9 +470,35 @@ impl Painter {
         cut: &Cut,
         onto: Half,
     ) -> Result<Option<OwnedFd>> {
+        if !matches!(self.sheets, Sheets::Halves { .. }) {
+            return Err(Error::NoHalves);
+        }
+
         let done = self.paint_on(strokes, correction, cut, Target::Half(onto))?;
 
-        self.painted = Some(onto);
+        if let Sheets::Halves { painted, .. } = &mut self.sheets {
+            *painted = Some(onto);
+        }
+
+        Ok(done)
+    }
+
+    pub fn paint_to_read(
+        &mut self,
+        strokes: &[Stroke<'_>],
+        correction: &Correction,
+        cut: &Cut,
+    ) -> Result<Option<OwnedFd>> {
+        if !matches!(self.sheets, Sheets::Read { .. }) {
+            return Err(Error::NotReading);
+        }
+
+        let done = self.paint_on(strokes, correction, cut, Target::Read)?;
+
+        if let Sheets::Read { is_drawn, .. } = &mut self.sheets {
+            *is_drawn = true;
+        }
+
         Ok(done)
     }
 
@@ -400,24 +509,39 @@ impl Painter {
         cut: &Cut,
         paper: &Rc<Paper>,
     ) -> Result<Option<OwnedFd>> {
-        if paper.image.extent != self.shown_extent() {
+        if !matches!(self.sheets, Sheets::Papers) {
+            return Err(Error::NotOntoPapers);
+        }
+
+        if !paper.image.is_kept_by(self.opened()) {
+            return Err(Error::ForeignPicture);
+        }
+
+        if paper.image.extent != self.extent {
             return Err(Error::OtherSize);
         }
 
         self.paint_on(strokes, correction, cut, Target::Paper(paper))
     }
 
-    pub fn reads_back(&mut self) -> Result<()> {
-        let extent = self.shown_extent();
-        let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
-
-        self.read = Some(Mapped::of(self.opened(), length, For::ReadingBack)?);
-        Ok(())
-    }
-
     pub fn read(&mut self) -> Result<Option<&[u8]>> {
+        if !matches!(self.sheets, Sheets::Read { .. }) {
+            return Err(Error::NotReading);
+        }
+
         self.wait()?;
-        Ok(self.read.as_ref().map(Mapped::bytes))
+
+        match &self.sheets {
+            Sheets::Read {
+                read,
+                is_drawn: true,
+                ..
+            } => Ok(Some(read.bytes())),
+            Sheets::Read {
+                is_drawn: false, ..
+            } => Ok(None),
+            Sheets::Halves { .. } | Sheets::Papers => Err(Error::NotReading),
+        }
     }
 
     fn paint_on(
@@ -471,7 +595,7 @@ impl Painter {
         self.hold(&quads)?;
         self.held = held;
         self.paper = match onto {
-            Target::Half(_) => None,
+            Target::Half(_) | Target::Read => None,
             Target::Paper(paper) => Some(Rc::clone(paper)),
         };
 
@@ -488,25 +612,32 @@ impl Painter {
 
         self.spoil_the_blurs(known.as_ref(), &prints, strokes, &mut changed);
 
-        for behind in &mut self.behind {
-            behind.areas.add_all(&changed);
+        match &mut self.sheets {
+            Sheets::Halves { behind, .. } => {
+                for behind in behind {
+                    behind.areas.add_all(&changed);
+                }
+            }
+
+            Sheets::Read { behind, .. } => behind.areas.add_all(&changed),
+            Sheets::Papers => {}
         }
 
-        let has_kept_it = match onto {
-            Target::Paper(_) => false,
-
-            Target::Half(half) => {
-                let behind = &self.behind[half as usize];
-
-                self.onto.turn == Turn::Upright
-                    && correction.glass.is_none()
-                    && behind.correction == Some(*correction)
-            }
+        let behind = match (&self.sheets, onto) {
+            (Sheets::Halves { behind, .. }, Target::Half(half)) => Some(&behind[half as usize]),
+            (Sheets::Read { behind, .. }, Target::Read) => Some(behind),
+            _ => None,
         };
-        let shown = match onto {
-            Target::Half(half) if has_kept_it => self.behind[half as usize].areas.clone(),
-            _ => Areas::just(whole_of(self.shown_extent())),
+        let has_kept_it = behind.is_some_and(|behind| {
+            self.onto.turn == Turn::Upright
+                && correction.glass.is_none()
+                && behind.correction == Some(*correction)
+        });
+        let shown = match behind {
+            Some(behind) if has_kept_it => behind.areas.clone(),
+            _ => Areas::just(whole_of(self.extent)),
         };
+
         let done = self
             .draw(
                 &Drawn {
@@ -523,7 +654,9 @@ impl Painter {
                 onto,
             )
             .map_err(|error| {
-                self.behind = [Behind::default(), Behind::default()];
+                let _ = self.wait();
+
+                self.sheets.forget();
                 self.blurs.clear();
                 Op::Drawing.failed()(error)
             })?;
@@ -531,16 +664,27 @@ impl Painter {
         let is_shown_elsewhere = self.onto.turn != Turn::Upright || correction.glass.is_some();
 
         self.changed = if is_whole || is_corrected_anew || is_shown_elsewhere {
-            Areas::just(whole_of(self.shown_extent()))
+            Areas::just(whole_of(self.extent))
         } else {
             changed
         };
 
-        if let Target::Half(half) = onto {
-            self.behind[half as usize] = Behind {
-                areas: Areas::default(),
-                correction: Some(*correction),
-            };
+        match (&mut self.sheets, onto) {
+            (Sheets::Halves { behind, .. }, Target::Half(half)) => {
+                behind[half as usize] = Behind {
+                    areas: Areas::default(),
+                    correction: Some(*correction),
+                };
+            }
+
+            (Sheets::Read { behind, .. }, Target::Read) => {
+                *behind = Behind {
+                    areas: Areas::default(),
+                    correction: Some(*correction),
+                };
+            }
+
+            _ => {}
         }
 
         for blur in &mut self.blurs {
@@ -606,13 +750,16 @@ impl Painter {
     }
 
     pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
-        let Some(painted) = self.painted else {
+        let Sheets::Halves { painted, .. } = &self.sheets else {
+            return Err(Error::NoHalves);
+        };
+        let Some(painted) = *painted else {
             return Ok(None);
         };
 
         self.wait()?;
 
-        let extent = self.shown_extent();
+        let extent = self.extent;
         let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
         let read = Mapped::of(self.opened(), length, For::ReadingBack)?;
 
@@ -621,15 +768,6 @@ impl Painter {
         self.wait()?;
 
         Ok(Some(read.bytes().to_vec()))
-    }
-
-    const fn half(&self, half: Half) -> &Image {
-        let [first, second] = &self.halves;
-
-        match half {
-            Half::First => first,
-            Half::Second => second,
-        }
     }
 
     fn opened(&self) -> &Rc<Opened> {
@@ -707,14 +845,17 @@ impl Painter {
 
     fn wait(&mut self) -> Result<()> {
         if self.is_drawing {
-            unsafe {
+            let waited = unsafe {
                 self.opened()
                     .raw
                     .wait_for_fences(&[self.finished], true, u64::MAX)
-            }
-            .map_err(Op::WaitingForTheGpu.failed())?;
+            };
 
-            self.is_drawing = false;
+            if waited.is_ok() || waited == Err(vk::Result::ERROR_DEVICE_LOST) {
+                self.is_drawing = false;
+            }
+
+            waited.map_err(Op::WaitingForTheGpu.failed())?;
         }
 
         Ok(())
@@ -771,9 +912,22 @@ impl Painter {
             vk::AccessFlags2::TRANSFER_READ,
             family,
         );
-        let (shown, seen) = match onto {
-            Target::Half(half) => (self.half(half).raw, self.half(half).view),
-            Target::Paper(paper) => (paper.image.raw, paper.image.view),
+        let (shown, seen, read_into, is_external) = match (&self.sheets, onto) {
+            (Sheets::Halves { halves, .. }, Target::Half(half)) => {
+                let image = &halves[half as usize];
+
+                (image.raw, image.view, None, true)
+            }
+
+            (Sheets::Read { image, read, .. }, Target::Read) => {
+                (image.raw, image.view, Some(read.raw), false)
+            }
+
+            (Sheets::Papers, Target::Paper(paper)) => {
+                (paper.image.raw, paper.image.view, None, true)
+            }
+
+            _ => unreachable!(),
         };
         let light = self.light.raw;
 
@@ -790,11 +944,15 @@ impl Painter {
             from: if drawn_now.is_whole { nothing } else { read },
             to: drawn,
         }];
-        let mut ends = vec![Change {
-            image: shown,
-            from: if self.read.is_some() { sent } else { drawn },
-            to: handed_over,
-        }];
+        let mut ends = Vec::new();
+
+        if is_external {
+            ends.push(Change {
+                image: shown,
+                from: drawn,
+                to: handed_over,
+            });
+        }
 
         begins.extend(borrowed.iter().map(|image| Change {
             image: *image,
@@ -822,6 +980,19 @@ impl Painter {
             );
         }
 
+        let before_shown = if !drawn_now.keeps_the_shown {
+            nothing
+        } else if is_external {
+            handed_over
+        } else {
+            (
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::NONE,
+                family,
+            )
+        };
+
         self.turn(&[
             Change {
                 image: light,
@@ -830,20 +1001,16 @@ impl Painter {
             },
             Change {
                 image: shown,
-                from: if drawn_now.keeps_the_shown {
-                    handed_over
-                } else {
-                    nothing
-                },
+                from: before_shown,
                 to: drawn,
             },
         ]);
-        self.look_at(self.shown_extent());
+        self.look_at(self.extent);
 
         for area in drawn_now.shown.all() {
             self.pass((seen, *area), vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
                 let depth = match onto {
-                    Target::Half(_) => self.onto.depth,
+                    Target::Half(_) | Target::Read => self.onto.depth,
                     Target::Paper(_) => Depth::Eight,
                 };
 
@@ -859,16 +1026,18 @@ impl Painter {
             });
         }
 
-        if let Some(read) = &self.read {
+        if let Some(into) = read_into {
             self.turn(&[Change {
                 image: shown,
                 from: drawn,
                 to: sent,
             }]);
-            self.send_back(shown, read);
+            self.send_back(shown, into);
         }
 
-        self.turn(&ends);
+        if !ends.is_empty() {
+            self.turn(&ends);
+        }
 
         self.submit_and_export()
     }
@@ -984,12 +1153,6 @@ impl Painter {
                 Look::new(self.light.extent, correction, cut, self.onto.turn).bytes(),
             );
         }
-    }
-
-    const fn shown_extent(&self) -> vk::Extent2D {
-        let [first, _] = &self.halves;
-
-        first.extent
     }
 
     fn turn(&self, turns: &[Change]) {
@@ -1110,6 +1273,10 @@ impl Painter {
 
     fn submit_and_export(&mut self) -> VkResult<Option<OwnedFd>> {
         let pipelines = Rc::clone(&self.pipelines);
+        let Some(semaphore_fd) = &pipelines.opened.semaphore_fd else {
+            self.submit(&[])?;
+            return Ok(None);
+        };
         let raw = &pipelines.opened.raw;
 
         let mut exported = vk::ExportSemaphoreCreateInfo::default()
@@ -1129,7 +1296,7 @@ impl Painter {
         let asked = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(done)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-        let fd = unsafe { pipelines.opened.semaphore_fd.get_semaphore_fd(&asked) }?;
+        let fd = unsafe { semaphore_fd.get_semaphore_fd(&asked) }?;
 
         Ok((fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) }))
     }
@@ -1151,9 +1318,9 @@ impl Painter {
         Ok(())
     }
 
-    fn send_back(&self, image: vk::Image, into: &Mapped) {
+    fn send_back(&self, image: vk::Image, into: vk::Buffer) {
         let whole = vk::BufferImageCopy::default()
-            .image_extent(self.shown_extent().into())
+            .image_extent(self.extent.into())
             .image_subresource(vk::ImageSubresourceLayers {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 mip_level: 0,
@@ -1166,15 +1333,18 @@ impl Painter {
                 self.commands,
                 image,
                 vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                into.raw,
+                into,
                 &[whole],
             );
         }
     }
 
     fn copy(&mut self, half: Half, into: &Mapped) -> VkResult<()> {
+        let Sheets::Halves { halves, .. } = &self.sheets else {
+            unreachable!();
+        };
         let opened = self.opened();
-        let image = self.half(half).raw;
+        let image = halves[half as usize].raw;
         let shown = (
             vk::ImageLayout::GENERAL,
             vk::PipelineStageFlags2::NONE,
@@ -1195,7 +1365,7 @@ impl Painter {
             to: read,
         }]);
 
-        self.send_back(image, into);
+        self.send_back(image, into.raw);
         self.turn(&[Change {
             image,
             from: read,
@@ -1207,11 +1377,11 @@ impl Painter {
 
 impl Drop for Painter {
     fn drop(&mut self) {
+        let _ = self.wait();
+
         let raw = &self.pipelines.opened.raw;
 
         unsafe {
-            let _ = raw.device_wait_idle();
-
             raw.destroy_semaphore(self.done, None);
             raw.destroy_fence(self.finished, None);
             raw.destroy_descriptor_pool(self.sets, None);
@@ -1241,14 +1411,13 @@ fn scissor_of(area: Rect) -> vk::Rect2D {
 
 #[cfg(test)]
 mod tests {
-    use std::{io, rc::Rc};
+    use std::rc::Rc;
 
-    use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn, Turned};
+    use vde_core::{DmaBuf, Size};
 
-    use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Stroke};
+    use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Paper, Stroke};
     use crate::{
-        Adapter, Content, Correction, Curve, Cut, Depth, Device, Error, Glass, Instance, Paint,
-        Pipelines, Quad, Round, Stored, Texture,
+        Correction, Curve, Cut, Depth, Device, Error, Instance, Kind, Pipelines, Quad, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1267,15 +1436,38 @@ mod tests {
         is_see_through: false,
     };
 
+    const fn woken_last(kind: Kind) -> u8 {
+        match kind {
+            Kind::Integrated => 0,
+            Kind::Virtual => 1,
+            Kind::Other => 2,
+            Kind::Discrete => 3,
+            Kind::Software => 4,
+        }
+    }
+
     fn device() -> Device {
         let instance = Instance::open().unwrap();
         let adapters = instance.adapters().unwrap();
         let able = adapters
             .iter()
-            .find(|adapter| adapter.can_draw_the_desktop())
+            .filter(|adapter| adapter.can_draw_the_desktop())
+            .min_by_key(|adapter| woken_last(adapter.kind))
             .unwrap();
 
         instance.device(able).unwrap()
+    }
+
+    fn device_to_draw() -> Device {
+        let instance = Instance::open().unwrap();
+        let adapters = instance.adapters().unwrap();
+        let able = adapters
+            .iter()
+            .filter(|adapter| adapter.can_draw())
+            .min_by_key(|adapter| (woken_last(adapter.kind), !adapter.can_draw_the_desktop()))
+            .unwrap();
+
+        instance.device_to_draw(able).unwrap()
     }
 
     fn painter(device: &Device) -> Painter {
@@ -1286,6 +1478,14 @@ mod tests {
         let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
 
         Painter::new(pipelines, Onto::plain(SIZE), &modifiers).unwrap()
+    }
+
+    fn reader(device: &Device) -> Painter {
+        reader_with(&Pipelines::new(device).unwrap())
+    }
+
+    fn reader_with(pipelines: &Rc<Pipelines>) -> Painter {
+        Painter::to_read(pipelines, Onto::plain(SIZE)).unwrap()
     }
 
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
@@ -1303,144 +1503,26 @@ mod tests {
         })
     }
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn quads_are_laid_over_each_other_in_light_with_their_corners_cut() {
-        let mut painter = painter(&device());
-
-        assert_eq!(painter.pixels().unwrap(), None);
-
-        painter
-            .paint(
-                &[
-                    quad([0.0, 0.0, 32.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0),
-                    quad([0.0, 0.0, 32.0, 32.0], [0.0, 0.0, 1.0, 0.5], 8.0),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::Second,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-
-        assert_eq!(pixel(&pixels, 0, 0), [255, 0, 0]);
-        assert_eq!(pixel(&pixels, 63, 31), [0, 0, 0]);
-
-        let [red, green, blue] = pixel(&pixels, 16, 16);
-
-        assert!(red.abs_diff(128) <= 1 && green == 0 && blue.abs_diff(128) <= 1);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_colour_between_two_levels_is_made_of_both_and_a_whole_level_stays_as_it_is() {
-        let mut painter = painter(&device());
-        let mut shown = |level: f32| -> Vec<u8> {
-            let light = level / 255.0;
-            let flat = quad([0.0, 0.0, 64.0, 32.0], [light, light, light, 1.0], 0.0);
-
-            painter
-                .paint(&[flat], &AS_IT_IS, &WHOLE, Half::First)
-                .unwrap();
-
-            let pixels = painter.pixels().unwrap().unwrap();
-
-            (0..32)
-                .flat_map(|y| (0..64).map(move |x| (x, y)))
-                .map(|(x, y)| pixel(&pixels, x, y)[0])
-                .collect()
+    fn texture(pipelines: &Rc<Pipelines>, has_alpha: bool, pixel: [u8; 4]) -> Rc<Texture> {
+        const SIDE: Size = Size {
+            width: 4,
+            height: 4,
         };
+        const STRIDE: u32 = 20;
 
-        for level in [0_u8, 1, 10, 100, 254, 255] {
-            assert!(shown(f32::from(level)).iter().all(|seen| *seen == level));
-        }
+        let texture = Texture::new(pipelines, SIDE, has_alpha).unwrap();
 
-        for (level, share) in [(10.5, 0.5), (20.35, 0.29), (20.65, 0.71)] {
-            let seen = shown(level);
-            let higher = seen.iter().filter(|seen| f32::from(**seen) > level);
-            let of_all = higher.count() as f32 / seen.len() as f32;
+        texture
+            .fill(STRIDE, |bytes| {
+                for row in bytes.as_chunks_mut::<{ STRIDE as usize }>().0 {
+                    row.fill(0x77);
+                    row[..16].copy_from_slice(&pixel.repeat(4));
+                }
 
-            assert!(
-                seen.iter()
-                    .all(|seen| (f32::from(*seen) - level).abs() < 1.0)
-            );
-            assert!((of_all - share).abs() < 0.05, "{level}: {of_all}");
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn what_lies_behind_is_blurred_within_its_area_and_made_anew_only_when_it_changed() {
-        let mut painter = painter(&device());
-        let white = |width| quad([0.0, 0.0, width, 32.0], [1.0; 4], 0.0);
-        let blurred = Stroke::Blurred {
-            area: [0.0, 8.0, 64.0, 16.0],
-            spread: 4.0,
-            opacity: 1.0,
-        };
-        let above = |x| quad([x, 14.0, 2.0, 2.0], [0.0, 0.0, 1.0, 1.0], 0.0);
-        let mut paint = |strokes: &[Stroke<'_>]| {
-            painter
-                .paint(strokes, &AS_IT_IS, &WHOLE, Half::First)
-                .unwrap();
-
-            (
-                painter.changed().to_vec(),
-                painter.pixels().unwrap().unwrap(),
-            )
-        };
-
-        let (_, pixels) = paint(&[white(32.0), blurred, above(4.0)]);
-        let across: Vec<u8> = (0..64).map(|x| pixel(&pixels, x, 20)[0]).collect();
-
-        assert_eq!(pixel(&pixels, 31, 4), [255; 3]);
-        assert_eq!(pixel(&pixels, 32, 4), [0; 3]);
-        assert_eq!(pixel(&pixels, 4, 14), [0, 0, 255]);
-        assert!(
-            across.is_sorted_by(|one, other| one.saturating_add(1) >= *other),
-            "{across:?}"
-        );
-        assert!(across[0] > 250 && across[63] < 5, "{across:?}");
-        assert!((110..146).contains(&across[32]), "{across:?}");
-        assert!(across[26] < 245 && across[38] > 10, "{across:?}");
-
-        let (changed, again) = paint(&[white(32.0), blurred, above(40.0)]);
-
-        assert_eq!(changed, [Rect::new(4, 14, 2, 2), Rect::new(40, 14, 2, 2)]);
-        assert_eq!(pixel(&again, 4, 14), pixel(&pixels, 4, 20));
-        assert_eq!(pixel(&again, 40, 14), [0, 0, 255]);
-
-        let (changed, moved) = paint(&[white(48.0), blurred, above(40.0)]);
-        let middle = pixel(&moved, 48, 20)[0];
-
-        assert!((110..146).contains(&middle), "{middle}");
-        assert_eq!(changed.len(), 1);
-        assert_eq!(pixel(&moved, 60, 28), [0; 3]);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn more_quads_than_there_was_room_for_are_all_drawn() {
-        let mut painter = painter(&device());
-        let columns: Vec<Stroke<'_>> = (0..SIZE.width * SIZE.height)
-            .map(|at| {
-                let (x, y) = (at % SIZE.width, at / SIZE.width);
-
-                quad([x as f32, y as f32, 1.0, 1.0], [1.0; 4], 0.0)
+                Ok(())
             })
-            .collect();
-
-        painter
-            .paint(&columns[..1], &AS_IT_IS, &WHOLE, Half::First)
             .unwrap();
-        painter
-            .paint(&columns, &AS_IT_IS, &WHOLE, Half::Second)
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-
-        assert!(pixels.iter().all(|value| *value == u8::MAX));
+        Rc::new(texture)
     }
 
     #[test]
@@ -1481,710 +1563,1087 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU"]
-    fn an_adapter_that_is_gone_is_an_error_naming_it() {
-        let instance = Instance::open().unwrap();
-        let gone = Adapter {
-            uuid: [0xff; 16],
-            ..instance.adapters().unwrap().swap_remove(0)
-        };
+    fn a_painter_for_papers_and_one_that_reads_draw_the_same_pixels_as_a_screen() {
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+
+        let mut screen = painter_with(&device, &pipelines);
+        let mut reading = reader_with(&pipelines);
+        let mut on_papers = Painter::onto_papers(&pipelines, Onto::plain(SIZE)).unwrap();
+
+        assert_eq!(screen.owned_images(), 2);
+        assert_eq!(reading.owned_images(), 1);
+        assert_eq!(on_papers.owned_images(), 0);
+
+        let mut holder = painter_with(&device, &pipelines);
+
+        holder.paint(&[], &AS_IT_IS, &WHOLE, Half::First).unwrap();
+        holder.pixels().unwrap();
+
+        let memory = holder.exported(Half::First).unwrap();
+        let paper = Paper::over(&pipelines, &memory).unwrap();
 
         assert!(matches!(
-            instance.device(&gone),
-            Err(Error::DeviceGone { name }) if name == gone.name
+            screen.paint_to_read(&[], &AS_IT_IS, &WHOLE),
+            Err(Error::NotReading)
         ));
+        assert!(matches!(
+            screen.paint_onto(&[], &AS_IT_IS, &WHOLE, &paper),
+            Err(Error::NotOntoPapers)
+        ));
+        assert!(matches!(screen.read(), Err(Error::NotReading)));
+        assert!(matches!(
+            reading.paint_onto(&[], &AS_IT_IS, &WHOLE, &paper),
+            Err(Error::NotOntoPapers)
+        ));
+
+        let strokes = [
+            quad([0.0, 0.0, 32.0, 32.0], [1.0, 0.25, 0.0, 1.0], 0.0),
+            quad([8.0, 4.0, 40.0, 24.0], [0.0, 0.5, 1.0, 0.5], 6.0),
+        ];
+
+        screen
+            .paint(&strokes, &AS_IT_IS, &WHOLE, Half::First)
+            .unwrap();
+        on_papers
+            .paint_onto(&strokes, &AS_IT_IS, &WHOLE, &paper)
+            .unwrap();
+        reading.paint_to_read(&strokes, &AS_IT_IS, &WHOLE).unwrap();
+
+        drop(on_papers);
+
+        let shown = screen.pixels().unwrap().unwrap();
+        let read = reading.read().unwrap().unwrap().to_vec();
+        let onto_paper = holder.pixels().unwrap().unwrap();
+
+        assert_eq!(read, shown);
+        assert_eq!(onto_paper, shown);
     }
 
-    fn texture(pipelines: &Rc<Pipelines>, has_alpha: bool, pixel: [u8; 4]) -> Rc<Texture> {
-        const SIDE: Size = Size {
-            width: 4,
-            height: 4,
+    mod drawn {
+        use std::{io, os::fd::OwnedFd, rc::Rc};
+
+        use rustix::fs::{MemfdFlags, memfd_create};
+        use vde_core::{DmaBuf, PlaneLayout, Point, Rect, Seen, Size, Turn, Turned};
+
+        use super::{
+            AS_IT_IS, BYTES_OF_A_PIXEL, SIZE, WHOLE, device_to_draw, pixel, quad, reader,
+            reader_with, texture,
         };
-        const STRIDE: u32 = 20;
+        use crate::{
+            Adapter, Content, Correction, Cut, Depth, Error, Glass, Half, Instance, Onto, Paint,
+            Painter, Paper, Pipelines, Quad, Round, Stored, Stroke, Texture,
+        };
 
-        let texture = Texture::new(pipelines, SIDE, has_alpha).unwrap();
-
-        texture
-            .fill(STRIDE, |bytes| {
-                for row in bytes.as_chunks_mut::<{ STRIDE as usize }>().0 {
-                    row.fill(0x77);
-                    row[..16].copy_from_slice(&pixel.repeat(4));
-                }
-
-                Ok(())
+        fn made(area: [f32; 4], corner: f32, paint: Paint) -> Stroke<'static> {
+            Stroke::Quad(Quad {
+                area,
+                colour: [1.0; 4],
+                corner,
+                paint,
             })
-            .unwrap();
-        Rc::new(texture)
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_picture_covers_what_is_below_it_as_far_as_its_alpha_goes() {
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-
-        let mut painter = painter_with(&device, &pipelines);
-        let solid = texture(&pipelines, false, [255, 255, 255, 0]);
-        let clear = texture(&pipelines, true, [0, 0, 0, 0]);
-        let half = texture(&pipelines, true, [128, 128, 128, 128]);
-        let picture = |x, texture| Stroke::Picture {
-            area: [x, 8.0, 4.0, 4.0],
-            seen: Seen::WHOLE,
-            opacity: 1.0,
-            stored: Stored::AS_USUAL,
-            colours: None,
-            texture,
-            content: None,
-        };
-
-        painter
-            .paint(
-                &[
-                    quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 0.0, 1.0], 0.0),
-                    picture(8.0, &solid),
-                    picture(16.0, &clear),
-                    picture(24.0, &half),
-                    quad([32.0, 8.0, 4.0, 4.0], [1.0; 4], 0.0),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-
-        assert_eq!(pixel(&pixels, 7, 8), [0; 3]);
-        assert_eq!(pixel(&pixels, 8, 8), [255; 3]);
-        assert_eq!(pixel(&pixels, 11, 11), [255; 3]);
-        assert_eq!(pixel(&pixels, 12, 11), [0; 3]);
-        assert_eq!(pixel(&pixels, 17, 9), [0; 3]);
-        assert!(pixel(&pixels, 25, 9)[0].abs_diff(128) <= 1);
-        assert_eq!(pixel(&pixels, 33, 9), [255; 3]);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_picture_shrunk_far_shows_all_it_covers_and_not_only_some_of_its_dots() {
-        const SIDE: Size = Size {
-            width: 64,
-            height: 64,
-        };
-        const ONE_IN: usize = 8;
-
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-
-        let mut painter = painter_with(&device, &pipelines);
-        let columns: Vec<u8> = (0..64)
-            .flat_map(|at| [if at % ONE_IN == 0 { 255 } else { 0 }; 4])
-            .collect();
-        let shrunk = [false, true].map(|has_alpha| {
-            let texture = Texture::new(&pipelines, SIDE, has_alpha).unwrap();
-
-            texture
-                .fill(SIDE.width as u32 * 4, |bytes| {
-                    bytes.copy_from_slice(&columns.repeat(SIDE.height as usize));
-                    Ok(())
-                })
-                .unwrap();
-            Rc::new(texture)
-        });
-        let picture = |x, texture| Stroke::Picture {
-            area: [x, 0.0, 8.0, 8.0],
-            seen: Seen::WHOLE,
-            opacity: 1.0,
-            stored: Stored::AS_USUAL,
-            colours: None,
-            texture,
-            content: None,
-        };
-
-        painter
-            .paint(
-                &[picture(0.0, &shrunk[0]), picture(16.0, &shrunk[1])],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-        let shares: Vec<u8> = (0..8).map(|x| pixel(&pixels, x, 4)[0]).collect();
-
-        assert!(
-            shares.iter().all(|share| (3..=5).contains(share)),
-            "{shares:?}"
-        );
-        assert!((16..24).all(|x| pixel(&pixels, x, 4)[0] > 0));
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_part_of_a_picture_is_shown_turned_without_what_is_beside_it() {
-        const SIDE: Size = Size {
-            width: 4,
-            height: 2,
-        };
-        const RED: [u8; 3] = [160, 18, 4];
-        const GREEN: [u8; 3] = [84, 234, 22];
-        const BLUE: [u8; 3] = [11, 3, 228];
-        const WHITE: [u8; 3] = [255; 3];
-
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-
-        let mut painter = painter_with(&device, &pipelines);
-        let texture = Rc::new(Texture::new(&pipelines, SIDE, false).unwrap());
-        let [red, green, blue, white] = [[0, 0, 255], [0, 255, 0], [255, 0, 0], [255; 3]]
-            .map(|[blue, green, red]: [u8; 3]| [blue, green, red, 255]);
-
-        texture
-            .fill(16, |bytes| {
-                bytes.copy_from_slice(&[red, red, green, green, blue, blue, white, white].concat());
-                Ok(())
-            })
-            .unwrap();
-
-        let seen = |turn, part| {
-            Seen::part(
-                Turned {
-                    is_mirrored: false,
-                    turn,
-                },
-                part,
-            )
-        };
-        let picture = |x, seen| Stroke::Picture {
-            area: [x, 0.0, 16.0, 16.0],
-            seen,
-            opacity: 1.0,
-            stored: Stored::AS_USUAL,
-            colours: None,
-            texture: &texture,
-            content: None,
-        };
-
-        painter
-            .paint(
-                &[
-                    picture(0.0, seen(Turn::Upright, [0.5, 0.0, 0.5, 0.5])),
-                    picture(16.0, seen(Turn::Quarter, [0.0, 0.0, 1.0, 1.0])),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-        let is = |x, y, wanted: [u8; 3]| {
-            let found = pixel(&pixels, x, y);
-
-            assert!(
-                found
-                    .iter()
-                    .zip(wanted)
-                    .all(|(found, wanted)| found.abs_diff(wanted) <= 1),
-                "{x} {y}: {found:?} is not {wanted:?}"
-            );
-        };
-
-        for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
-            is(x, y, GREEN);
         }
 
-        is(17, 1, BLUE);
-        is(30, 1, RED);
-        is(17, 14, WHITE);
-        is(30, 14, GREEN);
-    }
+        fn dummy_dmabuf() -> DmaBuf {
+            let memory: OwnedFd = memfd_create("dummy", MemfdFlags::CLOEXEC).unwrap();
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_picture_that_cannot_be_kept_read_or_drawn_is_refused() {
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-        let vast = Size {
-            width: i32::MAX,
-            height: 1,
-        };
-        let texture = Texture::new(&pipelines, SIZE, true).unwrap();
-        let elsewhere = self::texture(&Pipelines::new(&self::device()).unwrap(), true, [0; 4]);
-
-        assert!(matches!(
-            Texture::new(&pipelines, vast, true),
-            Err(Error::TooLarge { .. })
-        ));
-
-        for stride in [SIZE.width as u32 * 4 - 4, SIZE.width as u32 * 4 + 1] {
-            assert!(matches!(
-                texture.fill(stride, |_| Ok(())),
-                Err(Error::Stride { .. })
-            ));
-        }
-
-        assert!(matches!(
-            texture.fill(SIZE.width as u32 * 4, |_| Err(
-                io::ErrorKind::UnexpectedEof.into()
-            )),
-            Err(Error::Unreadable { .. })
-        ));
-        assert!(matches!(
-            painter_with(&device, &pipelines).paint(
-                &[Stroke::Picture {
-                    area: [0.0; 4],
-                    seen: Seen::WHOLE,
-                    opacity: 1.0,
-                    stored: Stored::AS_USUAL,
-                    colours: None,
-                    texture: &elsewhere,
-                    content: None,
+            DmaBuf {
+                memory,
+                size: SIZE,
+                format: DmaBuf::XRGB8888,
+                modifier: DmaBuf::LINEAR,
+                planes: vec![PlaneLayout {
+                    offset: 0,
+                    stride: SIZE.width as u32 * 4,
                 }],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            ),
-            Err(Error::ForeignPicture)
-        ));
-    }
+            }
+        }
 
-    fn made(area: [f32; 4], corner: f32, paint: Paint) -> Stroke<'static> {
-        Stroke::Quad(Quad {
-            area,
-            colour: [1.0; 4],
-            corner,
-            paint,
-        })
-    }
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_painter_for_papers_owns_no_half_and_one_that_reads_owns_one() {
+            let instance = Instance::open().unwrap();
+            let adapters = instance.adapters().unwrap();
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn an_outline_is_hollow_and_a_light_is_brightest_in_its_middle() {
-        let mut painter = painter(&device());
+            for adapter in &adapters {
+                if !adapter.can_draw_the_desktop() && adapter.can_draw() {
+                    assert!(matches!(
+                        instance.device(adapter),
+                        Err(Error::CannotShare { name }) if name == adapter.name
+                    ));
+                }
+            }
 
-        painter
-            .paint(
-                &[
-                    made([2.0, 2.0, 20.0, 20.0], 0.0, Paint::Edge { width: 2.0 }),
-                    made(
-                        [32.0, 0.0, 32.0, 8.0],
-                        0.0,
-                        Paint::Light {
-                            middle: 16.0,
-                            reach: 8.0,
-                            shown: 0.0,
-                            step: 0.0,
-                        },
-                    ),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+            let flat = Size { height: 0, ..SIZE };
+            let dmabuf = dummy_dmabuf();
 
-        let pixels = painter.pixels().unwrap().unwrap();
-        let at = |x, y| pixel(&pixels, x, y)[0];
+            assert!(matches!(
+                device.modifiers(SIZE, Depth::Eight),
+                Err(Error::NotOpenedToShare)
+            ));
+            assert!(matches!(
+                device.lent(SIZE, Depth::Eight, &[DmaBuf::LINEAR]),
+                Err(Error::NotOpenedToShare)
+            ));
+            assert!(device.layouts().is_empty());
+            assert!(device.layouts_to_draw_on().is_empty());
+            assert!(matches!(
+                Painter::new(&pipelines, Onto::plain(SIZE), &[DmaBuf::LINEAR]),
+                Err(Error::NotOpenedToShare)
+            ));
+            assert!(matches!(
+                Texture::over(&pipelines, &dmabuf),
+                Err(Error::NotOpenedToShare)
+            ));
+            assert!(matches!(
+                Paper::over(&pipelines, &dmabuf),
+                Err(Error::NotOpenedToShare)
+            ));
 
-        assert_eq!((at(3, 10), at(12, 3), at(12, 12)), (255, 255, 0));
-        assert!(at(48, 4) > 250 && at(40, 4) < 120 && at(33, 4) < 20);
-    }
+            assert!(matches!(
+                Painter::to_read(&pipelines, Onto::plain(flat)),
+                Err(Error::NoSuchSize { height: 0, .. })
+            ));
+            assert!(matches!(
+                Painter::onto_papers(&pipelines, Onto::plain(flat)),
+                Err(Error::NoSuchSize { height: 0, .. })
+            ));
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn what_is_kept_within_a_place_is_not_seen_past_it() {
-        let mut painter = painter(&device());
-        let everywhere = || quad([0.0, 0.0, 64.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0);
+            let mut on_papers = Painter::onto_papers(&pipelines, Onto::plain(SIZE)).unwrap();
+            let mut reading = Painter::to_read(&pipelines, Onto::plain(SIZE)).unwrap();
 
-        painter
-            .paint(
-                &[
-                    Stroke::Within(Some([-4, 8, 14, 100])),
-                    everywhere(),
-                    Stroke::Within(None),
-                    quad([40.0, 0.0, 4.0, 4.0], [0.0, 1.0, 0.0, 1.0], 0.0),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
+            assert_eq!(on_papers.owned_images(), 0);
+            assert_eq!(reading.owned_images(), 1);
 
-        let pixels = painter.pixels().unwrap().unwrap();
+            assert!(matches!(
+                on_papers.exported(Half::First),
+                Err(Error::NoHalves)
+            ));
+            assert!(matches!(
+                on_papers.paint(&[], &AS_IT_IS, &WHOLE, Half::First),
+                Err(Error::NoHalves)
+            ));
+            assert!(matches!(
+                on_papers.paint_to_read(&[], &AS_IT_IS, &WHOLE),
+                Err(Error::NotReading)
+            ));
+            assert!(matches!(on_papers.read(), Err(Error::NotReading)));
+            assert!(matches!(on_papers.pixels(), Err(Error::NoHalves)));
 
-        assert_eq!(pixel(&pixels, 9, 31), [255, 0, 0]);
-        assert_eq!(pixel(&pixels, 10, 31), [0, 0, 0]);
-        assert_eq!(pixel(&pixels, 9, 7), [0, 0, 0]);
-        assert_eq!(pixel(&pixels, 41, 1), [0, 255, 0]);
-    }
+            assert!(matches!(
+                reading.exported(Half::First),
+                Err(Error::NoHalves)
+            ));
+            assert!(matches!(
+                reading.paint(&[], &AS_IT_IS, &WHOLE, Half::First),
+                Err(Error::NoHalves)
+            ));
+            assert!(matches!(reading.pixels(), Err(Error::NoHalves)));
+            assert_eq!(reading.read().unwrap(), None);
+        }
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_window_is_cut_round_with_its_shadow_around_it_and_nothing_past_that() {
-        let mut painter = painter(&device());
-        let window = [16.0, 8.0, 32.0, 16.0];
-
-        painter
-            .paint(
-                &[
-                    Stroke::Quad(Quad {
-                        area: [8.0, 0.0, 48.0, 32.0],
-                        colour: [0.0, 0.0, 0.0, 0.5],
-                        corner: 0.0,
-                        paint: Paint::Shade {
-                            reach: 8.0,
-                            corner: 6.0,
-                            is_of_the_window: true,
-                        },
-                    }),
-                    quad([0.0, 0.0, 64.0, 32.0], [1.0, 1.0, 1.0, 0.5], 0.0),
-                ],
-                &AS_IT_IS,
-                &Cut {
-                    window,
-                    corner: 6.0,
-                    is_see_through: true,
-                },
-                Half::First,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-        let at = |x: usize, y: usize| {
-            let at = (y * SIZE.width as usize + x) * 4;
-
-            (pixels[at], pixels[at + 3])
-        };
-        let (light, alpha) = at(32, 16);
-        let (in_shadow, shadow) = at(32, 6);
-
-        assert!(light.abs_diff(128) <= 1 && alpha.abs_diff(128) <= 1);
-        assert!(in_shadow == 0 && (20..128).contains(&shadow));
-        assert_eq!(at(1, 1), (0, 0));
-        assert!(at(16, 8).0 < 8);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn every_window_is_cut_round_by_itself_and_fades_with_all_that_is_in_it() {
-        let mut painter = painter(&device());
-        let round = |x: f32, opacity: f32| {
-            Stroke::Round(Some(Round {
-                window: [x, 8.0, 16.0, 16.0],
-                corner: 6.0,
-                opacity,
-            }))
-        };
-        let shade = Stroke::Quad(Quad {
-            area: [0.0, 0.0, 32.0, 32.0],
-            colour: [1.0, 1.0, 1.0, 1.0],
-            corner: 0.0,
-            paint: Paint::Shade {
-                reach: 8.0,
-                corner: 6.0,
-                is_of_the_window: true,
-            },
-        });
-        let whole = |colour| quad([0.0, 0.0, 64.0, 32.0], colour, 0.0);
-
-        painter
-            .paint(
-                &[
-                    round(8.0, 1.0),
-                    shade,
-                    whole([1.0, 0.0, 0.0, 1.0]),
-                    round(40.0, 0.0),
-                    whole([0.0, 1.0, 0.0, 1.0]),
-                    round(40.0, 1.0),
-                    quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 1.0, 1.0], 0.0),
-                    Stroke::Round(None),
-                    quad([0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0], 0.0),
-                ],
-                &AS_IT_IS,
-                &WHOLE,
-                Half::First,
-            )
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-        let [red, green, blue] = pixel(&pixels, 16, 6);
-
-        assert_eq!(pixel(&pixels, 16, 16), [255, 0, 0]);
-        assert_eq!(pixel(&pixels, 48, 16), [0, 0, 255]);
-        assert_eq!(pixel(&pixels, 40, 8), [0, 0, 0]);
-        assert_eq!(pixel(&pixels, 36, 16), [0, 0, 0]);
-        assert_eq!(pixel(&pixels, 0, 0), [0, 255, 0]);
-        assert!(red > 20 && red == green && green == blue);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_screen_that_was_turned_is_given_its_picture_turned_back() {
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-        let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
-        let mark = Rect::new(2, 5, 3, 1);
-
-        for turn in [
-            Turn::Upright,
-            Turn::Quarter,
-            Turn::Half,
-            Turn::ThreeQuarters,
-        ] {
-            let onto = Onto {
-                turn,
-                ..Onto::plain(SIZE)
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn dropping_a_painter_while_another_draws_leaves_both_pictures_right() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+            let shared = texture(&pipelines, false, [30, 120, 220, 255]);
+            let picture = |x| Stroke::Picture {
+                area: [x, 4.0, 16.0, 16.0],
+                seen: Seen::WHOLE,
+                opacity: 1.0,
+                stored: Stored::AS_USUAL,
+                colours: None,
+                texture: &shared,
+                content: None,
             };
-            let mut painter = Painter::new(&pipelines, onto, &modifiers).unwrap();
+            let heavy = [
+                quad([0.0, 0.0, 64.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0),
+                picture(8.0),
+                Stroke::Blurred {
+                    area: [0.0, 0.0, 64.0, 32.0],
+                    spread: 8.0,
+                    opacity: 1.0,
+                },
+            ];
+            let first_strokes = [
+                quad([0.0, 0.0, 64.0, 32.0], [0.0, 1.0, 0.0, 1.0], 0.0),
+                picture(4.0),
+            ];
+            let second_strokes = [
+                quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 1.0, 1.0], 0.0),
+                picture(24.0),
+            ];
+
+            let mut reference = reader_with(&pipelines);
+
+            reference
+                .paint_to_read(&first_strokes, &AS_IT_IS, &WHOLE)
+                .unwrap();
+
+            let wanted_first = reference.read().unwrap().unwrap().to_vec();
+
+            reference
+                .paint_to_read(&second_strokes, &AS_IT_IS, &WHOLE)
+                .unwrap();
+
+            let wanted_second = reference.read().unwrap().unwrap().to_vec();
+
+            drop(reference);
+
+            let mut grown = Vec::with_capacity(515);
+
+            grown.push(quad([0.0, 0.0, 64.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0));
+            grown.push(picture(8.0));
+            grown.push(Stroke::Blurred {
+                area: [0.0, 0.0, 64.0, 32.0],
+                spread: 8.0,
+                opacity: 1.0,
+            });
+            grown.extend((0..512).map(|at| {
+                quad(
+                    [(at % 64) as f32, ((at / 64) % 32) as f32, 1.0, 1.0],
+                    [0.5, 0.25, 0.75, 0.25],
+                    0.0,
+                )
+            }));
+
+            for _ in 0..8 {
+                let mut first = reader_with(&pipelines);
+                let mut dropped = reader_with(&pipelines);
+                let mut second = reader_with(&pipelines);
+                let unused = reader_with(&pipelines);
+
+                dropped.paint_to_read(&heavy, &AS_IT_IS, &WHOLE).unwrap();
+                first
+                    .paint_to_read(&first_strokes, &AS_IT_IS, &WHOLE)
+                    .unwrap();
+
+                let done = dropped.paint_to_read(&grown, &AS_IT_IS, &WHOLE).unwrap();
+
+                second
+                    .paint_to_read(&second_strokes, &AS_IT_IS, &WHOLE)
+                    .unwrap();
+
+                drop(dropped);
+                drop(done);
+                drop(unused);
+
+                assert_eq!(first.read().unwrap().unwrap(), wanted_first.as_slice());
+                assert_eq!(second.read().unwrap().unwrap(), wanted_second.as_slice());
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn quads_are_laid_over_each_other_in_light_with_their_corners_cut() {
+            let mut painter = reader(&device_to_draw());
+
+            assert_eq!(painter.read().unwrap(), None);
 
             painter
-                .paint(
-                    &[quad([2.0, 5.0, 3.0, 1.0], [1.0; 4], 0.0)],
+                .paint_to_read(
+                    &[
+                        quad([0.0, 0.0, 32.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0),
+                        quad([0.0, 0.0, 32.0, 32.0], [0.0, 0.0, 1.0, 0.5], 8.0),
+                    ],
                     &AS_IT_IS,
                     &WHOLE,
-                    Half::First,
                 )
                 .unwrap();
 
-            let pixels = painter.pixels().unwrap().unwrap();
-            let place = turn.area(mark, turn.size(SIZE));
+            let pixels = painter.read().unwrap().unwrap();
 
-            for y in 0..SIZE.height {
-                for x in 0..SIZE.width {
-                    let is_marked = place.holds(Point { x, y });
+            assert_eq!(pixel(pixels, 0, 0), [255, 0, 0]);
+            assert_eq!(pixel(pixels, 63, 31), [0, 0, 0]);
 
-                    assert_eq!(
-                        pixel(&pixels, x as usize, y as usize)[0] == u8::MAX,
-                        is_marked,
-                        "{turn:?} {x} {y}"
-                    );
-                }
-            }
-        }
-    }
+            let [red, green, blue] = pixel(pixels, 16, 16);
 
-    struct Dice(u32);
-
-    impl Dice {
-        fn below(&mut self, most: u32) -> u32 {
-            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (self.0 >> 8) % most
+            assert!(red.abs_diff(128) <= 1 && green == 0 && blue.abs_diff(128) <= 1);
         }
 
-        fn share(&mut self) -> f32 {
-            self.below(1000) as f32 / 1000.0
-        }
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_colour_between_two_levels_is_made_of_both_and_a_whole_level_stays_as_it_is() {
+            let mut painter = reader(&device_to_draw());
 
-        fn stroke(&mut self) -> Stroke<'static> {
-            let area = [
-                self.below(70) as f32 - 4.0 + self.share(),
-                self.below(36) as f32 - 2.0,
-                self.below(24) as f32,
-                self.below(20) as f32 + self.share(),
-            ];
+            let mut shown = |level: f32| -> Vec<u8> {
+                let light = level / 255.0;
+                let flat = quad([0.0, 0.0, 64.0, 32.0], [light, light, light, 1.0], 0.0);
 
-            match self.below(8) {
-                0 => Stroke::Within(Some([
-                    self.below(40) as i32,
-                    self.below(20) as i32 - 4,
-                    self.below(50) as i32,
-                    self.below(30) as i32,
-                ])),
-                1 => Stroke::Within(None),
-                2 => Stroke::Round(Some(Round {
-                    window: area,
-                    corner: 4.0,
-                    opacity: self.share(),
-                })),
-                3 => Stroke::Round(None),
-                4 => made(area, 3.0, Paint::Edge { width: 1.0 }),
-                _ => quad(
-                    area,
-                    [self.share(), self.share(), self.share(), self.share()],
-                    self.below(6) as f32,
-                ),
-            }
-        }
-    }
+                painter.paint_to_read(&[flat], &AS_IT_IS, &WHOLE).unwrap();
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn a_glass_enlarges_what_lies_under_it_and_nothing_is_drawn_again_for_it() {
-        const HALF: Correction = Correction {
-            glass: Some(Glass {
-                enlarges: 4.0,
-                from: [8.0, 8.0],
-            }),
-            ..AS_IT_IS
-        };
+                let pixels = painter.read().unwrap().unwrap();
 
-        let device = device();
-        let mut painter = painter(&device);
-        let strokes = [quad([12.0, 10.0, 4.0, 4.0], [1.0, 1.0, 1.0, 1.0], 0.0)];
-
-        painter
-            .paint(&strokes, &AS_IT_IS, &WHOLE, Half::First)
-            .unwrap();
-        painter
-            .paint(&strokes, &HALF, &WHOLE, Half::Second)
-            .unwrap();
-
-        let pixels = painter.pixels().unwrap().unwrap();
-        let lit = (0..SIZE.width as usize * SIZE.height as usize)
-            .filter(|at| pixels[at * BYTES_OF_A_PIXEL] > 127)
-            .count();
-
-        assert_eq!(lit, 16 * 16);
-        assert_eq!(pixel(&pixels, 18, 10), [255; 3]);
-        assert_eq!(pixel(&pixels, 29, 21), [255; 3]);
-        assert_eq!(pixel(&pixels, 14, 8), [0; 3]);
-        assert_eq!(pixel(&pixels, 33, 8), [0; 3]);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn what_is_drawn_in_part_is_what_is_drawn_as_a_whole() {
-        const ENLARGED: Correction = Correction {
-            glass: Some(Glass {
-                enlarges: 2.5,
-                from: [7.0, 3.0],
-            }),
-            ..AS_IT_IS
-        };
-        const WARM: Correction = Correction {
-            rows: [[1.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.0, 0.0, 0.5]],
-            ..AS_IT_IS
-        };
-        const FRAMED: Cut = Cut {
-            window: [4.0, 4.0, 50.0, 20.0],
-            corner: 6.0,
-            is_see_through: true,
-        };
-
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
-
-        let mut kept = painter_with(&device, &pipelines);
-        let mut dice = Dice(7);
-        let mut strokes: Vec<Stroke<'_>> = (0..14).map(|_| dice.stroke()).collect();
-        let mut half = Half::First;
-        let mut parts = 0;
-        let mut before: Option<Vec<u8>> = None;
-
-        for round in 0..160 {
-            match dice.below(6) {
-                0 => {}
-                1 => strokes.insert(dice.below(strokes.len() as u32 + 1) as usize, dice.stroke()),
-                2 if strokes.len() > 4 => {
-                    strokes.remove(dice.below(strokes.len() as u32) as usize);
-                }
-                _ => {
-                    let at = dice.below(strokes.len() as u32) as usize;
-
-                    strokes[at] = dice.stroke();
-                }
-            }
-
-            let correction = match round % 40 {
-                25..=30 => &ENLARGED,
-                31.. => &WARM,
-                _ => &AS_IT_IS,
+                (0..32)
+                    .flat_map(|y| (0..64).map(move |x| (x, y)))
+                    .map(|(x, y)| pixel(pixels, x, y)[0])
+                    .collect()
             };
-            let cut = if round % 50 > 40 { &FRAMED } else { &WHOLE };
 
-            if dice.below(4) > 0 {
-                half = half.other();
+            for level in [0_u8, 1, 10, 100, 254, 255] {
+                assert!(shown(f32::from(level)).iter().all(|seen| *seen == level));
             }
 
-            let mut anew = painter_with(&device, &pipelines);
+            for (level, share) in [(10.5, 0.5), (20.35, 0.29), (20.65, 0.71)] {
+                let seen = shown(level);
+                let higher = seen.iter().filter(|seen| f32::from(**seen) > level);
 
-            kept.paint(&strokes, correction, cut, half).unwrap();
-            anew.paint(&strokes, correction, cut, half).unwrap();
-            parts += usize::from(
-                !kept
-                    .changed()
-                    .contains(&super::whole_of(kept.shown_extent())),
-            );
-
-            let (found, wanted) = (kept.pixels().unwrap(), anew.pixels().unwrap());
-
-            assert!(found == wanted, "round {round} is not the same");
-
-            let found = found.unwrap();
-
-            if let Some(before) = before.replace(found.clone()) {
-                let wide = kept.shown_extent().width as usize;
-                let differs = |at: &usize| {
-                    let bytes = at * BYTES_OF_A_PIXEL..(at + 1) * BYTES_OF_A_PIXEL;
-
-                    before[bytes.clone()] != found[bytes]
-                };
-                let is_told = |at: usize| {
-                    let (x, y) = ((at % wide) as i32, (at / wide) as i32);
-
-                    kept.changed().iter().any(|area| {
-                        (area.origin.x..area.origin.x + area.size.width).contains(&x)
-                            && (area.origin.y..area.origin.y + area.size.height).contains(&y)
-                    })
-                };
+                let of_all = higher.count() as f32 / seen.len() as f32;
 
                 assert!(
-                    (0..found.len() / BYTES_OF_A_PIXEL)
-                        .filter(differs)
-                        .all(is_told),
-                    "round {round} changed more than it told"
+                    seen.iter()
+                        .all(|seen| (f32::from(*seen) - level).abs() < 1.0)
                 );
+                assert!((of_all - share).abs() < 0.05, "{level}: {of_all}");
             }
         }
 
-        assert!(parts > 80, "{parts}");
-    }
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn what_lies_behind_is_blurred_within_its_area_and_made_anew_only_when_it_changed() {
+            let mut painter = reader(&device_to_draw());
+            let white = |width| quad([0.0, 0.0, width, 32.0], [1.0; 4], 0.0);
+            let blurred = Stroke::Blurred {
+                area: [0.0, 8.0, 64.0, 16.0],
+                spread: 4.0,
+                opacity: 1.0,
+            };
+            let above = |x| quad([x, 14.0, 2.0, 2.0], [0.0, 0.0, 1.0, 1.0], 0.0);
+            let mut paint = |strokes: &[Stroke<'_>]| {
+                painter.paint_to_read(strokes, &AS_IT_IS, &WHOLE).unwrap();
 
-    #[test]
-    #[ignore = "needs a GPU"]
-    fn only_the_rows_of_a_picture_that_changed_are_drawn_anew() {
-        let device = device();
-        let pipelines = Pipelines::new(&device).unwrap();
+                (
+                    painter.changed().to_vec(),
+                    painter.read().unwrap().unwrap().to_vec(),
+                )
+            };
 
-        let mut painter = painter_with(&device, &pipelines);
-        let (before, after) = (
-            texture(&pipelines, false, [255, 255, 255, 0]),
-            texture(&pipelines, false, [0, 0, 255, 0]),
-        );
-        let content = Content {
-            source: 1,
-            version: 1,
-            rows: Vec::new(),
-        };
-        let later = content.followed_by(2, 2..4);
-        let mut paint = |texture, content, half| {
-            let picture = Stroke::Picture {
-                area: [0.0, 0.0, 4.0, 4.0],
+            let (_, pixels) = paint(&[white(32.0), blurred, above(4.0)]);
+            let across: Vec<u8> = (0..64).map(|x| pixel(&pixels, x, 20)[0]).collect();
+
+            assert_eq!(pixel(&pixels, 31, 4), [255; 3]);
+            assert_eq!(pixel(&pixels, 32, 4), [0; 3]);
+            assert_eq!(pixel(&pixels, 4, 14), [0, 0, 255]);
+            assert!(
+                across.is_sorted_by(|one, other| one.saturating_add(1) >= *other),
+                "{across:?}"
+            );
+            assert!(across[0] > 250 && across[63] < 5, "{across:?}");
+            assert!((110..146).contains(&across[32]), "{across:?}");
+            assert!(across[26] < 245 && across[38] > 10, "{across:?}");
+
+            let (changed, again) = paint(&[white(32.0), blurred, above(40.0)]);
+
+            assert_eq!(changed, [Rect::new(4, 14, 2, 2), Rect::new(40, 14, 2, 2)]);
+            assert_eq!(pixel(&again, 4, 14), pixel(&pixels, 4, 20));
+            assert_eq!(pixel(&again, 40, 14), [0, 0, 255]);
+
+            let (changed, moved) = paint(&[white(48.0), blurred, above(40.0)]);
+            let middle = pixel(&moved, 48, 20)[0];
+
+            assert!((110..146).contains(&middle), "{middle}");
+            assert_eq!(changed.len(), 1);
+            assert_eq!(pixel(&moved, 60, 28), [0; 3]);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn more_quads_than_there_was_room_for_are_all_drawn() {
+            let mut painter = reader(&device_to_draw());
+            let columns: Vec<Stroke<'_>> = (0..SIZE.width * SIZE.height)
+                .map(|at| {
+                    let (x, y) = (at % SIZE.width, at / SIZE.width);
+
+                    quad([x as f32, y as f32, 1.0, 1.0], [1.0; 4], 0.0)
+                })
+                .collect();
+
+            painter
+                .paint_to_read(&columns[..1], &AS_IT_IS, &WHOLE)
+                .unwrap();
+            painter.paint_to_read(&columns, &AS_IT_IS, &WHOLE).unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+
+            assert!(pixels.iter().all(|value| *value == u8::MAX));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn an_adapter_that_is_gone_is_an_error_naming_it() {
+            let instance = Instance::open().unwrap();
+            let gone = Adapter {
+                uuid: [0xff; 16],
+                ..instance.adapters().unwrap().swap_remove(0)
+            };
+
+            assert!(matches!(
+                instance.device(&gone),
+                Err(Error::DeviceGone { name }) if name == gone.name
+            ));
+            assert!(matches!(
+                instance.device_to_draw(&gone),
+                Err(Error::DeviceGone { name }) if name == gone.name
+            ));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_covers_what_is_below_it_as_far_as_its_alpha_goes() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+
+            let mut painter = reader_with(&pipelines);
+            let solid = texture(&pipelines, false, [255, 255, 255, 0]);
+            let clear = texture(&pipelines, true, [0, 0, 0, 0]);
+            let half = texture(&pipelines, true, [128, 128, 128, 128]);
+            let picture = |x, texture| Stroke::Picture {
+                area: [x, 8.0, 4.0, 4.0],
                 seen: Seen::WHOLE,
                 opacity: 1.0,
                 stored: Stored::AS_USUAL,
                 colours: None,
                 texture,
-                content: Some(content),
+                content: None,
             };
 
-            painter.paint(&[picture], &AS_IT_IS, &WHOLE, half).unwrap();
-            (
-                painter.changed().to_vec(),
-                painter.pixels().unwrap().unwrap(),
-            )
-        };
+            painter
+                .paint_to_read(
+                    &[
+                        quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 0.0, 1.0], 0.0),
+                        picture(8.0, &solid),
+                        picture(16.0, &clear),
+                        picture(24.0, &half),
+                        quad([32.0, 8.0, 4.0, 4.0], [1.0; 4], 0.0),
+                    ],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
 
-        paint(&before, &content, Half::First);
+            let pixels = painter.read().unwrap().unwrap();
 
-        let (changed, pixels) = paint(&after, &later, Half::Second);
+            assert_eq!(pixel(pixels, 7, 8), [0; 3]);
+            assert_eq!(pixel(pixels, 8, 8), [255; 3]);
+            assert_eq!(pixel(pixels, 11, 11), [255; 3]);
+            assert_eq!(pixel(pixels, 12, 11), [0; 3]);
+            assert_eq!(pixel(pixels, 17, 9), [0; 3]);
+            assert!(pixel(pixels, 25, 9)[0].abs_diff(128) <= 1);
+            assert_eq!(pixel(pixels, 33, 9), [255; 3]);
+        }
 
-        assert_eq!(changed, [Rect::new(0, 1, 4, 3)]);
-        assert_eq!(pixel(&pixels, 0, 0), [255; 3]);
-        assert_ne!(pixel(&pixels, 0, 3), [255; 3]);
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_shrunk_far_shows_all_it_covers_and_not_only_some_of_its_dots() {
+            const SIDE: Size = Size {
+                width: 64,
+                height: 64,
+            };
+            const ONE_IN: usize = 8;
 
-        let (changed, _) = paint(&after, &later, Half::First);
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
 
-        assert_eq!(changed, []);
+            let mut painter = reader_with(&pipelines);
+            let columns: Vec<u8> = (0..64)
+                .flat_map(|at| [if at % ONE_IN == 0 { 255 } else { 0 }; 4])
+                .collect();
+            let shrunk = [false, true].map(|has_alpha| {
+                let texture = Texture::new(&pipelines, SIDE, has_alpha).unwrap();
+
+                texture
+                    .fill(SIDE.width as u32 * 4, |bytes| {
+                        bytes.copy_from_slice(&columns.repeat(SIDE.height as usize));
+                        Ok(())
+                    })
+                    .unwrap();
+                Rc::new(texture)
+            });
+            let picture = |x, texture| Stroke::Picture {
+                area: [x, 0.0, 8.0, 8.0],
+                seen: Seen::WHOLE,
+                opacity: 1.0,
+                stored: Stored::AS_USUAL,
+                colours: None,
+                texture,
+                content: None,
+            };
+
+            painter
+                .paint_to_read(
+                    &[picture(0.0, &shrunk[0]), picture(16.0, &shrunk[1])],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let shares: Vec<u8> = (0..8).map(|x| pixel(pixels, x, 4)[0]).collect();
+
+            assert!(
+                shares.iter().all(|share| (3..=5).contains(share)),
+                "{shares:?}"
+            );
+            assert!((16..24).all(|x| pixel(pixels, x, 4)[0] > 0));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_part_of_a_picture_is_shown_turned_without_what_is_beside_it() {
+            const SIDE: Size = Size {
+                width: 4,
+                height: 2,
+            };
+            const RED: [u8; 3] = [160, 18, 4];
+            const GREEN: [u8; 3] = [84, 234, 22];
+            const BLUE: [u8; 3] = [11, 3, 228];
+            const WHITE: [u8; 3] = [255; 3];
+
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+
+            let mut painter = reader_with(&pipelines);
+            let texture = Rc::new(Texture::new(&pipelines, SIDE, false).unwrap());
+            let [red, green, blue, white] = [[0, 0, 255], [0, 255, 0], [255, 0, 0], [255; 3]]
+                .map(|[blue, green, red]: [u8; 3]| [blue, green, red, 255]);
+
+            texture
+                .fill(16, |bytes| {
+                    bytes.copy_from_slice(
+                        &[red, red, green, green, blue, blue, white, white].concat(),
+                    );
+                    Ok(())
+                })
+                .unwrap();
+
+            let seen = |turn, part| {
+                Seen::part(
+                    Turned {
+                        is_mirrored: false,
+                        turn,
+                    },
+                    part,
+                )
+            };
+            let picture = |x, seen| Stroke::Picture {
+                area: [x, 0.0, 16.0, 16.0],
+                seen,
+                opacity: 1.0,
+                stored: Stored::AS_USUAL,
+                colours: None,
+                texture: &texture,
+                content: None,
+            };
+
+            painter
+                .paint_to_read(
+                    &[
+                        picture(0.0, seen(Turn::Upright, [0.5, 0.0, 0.5, 0.5])),
+                        picture(16.0, seen(Turn::Quarter, [0.0, 0.0, 1.0, 1.0])),
+                    ],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let is = |x, y, wanted: [u8; 3]| {
+                let found = pixel(pixels, x, y);
+
+                assert!(
+                    found
+                        .iter()
+                        .zip(wanted)
+                        .all(|(found, wanted)| found.abs_diff(wanted) <= 1),
+                    "{x} {y}: {found:?} is not {wanted:?}"
+                );
+            };
+
+            for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
+                is(x, y, GREEN);
+            }
+
+            is(17, 1, BLUE);
+            is(30, 1, RED);
+            is(17, 14, WHITE);
+            is(30, 14, GREEN);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_picture_that_cannot_be_kept_read_or_drawn_is_refused() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+            let vast = Size {
+                width: i32::MAX,
+                height: 1,
+            };
+            let texture = Texture::new(&pipelines, SIZE, true).unwrap();
+            let elsewhere =
+                self::texture(&Pipelines::new(&device_to_draw()).unwrap(), true, [0; 4]);
+
+            assert!(matches!(
+                Texture::new(&pipelines, vast, true),
+                Err(Error::TooLarge { .. })
+            ));
+
+            for stride in [SIZE.width as u32 * 4 - 4, SIZE.width as u32 * 4 + 1] {
+                assert!(matches!(
+                    texture.fill(stride, |_| Ok(())),
+                    Err(Error::Stride { .. })
+                ));
+            }
+
+            assert!(matches!(
+                texture.fill(SIZE.width as u32 * 4, |_| Err(
+                    io::ErrorKind::UnexpectedEof.into()
+                )),
+                Err(Error::Unreadable { .. })
+            ));
+            assert!(matches!(
+                reader_with(&pipelines).paint_to_read(
+                    &[Stroke::Picture {
+                        area: [0.0; 4],
+                        seen: Seen::WHOLE,
+                        opacity: 1.0,
+                        stored: Stored::AS_USUAL,
+                        colours: None,
+                        texture: &elsewhere,
+                        content: None,
+                    }],
+                    &AS_IT_IS,
+                    &WHOLE,
+                ),
+                Err(Error::ForeignPicture)
+            ));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn an_outline_is_hollow_and_a_light_is_brightest_in_its_middle() {
+            let mut painter = reader(&device_to_draw());
+
+            painter
+                .paint_to_read(
+                    &[
+                        made([2.0, 2.0, 20.0, 20.0], 0.0, Paint::Edge { width: 2.0 }),
+                        made(
+                            [32.0, 0.0, 32.0, 8.0],
+                            0.0,
+                            Paint::Light {
+                                middle: 16.0,
+                                reach: 8.0,
+                                shown: 0.0,
+                                step: 0.0,
+                            },
+                        ),
+                    ],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let at = |x, y| pixel(pixels, x, y)[0];
+
+            assert_eq!((at(3, 10), at(12, 3), at(12, 12)), (255, 255, 0));
+            assert!(at(48, 4) > 250 && at(40, 4) < 120 && at(33, 4) < 20);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn what_is_kept_within_a_place_is_not_seen_past_it() {
+            let mut painter = reader(&device_to_draw());
+            let everywhere = || quad([0.0, 0.0, 64.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0);
+
+            painter
+                .paint_to_read(
+                    &[
+                        Stroke::Within(Some([-4, 8, 14, 100])),
+                        everywhere(),
+                        Stroke::Within(None),
+                        quad([40.0, 0.0, 4.0, 4.0], [0.0, 1.0, 0.0, 1.0], 0.0),
+                    ],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+
+            assert_eq!(pixel(pixels, 9, 31), [255, 0, 0]);
+            assert_eq!(pixel(pixels, 10, 31), [0, 0, 0]);
+            assert_eq!(pixel(pixels, 9, 7), [0, 0, 0]);
+            assert_eq!(pixel(pixels, 41, 1), [0, 255, 0]);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_window_is_cut_round_with_its_shadow_around_it_and_nothing_past_that() {
+            let mut painter = reader(&device_to_draw());
+            let window = [16.0, 8.0, 32.0, 16.0];
+
+            painter
+                .paint_to_read(
+                    &[
+                        Stroke::Quad(Quad {
+                            area: [8.0, 0.0, 48.0, 32.0],
+                            colour: [0.0, 0.0, 0.0, 0.5],
+                            corner: 0.0,
+                            paint: Paint::Shade {
+                                reach: 8.0,
+                                corner: 6.0,
+                                is_of_the_window: true,
+                            },
+                        }),
+                        quad([0.0, 0.0, 64.0, 32.0], [1.0, 1.0, 1.0, 0.5], 0.0),
+                    ],
+                    &AS_IT_IS,
+                    &Cut {
+                        window,
+                        corner: 6.0,
+                        is_see_through: true,
+                    },
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let at = |x: usize, y: usize| {
+                let at = (y * SIZE.width as usize + x) * 4;
+
+                (pixels[at], pixels[at + 3])
+            };
+            let (light, alpha) = at(32, 16);
+            let (in_shadow, shadow) = at(32, 6);
+
+            assert!(light.abs_diff(128) <= 1 && alpha.abs_diff(128) <= 1);
+            assert!(in_shadow == 0 && (20..128).contains(&shadow));
+            assert_eq!(at(1, 1), (0, 0));
+            assert!(at(16, 8).0 < 8);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn every_window_is_cut_round_by_itself_and_fades_with_all_that_is_in_it() {
+            let mut painter = reader(&device_to_draw());
+            let round = |x: f32, opacity: f32| {
+                Stroke::Round(Some(Round {
+                    window: [x, 8.0, 16.0, 16.0],
+                    corner: 6.0,
+                    opacity,
+                }))
+            };
+            let shade = Stroke::Quad(Quad {
+                area: [0.0, 0.0, 32.0, 32.0],
+                colour: [1.0, 1.0, 1.0, 1.0],
+                corner: 0.0,
+                paint: Paint::Shade {
+                    reach: 8.0,
+                    corner: 6.0,
+                    is_of_the_window: true,
+                },
+            });
+            let whole = |colour| quad([0.0, 0.0, 64.0, 32.0], colour, 0.0);
+
+            painter
+                .paint_to_read(
+                    &[
+                        round(8.0, 1.0),
+                        shade,
+                        whole([1.0, 0.0, 0.0, 1.0]),
+                        round(40.0, 0.0),
+                        whole([0.0, 1.0, 0.0, 1.0]),
+                        round(40.0, 1.0),
+                        quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 1.0, 1.0], 0.0),
+                        Stroke::Round(None),
+                        quad([0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0], 0.0),
+                    ],
+                    &AS_IT_IS,
+                    &WHOLE,
+                )
+                .unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let [red, green, blue] = pixel(pixels, 16, 6);
+
+            assert_eq!(pixel(pixels, 16, 16), [255, 0, 0]);
+            assert_eq!(pixel(pixels, 48, 16), [0, 0, 255]);
+            assert_eq!(pixel(pixels, 40, 8), [0, 0, 0]);
+            assert_eq!(pixel(pixels, 36, 16), [0, 0, 0]);
+            assert_eq!(pixel(pixels, 0, 0), [0, 255, 0]);
+            assert!(red > 20 && red == green && green == blue);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_screen_that_was_turned_is_given_its_picture_turned_back() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+            let mark = Rect::new(2, 5, 3, 1);
+
+            for turn in [
+                Turn::Upright,
+                Turn::Quarter,
+                Turn::Half,
+                Turn::ThreeQuarters,
+            ] {
+                let onto = Onto {
+                    turn,
+                    ..Onto::plain(SIZE)
+                };
+                let mut painter = Painter::to_read(&pipelines, onto).unwrap();
+
+                painter
+                    .paint_to_read(
+                        &[quad([2.0, 5.0, 3.0, 1.0], [1.0; 4], 0.0)],
+                        &AS_IT_IS,
+                        &WHOLE,
+                    )
+                    .unwrap();
+
+                let pixels = painter.read().unwrap().unwrap();
+                let place = turn.area(mark, turn.size(SIZE));
+
+                for y in 0..SIZE.height {
+                    for x in 0..SIZE.width {
+                        let is_marked = place.holds(Point { x, y });
+
+                        assert_eq!(
+                            pixel(pixels, x as usize, y as usize)[0] == u8::MAX,
+                            is_marked,
+                            "{turn:?} {x} {y}"
+                        );
+                    }
+                }
+            }
+        }
+
+        struct Dice(u32);
+
+        impl Dice {
+            fn below(&mut self, most: u32) -> u32 {
+                self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (self.0 >> 8) % most
+            }
+
+            fn share(&mut self) -> f32 {
+                self.below(1000) as f32 / 1000.0
+            }
+
+            fn stroke(&mut self) -> Stroke<'static> {
+                let area = [
+                    self.below(70) as f32 - 4.0 + self.share(),
+                    self.below(36) as f32 - 2.0,
+                    self.below(24) as f32,
+                    self.below(20) as f32 + self.share(),
+                ];
+
+                match self.below(8) {
+                    0 => Stroke::Within(Some([
+                        self.below(40) as i32,
+                        self.below(20) as i32 - 4,
+                        self.below(50) as i32,
+                        self.below(30) as i32,
+                    ])),
+                    1 => Stroke::Within(None),
+                    2 => Stroke::Round(Some(Round {
+                        window: area,
+                        corner: 4.0,
+                        opacity: self.share(),
+                    })),
+                    3 => Stroke::Round(None),
+                    4 => made(area, 3.0, Paint::Edge { width: 1.0 }),
+                    _ => quad(
+                        area,
+                        [self.share(), self.share(), self.share(), self.share()],
+                        self.below(6) as f32,
+                    ),
+                }
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_glass_enlarges_what_lies_under_it_and_nothing_is_drawn_again_for_it() {
+            const HALF: Correction = Correction {
+                glass: Some(Glass {
+                    enlarges: 4.0,
+                    from: [8.0, 8.0],
+                }),
+                ..AS_IT_IS
+            };
+
+            let device = device_to_draw();
+            let mut painter = reader(&device);
+            let strokes = [quad([12.0, 10.0, 4.0, 4.0], [1.0, 1.0, 1.0, 1.0], 0.0)];
+
+            painter.paint_to_read(&strokes, &AS_IT_IS, &WHOLE).unwrap();
+            painter.paint_to_read(&strokes, &HALF, &WHOLE).unwrap();
+
+            let pixels = painter.read().unwrap().unwrap();
+            let lit = (0..SIZE.width as usize * SIZE.height as usize)
+                .filter(|at| pixels[at * BYTES_OF_A_PIXEL] > 127)
+                .count();
+
+            assert_eq!(lit, 16 * 16);
+            assert_eq!(pixel(pixels, 18, 10), [255; 3]);
+            assert_eq!(pixel(pixels, 29, 21), [255; 3]);
+            assert_eq!(pixel(pixels, 14, 8), [0; 3]);
+            assert_eq!(pixel(pixels, 33, 8), [0; 3]);
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn what_is_drawn_in_part_is_what_is_drawn_as_a_whole() {
+            const ENLARGED: Correction = Correction {
+                glass: Some(Glass {
+                    enlarges: 2.5,
+                    from: [7.0, 3.0],
+                }),
+                ..AS_IT_IS
+            };
+            const WARM: Correction = Correction {
+                rows: [[1.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.0, 0.0, 0.5]],
+                ..AS_IT_IS
+            };
+            const FRAMED: Cut = Cut {
+                window: [4.0, 4.0, 50.0, 20.0],
+                corner: 6.0,
+                is_see_through: true,
+            };
+
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+
+            let mut kept = reader_with(&pipelines);
+            let mut dice = Dice(7);
+
+            let mut strokes: Vec<Stroke<'_>> = (0..14).map(|_| dice.stroke()).collect();
+            let mut parts = 0;
+            let mut before: Option<Vec<u8>> = None;
+
+            for round in 0..160 {
+                match dice.below(6) {
+                    0 => {}
+
+                    1 => {
+                        strokes.insert(dice.below(strokes.len() as u32 + 1) as usize, dice.stroke())
+                    }
+
+                    2 if strokes.len() > 4 => {
+                        strokes.remove(dice.below(strokes.len() as u32) as usize);
+                    }
+
+                    _ => {
+                        let at = dice.below(strokes.len() as u32) as usize;
+
+                        strokes[at] = dice.stroke();
+                    }
+                }
+
+                let correction = match round % 40 {
+                    25..=30 => &ENLARGED,
+                    31.. => &WARM,
+                    _ => &AS_IT_IS,
+                };
+                let cut = if round % 50 > 40 { &FRAMED } else { &WHOLE };
+
+                let mut anew = reader_with(&pipelines);
+
+                kept.paint_to_read(&strokes, correction, cut).unwrap();
+                anew.paint_to_read(&strokes, correction, cut).unwrap();
+                parts += usize::from(
+                    !kept
+                        .changed()
+                        .contains(&super::super::whole_of(kept.extent)),
+                );
+
+                let (found, wanted) = (
+                    kept.read().unwrap().unwrap().to_vec(),
+                    anew.read().unwrap().unwrap().to_vec(),
+                );
+
+                assert!(found == wanted, "round {round} is not the same");
+
+                if let Some(before) = before.replace(found.clone()) {
+                    let wide = kept.extent.width as usize;
+                    let differs = |at: &usize| {
+                        let bytes = at * BYTES_OF_A_PIXEL..(at + 1) * BYTES_OF_A_PIXEL;
+
+                        before[bytes.clone()] != found[bytes]
+                    };
+                    let is_told = |at: usize| {
+                        let (x, y) = ((at % wide) as i32, (at / wide) as i32);
+
+                        kept.changed().iter().any(|area| {
+                            (area.origin.x..area.origin.x + area.size.width).contains(&x)
+                                && (area.origin.y..area.origin.y + area.size.height).contains(&y)
+                        })
+                    };
+
+                    assert!(
+                        (0..found.len() / BYTES_OF_A_PIXEL)
+                            .filter(differs)
+                            .all(is_told),
+                        "round {round} changed more than it told"
+                    );
+                }
+            }
+
+            assert!(parts > 80, "{parts}");
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn only_the_rows_of_a_picture_that_changed_are_drawn_anew() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+
+            let mut painter = reader_with(&pipelines);
+            let (before, after) = (
+                texture(&pipelines, false, [255, 255, 255, 0]),
+                texture(&pipelines, false, [0, 0, 255, 0]),
+            );
+            let content = Content {
+                source: 1,
+                version: 1,
+                rows: Vec::new(),
+            };
+            let later = content.followed_by(2, 2..4);
+            let mut paint = |texture, content| {
+                let picture = Stroke::Picture {
+                    area: [0.0, 0.0, 4.0, 4.0],
+                    seen: Seen::WHOLE,
+                    opacity: 1.0,
+                    stored: Stored::AS_USUAL,
+                    colours: None,
+                    texture,
+                    content: Some(content),
+                };
+
+                painter
+                    .paint_to_read(&[picture], &AS_IT_IS, &WHOLE)
+                    .unwrap();
+                (
+                    painter.changed().to_vec(),
+                    painter.read().unwrap().unwrap().to_vec(),
+                )
+            };
+
+            paint(&before, &content);
+
+            let (changed, pixels) = paint(&after, &later);
+
+            assert_eq!(changed, [Rect::new(0, 1, 4, 3)]);
+            assert_eq!(pixel(&pixels, 0, 0), [255; 3]);
+            assert_ne!(pixel(&pixels, 0, 3), [255; 3]);
+
+            let (changed, _) = paint(&after, &later);
+
+            assert_eq!(changed, []);
+        }
     }
 }

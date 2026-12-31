@@ -137,7 +137,14 @@ cargo run -p vde-toolkit --example gallery
 ## Check
 
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
-`cargo-audit`. The tests that need a GPU are left out of it:
+`cargo-audit`. The tests that need a Vulkan driver or a GPU are left out of it. Those that only draw and
+read pixels back run on any Vulkan 1.3 driver, lavapipe among them:
+
+```sh
+cargo nextest run -p vde-vk -p vde-render --run-ignored all ::drawn::
+```
+
+Those that also need a GPU with dma-bufs and modifiers run with all of the above:
 
 ```sh
 cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all

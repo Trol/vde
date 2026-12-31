@@ -94,7 +94,7 @@ fn remembered() -> Vec<Remembered> {
 fn the_page_of_the_taskbar_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language) in [
         ("dark", Appearance::Dark, Language::English),
@@ -309,7 +309,7 @@ fn set_apart(settings: &mut Settings) {
 fn the_quality_of_sound_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let jukebox = Entry {
         id: "org.example.Jukebox".to_owned(),
         name: "Jukebox".to_owned(),
@@ -475,7 +475,7 @@ fn scenes() -> Vec<Scene> {
 fn the_page_of_the_network_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (look, appearance, language, width) in [
         ("dark", Appearance::Dark, Language::English, 1060),
@@ -577,7 +577,7 @@ fn appearance_of(settings: &Settings, part: Part) -> SettingsApp {
 fn the_page_of_the_appearance_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (look, appearance, language, (width, height), text) in [
         (
@@ -748,7 +748,7 @@ fn every_page_is_reached_by_keys_alone_and_nothing_on_it_is_without_words() {
 fn the_page_of_the_screens_is_drawn_with_colour_range() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let mode = ModeHere {
         width: 3840,
         height: 2160,

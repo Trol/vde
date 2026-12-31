@@ -42,6 +42,7 @@ fn said(words: &Words) -> Board {
     board.pin(Notice::new(program, summary, body, &[]), 0, ends());
 
     let [program, summary, body] = words.urgent;
+
     let urgent = Notice {
         urgency: Urgency::Critical,
         ..Notice::new(program, summary, body, &[])
@@ -50,6 +51,7 @@ fn said(words: &Words) -> Board {
     board.pin(urgent, 0, None);
 
     let [summary, body] = words.asks;
+
     let asking = Notice::new(
         words.program,
         summary,
@@ -73,6 +75,7 @@ fn taken(window: &mut Offscreen<Notifications>, renderer: &Renderer, is_light: b
     } else {
         [0x6a, 0x58, 0x4c, 0xff]
     };
+
     let mut screen = Pixels {
         size: part.size,
         bytes: behind.repeat((part.size.width * part.size.height) as usize),
@@ -110,7 +113,7 @@ fn the_cards_are_drawn_in_every_look() {
 
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let english = Words {
         program: "Parley",
         asks: ["Mira", "Are you still coming to the harbour tonight?"],
@@ -160,6 +163,7 @@ fn the_cards_are_drawn_in_every_look() {
             .id;
         let measure = Offscreen::<Notifications>::measure_of(&renderer, &settings);
         let app = Notifications::new(Arc::clone(&board), &settings);
+
         let mut window = Offscreen::of(app, &settings, measure);
 
         window.is_sized(SCREEN.width as u32, SCREEN.height as u32);

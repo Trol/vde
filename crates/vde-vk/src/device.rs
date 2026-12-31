@@ -70,20 +70,28 @@ pub(crate) struct Films {
     pub encodes: khr::video_encode_queue::Device,
 }
 
+pub(crate) struct Sharing {
+    pub memory_fd: khr::external_memory_fd::Device,
+    pub drm_modifier: ext::image_drm_format_modifier::Device,
+}
+
 pub(crate) struct Opened {
     pub raw: ash::Device,
     pub queue: vk::Queue,
     pub family: u32,
     pub films: Option<Films>,
-    pub memory_fd: khr::external_memory_fd::Device,
-    pub semaphore_fd: khr::external_semaphore_fd::Device,
-    pub drm_modifier: ext::image_drm_format_modifier::Device,
+    pub sharing: Option<Sharing>,
+    pub semaphore_fd: Option<khr::external_semaphore_fd::Device>,
     pub physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
     loaded: Rc<Loaded>,
 }
 
 impl Opened {
+    pub fn sharing(&self) -> Result<&Sharing> {
+        self.sharing.as_ref().ok_or(Error::NotOpenedToShare)
+    }
+
     pub fn allocated(
         &self,
         needs: vk::MemoryRequirements,
@@ -207,6 +215,12 @@ impl Drop for Opened {
     }
 }
 
+enum Open {
+    Draw,
+    Show,
+    Film(u32),
+}
+
 #[derive(Clone)]
 pub struct Device {
     pub(crate) opened: Rc<Opened>,
@@ -218,7 +232,15 @@ impl Device {
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
     ) -> Result<Self> {
-        Self::opened(loaded, physical, adapter, None)
+        Self::opened(loaded, physical, adapter, Open::Show)
+    }
+
+    pub(crate) fn open_to_draw(
+        loaded: &Rc<Loaded>,
+        physical: vk::PhysicalDevice,
+        adapter: &Adapter,
+    ) -> Result<Self> {
+        Self::opened(loaded, physical, adapter, Open::Draw)
     }
 
     pub(crate) fn open_to_film(
@@ -247,15 +269,43 @@ impl Device {
             .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::VIDEO_ENCODE_KHR))
             .ok_or_else(films_nothing)?;
 
-        Self::opened(loaded, physical, adapter, Some(family))
+        Self::opened(loaded, physical, adapter, Open::Film(family))
     }
 
     fn opened(
         loaded: &Rc<Loaded>,
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
-        films: Option<u32>,
+        open: Open,
     ) -> Result<Self> {
+        if !adapter.can_draw() {
+            return Err(Error::CannotDraw {
+                name: adapter.name.clone(),
+            });
+        }
+
+        let offered = unsafe { loaded.raw.enumerate_device_extension_properties(physical) }
+            .map_err(Op::ListingExtensions.failed())?;
+        let is_offered = |wanted: &CStr| {
+            offered
+                .iter()
+                .any(|offered| offered.extension_name_as_c_str() == Ok(wanted))
+        };
+        let (films, wants_sharing) = match open {
+            Open::Draw => (None, false),
+            Open::Show => (None, true),
+            Open::Film(family) => (Some(family), true),
+        };
+
+        if wants_sharing && !Extension::TO_SHOW.iter().all(|ext| is_offered(ext.name())) {
+            return Err(Error::CannotShare {
+                name: adapter.name.clone(),
+            });
+        }
+
+        let has_semaphore_fd =
+            is_offered(Extension::ExternalSemaphore.name()) && can_export_sync_fd(loaded, physical);
+
         let (family, _) = (0..)
             .zip(&families_of(loaded, physical))
             .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::GRAPHICS))
@@ -272,12 +322,25 @@ impl Device {
                     .queue_priorities(&[1.0])
             })
             .collect();
-        let extensions: Vec<_> = Extension::NEEDED
-            .map(Extension::name)
-            .into_iter()
-            .chain(TO_FILM.into_iter().filter(|_| films.is_some()))
-            .map(CStr::as_ptr)
-            .collect();
+        let mut extensions: Vec<_> = if wants_sharing {
+            Extension::TO_SHOW
+                .map(Extension::name)
+                .into_iter()
+                .chain(TO_FILM.into_iter().filter(|_| films.is_some()))
+                .map(CStr::as_ptr)
+                .collect()
+        } else {
+            Extension::TO_DRAW
+                .map(Extension::name)
+                .into_iter()
+                .map(CStr::as_ptr)
+                .collect()
+        };
+
+        if !wants_sharing && has_semaphore_fd {
+            extensions.push(Extension::ExternalSemaphore.name().as_ptr());
+        }
+
         let mut features = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
@@ -304,9 +367,12 @@ impl Device {
                     codes: khr::video_queue::Device::new(&loaded.raw, &raw),
                     encodes: khr::video_encode_queue::Device::new(&loaded.raw, &raw),
                 }),
-                memory_fd: khr::external_memory_fd::Device::new(&loaded.raw, &raw),
-                semaphore_fd: khr::external_semaphore_fd::Device::new(&loaded.raw, &raw),
-                drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
+                sharing: wants_sharing.then(|| Sharing {
+                    memory_fd: khr::external_memory_fd::Device::new(&loaded.raw, &raw),
+                    drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
+                }),
+                semaphore_fd: has_semaphore_fd
+                    .then(|| khr::external_semaphore_fd::Device::new(&loaded.raw, &raw)),
                 physical,
                 memory: unsafe { loaded.raw.get_physical_device_memory_properties(physical) },
                 loaded: Rc::clone(loaded),
@@ -316,6 +382,7 @@ impl Device {
     }
 
     pub fn modifiers(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
+        let _ = self.opened.sharing()?;
         let extent = extent_of(size)?;
 
         Ok(self
@@ -359,6 +426,10 @@ impl Device {
             height: 1,
         };
 
+        if self.opened.sharing.is_none() {
+            return Vec::new();
+        }
+
         Drawn::ALL
             .iter()
             .flat_map(|drawn| {
@@ -384,6 +455,21 @@ impl Device {
             })
             .collect()
     }
+}
+
+fn can_export_sync_fd(loaded: &Loaded, physical: vk::PhysicalDevice) -> bool {
+    let asked = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+    let mut told = vk::ExternalSemaphoreProperties::default();
+
+    unsafe {
+        loaded
+            .raw
+            .get_physical_device_external_semaphore_properties(physical, &asked, &mut told);
+    }
+
+    told.external_semaphore_features
+        .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE)
 }
 
 fn families_of(loaded: &Loaded, physical: vk::PhysicalDevice) -> Vec<vk::QueueFamilyProperties> {

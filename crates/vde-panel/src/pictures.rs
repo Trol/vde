@@ -208,6 +208,7 @@ impl Stage<'_> {
         } else {
             BEHIND
         };
+
         let mut screen = Pixels {
             size: Size {
                 width: width as i32,
@@ -236,6 +237,7 @@ impl Stage<'_> {
             };
             let under = at.1 + card.y.round() as i32;
             let tall = card.height.round() as i32;
+
             let top = if under + tall > height as i32 {
                 under - tall
             } else {
@@ -269,8 +271,10 @@ impl Stage<'_> {
         const GAP: i32 = 8;
 
         let (width, height) = self.screen();
+
         let (width, height) = (width as i32, height as i32);
         let (wide, tall) = (wide.ceil() as i32, tall.ceil() as i32);
+
         let (x, y) = match self.look.edge {
             Edge::Bottom => ((width - wide) / 2, height - down - GAP - tall),
             Edge::Top => ((width - wide) / 2, down + GAP),
@@ -286,6 +290,7 @@ impl Stage<'_> {
         let settings = self.settings();
         let measure = Offscreen::<Taskbar>::measure_of(self.renderer, &settings);
         let thick = settings.panel.thick();
+
         let app = Taskbar {
             edge: self.look.edge,
             thickness: thick,
@@ -396,6 +401,7 @@ impl Stage<'_> {
         };
         let points = |bar: &mut Offscreen<Panel>, (x, y)| bar.points(Pointed::Moved { x, y });
         let clock = bar.lies_at(arranging::name_of(Part::Time)).unwrap();
+
         let (x, y) = middle(clock);
 
         points(&mut bar, (x, y));
@@ -459,11 +465,13 @@ impl Stage<'_> {
         self.takes("shelf-open", &mut bar);
 
         let mut bar = self.bar(settings);
+
         let at = bar.lies_at("Parley").unwrap();
         let (x, y) = (
             f64::from(at.x + at.width / 2.0),
             f64::from(at.y + at.height / 2.0),
         );
+
         let along = |by: f64| {
             if self.is_upright() {
                 (x, y + by)
@@ -498,6 +506,7 @@ fn square(colour: [u8; 3]) -> Image {
     const CUT: i32 = 10;
 
     let [red, green, blue] = colour;
+
     let bytes = (0..SIDE)
         .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
         .flat_map(|(x, y)| {
@@ -611,7 +620,7 @@ fn laid_over(screen: &mut Pixels, part: &Pixels, (left, top): (i32, i32)) {
 fn the_taskbar_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language, edge) in [
         ("dark", Appearance::Dark, Language::English, Edge::Bottom),
@@ -668,7 +677,7 @@ fn the_windows_of_a_button_are_drawn_in_every_look() {
 
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language, edge, thickness) in [
         (
@@ -793,6 +802,7 @@ fn letters(bar: &mut Offscreen<Panel>, language: Language) {
             "Your train leaves at 18:04.",
         ],
     };
+
     let notices = vec![
         Notice {
             is_urgent: true,
@@ -820,7 +830,7 @@ fn letters(bar: &mut Offscreen<Panel>, language: Language) {
 fn the_notification_centre_is_drawn_in_every_look() {
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
 
     for (name, appearance, language) in [
         ("dark", Appearance::Dark, Language::English),
@@ -884,6 +894,7 @@ fn the_notification_centre_is_drawn_in_every_look() {
         } else {
             middle
         };
+
         let from = (f64::from(along), f64::from(card.y) + 100.0);
 
         click(&mut bar, from);
@@ -928,7 +939,7 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
 
     fs::create_dir_all(INTO).unwrap();
 
-    let renderer = Renderer::open(None).unwrap();
+    let renderer = Renderer::open_to_draw().unwrap();
     let around = Around {
         has_an_antenna: true,
         is_on: true,
@@ -988,6 +999,7 @@ fn the_card_of_the_network_is_drawn_in_every_look() {
                 },
             };
             let measure = Offscreen::<Card>::measure_of(&renderer, &settings);
+
             let mut window = Offscreen::of(card, &settings, measure);
 
             window.is_sized(WIDE, 560);

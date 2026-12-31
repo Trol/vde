@@ -9,7 +9,7 @@ use std::{
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_color::{Described, Display, Stored};
 use vde_core::{DmaBuf, Rect, Seen, Size};
-use vde_render::{Half, Image, Renderer, Scene};
+use vde_render::{Half, Image, Onto, Renderer, Scene};
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
@@ -214,7 +214,7 @@ impl Taker {
 
         self.capture(session, &buffer)?;
 
-        let mut seen = renderer.canvas(size, &renderer.modifiers(size)?, &Display::SRGB)?;
+        let mut seen = renderer.canvas_to_read(Onto::plain(size), &Display::SRGB)?;
         let mut scene = Scene::default();
 
         scene.image(Image {
@@ -225,8 +225,8 @@ impl Taker {
             colours: Described::SRGB,
             stored: Stored::default(),
         });
-        seen.draw(&scene, Half::First)?;
-        Ok(seen.pixels()?.ok_or("nothing was drawn")?)
+        seen.draw_to_read(&scene)?;
+        Ok(seen.read()?.ok_or("nothing was drawn")?.to_vec())
     }
 }
 

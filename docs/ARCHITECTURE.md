@@ -954,6 +954,12 @@ EGL, nor libwayland is linked, and VDE decides when a frame is shown rather than
 **A screen has two images**: one is shown while the other is drawn. What the KMS state held before VDE, a colour
 table or a cursor of another desktop among it, is cleared when a card is taken.
 
+**A painter owns only the images it draws into.** A screen or a toolkit window owns two exportable images, one shown
+while the other is drawn. A capture read back to memory owns one plain image with no DRM modifier and no export, so
+drawing and reading back work on any Vulkan 1.3 driver, lavapipe among them, without the sharing extensions the desktop
+needs. A capture drawn onto a program's own memory owns none. Dropping a painter waits only on its own fence, never for
+the whole GPU.
+
 **What programs show is kept by each card for itself**, and drawn in the working space as everything else is.
 The state of windows, `Shell`, knows of no GPU, and is tested by a client in the same process.
 
