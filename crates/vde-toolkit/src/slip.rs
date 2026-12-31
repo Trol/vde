@@ -1,4 +1,4 @@
-use vde_core::{Edge, Pixels, Size};
+use vde_core::{Edge, Picture, Pixels, Size};
 use vde_render::Renderer;
 use vde_widgets::{Ink, Measure, Rect, Shape, Size as Letters, Sketch, Tiles, Wear};
 
@@ -14,6 +14,61 @@ const BESIDE_THE_POINTER: (i32, i32) = (12, 14);
 
 pub struct Slip {
     line: String,
+}
+
+pub struct Bundle<'a> {
+    pub first: &'a Picture,
+    pub count: usize,
+}
+
+impl Bundle<'_> {
+    const BEYOND: f32 = 8.0;
+
+    fn drawn(&self, wear: &Wear, measure: &Measure) -> Vec<Shape> {
+        const TALL: f32 = 20.0;
+        const ASIDE: f32 = 6.0;
+
+        let mut on = Sketch::new(wear, measure);
+
+        let count = vde_words::numbers().whole(self.count as u64);
+        let tall = on.of(TALL);
+        let wide = (measure.width_in(Letters::Small, &count) + on.of(ASIDE) * 2.0).max(tall);
+        let picture = Rect::new(
+            0.0,
+            0.0,
+            self.first.size.width as f32,
+            self.first.size.height as f32,
+        );
+        let (right, bottom) = (
+            picture.right() + on.of(Self::BEYOND),
+            picture.bottom() + on.of(Self::BEYOND),
+        );
+        let badge = Rect::new((right - wide).max(0.0), bottom - tall, wide, tall);
+
+        on.picture(picture, self.first);
+        on.fill(badge, wear.accent, tall / 2.0);
+        on.middle(badge, &count, Ink::of(wear.on_accent, wear.accent).small());
+        on.shapes
+    }
+
+    pub fn pictured(&self, renderer: &Renderer, wear: &Wear) -> Result<Pixels> {
+        let measure = renderer.letters().measure(FINER);
+        let beyond = measure.of(Self::BEYOND);
+        let size = (
+            even(self.first.size.width as f32 + beyond),
+            even(self.first.size.height as f32 + beyond),
+        );
+        let pixels = drawn(
+            renderer,
+            &self.drawn(wear, &measure),
+            &Tiles::NONE,
+            (0.0, 0.0),
+            size,
+            FINER,
+        )?;
+
+        Ok(unmixed(pixels))
+    }
 }
 
 impl Slip {

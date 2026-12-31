@@ -1688,7 +1688,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (accent, rounded) = (self.on.wear.accent, self.on.of(3.0));
 
         if let Some(band) = stretched {
-            self.on.faded(band, accent, 0.08, rounded);
+            self.on.faded(band, accent, 0.03, rounded);
         }
 
         let outer = self.picks;

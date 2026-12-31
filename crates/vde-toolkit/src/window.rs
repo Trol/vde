@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{DeviceNumber, Edge, Modifiers, Secret};
+use vde_core::{DeviceNumber, Edge, Modifiers, Pixels, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Carried, Carrier, Clipboard, Configured, Dragged, Event, Files, Hung, Margins, Opening,
@@ -26,7 +26,7 @@ use crate::{
     picking,
     raised::Raised,
     sheets::Sheets,
-    slip::Slip,
+    slip::{Bundle, Slip},
     stage::{Picture, Stage},
     touch::{Surface, Touch},
 };
@@ -1067,6 +1067,11 @@ impl<A: App> Window<A> {
                 Wish::LeaveCut(paths) => self.wire.leave_cut(paths),
 
                 Wish::Carry(picking::Carried { paths, seen }) => {
+                    let bundle = seen
+                        .as_ref()
+                        .filter(|_| paths.len() > 1)
+                        .and_then(|first| self.bundled(first, paths.len()));
+                    let seen = bundle.as_ref().or(seen.as_deref());
                     let files = Files {
                         paths,
                         are_cut: false,
@@ -1075,9 +1080,9 @@ impl<A: App> Window<A> {
                     if let Some(raised) = &mut self.raised
                         && (raised.wire.is_pointed_at() || self.touch.on() == Some(Surface::Popup))
                     {
-                        raised.wire.carry_files(&files, seen.as_deref());
+                        raised.wire.carry_files(&files, seen);
                     } else {
-                        self.wire.carry_files(&files, seen.as_deref());
+                        self.wire.carry_files(&files, seen);
                     }
                 }
 
@@ -1147,6 +1152,15 @@ impl<A: App> Window<A> {
                 lodger.is_titled(&self.title);
             }
         }
+    }
+
+    fn bundled(&self, first: &vde_core::Picture, count: usize) -> Option<Pixels> {
+        Bundle { first, count }
+            .pictured(&self.renderer, &self.face.wears())
+            .inspect_err(|error| {
+                eprintln!("{}: only the first file is seen: {error}", own_name());
+            })
+            .ok()
     }
 
     fn carry_a_card(&mut self, told: &str, toward: Edge) {
