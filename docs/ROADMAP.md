@@ -96,10 +96,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's. It takes a real
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
-- [M] A screen's colours, a measured ICC profile and its white chosen in the settings. The profile goes before the
-  EDID, is copied into VDE's own folder, and is left out with HDR, as it was measured without. Curves that are no
-  gamma need a table for each channel in the last pass, and `vcgt` shares the card's table with the night light.
-  White is the panel's own unless chosen, and never brighter than the panel can.
+- [M] A measured ICC profile and the white of a screen chosen in the settings. The engine is there (`profile` and
+  `white` of a screen); the page is not. A file that takes the name of another is not read again, so a copy gets a
+  name of its own.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [L] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen. One for each
