@@ -64,7 +64,7 @@ A share of a hundred is `{ $share }٪` in Arabic and `{ $share }%` in Polish, bo
 | file, folder | ملف، مجلد | Datei, Ordner | plik, folder |
 | window, screen | نافذة، شاشة | Fenster, Bildschirm | okno, ekran |
 | desktop (one of several) | سطح مكتب | Arbeitsfläche | pulpit |
-| panel | الشريط | Leiste | panel |
+| taskbar | الشريط | Leiste | panel |
 | start menu | قائمة البدء | Startmenü | menu start |
 | settings | الإعدادات | Einstellungen | ustawienia |
 | share (on a network) | مجلد مشترك | Freigabe | udział |

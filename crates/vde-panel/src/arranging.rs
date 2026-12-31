@@ -428,7 +428,7 @@ fn keyed(parts: &[Part], part: Part, event: &KeyEvent, is_upright: bool) -> Opti
 
 fn stands_for(part: Part) -> Docked<Message> {
     Docked::Small(Box::new(Small {
-        key: key_of(part).to_owned(),
+        key: format!("stands for {}", key_of(part)),
         sign: Sign {
             tone: Tone::Faint,
             ..Sign::of(icon_of(part))
@@ -453,7 +453,7 @@ fn without_its_name(docked: Docked<Message>) -> Docked<Message> {
 mod tests {
     use vde_core::{Key, KeyEvent, Modifiers};
     use vde_toolkit::{
-        Crew, Offscreen,
+        Crew, Docked, Offscreen,
         config::{Part, Settings},
         wayland::{Pointed, PointerButton},
         widgets::Measure,
@@ -522,6 +522,24 @@ mod tests {
 
         assert!(bar.raised().is_none());
         assert!(bar.lies_at(name_of(Part::Space)).is_none());
+    }
+
+    #[test]
+    fn what_stands_for_an_empty_part_is_not_taken_for_the_part_itself() {
+        let bar = an_arranged_bar();
+        let blocks = bar.app().arranged_bar().parts;
+        let programs = blocks
+            .iter()
+            .find_map(|docked| match docked {
+                Docked::Block(block) if block.key == key_of(Part::Windows) => Some(block),
+                _ => None,
+            })
+            .unwrap();
+
+        assert!(matches!(
+            &programs.inner[..],
+            [Docked::Small(small)] if small.key != programs.key
+        ));
     }
 
     #[test]

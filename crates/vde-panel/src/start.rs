@@ -1094,7 +1094,7 @@ mod tests {
                 vec![(Icon::Plus, "New window")],
                 vec![
                     (Icon::Check, "Keep at the top"),
-                    (Icon::Blank, "Keep on the panel"),
+                    (Icon::Blank, "Keep on the taskbar"),
                 ],
             ]
         );
