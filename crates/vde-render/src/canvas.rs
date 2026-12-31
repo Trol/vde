@@ -160,7 +160,16 @@ impl Canvas {
         ) -> vde_vk::Result<Option<OwnedFd>>,
     ) -> Result<Option<OwnedFd>> {
         let pictures = self.pictures.of(scene)?;
-        let steps = self.steps_of(scene, &pictures);
+        let colours: Vec<Option<Colours>> = scene
+            .items()
+            .iter()
+            .map(|item| match item {
+                Item::Image(image) => self.colours_of(&image.colours),
+                _ => None,
+            })
+            .collect();
+
+        let steps = self.steps_of(scene, &pictures, &colours);
         let marks: Vec<Mark> = steps
             .iter()
             .filter_map(|step| match step {
@@ -225,6 +234,7 @@ impl Canvas {
         &self,
         scene: &'a Scene,
         pictures: &'a HashMap<Sent, Picture>,
+        colours: &'a [Option<Colours>],
     ) -> Vec<Step<'a>> {
         let mut round = None;
         let mut steps: Vec<Step<'_>> = scene
@@ -234,7 +244,7 @@ impl Canvas {
             .into_iter()
             .collect();
 
-        for item in scene.items() {
+        for (item, item_colours) in scene.items().iter().zip(colours) {
             match item {
                 Item::Quad(quad) => steps.push(Step::Stroke(Stroke::Quad(self.lit(quad)))),
 
@@ -243,7 +253,7 @@ impl Canvas {
                     seen: image.seen,
                     opacity: image.opacity,
                     stored: stored_in(&image.picture.texture, image.stored),
-                    colours: self.colours_of(&image.colours),
+                    colours: item_colours.as_ref(),
                     texture: &image.picture.texture,
                     content: image.picture.content.as_deref(),
                 })),
@@ -298,6 +308,20 @@ impl Canvas {
                 Signal::Linear => vde_vk::Signal::Linear,
                 Signal::Pq => vde_vk::Signal::Pq,
                 Signal::Hlg => vde_vk::Signal::Hlg,
+
+                Signal::Parametric(curves) => {
+                    vde_vk::Signal::Parametric(curves.map(|curve| vde_vk::Parametric {
+                        gamma: curve.gamma,
+                        scale: curve.scale,
+                        offset: curve.offset,
+                        slope: curve.slope,
+                        from: curve.from,
+                        above: curve.above,
+                        below: curve.below,
+                    }))
+                }
+
+                Signal::Table(tables) => vde_vk::Signal::Table(tables),
             },
             rolls_off: rolls_off.map(|RollOff { from, to }| [from as f32, to as f32]),
         })
@@ -1356,6 +1380,54 @@ mod tests {
                 brightest: None,
                 target: None,
             };
+            let parametric_channels = Signal::Parametric([
+                vde_color::Parametric {
+                    gamma: 2.4,
+                    scale: 0.94,
+                    offset: 0.05,
+                    slope: 0.1,
+                    from: 0.08,
+                    above: 0.02,
+                    below: 0.01,
+                },
+                vde_color::Parametric {
+                    gamma: 2.2,
+                    scale: 1.05,
+                    offset: -0.05,
+                    slope: 0.0,
+                    from: 0.05 / 1.05,
+                    above: 0.0,
+                    below: 0.0,
+                },
+                vde_color::Parametric {
+                    gamma: 2.2,
+                    scale: 0.95,
+                    offset: 0.03,
+                    slope: 0.0,
+                    from: -0.03 / 0.95,
+                    above: 0.02,
+                    below: 0.02,
+                },
+            ]);
+            let sampled_table = Signal::Table([
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+
+                    ((3.0 * x * x - 2.0 * x * x * x) * f64::from(u16::MAX)).round() as u16
+                }),
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+                    let y = x.powf(2.2) * (1.0 - 0.2 * x) + 0.2 * x;
+
+                    (y * f64::from(u16::MAX)).round() as u16
+                }),
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+
+                    (x.powf(2.6) * f64::from(u16::MAX)).round() as u16
+                }),
+            ]);
+
             let ways = [
                 Described {
                     brightest: Some(60.0),
@@ -1371,6 +1443,8 @@ mod tests {
                     },
                     ..written(Primaries::BT709, Signal::Linear)
                 },
+                written(Primaries::DISPLAY_P3, parametric_channels),
+                written(Primaries::ADOBE_RGB, sampled_table),
             ];
             let values = [
                 Rgba::opaque(0xc0, 0x80, 0x40),
@@ -1401,6 +1475,106 @@ mod tests {
                         .applied_to(light.map(|light| light * rolled))
                         .map(|light| display.transfer.encoded(light));
                     let found = shown_as_described(&display, described, value);
+
+                    for (found, wanted) in found.into_iter().zip(wanted) {
+                        assert!(
+                            (found - wanted).abs() < 6e-3,
+                            "{described:?} {value:?}: {found} is not {wanted}"
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn the_shader_draws_parametric_and_sampled_curves_as_vde_color_does() {
+            let parametric = Signal::Parametric([
+                vde_color::Parametric {
+                    gamma: 2.4,
+                    scale: 0.94,
+                    offset: 0.05,
+                    slope: 0.1,
+                    from: 0.08,
+                    above: 0.02,
+                    below: 0.01,
+                },
+                vde_color::Parametric {
+                    gamma: 2.2,
+                    scale: 1.05,
+                    offset: -0.05,
+                    slope: 0.0,
+                    from: 0.05 / 1.05,
+                    above: 0.0,
+                    below: 0.0,
+                },
+                vde_color::Parametric {
+                    gamma: 2.2,
+                    scale: 0.95,
+                    offset: 0.03,
+                    slope: 0.0,
+                    from: -0.03 / 0.95,
+                    above: 0.02,
+                    below: 0.02,
+                },
+            ]);
+            let table = Signal::Table([
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+
+                    ((3.0 * x * x - 2.0 * x * x * x) * f64::from(u16::MAX)).round() as u16
+                }),
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+                    let y = x.powf(2.2) * (1.0 - 0.2 * x) + 0.2 * x;
+
+                    (y * f64::from(u16::MAX)).round() as u16
+                }),
+                std::array::from_fn(|step| {
+                    let x = step as f64 / (vde_color::TABLE_POINTS - 1) as f64;
+
+                    ((0.02 + 0.98 * x.powf(2.2)) * f64::from(u16::MAX)).round() as u16
+                }),
+            ]);
+
+            let ways = [
+                Described {
+                    primaries: Primaries::DISPLAY_P3,
+                    signal: parametric,
+                    nits: Signal::Srgb.usual_nits(),
+                    brightest: None,
+                    target: None,
+                },
+                Described {
+                    primaries: Primaries::BT709,
+                    signal: table,
+                    nits: Signal::Srgb.usual_nits(),
+                    brightest: None,
+                    target: None,
+                },
+            ];
+            let values = [
+                Rgba::opaque(0x00, 0x00, 0x00),
+                Rgba::opaque(0x08, 0x10, 0x20),
+                Rgba::opaque(0x40, 0x80, 0xc0),
+                Rgba::opaque(0xd0, 0x60, 0x90),
+                Rgba::opaque(0xff, 0xff, 0xff),
+            ];
+
+            for described in ways {
+                for value in values {
+                    let signal =
+                        [value.red, value.green, value.blue].map(|value| f64::from(value) / 255.0);
+                    let light = described
+                        .into_light()
+                        .unwrap()
+                        .applied_to(described.signal.decoded(signal));
+                    let wanted = Display::SRGB
+                        .correction()
+                        .unwrap()
+                        .applied_to(light)
+                        .map(|light| Display::SRGB.transfer.encoded(light));
+                    let found = shown_as_described(&Display::SRGB, described, value);
 
                     for (found, wanted) in found.into_iter().zip(wanted) {
                         assert!(

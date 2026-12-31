@@ -65,6 +65,7 @@ enum Source {
     Zone,
     Rules,
     Alarm,
+    Profiles,
     Fence,
     Plugs,
     Card { device: DeviceId },
@@ -358,6 +359,7 @@ impl Server {
         let now = now();
         let shell = &mut self.wayland.shell;
         let pointer = shell.pointer().map(|pointer| pointer.exactly_at.into());
+
         let caret = self.lens.is_needed(now).then(|| shell.caret()).flatten();
         let looked = self.lens.looks(pointer, caret, now);
 
@@ -805,6 +807,10 @@ impl Server {
             }
         }
 
+        if let Some(profiles) = self.wayland.shell.profiles_ready() {
+            sources.push((Source::Profiles, profiles));
+        }
+
         for fence in self.graphics.iter().flat_map(Graphics::taking) {
             sources.push((Source::Fence, fence));
         }
@@ -857,6 +863,7 @@ impl Server {
             Source::Zone => self.heed_the_time_zone(),
             Source::Rules => self.heed_the_rules(),
             Source::Alarm => self.strike_the_hour(),
+            Source::Profiles => self.wayland.shell.answers_what_was_asked_of_colours(),
             Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 

@@ -149,6 +149,8 @@ impl Laid {
             Signal::Pq => (2.0, 0.0),
             Signal::Linear => (3.0, 0.0),
             Signal::Hlg => (4.0, 0.0),
+            Signal::Parametric(_) => (5.0, 0.0),
+            Signal::Table(_) => (6.0, 0.0),
         };
         let [from, to] = match colours.rolls_off {
             Some(ends) => ends,
@@ -162,6 +164,28 @@ impl Laid {
             origin: [to, 0.0],
             corner: 0.0,
             round: 0.0,
+        }
+    }
+
+    pub const fn parametric(curve: &Parametric) -> Self {
+        Self {
+            area: [curve.gamma, curve.scale, curve.offset, curve.slope],
+            colour: [curve.from, curve.above, curve.below, 0.0],
+            across_and_down: [[0.0; 2]; 2],
+            origin: [0.0; 2],
+            corner: 0.0,
+            round: 0.0,
+        }
+    }
+
+    pub const fn words(words: [f32; 16]) -> Self {
+        Self {
+            area: [words[0], words[1], words[2], words[3]],
+            colour: [words[4], words[5], words[6], words[7]],
+            across_and_down: [[words[8], words[9]], [words[10], words[11]]],
+            origin: [words[12], words[13]],
+            corner: words[14],
+            round: words[15],
         }
     }
 
@@ -233,6 +257,19 @@ pub struct Correction {
     pub glass: Option<Glass>,
 }
 
+pub const TABLE_POINTS: usize = 33;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Parametric {
+    pub gamma: f32,
+    pub scale: f32,
+    pub offset: f32,
+    pub slope: f32,
+    pub from: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Signal {
     Srgb,
@@ -240,6 +277,8 @@ pub enum Signal {
     Linear,
     Pq,
     Hlg,
+    Parametric([Parametric; 3]),
+    Table([[u16; TABLE_POINTS]; 3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -6,6 +6,37 @@ use crate::{
 
 const PQ_PEAK_NITS: f64 = 10_000.0;
 const NITS_OF_A_WHITE: f64 = 203.0;
+pub const TABLE_POINTS: usize = 33;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Parametric {
+    pub gamma: f32,
+    pub scale: f32,
+    pub offset: f32,
+    pub slope: f32,
+    pub from: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
+impl Parametric {
+    pub fn decoded(self, signal: f64) -> f64 {
+        let signal = signal.clamp(0.0, 1.0);
+        let light = if signal >= f64::from(self.from) {
+            let base = (f64::from(self.scale) * signal + f64::from(self.offset)).max(0.0);
+
+            if base > 0.0 {
+                base.powf(f64::from(self.gamma)) + f64::from(self.above)
+            } else {
+                f64::from(self.above)
+            }
+        } else {
+            f64::from(self.slope) * signal + f64::from(self.below)
+        };
+
+        light.clamp(0.0, 1.0)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Signal {
@@ -14,6 +45,8 @@ pub enum Signal {
     Linear,
     Pq,
     Hlg,
+    Parametric([Parametric; 3]),
+    Table([[u16; TABLE_POINTS]; 3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,7 +74,10 @@ pub struct RollOff {
 impl Signal {
     pub const fn usual_nits(self) -> Nits {
         let (least, most, white) = match self {
-            Self::Srgb | Self::Gamma(_) | Self::Linear => (0.2, 80.0, 80.0),
+            Self::Srgb | Self::Gamma(_) | Self::Linear | Self::Parametric(_) | Self::Table(_) => {
+                (0.2, 80.0, 80.0)
+            }
+
             Self::Pq => (0.005, PQ_PEAK_NITS, NITS_OF_A_WHITE),
             Self::Hlg => (0.005, 1000.0, NITS_OF_A_WHITE),
         };
@@ -70,6 +106,14 @@ impl Signal {
 
                 scene.map(|light| light * brightness.powf(OOTF_GAMMA - 1.0))
             }
+
+            Self::Parametric([r, g, b]) => [r.decoded(red), g.decoded(green), b.decoded(blue)],
+
+            Self::Table([r, g, b]) => [
+                table_decoded(&r, red),
+                table_decoded(&g, green),
+                table_decoded(&b, blue),
+            ],
         }
     }
 }
@@ -111,7 +155,7 @@ impl Described {
     }
 
     pub fn is_written_like(&self, other: &Self) -> bool {
-        self.primaries == other.primaries
+        self.primaries.are_near(&other.primaries)
             && self.signal == other.signal
             && self.nits.white == other.nits.white
             && (self.signal == Signal::Pq || self.nits.most == other.nits.most)
@@ -152,6 +196,70 @@ impl RollOff {
 
 fn mirrored(signal: f64, decoded: impl Fn(f64) -> f64) -> f64 {
     decoded(signal.abs()).copysign(signal)
+}
+
+pub(crate) fn table_decoded(table: &[u16; TABLE_POINTS], signal: f64) -> f64 {
+    let last = TABLE_POINTS - 1;
+    let at = signal.clamp(0.0, 1.0) * last as f64;
+
+    let index = (at.floor() as usize).min(last - 1);
+    let share = at - index as f64;
+    let y0 = point_of(table, index);
+    let y1 = point_of(table, index + 1);
+    let m0 = tangent_of(table, index);
+    let m1 = tangent_of(table, index + 1);
+    let squared = share * share;
+
+    let cubed = squared * share;
+
+    ((2.0 * cubed - 3.0 * squared + 1.0) * y0
+        + (cubed - 2.0 * squared + share) * m0
+        + (-2.0 * cubed + 3.0 * squared) * y1
+        + (cubed - squared) * m1)
+        .clamp(0.0, 1.0)
+}
+
+fn point_of(table: &[u16; TABLE_POINTS], index: usize) -> f64 {
+    f64::from(table[index]) / f64::from(u16::MAX)
+}
+
+fn tangent_of(table: &[u16; TABLE_POINTS], index: usize) -> f64 {
+    let last = TABLE_POINTS - 1;
+
+    if index == 0 {
+        let step = point_of(table, 1) - point_of(table, 0);
+        let guess = -1.5 * point_of(table, 0) + 2.0 * point_of(table, 1) - 0.5 * point_of(table, 2);
+
+        return if guess * step <= 0.0 {
+            0.0
+        } else {
+            guess.abs().min(2.0 * step.abs()).copysign(step)
+        };
+    }
+
+    if index == last {
+        let step = point_of(table, last) - point_of(table, last - 1);
+        let guess = 1.5 * point_of(table, last) - 2.0 * point_of(table, last - 1)
+            + 0.5 * point_of(table, last - 2);
+
+        return if guess * step <= 0.0 {
+            0.0
+        } else {
+            guess.abs().min(2.0 * step.abs()).copysign(step)
+        };
+    }
+
+    let left = point_of(table, index) - point_of(table, index - 1);
+    let right = point_of(table, index + 1) - point_of(table, index);
+
+    if left * right <= 0.0 {
+        return 0.0;
+    }
+
+    (0.5 * (left + right))
+        .abs()
+        .min(2.0 * left.abs().min(right.abs()))
+        .copysign(left)
 }
 
 fn hlg_scene_light(signal: f64) -> f64 {

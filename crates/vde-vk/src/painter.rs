@@ -15,7 +15,7 @@ use crate::{
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
     pipelines::{
-        Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Stored,
+        Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Signal, Stored,
     },
     texture::Texture,
 };
@@ -54,7 +54,7 @@ pub enum Stroke<'a> {
         seen: Seen,
         opacity: f32,
         stored: Stored,
-        colours: Option<Colours>,
+        colours: Option<&'a Colours>,
         texture: &'a Rc<Texture>,
         content: Option<&'a Content>,
     },
@@ -86,12 +86,12 @@ impl<'a> Stroke<'a> {
                     seen,
                     *opacity,
                     Stored::AS_USUAL,
-                    beside.place_of(Told::Colours(LIGHT_AS_IT_IS)),
+                    beside.place_of_colours(&LIGHT_AS_IT_IS),
                 )
             }
 
             Self::Round(round) => {
-                beside.round = round.map_or(0, |round| beside.place_of(Told::Round(round)));
+                beside.round = round.map_or(0, |round| beside.place_of_round(round));
                 return None;
             }
 
@@ -103,7 +103,7 @@ impl<'a> Stroke<'a> {
                 colours: theirs,
                 ..
             } => {
-                let place = theirs.map_or(0, |theirs| beside.place_of(Told::Colours(theirs)));
+                let place = theirs.map_or(0, |theirs| beside.place_of_colours(theirs));
 
                 Laid::picture(*area, *seen, *opacity, *stored, place)
             }
@@ -184,41 +184,68 @@ impl<'a> Stroke<'a> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Told {
-    Colours(Colours),
-    Round(Round),
-}
-
 struct Beside<'a> {
     first: usize,
-    known: Vec<Told>,
+    colours: Vec<(Colours, usize)>,
+    rounds: Vec<(Round, usize)>,
+    laid: Vec<Laid>,
     round: usize,
     blurs: &'a [Blur],
     blurred: usize,
 }
 
-impl Told {
-    const fn laid(&self) -> Laid {
-        match self {
-            Self::Colours(colours) => Laid::colours(colours),
-            Self::Round(round) => Laid::round(round),
-        }
-    }
-}
-
 impl Beside<'_> {
-    fn place_of(&mut self, told: Told) -> usize {
-        let place = self
-            .known
-            .iter()
-            .position(|known| *known == told)
-            .unwrap_or_else(|| {
-                self.known.push(told);
-                self.known.len() - 1
-            });
+    fn place_of_colours(&mut self, colours: &Colours) -> usize {
+        if let Some((_, place)) = self.colours.iter().find(|(known, _)| known == colours) {
+            return *place;
+        }
 
-        self.first + place
+        let place = self.first + self.laid.len();
+
+        self.laid.push(Laid::colours(colours));
+
+        match colours.signal {
+            Signal::Parametric(curves) => {
+                self.laid.extend(curves.iter().map(Laid::parametric));
+            }
+
+            Signal::Table(tables) => {
+                let mut words = [0.0_f32; 16];
+                let mut count = 0;
+
+                for point in tables.into_iter().flatten() {
+                    words[count] = f32::from(point) / f32::from(u16::MAX);
+                    count += 1;
+
+                    if count == 16 {
+                        self.laid.push(Laid::words(words));
+                        words = [0.0; 16];
+                        count = 0;
+                    }
+                }
+
+                if count > 0 {
+                    self.laid.push(Laid::words(words));
+                }
+            }
+
+            Signal::Srgb | Signal::Gamma(_) | Signal::Linear | Signal::Pq | Signal::Hlg => {}
+        }
+
+        self.colours.push((*colours, place));
+        place
+    }
+
+    fn place_of_round(&mut self, round: Round) -> usize {
+        if let Some((_, place)) = self.rounds.iter().find(|(known, _)| *known == round) {
+            return *place;
+        }
+
+        let place = self.first + self.laid.len();
+
+        self.laid.push(Laid::round(&round));
+        self.rounds.push((round, place));
+        place
     }
 }
 
@@ -574,7 +601,9 @@ impl Painter {
 
         let mut beside = Beside {
             first: strokes.iter().filter(|stroke| stroke.is_drawn()).count(),
-            known: Vec::new(),
+            colours: Vec::new(),
+            rounds: Vec::new(),
+            laid: Vec::new(),
             round: 0,
             blurs: &self.blurs,
             blurred: 0,
@@ -585,7 +614,7 @@ impl Painter {
             .filter_map(|stroke| stroke.laid(&mut beside))
             .collect();
 
-        quads.extend(beside.known.iter().map(Told::laid));
+        quads.extend(beside.laid);
 
         let first_of_the_blurs = quads.len();
 

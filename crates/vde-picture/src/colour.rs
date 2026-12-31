@@ -1,6 +1,9 @@
 use std::{array, iter};
 
-use vde_color::{Matrix, Primaries, Transfer};
+use vde_color::{
+    Matrix, Primaries, Transfer,
+    icc::{Profile, Space},
+};
 
 const STEPS_OF_LIGHT: usize = 1 << 14;
 const SRGB_UNDER_D50: Matrix = Matrix([
@@ -23,55 +26,28 @@ pub(crate) struct Correction {
     signal: Box<[u8; STEPS_OF_LIGHT]>,
 }
 
-#[derive(Debug)]
-enum Curve {
-    Gamma(f64),
-    Table(Vec<u16>),
-    Parametric {
-        gamma: f64,
-        scale: f64,
-        offset: f64,
-        slope: f64,
-        from: f64,
-        above: f64,
-        below: f64,
-    },
-}
-
 impl Correction {
     pub(crate) fn of_a_profile(profile: &[u8]) -> Option<Self> {
-        const HEADER: usize = 128;
+        let profile = Profile::from_bytes(profile).ok()?;
 
-        (profile.get(36..40)? == b"acsp" && profile.get(20..24)? == b"XYZ ").then_some(())?;
-
-        match profile.get(16..20)? {
-            b"GRAY" => {
-                let curve = Curve::of(tag(profile, HEADER, *b"kTRC")?)?;
+        match profile.space {
+            Space::Grey(curve) => {
                 let light = lit(|signal| curve.light(signal));
 
                 Self::new([light; 3], Matrix::diagonal([1.0; 3]), Suits::Grey)
             }
 
-            b"RGB " => {
-                let colorant = |name| colorant(tag(profile, HEADER, name)?);
-                let curve = |name| Curve::of(tag(profile, HEADER, name)?);
+            Space::Rgb(rgb) => {
+                let [red, green, blue] = rgb.colorants;
 
-                let [red, green, blue] = [
-                    colorant(*b"rXYZ")?,
-                    colorant(*b"gXYZ")?,
-                    colorant(*b"bXYZ")?,
-                ];
-                let curves = [curve(*b"rTRC")?, curve(*b"gTRC")?, curve(*b"bTRC")?];
                 let to_connection = Matrix([0, 1, 2].map(|row| [red[row], green[row], blue[row]]));
 
                 Self::new(
-                    curves.map(|curve| lit(|signal| curve.light(signal))),
+                    rgb.curves.map(|curve| lit(|signal| curve.light(signal))),
                     SRGB_UNDER_D50.inverse()? * to_connection,
                     Suits::Colour,
                 )
             }
-
-            _ => None,
         }
     }
 
@@ -187,135 +163,8 @@ impl Correction {
     }
 }
 
-impl Curve {
-    fn of(tag: &[u8]) -> Option<Self> {
-        match tag.get(..4)? {
-            b"curv" => {
-                let count = long(tag, 8)? as usize;
-                let values = tag.get(12..12_usize.checked_add(count.checked_mul(2)?)?)?;
-                let values: Vec<u16> = values
-                    .as_chunks()
-                    .0
-                    .iter()
-                    .map(|value| u16::from_be_bytes(*value))
-                    .collect();
-
-                Some(match values[..] {
-                    [] => Self::Gamma(1.0),
-                    [gamma] => Self::Gamma(f64::from(gamma) / 256.0),
-                    _ => Self::Table(values),
-                })
-            }
-
-            b"para" => {
-                let kind = u16::from_be_bytes(tag.get(8..10)?.try_into().ok()?);
-                let number = |place: usize| fixed(tag, 12 + place * 4);
-                let gamma = number(0)?;
-
-                let (mut scale, mut offset, mut slope) = (1.0, 0.0, 0.0);
-                let (mut from, mut above, mut below) = (0.0, 0.0, 0.0);
-
-                if kind >= 1 {
-                    (scale, offset) = (number(1)?, number(2)?);
-                    from = if scale == 0.0 { 0.0 } else { -offset / scale };
-                }
-
-                match kind {
-                    0 | 1 => {}
-                    2 => {
-                        above = number(3)?;
-                        below = above;
-                    }
-                    3 => (slope, from) = (number(3)?, number(4)?),
-                    4 => {
-                        (slope, from) = (number(3)?, number(4)?);
-                        (above, below) = (number(5)?, number(6)?);
-                    }
-                    _ => return None,
-                }
-
-                Some(Self::Parametric {
-                    gamma,
-                    scale,
-                    offset,
-                    slope,
-                    from,
-                    above,
-                    below,
-                })
-            }
-
-            _ => None,
-        }
-    }
-
-    fn light(&self, signal: f64) -> f64 {
-        let light = match self {
-            Self::Gamma(gamma) => signal.powf(*gamma),
-
-            Self::Table(values) => {
-                let at = signal * (values.len() - 1) as f64;
-                let below = at.floor() as usize;
-                let above = (below + 1).min(values.len() - 1);
-                let [low, high] = [below, above].map(|place| f64::from(values[place]) / 65535.0);
-
-                low + (high - low) * (at - below as f64)
-            }
-
-            Self::Parametric {
-                gamma,
-                scale,
-                offset,
-                slope,
-                from,
-                above,
-                below,
-            } => {
-                if signal >= *from {
-                    (scale * signal + offset).max(0.0).powf(*gamma) + above
-                } else {
-                    slope * signal + below
-                }
-            }
-        };
-
-        light.clamp(0.0, 1.0)
-    }
-}
-
 fn lit(light: impl Fn(f64) -> f64) -> [f32; 256] {
     array::from_fn(|signal| light(signal as f64 / 255.0) as f32)
-}
-
-fn long(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(
-        bytes.get(at..at.checked_add(4)?)?.try_into().ok()?,
-    ))
-}
-
-fn fixed(bytes: &[u8], at: usize) -> Option<f64> {
-    Some(f64::from(long(bytes, at)?.cast_signed()) / 65536.0)
-}
-
-fn tag(profile: &[u8], header: usize, name: [u8; 4]) -> Option<&[u8]> {
-    const EACH: usize = 12;
-    const MOST_TAGS: u32 = 256;
-
-    let count = long(profile, header)?.min(MOST_TAGS) as usize;
-
-    let entry = (0..count)
-        .map(|place| header + 4 + place * EACH)
-        .find(|at| profile.get(*at..at + 4) == Some(&name))?;
-    let at = long(profile, entry + 4)? as usize;
-    let length = long(profile, entry + 8)? as usize;
-
-    profile.get(at..at.checked_add(length)?)
-}
-
-fn colorant(tag: &[u8]) -> Option<[f64; 3]> {
-    (tag.get(..4)? == b"XYZ ").then_some(())?;
-
-    Some([fixed(tag, 8)?, fixed(tag, 12)?, fixed(tag, 16)?])
 }
 
 #[cfg(test)]

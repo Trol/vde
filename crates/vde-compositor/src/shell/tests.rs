@@ -57,7 +57,10 @@ use std::{
     time::Duration,
 };
 
-use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{MemfdFlags, memfd_create},
+};
 use vde_config::{Permitted, Powers, Strangers};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size, Turn};
 use vde_input::{Input, Keys};
@@ -383,6 +386,19 @@ impl Desk {
             let _ = program.connection.flush();
 
             self.display.dispatch_clients(&mut self.shell).unwrap();
+
+            while let Some(ready) = self.shell.profiles_ready() {
+                let mut polled = [PollFd::new(&ready, PollFlags::IN)];
+                let limit = Timespec {
+                    tv_sec: 1,
+                    tv_nsec: 0,
+                };
+
+                let _ = poll(&mut polled, Some(&limit));
+
+                self.shell.answers_what_was_asked_of_colours();
+            }
+
             self.shell.answers_what_was_asked_of_colours();
             self.display.flush_clients().unwrap();
 
@@ -2213,10 +2229,12 @@ fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_bo
     };
 
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
 
     let surface = program.surface();
     let gpu: ZwpLinuxDmabufV1 = program.global();
+
     let _feedback = gpu.get_surface_feedback(&surface, &program.handle, ());
 
     desk.talk(&mut program);
@@ -2246,11 +2264,13 @@ fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_bo
 #[test]
 fn programs_are_told_of_their_gpu_again_once_it_was_reset() {
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
 
     let surface = program.surface();
     let gpu: ZwpLinuxDmabufV1 = program.global();
     let _of_all = gpu.get_default_feedback(&program.handle, ());
+
     let _of_one = gpu.get_surface_feedback(&surface, &program.handle, ());
 
     desk.talk(&mut program);

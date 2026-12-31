@@ -1266,6 +1266,16 @@ keys from the keyboard.
 - **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
   nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
   so that white is 1 in all of them. A plain sRGB picture takes a shorter way through the shader.
+- **Colours of programs can also come from an ICC profile** (`icc_v2_v4`). One reader in `vde-color` serves both the
+  compositor and `vde-picture`: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
+  and `para`), undoing the `chad` matrix or Bradford from `wtpt` back to the profile's true white and corners. Curves
+  within half an eight-bit step of sRGB, linear or a pure gamma take those quick paths so direct scanout and the short
+  shader still apply; other parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
+  error against the profile is checked) are drawn per channel through the shader's quad buffer, and profiles whose
+  curves cannot be met closely enough or that carry only lookup tables are refused with `failed(unsupported)`. A
+  client's file is checked to be a readable, seekable regular file, never mapped, and read on a bounded worker thread
+  with positioned reads of only the header, tag table and needed tags so a slow or stalled file never holds the
+  compositor.
 - **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
   colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
   multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it

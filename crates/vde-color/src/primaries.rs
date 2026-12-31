@@ -143,10 +143,22 @@ impl Primaries {
 }
 
 fn adaptation(from: Chromaticity, to: Chromaticity) -> Option<Matrix> {
-    let from = BRADFORD.applied_to(from.at_full_light());
-    let to = BRADFORD.applied_to(to.at_full_light());
+    bradford_adaptation(from.at_full_light(), to.at_full_light())
+}
+
+pub(crate) fn bradford_adaptation(from: [f64; 3], to: [f64; 3]) -> Option<Matrix> {
+    let from = BRADFORD.applied_to(from);
+    let to = BRADFORD.applied_to(to);
+
+    if from.into_iter().any(|cone| !cone.is_normal()) {
+        return None;
+    }
 
     let gains = [0, 1, 2].map(|cone| to[cone] / from[cone]);
+
+    if gains.into_iter().any(|gain| !gain.is_finite()) {
+        return None;
+    }
 
     Some(BRADFORD.inverse()? * Matrix::diagonal(gains) * BRADFORD)
 }

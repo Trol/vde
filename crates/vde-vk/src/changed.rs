@@ -95,7 +95,10 @@ impl Print {
                     stored,
                     colours,
                     ..
-                } => (Laid::picture(*area, *seen, *opacity, *stored, 0), *colours),
+                } => (
+                    Laid::picture(*area, *seen, *opacity, *stored, 0),
+                    colours.copied(),
+                ),
 
                 Stroke::Letter {
                     area,
@@ -176,6 +179,7 @@ impl Areas {
         let alike = |one: &(&Print, &Print)| one.0 == one.1;
         let above = before.iter().zip(now).take_while(alike).count();
         let most = before.len().min(now.len()) - above;
+
         let below = before
             .iter()
             .rev()
@@ -225,6 +229,7 @@ impl Areas {
         let (wasted, one, other) = pairs
             .map(|(one, other)| {
                 let (first, second) = (self.0[one], self.0[other]);
+
                 let both = shared(first, second);
                 let wasted = size(joined(first, second)) - size(first) - size(second) + size(both);
 

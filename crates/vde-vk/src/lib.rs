@@ -22,8 +22,8 @@ pub use crate::{
     pages::Pages,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
-        Alpha, Colours, Correction, Curve, Cut, Glass, Paint, Pipelines, Quad, Round, Signal,
-        Stored,
+        Alpha, Colours, Correction, Curve, Cut, Glass, Paint, Parametric, Pipelines, Quad, Round,
+        Signal, Stored,
     },
     texture::Texture,
     version::{BASELINE, Version},

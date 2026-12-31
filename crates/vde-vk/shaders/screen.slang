@@ -41,6 +41,9 @@ static const uint GAMMA = 1;
 static const uint PQ = 2;
 static const uint LINEAR = 3;
 static const uint HLG = 4;
+static const uint PARAMETRIC = 5;
+static const uint TABLE = 6;
+static const uint TABLE_POINTS = 33;
 
 static const float PQ_PEAK_NITS = 10000.0;
 static const float NITS_OF_A_WHITE = 203.0;
@@ -102,7 +105,109 @@ float3 hlg_decoded(float3 signal, float covered)
     return scene * pow(dot(scene, BRIGHTNESS), OOTF_GAMMA - 1.0);
 }
 
-float3 decoded(float3 signal, uint kind, float parameter, float covered)
+float parametric_channel(float signal, Quad curve)
+{
+    float clipped = saturate(signal);
+    float gamma = curve.area.x;
+    float scale = curve.area.y;
+    float offset = curve.area.z;
+    float slope = curve.area.w;
+    float from = curve.colour.x;
+    float above = curve.colour.y;
+    float below = curve.colour.z;
+    float light;
+
+    if (clipped >= from)
+    {
+        float base = max(scale * clipped + offset, 0.0);
+
+        light = base > 0.0 ? pow(base, gamma) + above : above;
+    }
+    else
+    {
+        light = slope * clipped + below;
+    }
+
+    return saturate(light);
+}
+
+float quad_word(Quad quad, uint slot)
+{
+    if (slot < 4)
+        return quad.area[slot];
+
+    if (slot < 8)
+        return quad.colour[slot - 4];
+
+    if (slot < 12)
+        return quad.across_and_down[slot - 8];
+
+    if (slot < 14)
+        return quad.origin[slot - 12];
+
+    return slot == 14 ? quad.corner : quad.round;
+}
+
+float table_point(uint base, uint channel, uint index)
+{
+    uint flat = channel * TABLE_POINTS + index;
+
+    return quad_word(quads[base + (flat >> 4)], flat & 15u);
+}
+
+float table_tangent(uint base, uint channel, uint index)
+{
+    if (index == 0)
+    {
+        float y0 = table_point(base, channel, 0);
+        float y1 = table_point(base, channel, 1);
+        float y2 = table_point(base, channel, 2);
+        float rise = y1 - y0;
+        float guess = -1.5 * y0 + 2.0 * y1 - 0.5 * y2;
+
+        return guess * rise <= 0.0 ? 0.0 : sign(rise) * min(abs(guess), 2.0 * abs(rise));
+    }
+
+    if (index == TABLE_POINTS - 1)
+    {
+        float y0 = table_point(base, channel, TABLE_POINTS - 3);
+        float y1 = table_point(base, channel, TABLE_POINTS - 2);
+        float y2 = table_point(base, channel, TABLE_POINTS - 1);
+        float rise = y2 - y1;
+        float guess = 1.5 * y2 - 2.0 * y1 + 0.5 * y0;
+
+        return guess * rise <= 0.0 ? 0.0 : sign(rise) * min(abs(guess), 2.0 * abs(rise));
+    }
+
+    float left = table_point(base, channel, index) - table_point(base, channel, index - 1);
+    float right = table_point(base, channel, index + 1) - table_point(base, channel, index);
+
+    if (left * right <= 0.0)
+        return 0.0;
+
+    return sign(left) * min(0.5 * abs(left + right), 2.0 * min(abs(left), abs(right)));
+}
+
+float table_channel(float signal, uint base, uint channel)
+{
+    float at = saturate(signal) * float(TABLE_POINTS - 1);
+    uint index = min(uint(floor(at)), TABLE_POINTS - 2);
+    float share = at - float(index);
+    float y0 = table_point(base, channel, index);
+    float y1 = table_point(base, channel, index + 1);
+    float m0 = table_tangent(base, channel, index);
+    float m1 = table_tangent(base, channel, index + 1);
+    float squared = share * share;
+    float cubed = squared * share;
+
+    return saturate(
+        (2.0 * cubed - 3.0 * squared + 1.0) * y0
+        + (cubed - 2.0 * squared + share) * m0
+        + (-2.0 * cubed + 3.0 * squared) * y1
+        + (cubed - squared) * m1);
+}
+
+float3 decoded(float3 signal, uint kind, float parameter, uint extra, float covered)
 {
     if (kind == LINEAR)
         return signal / covered;
@@ -112,6 +217,20 @@ float3 decoded(float3 signal, uint kind, float parameter, float covered)
 
     if (kind == HLG)
         return hlg_decoded(signal, covered);
+
+    if (kind == PARAMETRIC)
+        return float3(
+            parametric_channel(signal.r, quads[extra]),
+            parametric_channel(signal.g, quads[extra + 1]),
+            parametric_channel(signal.b, quads[extra + 2]))
+            / covered;
+
+    if (kind == TABLE)
+        return float3(
+            table_channel(signal.r, extra, 0),
+            table_channel(signal.g, extra, 1),
+            table_channel(signal.b, extra, 2))
+            / covered;
 
     float3 bare = abs(signal);
 
@@ -143,9 +262,10 @@ float3 rolled_off(float3 light, float from, float to)
     return light * (pq_decoded(float3(rolled * from)).r / TO_FRACTIONS / brightest);
 }
 
-float3 light_as_described(float3 signal, Quad colours, float covered)
+float3 light_as_described(float3 signal, uint at, float covered)
 {
-    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, covered);
+    Quad colours = quads[at];
+    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, at + 1, covered);
     float3 row = float3(colours.across_and_down.xyz);
     float3 working = float3(
         dot(colours.area.xyz, light), dot(colours.colour.xyz, light), dot(row, light));
@@ -369,7 +489,7 @@ float4 picture_pixel(Corner corner) : SV_Target
     float covered = alpha == PREMULTIPLIED_OPTICAL ? found.a : 1.0;
     float3 signal = alpha == PREMULTIPLIED_OPTICAL ? found.rgb : found.rgb / found.a;
     uint colours = uint(quad.corner);
-    float3 light = colours > 0 ? light_as_described(signal, quads[colours], covered)
+    float3 light = colours > 0 ? light_as_described(signal, colours, covered)
                                : working_light(saturate(signal)) / covered;
 
     return float4(light * shown, shown);

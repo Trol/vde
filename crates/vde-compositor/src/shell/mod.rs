@@ -188,7 +188,7 @@ use self::{
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
-    colours::Preferring,
+    colours::{Preferring, ProfileReader},
     corners::AtTheCorners,
     desks::Pager,
     dragging::Dragging,
@@ -424,6 +424,7 @@ pub struct Shell {
     coloured_screens: Vec<WpColorManagementOutputV1>,
     preferring: Vec<Preferring>,
     asked_of_colours: Vec<(WpImageDescriptionInfoV1, Described)>,
+    profile_reader: Option<ProfileReader>,
 }
 
 impl Shell {
@@ -612,6 +613,7 @@ impl Shell {
             coloured_screens: Vec::new(),
             preferring: Vec::new(),
             asked_of_colours: Vec::new(),
+            profile_reader: None,
         })
     }
 
