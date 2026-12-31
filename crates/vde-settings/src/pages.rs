@@ -29,7 +29,7 @@ mod windows;
 use vde_config::Page;
 use vde_toolkit::widgets::Icon;
 
-use crate::{SettingsApp, pages::connections::Connection, sheet::Sheet};
+use crate::{SettingsApp, pages::connections::Connection, sheet::Sheet, words};
 
 pub const fn icon_of(page: Page) -> Icon {
     match page {
@@ -100,7 +100,16 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),
-        Page::Beginning => sheet.free("", app.beginning.view(&app.faces)),
+        Page::Beginning => {
+            let comes_back = sheet.switch(
+                words::beginning_opens_again(),
+                words::beginning_opens_again_about(),
+                |settings| &mut settings.windows.come_back,
+            );
+
+            sheet.group("", vec![comes_back]);
+            sheet.free("", app.beginning.view(&app.faces));
+        }
 
         Page::Network => networks::fill(&mut sheet, app),
 

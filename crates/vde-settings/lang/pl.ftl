@@ -148,6 +148,8 @@ appearance-pointer = Wskaźnik
 appearance-pointer-size = Rozmiar wskaźnika
 appearance-as-delivered = { $name } (domyślna)
 
+beginning-opens-again = Otwórz ponownie to, co było otwarte
+beginning-opens-again-about = Po zalogowaniu wracają programy z ostatniego razu, oprócz gier
 beginning-add-program = Dodaj program
 beginning-add = Dodaj
 beginning-starts-by-itself = Uruchamia się samo

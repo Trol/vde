@@ -151,6 +151,8 @@ appearance-pointer = المؤشر
 appearance-pointer-size = حجم المؤشر
 appearance-as-delivered = { $name } (الافتراضي)
 
+beginning-opens-again = إعادة فتح ما كان مفتوحًا
+beginning-opens-again-about = تعود برامج المرة السابقة عند تسجيل الدخول، ما عدا الألعاب
 beginning-add-program = أضف برنامجًا
 beginning-add = إضافة
 beginning-starts-by-itself = يبدأ وحده

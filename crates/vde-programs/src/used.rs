@@ -112,25 +112,33 @@ impl Used {
     }
 
     fn keep(&self, path: &Path) -> io::Result<()> {
-        let beside = path.with_added_extension(format!("{}.new", process::id()));
-
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-
-        fs::write(&beside, self.written())
-            .and_then(|()| fs::rename(&beside, path))
-            .inspect_err(|_| {
-                let _ = fs::remove_file(&beside);
-            })
+        written_whole(path, &self.written())
     }
 }
 
-fn place() -> Option<PathBuf> {
+pub(crate) fn written_whole(path: &Path, text: &str) -> io::Result<()> {
+    let beside = path.with_added_extension(format!("{}.new", process::id()));
+
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+
+    fs::write(&beside, text)
+        .and_then(|()| fs::rename(&beside, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&beside);
+        })
+}
+
+pub(crate) fn state_of_the_desktop() -> Option<PathBuf> {
     said("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(env::home_dir()?.join(".local/state")))
-        .map(|folder| folder.join("vde/programs"))
+        .map(|folder| folder.join("vde"))
+}
+
+fn place() -> Option<PathBuf> {
+    state_of_the_desktop().map(|folder| folder.join("programs"))
 }
 
 fn now() -> u64 {

@@ -147,6 +147,8 @@ appearance-pointer = Pointer
 appearance-pointer-size = Pointer size
 appearance-as-delivered = { $name } (default)
 
+beginning-opens-again = Open again what was open
+beginning-opens-again-about = The programs of the last time come back as you log in, but no games
 beginning-add-program = Add a program
 beginning-add = Add
 beginning-starts-by-itself = Starts by itself

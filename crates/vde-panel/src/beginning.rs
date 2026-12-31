@@ -1,7 +1,7 @@
 use std::{env, fs::OpenOptions, path::PathBuf, thread};
 
-use vde_programs::Beginners;
-use vde_toolkit::config::FirstStart;
+use vde_programs::{Beginners, Entry, WereOpen};
+use vde_toolkit::config::{FirstStart, Settings};
 
 pub fn begin_once() {
     let Some(began) = env::var_os("VDE_BEGAN_AT").map(PathBuf::from) else {
@@ -25,12 +25,33 @@ fn begin_all() {
         return;
     };
     let environment = vde_toolkit::said_to_a_new_program();
-    let all = beginners.all();
+    let mut all: Vec<Entry> = beginners
+        .all()
+        .into_iter()
+        .filter(|beginner| beginner.is_on)
+        .map(|beginner| beginner.entry)
+        .collect();
 
-    for beginner in all.iter().filter(|beginner| beginner.is_on) {
-        if let Err(error) = vde_programs::begin(&beginner.entry, &environment) {
-            eprintln!("vde-panel: {} did not begin: {error}", beginner.entry.name);
+    for entry in what_was_open() {
+        if all.iter().all(|known| known.id != entry.id) {
+            all.push(entry);
         }
+    }
+
+    for entry in &all {
+        if let Err(error) = vde_programs::begin(entry, &environment) {
+            eprintln!("vde-panel: {} did not begin: {error}", entry.name);
+        }
+    }
+}
+
+fn what_was_open() -> Vec<Entry> {
+    let is_wanted = Settings::load().is_ok_and(|settings| settings.windows.come_back);
+
+    if is_wanted {
+        WereOpen::last_time(&vde_programs::all())
+    } else {
+        Vec::new()
     }
 }
 

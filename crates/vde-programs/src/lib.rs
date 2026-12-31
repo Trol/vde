@@ -13,6 +13,7 @@ mod programs;
 mod sounds;
 mod terminals;
 mod used;
+mod were_open;
 mod words;
 
 pub use vde_kin::{APP_IMAGE, FLATPAK, SCRIPT, is_the_portal, of_a_process};
@@ -34,4 +35,5 @@ pub use crate::{
     sounds::{SoundTheme, sound_themes},
     terminals::{choose_the_terminal, terminals},
     used::Used,
+    were_open::WereOpen,
 };

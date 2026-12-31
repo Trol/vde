@@ -40,7 +40,7 @@ use vde_connections::{
 };
 use vde_core::{Edge, Key, KeyEvent, Picture, Rect};
 use vde_dates::{Dates, Place as OnEarth};
-use vde_programs::{Dress, Entry as Program, Used};
+use vde_programs::{Dress, Entry as Program, Used, WereOpen};
 use vde_search::{Ending, Typed};
 use vde_status::{
     Around, Clock, Emblems, Lights, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Tallies,
@@ -110,6 +110,7 @@ struct Panel {
     told: Tallies,
     status: Status,
     tuner: Option<Arc<Tuner>>,
+    were_open: Option<Arc<WereOpen>>,
     lights: Option<Lights>,
     start: Start,
     air: Air,
@@ -340,7 +341,14 @@ impl App for Panel {
             tuner.wants(settings.sound.clone());
         }
 
+        let comes_back_as_before = settings.windows.come_back == self.settings.windows.come_back;
+
         self.settings = settings.clone();
+
+        if !comes_back_as_before {
+            self.keep_what_is_open();
+        }
+
         self.look_at_the_night();
         self.follow_the_day(desk);
         self.look_for_faces();
@@ -594,6 +602,7 @@ impl Panel {
             sources,
             status: Status::default(),
             tuner: None,
+            were_open: None,
             lights: None,
             start: Start::default(),
             air: Air::default(),
@@ -958,6 +967,23 @@ impl Panel {
         }
     }
 
+    fn keep_what_is_open(&self) {
+        let Some(were_open) = &self.were_open else {
+            return;
+        };
+        let mut windows: Vec<String> = Vec::new();
+
+        if self.settings.windows.come_back {
+            for window in &self.open {
+                if !windows.contains(&window.app_id) {
+                    windows.push(window.app_id.clone());
+                }
+            }
+        }
+
+        were_open.are(windows);
+    }
+
     fn forget_what_has_begun(&mut self) {
         if self.beginning.is_empty() {
             return;
@@ -1137,6 +1163,7 @@ impl Panel {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films_are(open.films, desk);
+                self.keep_what_is_open();
                 self.forget_what_has_begun();
                 self.stays_for_whoever_asks(desk);
 
@@ -1776,6 +1803,7 @@ fn done() -> Result<()> {
         .ok()
         .map(Arc::new);
 
+    let were_open = Arc::new(WereOpen::kept());
     let lights = Lights::watched(|| {
         let here = screens_here().unwrap_or_default().into_iter();
 
@@ -1799,6 +1827,7 @@ fn done() -> Result<()> {
             let (crew, emblems) = (crew.clone(), emblems.clone());
             let (memory, told) = (memory.clone(), told.clone());
             let (tuner, lights) = (tuner.clone(), lights.clone());
+            let were_open = Arc::clone(&were_open);
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
@@ -1809,6 +1838,7 @@ fn done() -> Result<()> {
                     memory: memory.clone(),
                     told: told.clone(),
                     tuner: tuner.clone(),
+                    were_open: Some(Arc::clone(&were_open)),
                     lights: Some(lights.clone()),
                     ..Panel::new(
                         settings.clone(),
@@ -1832,6 +1862,7 @@ fn done() -> Result<()> {
                 memory: memory.clone(),
                 told: told.clone(),
                 tuner: tuner.clone(),
+                were_open: Some(Arc::clone(&were_open)),
                 lights: Some(lights.clone()),
                 ..Panel::new(
                     settings,

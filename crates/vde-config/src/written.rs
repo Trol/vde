@@ -117,6 +117,10 @@ impl Settings {
                 unless_usual(&self.windows.comes_forward, &usual.windows.comes_forward),
             ),
             (
+                ["windows", "come-back"],
+                unless_usual(&self.windows.come_back, &usual.windows.come_back),
+            ),
+            (
                 ["panel", "edge"],
                 (self.panel.edge != usual.panel.edge)
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
@@ -1357,6 +1361,7 @@ mod tests {
                 switcher: Switcher::Icons,
                 typing: Typing::Follows,
                 comes_forward: true,
+                come_back: true,
             },
             motion: Motion {
                 is_on: false,

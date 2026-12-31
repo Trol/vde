@@ -192,6 +192,7 @@ pub struct Windows {
     pub x11_scale: X11Scale,
     pub typing: Typing,
     pub comes_forward: bool,
+    pub come_back: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -671,6 +672,7 @@ impl Default for Windows {
             switcher: Switcher::Pictures,
             typing: Typing::Click,
             comes_forward: false,
+            come_back: false,
         }
     }
 }
