@@ -93,9 +93,6 @@ the settings say so. For one in a sandbox it is a wall.
   card to compare.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
-- [S] A frame begins early enough for the blank of the mode. The kernel's time of a flip is that of the first line shown, and what is to be shown has to be
-  there before the blank begins: 0.67 ms sooner at 1920 × 1080 and 60 Hz, where 0.5 ms is all that is left now (`MARGIN` of `vde-pace`). The margin
-  grows after a beat that was missed although the frame was quick enough, and shrinks again slowly.
 - [M] The compositor goes before other programs on a busy machine: its thread by RealtimeKit's high priority, its queue on the GPU by
   `VK_KHR_global_priority` where that is permitted, and on without either where it is not. `doctor` says which it got.
 - [M] What lies wholly behind something opaque is neither laid nor drawn anew when it changes. All windows on a screen are drawn on top of one another now,
@@ -188,7 +185,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
-- [S] Settings → Sound: resampling chosen for a program that only records. A program's own settings reach what it plays, and only that.
 - [S] Settings → Sound: the codec of a Bluetooth device, which decides the bits and the rate it is played at.
 - [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and
   adaptive modes, music that pauses when a bud is taken out, what a press does, their name, and going over from another device. It
