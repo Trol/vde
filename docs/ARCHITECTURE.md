@@ -283,7 +283,9 @@ which asks the person. What else is kept from whom is under [Security](#security
 is an error and no fault. A program that breaks the protocol is cut off alone.
 
 **A picture is shown when its program wants it**: one that follows a beat (`fifo-v1`) waits until the one before it was
-taken onto a screen, and one with a time (`commit-timing-v1`) until the beat nearest to that time. No picture is held for
+taken onto a screen, and one with a time (`commit-timing-v1`) until a frame would be shown no earlier than that time, give
+or take the half millisecond by which stamps jitter. With variable refresh the next frame is shown as soon as it can be
+drawn, so the picture is looked at again that long before its time. No picture is held for
 longer than a fifth of a second by a screen that shows nothing.
 
 **Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit, or a program that is

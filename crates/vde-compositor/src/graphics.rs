@@ -251,6 +251,7 @@ impl Graphics {
             let beat = Beat {
                 shown: monitor.rhythm.next_beat(now),
                 period: monitor.period(),
+                varies: monitor.rhythm.varies(),
             };
 
             (monitor.name(), beat)

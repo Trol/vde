@@ -141,7 +141,7 @@ fn a_fence_that_is_reached_is_waited_for_no_longer_though_its_picture_waits() {
 }
 
 #[test]
-fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
+fn a_picture_with_a_time_is_shown_by_the_first_beat_that_is_not_before_it() {
     let mut desk = Desk::new();
 
     let mut program = desk.enter();
@@ -158,6 +158,7 @@ fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
             Beat {
                 shown: ms(shown),
                 period: ms(10),
+                varies: false,
             },
         );
         desk.shell.let_through_what_is_drawn();
@@ -165,18 +166,59 @@ fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
     };
 
     beat(&mut desk, 1000, 1010);
-    timer.set_timestamp(0, 1, 48_000_000);
+    timer.set_timestamp(0, 1, 44_000_000);
     program.show(&pane, 20, 20);
     desk.talk(&mut program);
 
     assert_eq!(desk.sizes(), [(10, 10)]);
-    assert_eq!(desk.shell.has_to_look_at(), Some(ms(1028)));
+    assert_eq!(desk.shell.has_to_look_at(), Some(ms(1024)));
 
-    assert_eq!(beat(&mut desk, 1028, 1030), [(10, 10)]);
+    assert_eq!(beat(&mut desk, 1024, 1030), [(10, 10)]);
     assert_eq!(desk.shell.has_to_look_at(), Some(ms(1030)));
     assert_eq!(beat(&mut desk, 1031, 1040), [(10, 10)]);
     assert_eq!(beat(&mut desk, 1041, 1050), [(20, 20)]);
     assert_eq!(desk.shell.has_to_look_at(), None);
+}
+
+#[test]
+fn with_variable_refresh_a_picture_with_a_time_is_looked_at_again_once_a_frame_would_reach_it() {
+    const LEAD: Duration = ms(3);
+
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 10, 10);
+    let timer =
+        program
+            .global::<WpCommitTimingManagerV1>()
+            .get_timer(&pane.surface, &program.handle, ());
+    let beat = |desk: &mut Desk, now| {
+        desk.shell.time_is(now);
+        desk.shell.beats_on(
+            "DP-1",
+            Beat {
+                shown: now + LEAD,
+                period: ms(10),
+                varies: true,
+            },
+        );
+        desk.shell.let_through_what_is_drawn();
+        desk.sizes()
+    };
+
+    beat(&mut desk, ms(1000));
+    timer.set_timestamp(0, 2, 0);
+    program.show(&pane, 20, 20);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.shell.has_to_look_at(), Some(ms(1997)));
+    assert_eq!(beat(&mut desk, ms(1996)), [(10, 10)]);
+    assert_eq!(desk.shell.has_to_look_at(), Some(ms(1997)));
+    assert_eq!(
+        beat(&mut desk, ms(1997) - Duration::from_micros(400)),
+        [(20, 20)]
+    );
 }
 
 #[test]

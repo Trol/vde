@@ -52,6 +52,10 @@ impl Rhythm {
         self.haste == Haste::AtOnce
     }
 
+    pub const fn varies(&self) -> bool {
+        self.refresh.varies()
+    }
+
     pub fn turns_to(&mut self, refresh: Refresh) {
         if self.refresh == refresh {
             return;
