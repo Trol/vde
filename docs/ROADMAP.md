@@ -95,10 +95,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A measured ICC profile, `vcgt` and a chosen white seen on real screens and measured there.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
-- [L] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen. One for each
-  screen, by the rules of `shown_as_it_is`: opaque, upright, at rest, with nothing over it but the pointer. The
-  driver is asked first (`TEST_ONLY`), what it refused is remembered, and going onto the plane and off it is one
-  commit with the picture beneath, so that no hole is seen.
+- [S] A program's picture on the plane above the rest seen on AMD, Intel and NVIDIA cards: that it goes there and
+  comes back without a flicker or a hole, that `zpos` tells the truth, and which cards take one that is scaled.
 - [S] Latency and missed beats measured on real hardware with `VDE_MEASURES`, among them frames in which only the
   pointer's plane moves, and what they say written down.
 - [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
