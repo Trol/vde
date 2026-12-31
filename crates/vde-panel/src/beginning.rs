@@ -1,6 +1,7 @@
 use std::{env, fs::OpenOptions, path::PathBuf, thread};
 
 use vde_programs::Beginners;
+use vde_toolkit::config::FirstStart;
 
 pub fn begin_once() {
     let Some(began) = env::var_os("VDE_BEGAN_AT").map(PathBuf::from) else {
@@ -18,6 +19,8 @@ pub fn begin_once() {
 }
 
 fn begin_all() {
+    welcome();
+
     let Some(beginners) = Beginners::of_the_person() else {
         return;
     };
@@ -28,5 +31,22 @@ fn begin_all() {
         if let Err(error) = vde_programs::begin(&beginner.entry, &environment) {
             eprintln!("vde-panel: {} did not begin: {error}", beginner.entry.name);
         }
+    }
+}
+
+fn welcome() {
+    if !FirstStart::is_due() {
+        return;
+    }
+
+    let Some(mut settings) = vde_programs::own("vde-settings") else {
+        eprintln!("vde-panel: the first start is not shown, as vde-settings is not here");
+        return;
+    };
+
+    settings.command.push_str(" --first-start");
+
+    if let Err(error) = vde_programs::begin(&settings, &vde_toolkit::said_to_a_new_program()) {
+        eprintln!("vde-panel: the first start is not shown: {error}");
     }
 }

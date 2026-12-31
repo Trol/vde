@@ -134,9 +134,23 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             None,
         ),
     )];
+    let first_start = vec![Row::of(
+        words::first_start(),
+        words::first_start_about(),
+        Element::setting(
+            words::first_start(),
+            words::first_start_about(),
+            Setting::Press {
+                text: words::first_start_show().to_owned(),
+                means: Some(Message::ShowTheFirstStart),
+            },
+            None,
+        ),
+    )];
 
     sheet.group("", rows);
     sheet.group("", copy);
+    sheet.group("", first_start);
 }
 
 fn first_line(text: &str) -> Option<String> {

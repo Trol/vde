@@ -1,7 +1,7 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
 use vde_config::{Fitting, Icons, Painted, Settings, Text, Wall, Wallpaper};
-use vde_core::{Picture, Rgb};
+use vde_core::{Edge, Picture, Rgb};
 use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
 use vde_theme::{Appearance, FOLDERS};
@@ -281,7 +281,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.group(words::appearance_windows_and_pointer(), windows);
 }
 
-fn looks(settings: &Settings) -> Element<Message> {
+pub fn looks(settings: &Settings) -> Element<Message> {
     const TALL: f32 = 112.0;
 
     let look = |name: &str, is_chosen, draw: Pen, change| {
@@ -332,6 +332,63 @@ fn looks(settings: &Settings) -> Element<Message> {
             Change::to(|settings: &mut Settings| &mut settings.day.follows, true),
         ),
     ])
+}
+
+pub fn desk_with_its_bar(edge: Edge, is_on_dark: bool) -> Pen {
+    const THICK: f32 = 9.0;
+    const SIGN: f32 = 4.0;
+    const SIGNS: usize = 3;
+
+    Rc::new(move |within, on| {
+        let look = if is_on_dark { Look::DARK } else { Look::LIGHT };
+        let thick = on.of(THICK);
+        let bar = match edge {
+            Edge::Top => Rect {
+                height: thick,
+                ..within
+            },
+            Edge::Bottom => Rect {
+                y: within.bottom() - thick,
+                height: thick,
+                ..within
+            },
+            Edge::Left => Rect {
+                width: thick,
+                ..within
+            },
+            Edge::Right => Rect {
+                x: within.right() - thick,
+                width: thick,
+                ..within
+            },
+        };
+        let is_upright = matches!(edge, Edge::Left | Edge::Right);
+        let sign = on.of(SIGN);
+        let inside = (thick - sign) / 2.0;
+
+        on.fill(within, look.wall, 0.0);
+        on.fill(bar, look.window, 0.0);
+
+        for place in 0..SIGNS {
+            let along = inside + place as f32 * sign * 1.8;
+            let (across, down) = if is_upright {
+                (inside, along)
+            } else {
+                (along, inside)
+            };
+            let ink = if place == 0 {
+                on.wear.accent
+            } else {
+                look.line
+            };
+
+            on.fill(
+                Rect::new(bar.x + across, bar.y + down, sign, sign),
+                ink,
+                sign / 4.0,
+            );
+        }
+    })
 }
 
 fn walls(app: &SettingsApp) -> Element<Message> {

@@ -64,6 +64,26 @@ pub fn added(layout: &Layout) -> Change {
     })
 }
 
+pub fn first(layout: (String, String), mut used: Vec<(String, String)>) -> Change {
+    match used.iter().position(|known| *known == layout) {
+        Some(place) => used.swap(0, place),
+        None if used.is_empty() => used.push(layout),
+        None => used[0] = layout,
+    }
+
+    Change::by(move |settings| use_these(&mut settings.keyboard, &used))
+}
+
+pub fn name_of((layout, variant): &(String, String), known: &[Layout]) -> String {
+    known
+        .iter()
+        .find(|known| known.layout == *layout && known.variant == *variant)
+        .map_or_else(
+            || format!("{layout} {variant}").trim().to_owned(),
+            |known| known.name.clone(),
+        )
+}
+
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let used = app.settings.keyboard.layouts();
     let mut layouts: Vec<Row> = used
@@ -163,14 +183,8 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.group(words::clipboard(), clipboard);
 }
 
-fn row_of(place: usize, (layout, variant): &(String, String), known: &[Layout]) -> Row {
-    let name = known
-        .iter()
-        .find(|known| known.layout == *layout && known.variant == *variant)
-        .map_or_else(
-            || format!("{layout} {variant}").trim().to_owned(),
-            |known| known.name.clone(),
-        );
+fn row_of(place: usize, used: &(String, String), known: &[Layout]) -> Row {
+    let name = name_of(used, known);
     let remove = Change::by(move |settings| {
         let mut used = settings.keyboard.layouts();
 
@@ -243,7 +257,7 @@ fn option(
 mod tests {
     use vde_config::{Layout, Settings};
 
-    use super::added;
+    use super::{added, first};
 
     #[test]
     fn layouts_are_listed_by_name_and_added_with_their_variant() {
@@ -272,5 +286,26 @@ mod tests {
         assert_eq!(settings.keyboard.layout.as_deref(), Some("it,us"));
         assert_eq!(settings.keyboard.variant, ",intl");
         assert_eq!(settings.keyboard.layouts().len(), 2);
+    }
+
+    #[test]
+    fn the_layout_one_starts_with_takes_the_place_of_the_first_and_loses_no_other() {
+        let layout = |name: &str| (name.to_owned(), String::new());
+        let mut settings = Settings::default();
+
+        for (chosen, layouts) in [("de", "de"), ("pl", "pl"), ("us", "us,pl")] {
+            if chosen == "us" {
+                added(&Layout {
+                    name: "English (US)".to_owned(),
+                    layout: "us".to_owned(),
+                    variant: String::new(),
+                })
+                .make(&mut settings);
+            }
+
+            first(layout(chosen), settings.keyboard.layouts()).make(&mut settings);
+
+            assert_eq!(settings.keyboard.layout.as_deref(), Some(layouts));
+        }
     }
 }

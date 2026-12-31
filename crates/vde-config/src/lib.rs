@@ -5,6 +5,7 @@ mod console;
 mod ease;
 mod error;
 mod films;
+mod first_start;
 pub mod gtk;
 mod layouts;
 mod lock;
@@ -34,6 +35,7 @@ pub use crate::{
     ease::Ease,
     error::{Error, Result},
     films::Films,
+    first_start::FirstStart,
     layouts::Layout,
     lock::Lock,
     motion::{Comes, Crosses, Motion},

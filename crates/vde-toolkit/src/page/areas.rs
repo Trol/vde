@@ -122,12 +122,12 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             tall(&area.inner, width, self.on.measure).min(height)
         };
-        let within = Rect::new(
-            rect.x + across,
-            (rect.y + (rect.height - inner) / 2.0).round(),
-            width,
-            inner,
-        );
+        let above = if area.is_from_the_top {
+            down
+        } else {
+            (rect.height - inner) / 2.0
+        };
+        let within = Rect::new(rect.x + across, (rect.y + above).round(), width, inner);
         let outer = std::mem::replace(&mut self.behind, behind);
 
         self.draw(&area.inner, within, named((who, "within")));

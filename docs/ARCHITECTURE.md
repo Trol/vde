@@ -839,6 +839,10 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **`vde-settings` draws its own pages** out of `Frame`, `Rows` and `Setting`. A row is made by a lens, a function to the one
   thing in the settings it changes: from it come what it shows, what it does and whether it can be put back. A page is made
   anew each time, so the search is all pages made and their rows sorted out.
+- **The first start is `vde-settings --first-start`**: a card over the desktop that wraps the same `SettingsApp`, so each
+  choice is worn and written as on its page. The taskbar begins it once, for a person with neither a settings file nor
+  the mark `vde/first-start` in the state folder (`FirstStart`), and the About page begins it again. Skipping a page puts
+  back what that page alone can change.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** In VDE the file alone counts. Less motion is asked of the portal too.
 - **One colour marks what is chosen**, and `Settings::theme` alone says which. A ready one has a shade for dark and one for

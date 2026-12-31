@@ -3,7 +3,7 @@ use vde_connections::{
     network::{self, Air},
     sound,
 };
-use vde_status::{Mixer, Network, Sound};
+use vde_status::{Link, Mixer, Network, Sound};
 use vde_toolkit::{Element, Post};
 
 use crate::Message;
@@ -100,6 +100,21 @@ impl Connections {
 
             None => {}
         }
+    }
+
+    pub fn is_joined(&self) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|network| matches!(network.link, Link::Wired | Link::Wireless { .. }))
+    }
+
+    pub fn could_join_a_network(&self) -> bool {
+        let has_an_antenna = self
+            .air
+            .around()
+            .is_some_and(|around| around.has_an_antenna);
+
+        has_an_antenna && self.network.is_some() && !self.is_joined()
     }
 
     pub fn hear(&mut self, heard: Heard) {

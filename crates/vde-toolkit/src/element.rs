@@ -401,6 +401,7 @@ pub struct Area<M> {
     pub least: f32,
     pub around: (f32, f32),
     pub is_chosen: bool,
+    pub is_from_the_top: bool,
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
     pub told: Option<String>,
@@ -650,6 +651,7 @@ pub enum Element<M> {
     Dimmed(Box<Self>),
     AboutBeside(Box<Self>),
     Gliding(String, Box<Self>),
+    Turning(String, f32, Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Afloat(Box<Self>, Vec<Afloat<M>>),
@@ -687,6 +689,7 @@ impl<M> Area<M> {
             least: 0.0,
             around: (0.0, 0.0),
             is_chosen: false,
+            is_from_the_top: false,
             means: None,
             menu: None,
             told: None,
@@ -824,6 +827,12 @@ impl<M> fmt::Debug for Element<M> {
             Self::Gliding(key, inner) => formatter
                 .debug_tuple("Gliding")
                 .field(key)
+                .field(inner)
+                .finish(),
+            Self::Turning(key, from, inner) => formatter
+                .debug_tuple("Turning")
+                .field(key)
+                .field(from)
                 .field(inner)
                 .finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
@@ -1135,6 +1144,10 @@ impl<M> Element<M> {
         Self::Gliding(key.into(), Box::new(inner))
     }
 
+    pub fn turning(key: impl Into<String>, from: f32, inner: Self) -> Self {
+        Self::Turning(key.into(), from, Box::new(inner))
+    }
+
     pub fn sideways(key: impl Into<String>, inner: Self) -> Self {
         Self::Sideways(key.into(), Box::new(inner))
     }
@@ -1183,6 +1196,7 @@ impl<M> Element<M> {
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
             | Self::Gliding(_, inner)
+            | Self::Turning(.., inner)
             | Self::Copies(_, inner)
             | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
@@ -1250,6 +1264,7 @@ impl<M> Element<M> {
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
             | Self::Gliding(_, inner)
+            | Self::Turning(.., inner)
             | Self::Copies(_, inner)
             | Self::Floating(_, inner)
             | Self::Strip(inner)

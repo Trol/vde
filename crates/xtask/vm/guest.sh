@@ -38,6 +38,12 @@ chmod 1777 $root/tmp
 mkdir -p "$root$home"
 chown "$owner" "$root$home"
 
+if [ "$task" = test ]; then
+    mkdir -p "$root$home/.local/state/vde"
+    touch "$root$home/.local/state/vde/first-start"
+    chown -R "$owner" "$root$home/.local"
+fi
+
 if [ -n "$settings" ]; then
     mkdir -p $root/vde/settings/vde
     cp "$settings" $root/vde/settings/vde/settings.toml

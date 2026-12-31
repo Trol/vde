@@ -1,6 +1,7 @@
 mod catalogue;
 mod error;
 mod faces;
+mod first_start;
 mod installed;
 mod keeping;
 mod numbers;
@@ -48,7 +49,7 @@ use crate::{
         appearance::{self, Packs, Walls},
         beginning::{self, Beginning},
         connection_of,
-        connections::{Connections, Heard},
+        connections::{Connection, Connections, Heard},
         date_and_time::{self, DateAndTime},
         defaults::{self, Defaults},
         icon_of, keyboard,
@@ -166,6 +167,8 @@ pub enum Message {
     Faces(Painted),
     Ruled(Arc<Administrator>),
     AskedAgain(AskedAgain),
+    FirstStart(first_start::Asked),
+    ShowTheFirstStart,
 }
 
 impl Choices {
@@ -303,6 +306,17 @@ impl SettingsApp {
                 vde_programs::icon_of(own_icons::SETTINGS, &dress, BIG_SIDE),
             ))
         });
+    }
+
+    fn begin_for_the_first_start(&mut self, desk: &mut Desk<Message>) {
+        if self.is_kept {
+            self.keep_by(Lock::on_settings, desk);
+        }
+
+        Self::look_for_what_is_here(desk);
+        self.walls.look(&self.settings, None, &desk.post());
+        self.connections
+            .turn_to(Some(Connection::Network), &desk.post());
     }
 
     fn look_for_what_is_here(desk: &Desk<Message>) {
@@ -925,6 +939,14 @@ impl App for SettingsApp {
 
             Message::About(about) => self.about = *about,
 
+            Message::FirstStart(_) => {}
+
+            Message::ShowTheFirstStart => {
+                if let Err(error) = first_start::begin() {
+                    desk.say(words::first_start_not_shown(error));
+                }
+            }
+
             Message::CopyAbout => {
                 desk.copy(self.about.copied());
                 desk.say(words::copied());
@@ -1006,6 +1028,7 @@ fn done() -> Result<()> {
     match first.as_deref() {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
+        Some(first_start::ASKED_BY) => return first_start::show(),
         Some(OneSetting::LISTED_BY) => return list(),
         _ => {}
     }

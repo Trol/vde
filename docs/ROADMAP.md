@@ -138,8 +138,7 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [M] A picker of emoji, by a shortcut where one types (Super+. is free): searched in the person's language, those used lately first, with tones of skin, symbols and special
   letters. What is picked goes into the field that was typed into, in programs of others and of X11 too, and is copied where that cannot be done. Designs to choose from come first.
-- [M] A first start, shown once to a person who has no settings yet: a few short pages, each of which can be skipped, for the language, the keyboard, light or dark with the accent,
-  the taskbar, and the network where there is none. Each choice is seen at once, and the settings open it again. Designs to choose from come first.
+- [S] The last page of the first start tells of the key for emoji, once there is one.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.

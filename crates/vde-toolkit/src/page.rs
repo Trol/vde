@@ -1122,6 +1122,17 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.entered();
             }
 
+            Element::Turning(key, from, inner) => {
+                let who = self.alone(named(("turning", key)));
+
+                self.on.come(Coming {
+                    is_there: *from == 0.0,
+                    ..Coming::from(Entrance::Of(who), (self.on.of(*from), 0.0))
+                });
+                self.draw(inner, rect, who);
+                self.on.entered();
+            }
+
             Element::AboutBeside(inner) => {
                 let outer = std::mem::replace(&mut self.is_told_beside, true);
 
@@ -2649,6 +2660,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)
         | Element::Gliding(_, inner)
+        | Element::Turning(.., inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2825,6 +2837,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)
         | Element::Gliding(_, inner)
+        | Element::Turning(.., inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::{Ink, Measure, Rect, Size, Sketch};
 
 const SHOWN_AS: [(&str, &str); 8] = [
@@ -5,8 +7,8 @@ const SHOWN_AS: [(&str, &str); 8] = [
     ("down", "↓"),
     ("left", "←"),
     ("right", "→"),
-    ("page-up", "pgup"),
-    ("page-down", "pgdn"),
+    ("page-up", "PgUp"),
+    ("page-down", "PgDn"),
     ("plus", "+"),
     ("minus", "-"),
 ];
@@ -15,13 +17,20 @@ const GAP: f32 = 2.0;
 const BETWEEN: f32 = 6.0;
 const TALL: f32 = 18.0;
 
-fn keys_of(chord: &str) -> impl Iterator<Item = &str> {
+fn keys_of(chord: &str) -> impl Iterator<Item = Cow<'_, str>> {
     chord.split('+').map(|key| {
         SHOWN_AS
             .iter()
             .find(|(name, _)| *name == key)
-            .map_or(key, |(_, shown)| *shown)
+            .map_or_else(|| capped(key).into(), |(_, shown)| (*shown).into())
     })
+}
+
+fn capped(key: &str) -> String {
+    let mut letters = key.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+
+    first.chain(letters).collect()
 }
 
 fn width_of_a_key(key: &str, measure: &Measure) -> f32 {
@@ -30,7 +39,7 @@ fn width_of_a_key(key: &str, measure: &Measure) -> f32 {
 
 pub fn width_of_a_chord(chord: &str, measure: &Measure) -> f32 {
     let keys: Vec<f32> = keys_of(chord)
-        .map(|key| width_of_a_key(key, measure))
+        .map(|key| width_of_a_key(&key, measure))
         .collect();
 
     keys.iter().sum::<f32>() + measure.of(GAP) * keys.len().saturating_sub(1) as f32
@@ -59,11 +68,11 @@ pub fn draw_chords<S: AsRef<str>>(
 
     for chord in chords {
         for key in keys_of(chord.as_ref()) {
-            let width = width_of_a_key(key, on.measure);
+            let width = width_of_a_key(&key, on.measure);
             let rect = Rect::new(left.round(), top, width, tall);
 
             on.fill(rect, behind, radius);
-            on.middle(rect, key, Ink::of(on.wear.text, behind).small());
+            on.middle(rect, &key, Ink::of(on.wear.text, behind).small());
             left += width + on.of(GAP);
         }
 
