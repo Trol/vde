@@ -108,10 +108,11 @@ impl Image {
     pub fn of_a_picture(
         opened: &Rc<Opened>,
         extent: vk::Extent2D,
+        depth: Depth,
         has_alpha: bool,
     ) -> Result<Self> {
         let asked = described(extent)
-            .format(SHOWN)
+            .format(depth.format())
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED);
 
@@ -148,11 +149,11 @@ impl Image {
     }
 
     pub fn to_draw_on(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
-        let is_shown = Drawn::ALL
+        let is_drawable = Drawn::ALL
             .iter()
-            .any(|known| known.code == drawn.format && known.format == SHOWN);
+            .any(|known| known.code == drawn.format && Depth::of_vk(known.format).is_some());
 
-        if !is_shown {
+        if !is_drawable {
             return Err(Error::Format {
                 format: drawn.format,
             });
@@ -590,6 +591,7 @@ mod tests {
         for (format, bits) in [
             (DmaBuf::ARGB8888, Some(8)),
             (DmaBuf::XBGR2101010, Some(10)),
+            (DmaBuf::XBGR16161616F, None),
             (DmaBuf::XRGB16161616F, None),
             (0, None),
         ] {

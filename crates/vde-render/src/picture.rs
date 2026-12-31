@@ -1,7 +1,7 @@
 use std::{any::Any, io, ops::Range, rc::Rc};
 
 use vde_core::{DmaBuf, Size};
-use vde_vk::{Content, Pipelines, Texture};
+use vde_vk::{Content, Depth, Pipelines, Texture};
 
 use crate::error::Result;
 
@@ -22,8 +22,17 @@ impl Eq for Picture {}
 
 impl Picture {
     pub(crate) fn new(pipelines: &Rc<Pipelines>, size: Size, has_alpha: bool) -> Result<Self> {
+        Self::in_depth(pipelines, size, Depth::Eight, has_alpha)
+    }
+
+    pub(crate) fn in_depth(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        depth: Depth,
+        has_alpha: bool,
+    ) -> Result<Self> {
         Ok(Self {
-            texture: Rc::new(Texture::new(pipelines, size, has_alpha)?),
+            texture: Rc::new(Texture::in_depth(pipelines, size, depth, has_alpha)?),
             lent: None,
             content: None,
         })

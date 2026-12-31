@@ -209,6 +209,7 @@ impl Shell {
         }
 
         self.tell_the_preferred_colours();
+        self.tell_the_captures();
     }
 
     pub fn profiles_ready(&self) -> Option<BorrowedFd<'_>> {

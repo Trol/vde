@@ -21,6 +21,7 @@ use crate::{
 };
 
 const FIRST_QUADS: usize = 256;
+#[cfg(test)]
 const BYTES_OF_A_PIXEL: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -288,12 +289,18 @@ impl Change {
 
 pub struct Paper {
     image: Image,
+    depth: Depth,
 }
 
 impl Paper {
     pub fn over(pipelines: &Rc<Pipelines>, memory: &DmaBuf) -> Result<Rc<Self>> {
+        let depth = Depth::of_code(memory.format).ok_or(Error::Format {
+            format: memory.format,
+        })?;
+
         Ok(Rc::new(Self {
             image: Image::to_draw_on(&pipelines.opened, memory)?,
+            depth,
         }))
     }
 }
@@ -421,7 +428,7 @@ impl Painter {
     pub fn to_read(pipelines: &Rc<Pipelines>, onto: Onto) -> Result<Self> {
         let opened = &pipelines.opened;
         let extent = extent_of(onto.size)?;
-        let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
+        let length = extent.width as usize * extent.height as usize * onto.depth.bytes_of_a_pixel();
 
         Self::with_sheets(
             pipelines,
@@ -546,6 +553,10 @@ impl Painter {
 
         if paper.image.extent != self.extent {
             return Err(Error::OtherSize);
+        }
+
+        if paper.depth != self.onto.depth {
+            return Err(Error::OtherDepth);
         }
 
         self.paint_on(strokes, correction, cut, Target::Paper(paper))
@@ -789,7 +800,8 @@ impl Painter {
         self.wait()?;
 
         let extent = self.extent;
-        let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
+        let length =
+            extent.width as usize * extent.height as usize * self.onto.depth.bytes_of_a_pixel();
         let read = Mapped::of(self.opened(), length, For::ReadingBack)?;
 
         self.copy(painted, &read)
@@ -1038,16 +1050,12 @@ impl Painter {
 
         for area in drawn_now.shown.all() {
             self.pass((seen, *area), vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
-                let depth = match onto {
-                    Target::Half(_) | Target::Read => self.onto.depth,
-                    Target::Paper(_) => Depth::Eight,
-                };
-
                 self.keep_within(*area);
                 self.fill(
-                    match depth {
+                    match self.onto.depth {
                         Depth::Eight => self.pipelines.screen,
                         Depth::Ten => self.pipelines.deep_screen,
+                        Depth::Half => self.pipelines.half_screen,
                     },
                     3,
                     0..1,
@@ -2673,6 +2681,108 @@ mod tests {
             let (changed, _) = paint(&after, &later);
 
             assert_eq!(changed, []);
+        }
+
+        fn f16_to_f32(bits: u16) -> f32 {
+            let sign = u32::from(bits >> 15) << 31;
+            let exponent = u32::from((bits >> 10) & 0x1f);
+            let fraction = u32::from(bits & 0x3ff);
+
+            match exponent {
+                0 if fraction == 0 => f32::from_bits(sign),
+
+                0 => {
+                    let magnitude = fraction as f32 * 2.0_f32.powi(-24);
+
+                    if sign != 0 { -magnitude } else { magnitude }
+                }
+
+                31 => f32::from_bits(sign | (0xff << 23) | (fraction << 13)),
+                _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn ten_bit_colours_dither_in_steps_of_a_thousand_and_twenty_three_and_half_floats_do_not() {
+            let device = device_to_draw();
+            let pipelines = Pipelines::new(&device).unwrap();
+
+            let mut deep = Painter::to_read(
+                &pipelines,
+                Onto {
+                    depth: Depth::Ten,
+                    ..Onto::plain(SIZE)
+                },
+            )
+            .unwrap();
+
+            let mut shown_deep = |level: f32| -> Vec<u32> {
+                let light = level / 1023.0;
+                let flat = quad([0.0, 0.0, 64.0, 32.0], [light, light, light, 1.0], 0.0);
+
+                deep.paint_to_read(&[flat], &AS_IT_IS, &WHOLE).unwrap();
+
+                deep.read()
+                    .unwrap()
+                    .unwrap()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|bytes| (u32::from_le_bytes(*bytes) >> 20) & 0x3ff)
+                    .collect()
+            };
+
+            for level in [0_u32, 1, 100, 200, 512, 1023] {
+                let seen = shown_deep(level as f32);
+
+                assert!(
+                    seen.iter().all(|seen| *seen == level),
+                    "{level}: {:?}",
+                    &seen[..8]
+                );
+            }
+
+            let half_step = shown_deep(10.5);
+            let higher = half_step.iter().filter(|seen| **seen == 11).count();
+
+            let share = higher as f32 / half_step.len() as f32;
+
+            assert!(half_step.iter().all(|seen| (10..=11).contains(seen)));
+            assert!((share - 0.5).abs() < 0.05, "{share}");
+
+            let linear = Correction {
+                rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                curve: crate::Curve::Linear,
+                glass: None,
+            };
+            let mut halves = Painter::to_read(
+                &pipelines,
+                Onto {
+                    depth: Depth::Half,
+                    ..Onto::plain(SIZE)
+                },
+            )
+            .unwrap();
+            let bright = quad([0.0, 0.0, 64.0, 32.0], [3.5, 0.125, 19.75, 1.0], 0.0);
+
+            halves.paint_to_read(&[bright], &linear, &WHOLE).unwrap();
+
+            let bytes = halves.read().unwrap().unwrap();
+
+            assert_eq!(bytes.len(), SIZE.width as usize * SIZE.height as usize * 8);
+
+            let first = *bytes.first_chunk::<8>().unwrap();
+
+            assert!(bytes.as_chunks::<8>().0.iter().all(|pixel| *pixel == first));
+
+            let channels =
+                [0, 2, 4, 6].map(|at| f16_to_f32(u16::from_le_bytes([first[at], first[at + 1]])));
+
+            assert!((channels[0] - 3.5).abs() < 1e-2, "{channels:?}");
+            assert!((channels[1] - 0.125).abs() < 1e-3, "{channels:?}");
+            assert!((channels[2] - 19.75).abs() < 0.05, "{channels:?}");
+            assert!((channels[3] - 1.0).abs() < 1e-3, "{channels:?}");
         }
     }
 }

@@ -10,6 +10,7 @@ pub enum Transfer {
     Srgb,
     Gamma(f64),
     Pq { white_nits: f64 },
+    Linear,
 }
 
 impl Transfer {
@@ -18,20 +19,24 @@ impl Transfer {
             Self::Srgb if light <= 0.003_130_8 => light.max(0.0) * 12.92,
             Self::Srgb => 1.055 * light.min(1.0).powf(1.0 / 2.4) - 0.055,
             Self::Gamma(gamma) => light.clamp(0.0, 1.0).powf(1.0 / gamma),
-
             Self::Pq { white_nits } => pq_encoded(light * white_nits / PQ_PEAK_NITS),
+            Self::Linear => light,
         }
     }
 
     pub fn decoded(self, signal: f64) -> f64 {
+        if matches!(self, Self::Linear) {
+            return signal;
+        }
+
         let signal = signal.clamp(0.0, 1.0);
 
         match self {
             Self::Srgb if signal <= 0.040_45 => signal / 12.92,
             Self::Srgb => ((signal + 0.055) / 1.055).powf(2.4),
             Self::Gamma(gamma) => signal.powf(gamma),
-
             Self::Pq { white_nits } => pq_decoded(signal) * PQ_PEAK_NITS / white_nits,
+            Self::Linear => signal,
         }
     }
 }
@@ -59,6 +64,7 @@ mod tests {
             Transfer::Srgb,
             Transfer::Gamma(2.2),
             Transfer::Pq { white_nits: 203.0 },
+            Transfer::Linear,
         ];
 
         for curve in curves {
@@ -68,6 +74,10 @@ mod tests {
                 assert!((back - light).abs() < 1e-6, "{curve:?} {light} {back}");
             }
         }
+
+        assert_eq!(Transfer::Linear.encoded(5.0), 5.0);
+        assert_eq!(Transfer::Linear.decoded(5.0), 5.0);
+        assert_eq!(Transfer::Linear.encoded(-0.25), -0.25);
     }
 
     #[test]

@@ -101,6 +101,10 @@ impl Renderer {
         Picture::new(&self.pipelines, size, has_alpha)
     }
 
+    pub fn picture_in(&self, size: Size, depth: Depth, has_alpha: bool) -> Result<Picture> {
+        Picture::in_depth(&self.pipelines, size, depth, has_alpha)
+    }
+
     pub fn layouts(&self) -> Vec<Layout> {
         self.device.layouts()
     }

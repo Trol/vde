@@ -141,7 +141,7 @@ cargo run -p vde-toolkit --example gallery
 read pixels back run on any Vulkan 1.3 driver, lavapipe among them:
 
 ```sh
-cargo nextest run -p vde-vk -p vde-render --run-ignored all ::drawn::
+cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all ::drawn::
 ```
 
 Those that also need a GPU with dma-bufs and modifiers run with all of the above:

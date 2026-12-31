@@ -333,6 +333,9 @@ float evened(float covered, float letter, float behind)
 
 float encoded(float linear_light)
 {
+    if (look.curve == LINEAR)
+        return linear_light;
+
     if (look.curve == PQ)
         return pq_encoded(linear_light * look.parameter / PQ_PEAK_NITS);
 
@@ -611,7 +614,7 @@ float4 corrected(float4 position, float levels)
 
     float3 shown_as = float3(encoded(display.r), encoded(display.g), encoded(display.b)) * alpha;
 
-    return float4(dithered(shown_as, position.xy, levels), alpha);
+    return float4(levels > 0.0 ? dithered(shown_as, position.xy, levels) : shown_as, alpha);
 }
 
 [shader("fragment")]
@@ -624,4 +627,10 @@ float4 screen_pixel(float4 position : SV_Position) : SV_Target
 float4 deep_screen_pixel(float4 position : SV_Position) : SV_Target
 {
     return corrected(position, 1023.0);
+}
+
+[shader("fragment")]
+float4 half_screen_pixel(float4 position : SV_Position) : SV_Target
+{
+    return corrected(position, 0.0);
 }

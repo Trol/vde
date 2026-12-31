@@ -7,7 +7,7 @@ use crate::{
     adapter::{Adapter, Extension},
     error::{Error, Op, Result},
     instance::Loaded,
-    memory::{Drawn, Image},
+    memory::{Drawn, Image, LIGHT},
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -28,6 +28,7 @@ pub enum Depth {
     #[default]
     Eight,
     Ten,
+    Half,
 }
 
 struct Shared {
@@ -42,13 +43,40 @@ impl Depth {
         match self {
             Self::Eight => SHOWN,
             Self::Ten => SHOWN_DEEP,
+            Self::Half => LIGHT,
         }
     }
 
-    pub(crate) const fn code(self) -> u32 {
+    pub const fn code(self) -> u32 {
         match self {
             Self::Eight => DmaBuf::XRGB8888,
             Self::Ten => DmaBuf::XRGB2101010,
+            Self::Half => DmaBuf::XBGR16161616F,
+        }
+    }
+
+    pub const fn bytes_of_a_pixel(self) -> usize {
+        match self {
+            Self::Eight | Self::Ten => 4,
+            Self::Half => 8,
+        }
+    }
+
+    pub const fn of_code(code: u32) -> Option<Self> {
+        match code {
+            DmaBuf::XRGB8888 | DmaBuf::ARGB8888 => Some(Self::Eight),
+            DmaBuf::XRGB2101010 | DmaBuf::ARGB2101010 => Some(Self::Ten),
+            DmaBuf::XBGR16161616F | DmaBuf::ABGR16161616F => Some(Self::Half),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn of_vk(format: vk::Format) -> Option<Self> {
+        match format {
+            SHOWN => Some(Self::Eight),
+            SHOWN_DEEP => Some(Self::Ten),
+            LIGHT => Some(Self::Half),
+            _ => None,
         }
     }
 
@@ -411,7 +439,7 @@ impl Device {
         layouts.retain(|layout| {
             Drawn::ALL
                 .iter()
-                .any(|drawn| drawn.code == layout.format && drawn.format == SHOWN)
+                .any(|drawn| drawn.code == layout.format && Depth::of_vk(drawn.format).is_some())
         });
         layouts
     }

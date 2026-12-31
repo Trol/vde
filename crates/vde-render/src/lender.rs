@@ -24,18 +24,27 @@ impl Lender {
     }
 
     pub fn modifiers_of_one_plane(&self, size: Size) -> Result<Vec<u64>> {
+        self.modifiers_of_one_plane_in(size, Depth::Eight)
+    }
+
+    pub fn modifiers_of_one_plane_in(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
         let layouts = self.device.layouts_to_draw_on();
-        let mut modifiers = self.device.modifiers(size, Depth::Eight)?;
+        let code = depth.code();
+        let mut modifiers = self.device.modifiers(size, depth)?;
 
         modifiers.retain(|modifier| {
-            layouts
-                .iter()
-                .any(|layout| layout.modifier == *modifier && layout.planes == 1)
+            layouts.iter().any(|layout| {
+                layout.format == code && layout.modifier == *modifier && layout.planes == 1
+            })
         });
         Ok(modifiers)
     }
 
     pub fn lend(&self, size: Size, modifiers: &[u64]) -> Result<DmaBuf> {
-        Ok(self.device.lent(size, Depth::Eight, modifiers)?)
+        self.lend_in(size, Depth::Eight, modifiers)
+    }
+
+    pub fn lend_in(&self, size: Size, depth: Depth, modifiers: &[u64]) -> Result<DmaBuf> {
+        Ok(self.device.lent(size, depth, modifiers)?)
     }
 }

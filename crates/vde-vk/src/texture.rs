@@ -11,14 +11,12 @@ use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Size};
 
 use crate::{
-    device::{Opened, extent_of},
+    device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
     memory::{Drawn, For, Image, Mapped},
     painter::Change,
     pipelines::Pipelines,
 };
-
-const BYTES_OF_A_PIXEL: u32 = 4;
 
 #[derive(Default)]
 struct Sending {
@@ -31,16 +29,18 @@ struct Sender {
     pool: vk::CommandPool,
     commands: vk::CommandBuffer,
     finished: vk::Fence,
+    bytes_of_a_pixel: u32,
     sending: RefCell<Sending>,
     opened: Rc<Opened>,
 }
 
 impl Sender {
-    fn new(opened: &Rc<Opened>) -> VkResult<Self> {
+    fn new(opened: &Rc<Opened>, bytes_of_a_pixel: u32) -> VkResult<Self> {
         let mut sender = Self {
             pool: vk::CommandPool::null(),
             commands: vk::CommandBuffer::null(),
             finished: vk::Fence::null(),
+            bytes_of_a_pixel,
             sending: RefCell::default(),
             opened: Rc::clone(opened),
         };
@@ -69,8 +69,9 @@ impl Sender {
     ) -> Result<()> {
         let extent = image.extent;
         let whole = 0..extent.height;
+        let bytes_of_a_pixel = self.bytes_of_a_pixel;
 
-        if !stride.is_multiple_of(BYTES_OF_A_PIXEL) || stride / BYTES_OF_A_PIXEL < extent.width {
+        if !stride.is_multiple_of(bytes_of_a_pixel) || stride / bytes_of_a_pixel < extent.width {
             return Err(Error::Stride { stride });
         }
 
@@ -96,7 +97,7 @@ impl Sender {
                 &mut sending,
                 image,
                 sent.raw,
-                stride / BYTES_OF_A_PIXEL,
+                stride / bytes_of_a_pixel,
                 rows,
             )
             .map_err(Op::SendingAPicture.failed())?;
@@ -160,7 +161,9 @@ impl Sender {
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
         let part = vk::BufferImageCopy::default()
             .buffer_offset(
-                u64::from(rows.start) * u64::from(pixels_of_a_row) * u64::from(BYTES_OF_A_PIXEL),
+                u64::from(rows.start)
+                    * u64::from(pixels_of_a_row)
+                    * u64::from(self.bytes_of_a_pixel),
             )
             .buffer_row_length(pixels_of_a_row)
             .image_offset(vk::Offset3D {
@@ -257,13 +260,29 @@ impl fmt::Debug for Texture {
 
 impl Texture {
     pub fn new(pipelines: &Rc<Pipelines>, size: Size, has_alpha: bool) -> Result<Self> {
-        let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, has_alpha)?;
+        Self::in_depth(pipelines, size, Depth::Eight, has_alpha)
+    }
+
+    pub fn in_depth(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        depth: Depth,
+        has_alpha: bool,
+    ) -> Result<Self> {
+        let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, depth, has_alpha)?;
         let width = image.extent.width;
-        let sender = Sender::new(&pipelines.opened).map_err(Op::CreatingAnImage.failed())?;
+        let bytes_of_a_pixel = depth.bytes_of_a_pixel() as u32;
+        let sender = Sender::new(&pipelines.opened, bytes_of_a_pixel)
+            .map_err(Op::CreatingAnImage.failed())?;
+        let bits = match depth {
+            Depth::Eight => Some(8),
+            Depth::Ten => Some(10),
+            Depth::Half => None,
+        };
 
-        let texture = Self::of(pipelines, image, Some(8), Some(sender))?;
+        let texture = Self::of(pipelines, image, bits, Some(sender))?;
 
-        texture.fill(width * BYTES_OF_A_PIXEL, |_| Ok(()))?;
+        texture.fill(width * bytes_of_a_pixel, |_| Ok(()))?;
         Ok(texture)
     }
 

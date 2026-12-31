@@ -730,9 +730,16 @@ kept to the parts of the session.
 **Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
 memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. The first picture of any capture shows
-everything at rest and nothing that is on its way out, so no menu is caught fading; a film goes on as the screen moves. What is
-captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
-cover it. Programs outside sandboxes are offered both, unless the person or the administrator turned that off.
+everything at rest and nothing that is on its way out, so no menu is caught fading; a film goes on as the screen moves.
+`ext-image-copy-capture-v1` offers ten-bit buffers (`XR30`, `AR30`) beside eight-bit ones in shared memory and dma-buf;
+a program that asks for nothing else gets sRGB in every format it picks, with HDR windows rolled off by BT.2390 and
+white as bright as on any screen. VDE's own helpers (`vde_film_colours_v1`) are told the light and corners of the screen
+where what is filmed lies whenever they change, are offered red-first half floats (`XB4H`) as well, and may ask for
+pictures straight from the working space in sRGB, PQ in BT.2020 or unclamped linear light with BT.709, Display P3 or
+BT.2020 corners. Each session keeps an easel of its own for its size, depth and colours, so two programs filming one
+screen in different colours never get in each other's way and keep their own damage. Night light, colours for weak eyes
+and the magnifier stay out of captures, and a window is captured whole even where others cover it. Programs outside
+sandboxes are offered both capture protocols, unless the person or the administrator turned that off.
 
 **A program sees the screen once the person said yes** (`leaves.rs`). The first time one that is not VDE's own wants a picture, the
 compositor tells `vde-portal` its process (`vde_captures_v1`), and goes on: the program is told neither a size nor a refusal
@@ -1282,8 +1289,11 @@ keys from the keyboard.
   is on a plane. Only RGB pictures are taken, so no other coefficients are offered *(open)*.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
-  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and
-  what is darker is left alone. A screen that refuses the signal goes on without it.
+  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets (1000
+  nits where PQ says nothing, as more would turn its white grey), and what is darker
+  is left alone. A capture session uses the same pass: sRGB and PQ are encoded and dithered for eight or ten bits, while
+  linear half floats (`XB4H`) carry working light with white at 1.0, past white without clamping or dithering. A screen
+  that refuses the signal goes on without it.
 - **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
@@ -1542,7 +1552,8 @@ kept from everybody but VDE's own, and the log and the settings say so. Where it
 environment.
 
 **VDE's own keep everything**: the parts of the shell, and the programs they start, such as `vde-cast`, `vde-shot` and
-the windows of `vde-settings` that ask over the screens. The compositor knows such a helper by the kernel's word alone
+the windows of `vde-settings` that ask over the screens; `vde_film_frames_v1` and `vde_film_colours_v1` are offered to
+them alone. The compositor knows such a helper by the kernel's word alone
 (`session.rs`). Every process from it up to the session must run a program from the folder the compositor runs from
 (`/proc/<pid>/exe`), in the compositor's mounts, so that no other file can be put in that place. Each is held by a pidfd
 while it is looked at, and looked at again afterwards. A process that made itself unreadable, as one does once a

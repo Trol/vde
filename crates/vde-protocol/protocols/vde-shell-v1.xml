@@ -306,6 +306,86 @@
       <description summary="takes the frame away"/>
     </request>
   </interface>
+  <interface name="vde_film_colours_v1" version="1">
+    <description summary="tells the light of what is filmed and sets the colours pictures are written in">
+      Offered to the parts of the shell and to what they start themselves, such as the program that shares a screen.
+    </description>
+    <enum name="error">
+      <entry name="exists" value="0" summary="the session already has one"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="is done with it, while the objects made from it stay"/>
+    </request>
+    <request name="get_colours">
+      <description summary="attaches to a capture session to hear the light of what is filmed and choose the colours written">
+        Once attached, half-float buffers are offered on the session too, and the light of what is filmed is sent
+        before the session's next done.
+      </description>
+      <arg name="id" type="new_id" interface="vde_film_colour_v1"/>
+      <arg name="session" type="object" interface="ext_image_copy_capture_session_v1"/>
+    </request>
+  </interface>
+  <interface name="vde_film_colour_v1" version="1">
+    <description summary="the colours of one capture session">
+      Tells the light of the screen where what is filmed lies, and sets the colours the pictures of this session
+      are written in from then on.
+    </description>
+    <enum name="error">
+      <entry name="curve" value="0" summary="the curve is none of those listed"/>
+      <entry name="primaries" value="1" summary="the corners are none of those listed"/>
+      <entry name="combination" value="2" summary="the curve and the corners or nits do not go together"/>
+      <entry name="nits" value="3" summary="the nits are out of bounds"/>
+    </enum>
+    <enum name="curve">
+      <entry name="srgb" value="0" summary="sRGB"/>
+      <entry name="pq" value="1" summary="SMPTE ST 2084 PQ"/>
+      <entry name="linear" value="2" summary="linear light with white at 1.0"/>
+    </enum>
+    <enum name="primaries">
+      <entry name="bt709" value="0" summary="BT.709 / sRGB"/>
+      <entry name="display_p3" value="1" summary="Display P3"/>
+      <entry name="bt2020" value="2" summary="BT.2020"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="hears no more of the light and keeps the colours as they were"/>
+    </request>
+    <request name="set">
+      <description summary="sets the colours the pictures of this session are written in from the next capture on">
+        For PQ, primaries must be BT.2020 and white_nits and brightest_nits say how bright white and the brightest
+        light are in nits, with white_nits between 1 and 10000 and brightest_nits between white_nits and 10000.
+        For sRGB and linear, white_nits and brightest_nits are 0.
+      </description>
+      <arg name="curve" type="uint" enum="curve"/>
+      <arg name="primaries" type="uint" enum="primaries"/>
+      <arg name="white_nits" type="uint" summary="nits of white for PQ, 0 otherwise"/>
+      <arg name="brightest_nits" type="uint" summary="brightest light in nits for PQ, 0 otherwise"/>
+    </request>
+    <event name="light">
+      <description summary="tells the light of the screen where what is filmed lies">
+        Sent at first and whenever any of it changes. It holds from the next done on.
+      </description>
+      <arg name="is_hdr" type="uint" summary="1 while the screen shows HDR"/>
+      <arg name="white_nits" type="uint" summary="nits of white"/>
+      <arg name="least_ten_thousandths" type="uint" summary="least light in ten-thousandths of a nit"/>
+      <arg name="brightest_nits" type="uint" summary="brightest light in nits"/>
+    </event>
+    <event name="primaries">
+      <description summary="tells the corners of the screen where what is filmed lies, in millionths">
+        Sent at first and whenever they change. It holds from the next done on.
+      </description>
+      <arg name="r_x" type="int"/>
+      <arg name="r_y" type="int"/>
+      <arg name="g_x" type="int"/>
+      <arg name="g_y" type="int"/>
+      <arg name="b_x" type="int"/>
+      <arg name="b_y" type="int"/>
+      <arg name="w_x" type="int"/>
+      <arg name="w_y" type="int"/>
+    </event>
+    <event name="done">
+      <description summary="says that all of the light of what is filmed was told"/>
+    </event>
+  </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
     <enum name="error">

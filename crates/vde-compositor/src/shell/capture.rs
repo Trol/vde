@@ -1,6 +1,12 @@
 use std::time::Duration;
 
+use vde_color::{Described, Display, Primaries, Signal};
 use vde_core::{DmaBuf, Layout, Point, Rect, Size};
+use vde_protocol::server::{
+    vde_film_colour_v1::{self, Curve, Primaries as Corners, VdeFilmColourV1},
+    vde_film_colours_v1::{self, VdeFilmColoursV1},
+};
+use vde_render::Depth;
 use vde_wm::WindowId;
 use wayland_protocols::ext::{
     image_capture_source::v1::server::{
@@ -22,7 +28,7 @@ use wayland_protocols_wlr::screencopy::v1::server::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     backend::ClientId,
     protocol::{wl_buffer::WlBuffer, wl_output::Transform, wl_shm::Format},
 };
@@ -31,11 +37,13 @@ use super::{
     Shell,
     buffer::Buffer,
     leaves::Leave,
+    offering::Audience,
     screencopy::{Framed, Older},
 };
 
 const MORE_THAN_A_PICTURE: u32 = 3;
 const UNTIL_A_FILM_IS_OVER: Duration = Duration::from_secs(2);
+const MOST_PQ_NITS: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -76,6 +84,7 @@ pub enum Asks {
 #[derive(Debug)]
 pub struct Capture {
     pub view: View,
+    pub colours: Display,
     pub has_the_pointer: bool,
     pub buffer: Buffer,
     asks: Asks,
@@ -85,10 +94,21 @@ pub struct Capture {
 struct Waiting {
     source: Source,
     region: Option<Rect>,
+    colours: Display,
+    offers_floats: bool,
     has_the_pointer: bool,
     seen: Option<Version>,
     buffer: Buffer,
     asks: Asks,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ScreenLight {
+    is_hdr: bool,
+    white_nits: u32,
+    least_ten_thousandths: u32,
+    brightest_nits: u32,
+    primaries: [(i32, i32); 4],
 }
 
 #[derive(Debug)]
@@ -96,11 +116,16 @@ struct Session {
     number: u64,
     raw: ExtImageCopyCaptureSessionV1,
     source: Option<Source>,
+    colours: Display,
+    coloured: Option<VdeFilmColourV1>,
+    offers_floats: bool,
+    told_floats: bool,
+    told_light: Option<ScreenLight>,
     awaits_leave: bool,
     has_the_pointer: bool,
     has_a_frame: bool,
     told: Option<Size>,
-    seen: Option<Version>,
+    seen: Option<(Version, Display)>,
     pictures: u32,
     waits_for_a_change: bool,
 }
@@ -194,6 +219,7 @@ impl Capture {
 
     pub fn was_taken(self, at: Duration, changed: Option<&[Rect]>) {
         let Size { width, height } = self.view.area.size;
+
         let whole = Rect::new(0, 0, width, height);
         let seconds = at.as_secs();
         let (high, low) = ((seconds >> 32) as u32, seconds as u32);
@@ -219,21 +245,86 @@ impl Capture {
     }
 }
 
+impl ScreenLight {
+    fn of(described: &Described) -> Self {
+        const MILLIONTHS: f64 = 1e6;
+        const TEN_THOUSANDTHS: f64 = 1e4;
+
+        let whole = |value: f64| (value * MILLIONTHS).round() as i32;
+        let corners = described.target.unwrap_or(described.primaries);
+        let brightest = described.brightest.unwrap_or(described.nits.most);
+
+        Self {
+            is_hdr: described.signal == Signal::Pq,
+            white_nits: described.nits.white.round().max(0.0) as u32,
+            least_ten_thousandths: (described.nits.least * TEN_THOUSANDTHS).round().max(0.0) as u32,
+            brightest_nits: brightest.round().max(0.0) as u32,
+            primaries: [corners.red, corners.green, corners.blue, corners.white]
+                .map(|corner| (whole(corner.x), whole(corner.y))),
+        }
+    }
+
+    fn tell(&self, raw: &VdeFilmColourV1) {
+        let [(r_x, r_y), (g_x, g_y), (b_x, b_y), (w_x, w_y)] = self.primaries;
+
+        raw.light(
+            u32::from(self.is_hdr),
+            self.white_nits,
+            self.least_ten_thousandths,
+            self.brightest_nits,
+        );
+        raw.primaries(r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y);
+        raw.done();
+    }
+}
+
 impl Session {
     fn tell(&self, captures: (Option<u64>, &[Layout]), size: Size) {
         let (device, layouts) = captures;
+        let shm_formats: &[Format] = if self.offers_floats {
+            &[
+                Format::Xrgb8888,
+                Format::Argb8888,
+                Format::Xrgb2101010,
+                Format::Argb2101010,
+                Format::Xbgr16161616f,
+            ]
+        } else {
+            &[
+                Format::Xrgb8888,
+                Format::Argb8888,
+                Format::Xrgb2101010,
+                Format::Argb2101010,
+            ]
+        };
+        let dmabuf_formats: &[u32] = if self.offers_floats {
+            &[
+                DmaBuf::XRGB8888,
+                DmaBuf::ARGB8888,
+                DmaBuf::XRGB2101010,
+                DmaBuf::ARGB2101010,
+                DmaBuf::XBGR16161616F,
+            ]
+        } else {
+            &[
+                DmaBuf::XRGB8888,
+                DmaBuf::ARGB8888,
+                DmaBuf::XRGB2101010,
+                DmaBuf::ARGB2101010,
+            ]
+        };
 
         self.raw
             .buffer_size(size.width.unsigned_abs(), size.height.unsigned_abs());
 
-        for format in [Format::Xrgb8888, Format::Argb8888] {
+        for &format in shm_formats {
             self.raw.shm_format(format);
         }
 
         if let Some(device) = device {
             self.raw.dmabuf_device(device.to_ne_bytes().to_vec());
 
-            for format in [DmaBuf::XRGB8888, DmaBuf::ARGB8888] {
+            for &format in dmabuf_formats {
                 let modifiers: Vec<u8> = layouts
                     .iter()
                     .filter(|layout| layout.format == format)
@@ -311,6 +402,8 @@ impl Shell {
                 session.source = None;
                 session.awaits_leave = false;
                 session.told = None;
+                session.told_floats = false;
+                session.told_light = None;
                 session.pictures = 0;
                 session.waits_for_a_change = false;
                 session.raw.stopped();
@@ -341,10 +434,13 @@ impl Shell {
                 .any(|layout| layout.format == format)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn capture_later(
         &mut self,
         source: Source,
         region: Option<Rect>,
+        colours: Display,
+        offers_floats: bool,
         has_the_pointer: bool,
         seen: Option<Version>,
         buffer: Buffer,
@@ -353,6 +449,8 @@ impl Shell {
         self.captures.waiting.push(Waiting {
             source,
             region,
+            colours,
+            offers_floats,
             has_the_pointer,
             seen,
             buffer,
@@ -387,12 +485,25 @@ impl Shell {
                 continue;
             }
 
-            if waiting.buffer.size() != view.area.size {
+            let format_fits = match &waiting.buffer {
+                Buffer::Written(shm) => shm.depth() != Depth::Half || waiting.offers_floats,
+
+                Buffer::Drawn(drawn) => match Depth::of_code(drawn.memory.format) {
+                    Some(Depth::Half) => {
+                        waiting.offers_floats && self.can_draw_on(drawn.memory.format)
+                    }
+
+                    Some(Depth::Eight | Depth::Ten) => self.can_draw_on(drawn.memory.format),
+                    None => false,
+                },
+            };
+
+            if waiting.buffer.size() != view.area.size || !format_fits {
                 waiting.asks.refuse(FailureReason::BufferConstraints);
                 continue;
             }
 
-            if self.is_the_first_seen_by(&waiting.asks, version)
+            if self.is_the_first_seen_by(&waiting.asks, version, waiting.colours)
                 && view.subject == Subject::AllAsItMoves
             {
                 view.subject = Subject::AllAtRest;
@@ -400,6 +511,7 @@ impl Shell {
 
             due.push(Capture {
                 view,
+                colours: waiting.colours,
                 has_the_pointer: waiting.has_the_pointer,
                 buffer: waiting.buffer,
                 asks: waiting.asks,
@@ -409,7 +521,7 @@ impl Shell {
         due
     }
 
-    fn is_the_first_seen_by(&mut self, asks: &Asks, version: Version) -> bool {
+    fn is_the_first_seen_by(&mut self, asks: &Asks, version: Version, colours: Display) -> bool {
         let last = self.now;
 
         let pictures = match asks {
@@ -419,7 +531,7 @@ impl Shell {
                 .iter_mut()
                 .find(|known| known.number == *session)
                 .map(|session| {
-                    session.seen = Some(version);
+                    session.seen = Some((version, colours));
                     session.pictures = session.pictures.saturating_add(1);
                     session.pictures
                 }),
@@ -456,6 +568,16 @@ impl Shell {
         pictures == Some(1)
     }
 
+    fn light_of_screen(&self, name: &str) -> ScreenLight {
+        let described = self
+            .screens
+            .iter()
+            .find(|screen| screen.shown.name == name)
+            .map_or(Described::SRGB, |screen| screen.colours.1);
+
+        ScreenLight::of(&described)
+    }
+
     pub(super) fn tell_the_captures(&mut self) {
         for at in 0..self.captures.sessions.len() {
             let session = &self.captures.sessions[at];
@@ -463,26 +585,50 @@ impl Shell {
             let Some(source) = source else {
                 continue;
             };
-            let size = self.view_of(&source).map(|view| view.area.size);
+            let found = self
+                .view_of(&source)
+                .map(|view| (view.area.size, self.light_of_screen(&view.screen)));
             let told = (self.captures.device, self.captures.layouts.as_slice());
             let session = &self.captures.sessions[at];
 
-            if session.told == size {
-                continue;
-            }
+            match found {
+                Some((size, light)) => {
+                    let light_changed = session.told_light != Some(light);
+                    let size_changed = session.told != Some(size);
+                    let floats_changed = session.offers_floats && !session.told_floats;
 
-            match size {
-                Some(size) => session.tell(told, size),
-                None => session.raw.stopped(),
-            }
+                    if light_changed && let Some(coloured) = &session.coloured {
+                        light.tell(coloured);
+                    }
 
-            let session = &mut self.captures.sessions[at];
+                    if size_changed || floats_changed {
+                        session.tell(told, size);
+                    }
 
-            session.told = size;
-            session.seen = None;
+                    let session = &mut self.captures.sessions[at];
 
-            if size.is_none() {
-                session.source = None;
+                    if light_changed && session.coloured.is_some() {
+                        session.told_light = Some(light);
+                    }
+
+                    if size_changed || floats_changed {
+                        session.told = Some(size);
+                        session.told_floats = session.offers_floats;
+                        session.seen = None;
+                    }
+                }
+
+                None => {
+                    session.raw.stopped();
+
+                    let session = &mut self.captures.sessions[at];
+
+                    session.told = None;
+                    session.told_floats = false;
+                    session.told_light = None;
+                    session.seen = None;
+                    session.source = None;
+                }
             }
         }
     }
@@ -518,6 +664,9 @@ impl Shell {
             }
 
             session.awaits_leave = false;
+            session.told = None;
+            session.told_floats = false;
+            session.told_light = None;
             session.pictures = 0;
             session.waits_for_a_change = false;
         }
@@ -619,6 +768,11 @@ impl Shell {
         let session = Session {
             number,
             source: source.filter(|_| size.is_some()),
+            colours: Display::SRGB,
+            coloured: None,
+            offers_floats: false,
+            told_floats: false,
+            told_light: None,
             awaits_leave: awaits_leave && size.is_some(),
             has_the_pointer,
             has_a_frame: false,
@@ -681,10 +835,26 @@ impl Shell {
             asks.refuse(FailureReason::Stopped);
             return;
         };
-        let (has_the_pointer, seen) = (session.has_the_pointer, session.seen);
+        let (colours, offers_floats, has_the_pointer, seen) = (
+            session.colours,
+            session.offers_floats,
+            session.has_the_pointer,
+            session
+                .seen
+                .and_then(|(seen, of)| (of == session.colours).then_some(seen)),
+        );
 
-        session.waits_for_a_change |= seen.is_some();
-        self.capture_later(source, None, has_the_pointer, seen, buffer, asks);
+        session.waits_for_a_change |= session.seen.is_some();
+        self.capture_later(
+            source,
+            None,
+            colours,
+            offers_floats,
+            has_the_pointer,
+            seen,
+            buffer,
+            asks,
+        );
         self.count_the_films();
     }
 }
@@ -981,5 +1151,174 @@ impl Shell {
         self.captures.waiting.retain(
             |waiting| !matches!(&waiting.asks, Asks::Older(older) if older.frame.id() == raw.id()),
         );
+    }
+}
+
+impl GlobalDispatch<VdeFilmColoursV1, Audience> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<VdeFilmColoursV1>,
+        _: &Audience,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
+    }
+}
+
+impl Dispatch<VdeFilmColoursV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &VdeFilmColoursV1,
+        request: vde_film_colours_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let vde_film_colours_v1::Request::GetColours { id, session } = request else {
+            return;
+        };
+        let found = shell
+            .captures
+            .sessions
+            .iter_mut()
+            .find(|known| known.raw == session);
+
+        let Some(session) = found else {
+            data.init(id, 0);
+            return;
+        };
+
+        if session.coloured.is_some() {
+            data.init(id, 0);
+            raw.post_error(
+                vde_film_colours_v1::Error::Exists,
+                "the session already has one",
+            );
+            return;
+        }
+
+        let number = session.number;
+        let made = data.init(id, number);
+
+        session.coloured = Some(made);
+        session.offers_floats = true;
+        session.told_light = None;
+        shell.tell_the_captures();
+    }
+}
+
+impl Dispatch<VdeFilmColourV1, u64> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &VdeFilmColourV1,
+        request: vde_film_colour_v1::Request,
+        number: &u64,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        use vde_film_colour_v1::{Error, Request};
+
+        let Request::Set {
+            curve,
+            primaries,
+            white_nits,
+            brightest_nits,
+        } = request
+        else {
+            return;
+        };
+        let Ok(curve) = curve.into_result() else {
+            raw.post_error(Error::Curve, "the curve is none of those listed");
+            return;
+        };
+        let Ok(primaries) = primaries.into_result() else {
+            raw.post_error(Error::Primaries, "the corners are none of those listed");
+            return;
+        };
+
+        let corners = match primaries {
+            Corners::Bt709 => Primaries::BT709,
+            Corners::DisplayP3 => Primaries::DISPLAY_P3,
+            Corners::Bt2020 => Primaries::BT2020,
+
+            _ => {
+                raw.post_error(Error::Primaries, "the corners are none of those listed");
+                return;
+            }
+        };
+
+        let display = match curve {
+            Curve::Srgb => {
+                if white_nits != 0 || brightest_nits != 0 {
+                    raw.post_error(Error::Combination, "only PQ takes nits");
+                    return;
+                }
+
+                Display::srgb(corners)
+            }
+
+            Curve::Linear => {
+                if white_nits != 0 || brightest_nits != 0 {
+                    raw.post_error(Error::Combination, "only PQ takes nits");
+                    return;
+                }
+
+                Display::linear(corners)
+            }
+
+            Curve::Pq => {
+                if corners != Primaries::BT2020 {
+                    raw.post_error(Error::Combination, "PQ is written in BT.2020");
+                    return;
+                }
+
+                if white_nits == 0
+                    || white_nits > MOST_PQ_NITS
+                    || brightest_nits < white_nits
+                    || brightest_nits > MOST_PQ_NITS
+                {
+                    raw.post_error(Error::Nits, "the nits are out of bounds");
+                    return;
+                }
+
+                Display::pq(corners, f64::from(white_nits), f64::from(brightest_nits))
+            }
+
+            _ => {
+                raw.post_error(Error::Curve, "the curve is none of those listed");
+                return;
+            }
+        };
+
+        if let Some(session) = shell
+            .captures
+            .sessions
+            .iter_mut()
+            .find(|session| session.number == *number)
+            && session.colours != display
+        {
+            session.colours = display;
+            session.seen = None;
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeFilmColourV1, number: &u64) {
+        if let Some(session) = shell
+            .captures
+            .sessions
+            .iter_mut()
+            .find(|session| session.number == *number)
+            && session.coloured.take_if(|known| known == raw).is_some()
+        {
+            session.told_light = None;
+        }
     }
 }

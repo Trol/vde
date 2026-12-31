@@ -7,19 +7,21 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_color::Display;
-use vde_core::{Rect, Size};
-use vde_render::{Canvas, Onto, Paper, Renderer, Scene};
+use vde_core::{Rect, Size, Turn};
+use vde_render::{Canvas, Depth, Onto, Paper, Renderer, Scene};
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     shell::{Buffer, Capture},
 };
 
-const MOST_IDLE: usize = 2;
+const MOST_IDLE: usize = 4;
 
 struct Easel {
     canvas: Canvas,
     size: Size,
+    depth: Depth,
+    display: Display,
     reads_back: bool,
     drew_for: Option<u64>,
 }
@@ -157,9 +159,18 @@ impl Captures {
 
     fn easel(&mut self, capture: &Capture, renderer: &Renderer) -> Result<Easel> {
         let size = capture.view.area.size;
+        let depth = capture.buffer.depth().ok_or_else(|| {
+            Error::Render(vde_render::Error::Vulkan(vde_vk::Error::Format {
+                format: capture.buffer.format_code(),
+            }))
+        })?;
+        let display = capture.colours;
         let reads_back = matches!(capture.buffer, Buffer::Written(_));
 
-        let fits = |easel: &Easel| (easel.size, easel.reads_back) == (size, reads_back);
+        let fits = |easel: &Easel| {
+            (easel.size, easel.depth, easel.display, easel.reads_back)
+                == (size, depth, display, reads_back)
+        };
         let is_its_own = |easel: &Easel| easel.drew_for == capture.session();
 
         let known = self
@@ -172,15 +183,22 @@ impl Captures {
             return Ok(self.idle.swap_remove(at));
         }
 
+        let onto = Onto {
+            size,
+            depth,
+            turn: Turn::Upright,
+        };
         let canvas = if reads_back {
-            renderer.canvas_to_read(Onto::plain(size), &Display::SRGB)?
+            renderer.canvas_to_read(onto, &display)?
         } else {
-            renderer.canvas_for_papers(Onto::plain(size), &Display::SRGB)?
+            renderer.canvas_for_papers(onto, &display)?
         };
 
         Ok(Easel {
             canvas,
             size,
+            depth,
+            display,
             reads_back,
             drew_for: None,
         })

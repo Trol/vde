@@ -5,6 +5,7 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_core::Size;
+use vde_render::Depth;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle,
     backend::ClientId,
@@ -25,6 +26,31 @@ impl Buffer {
             Self::Written(buffer) => buffer.size,
             Self::Drawn(drawn) => drawn.memory.size,
         }
+    }
+
+    pub fn depth(&self) -> Option<Depth> {
+        match self {
+            Self::Written(buffer) => Some(buffer.depth()),
+            Self::Drawn(drawn) => Depth::of_code(drawn.memory.format),
+        }
+    }
+
+    pub fn format_code(&self) -> u32 {
+        match self {
+            Self::Written(buffer) => buffer.format_code(),
+            Self::Drawn(drawn) => drawn.memory.format,
+        }
+    }
+
+    pub fn is_for_windows(&self) -> bool {
+        match self {
+            Self::Written(buffer) => buffer.is_for_windows(),
+            Self::Drawn(_) => true,
+        }
+    }
+
+    pub fn is_for_screencopy(&self) -> bool {
+        self.depth() == Some(Depth::Eight)
     }
 
     pub fn is_in_floats(&self) -> bool {

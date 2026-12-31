@@ -1,8 +1,15 @@
 use std::time::Duration;
 
-use vde_protocol::client::vde_shell_v1::VdeShellV1;
+use vde_color::{Display as Panel, Primaries};
+use vde_core::{DmaBuf, Layout, Rect};
+use vde_protocol::client::{
+    vde_film_colour_v1::{self, Curve, Primaries as Corners, VdeFilmColourV1},
+    vde_film_colours_v1::VdeFilmColoursV1,
+    vde_shell_v1::VdeShellV1,
+};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop, protocol::wl_output::WlOutput,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
+    protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_shm::Format},
 };
 use wayland_protocols::ext::{
     foreign_toplevel_list::v1::client::{
@@ -26,7 +33,20 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 };
 
 use super::{Desk, Heard, PLAIN, Program, screen, watcher::watching};
-use crate::shell::Subject;
+use crate::shell::{Guest, Subject};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilmEvent {
+    Light {
+        is_hdr: bool,
+        white_nits: u32,
+        least_ten_thousandths: u32,
+        brightest_nits: u32,
+    },
+    Primaries([(i32, i32); 4]),
+    Done,
+    SessionDone,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Taken {
@@ -55,12 +75,69 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Heard {
         heard.taken.extend(match event {
             Event::BufferSize { width, height } => Some(Taken::Size(width, height)),
 
+            Event::ShmFormat {
+                format: WEnum::Value(format),
+            } => {
+                heard.capture_shm.push(format);
+                None
+            }
+
             Event::DmabufFormat { format, modifiers } => {
                 Some(Taken::Drawable(format, modifiers.len() / 8))
             }
 
-            Event::Done => Some(Taken::AllIsSaid),
+            Event::Done => {
+                heard.film_events.push(FilmEvent::SessionDone);
+                Some(Taken::AllIsSaid)
+            }
+
             Event::Stopped => Some(Taken::Stopped),
+            _ => None,
+        });
+    }
+}
+
+impl Dispatch<VdeFilmColourV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeFilmColourV1,
+        event: vde_film_colour_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use vde_film_colour_v1::Event;
+
+        heard.film_events.extend(match event {
+            Event::Light {
+                is_hdr,
+                white_nits,
+                least_ten_thousandths,
+                brightest_nits,
+            } => Some(FilmEvent::Light {
+                is_hdr: is_hdr != 0,
+                white_nits,
+                least_ten_thousandths,
+                brightest_nits,
+            }),
+
+            Event::Primaries {
+                r_x,
+                r_y,
+                g_x,
+                g_y,
+                b_x,
+                b_y,
+                w_x,
+                w_y,
+            } => Some(FilmEvent::Primaries([
+                (r_x, r_y),
+                (g_x, g_y),
+                (b_x, b_y),
+                (w_x, w_y),
+            ])),
+
+            Event::Done => Some(FilmEvent::Done),
             _ => None,
         });
     }
@@ -76,6 +153,16 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         heard.taken.extend(match event {
+            ext_image_copy_capture_frame_v1::Event::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                heard.capture_damage.push(Rect::new(x, y, width, height));
+                None
+            }
+
             ext_image_copy_capture_frame_v1::Event::Ready => Some(Taken::Ready),
             ext_image_copy_capture_frame_v1::Event::Failed { .. } => Some(Taken::Failed),
             _ => None,
@@ -157,6 +244,7 @@ delegate_noop!(Heard: ExtImageCaptureSourceV1);
 delegate_noop!(Heard: ExtOutputImageCaptureSourceManagerV1);
 delegate_noop!(Heard: ExtForeignToplevelImageCaptureSourceManagerV1);
 delegate_noop!(Heard: ZwlrScreencopyManagerV1);
+delegate_noop!(Heard: VdeFilmColoursV1);
 
 impl Program {
     pub fn session(&self, source: &ExtImageCaptureSourceV1) -> ExtImageCopyCaptureSessionV1 {
@@ -177,11 +265,24 @@ impl Program {
         session: &ExtImageCopyCaptureSessionV1,
         (width, height): (i32, i32),
     ) -> ExtImageCopyCaptureFrameV1 {
+        self.capture_into(session, &self.buffer(width, height))
+    }
+
+    pub fn capture_into(
+        &self,
+        session: &ExtImageCopyCaptureSessionV1,
+        buffer: &WlBuffer,
+    ) -> ExtImageCopyCaptureFrameV1 {
         let frame = session.create_frame(&self.handle, ());
 
-        frame.attach_buffer(&self.buffer(width, height));
+        frame.attach_buffer(buffer);
         frame.capture();
         frame
+    }
+
+    pub fn film_colour(&self, session: &ExtImageCopyCaptureSessionV1) -> VdeFilmColourV1 {
+        self.global::<VdeFilmColoursV1>()
+            .get_colours(session, &self.handle, ())
     }
 }
 
@@ -407,4 +508,802 @@ fn a_film_is_told_of_once_it_is_more_than_a_picture_and_ends_when_it_is_stopped(
 
     assert_eq!(desk.shell.captures.films, 0);
     assert_eq!(program.heard.taken.last(), Some(&Taken::Stopped));
+}
+
+#[test]
+fn formats_offered_include_ten_bit_and_offer_half_floats_only_with_film_colours() {
+    let mut desk = Desk::new();
+
+    let layouts = [
+        DmaBuf::XRGB8888,
+        DmaBuf::ARGB8888,
+        DmaBuf::XRGB2101010,
+        DmaBuf::ARGB2101010,
+        DmaBuf::XBGR16161616F,
+    ]
+    .map(|format| Layout { format, ..PLAIN })
+    .to_vec();
+
+    desk.shell.captures_with(Some(7), layouts);
+
+    let mut plain = desk.enter();
+
+    let plain_session = plain.session_of_the_screen();
+
+    desk.talk(&mut plain);
+
+    assert_eq!(
+        plain.heard.capture_shm,
+        [
+            Format::Xrgb8888,
+            Format::Argb8888,
+            Format::Xrgb2101010,
+            Format::Argb2101010,
+        ]
+    );
+    assert_eq!(
+        plain.heard.taken,
+        [
+            Taken::Size(1000, 800),
+            Taken::Drawable(DmaBuf::XRGB8888, 1),
+            Taken::Drawable(DmaBuf::ARGB8888, 1),
+            Taken::Drawable(DmaBuf::XRGB2101010, 1),
+            Taken::Drawable(DmaBuf::ARGB2101010, 1),
+            Taken::AllIsSaid,
+        ]
+    );
+
+    let (_ten_pool, ten_buffer, _) =
+        plain.pool_and_buffer_in(1000, 800, 1000 * 4, Format::Xrgb2101010);
+    let ten_frame = plain.capture_into(&plain_session, &ten_buffer);
+
+    desk.talk(&mut plain);
+
+    let due = desk.shell.captures_due("DP-1");
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].colours, Panel::SRGB);
+
+    for capture in due {
+        capture.was_taken(Duration::from_secs(1), None);
+    }
+
+    desk.talk(&mut plain);
+    ten_frame.destroy();
+
+    let (_half_pool, half_buffer, _) =
+        plain.pool_and_buffer_in(1000, 800, 1000 * 8, Format::Xbgr16161616f);
+    let _rejected = plain.capture_into(&plain_session, &half_buffer);
+
+    desk.talk(&mut plain);
+    desk.shell.was_stale(Duration::ZERO);
+
+    assert_eq!(take_what_is_due(&mut desk), 0);
+
+    desk.talk(&mut plain);
+
+    assert_eq!(plain.heard.taken.last(), Some(&Taken::Failed));
+
+    let mut helper = desk.let_in(Guest::Helper);
+
+    let helper_session = helper.session_of_the_screen();
+
+    desk.talk(&mut helper);
+
+    assert!(!helper.heard.capture_shm.contains(&Format::Xbgr16161616f));
+
+    helper.heard.capture_shm.clear();
+    helper.heard.taken.clear();
+    helper.heard.film_events.clear();
+
+    let _colour = helper.film_colour(&helper_session);
+
+    desk.talk(&mut helper);
+
+    assert_eq!(
+        helper.heard.capture_shm,
+        [
+            Format::Xrgb8888,
+            Format::Argb8888,
+            Format::Xrgb2101010,
+            Format::Argb2101010,
+            Format::Xbgr16161616f,
+        ]
+    );
+    assert!(
+        helper
+            .heard
+            .taken
+            .contains(&Taken::Drawable(DmaBuf::XBGR16161616F, 1))
+    );
+    assert!(matches!(
+        helper.heard.film_events.as_slice(),
+        [
+            FilmEvent::Light { is_hdr: false, .. },
+            FilmEvent::Primaries(_),
+            FilmEvent::Done,
+            FilmEvent::SessionDone,
+        ]
+    ));
+
+    let (_helper_pool, helper_half, _) =
+        helper.pool_and_buffer_in(1000, 800, 1000 * 8, Format::Xbgr16161616f);
+    let _ok = helper.capture_into(&helper_session, &helper_half);
+
+    desk.talk(&mut helper);
+
+    assert_eq!(take_what_is_due(&mut desk), 1);
+}
+
+#[test]
+fn capture_only_shm_formats_are_checked_and_never_used_for_windows_or_screencopy() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let _shm: wayland_client::protocol::wl_shm::WlShm = program.global();
+
+    desk.talk(&mut program);
+
+    assert_eq!(
+        program.heard.shm_offered,
+        [Format::Argb8888, Format::Xrgb8888]
+    );
+
+    let (_ten_pool, ten_buffer, _) = program.pool_and_buffer_in(10, 10, 40, Format::Xrgb2101010);
+    let (_half_pool, half_buffer, _) =
+        program.pool_and_buffer_in(10, 10, 80, Format::Xbgr16161616f);
+
+    let pane = program.pane();
+
+    desk.talk(&mut program);
+    pane.shell.ack_configure(program.heard.serial.unwrap());
+    pane.surface.attach(Some(&ten_buffer), 0, 0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert!(desk.shell.placed().is_empty());
+
+    pane.surface.attach(Some(&half_buffer), 0, 0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert!(desk.shell.placed().is_empty());
+
+    let mut wrong_stride = desk.enter();
+
+    let _ = wrong_stride.pool_and_buffer_in(10, 10, 40, Format::Xbgr16161616f);
+
+    assert!(!desk.is_heard_by(&mut wrong_stride));
+    assert_eq!(wrong_stride.fault(), Some(("wl_shm_pool".to_owned(), 1)));
+
+    let mut screencopy = desk.enter();
+
+    let frame = screencopy
+        .global::<ZwlrScreencopyManagerV1>()
+        .capture_output(0, &screencopy.global::<WlOutput>(), &screencopy.handle, ());
+
+    desk.talk(&mut screencopy);
+
+    let (_pool, ten, _) = screencopy.pool_and_buffer_in(1000, 800, 1000 * 4, Format::Xrgb2101010);
+
+    frame.copy(&ten);
+
+    assert!(!desk.is_heard_by(&mut screencopy));
+    assert_eq!(
+        screencopy.fault(),
+        Some(("zwlr_screencopy_frame_v1".to_owned(), 1))
+    );
+}
+
+#[test]
+fn the_light_of_what_is_filmed_is_told_at_first_on_hdr_change_and_when_a_window_moves_screens() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
+
+    let hdr_two = Panel::hdr(Primaries::DISPLAY_P3, 250.0, 0.05, 600.0).described();
+
+    desk.shell.shows_colours("DP-2", hdr_two);
+    desk.shell.was_stale(Duration::ZERO);
+
+    let mut helper = desk.let_in(Guest::Helper);
+
+    let session = helper.session_of_the_screen();
+    let _colour = helper.film_colour(&session);
+
+    desk.talk(&mut helper);
+
+    assert_eq!(
+        helper.heard.film_events,
+        [
+            FilmEvent::SessionDone,
+            FilmEvent::Light {
+                is_hdr: false,
+                white_nits: 80,
+                least_ten_thousandths: 2000,
+                brightest_nits: 80,
+            },
+            FilmEvent::Primaries([
+                (640_000, 330_000),
+                (300_000, 600_000),
+                (150_000, 60_000),
+                (312_700, 329_000),
+            ]),
+            FilmEvent::Done,
+            FilmEvent::SessionDone,
+        ]
+    );
+
+    helper.heard.film_events.clear();
+
+    let hdr_one = Panel::hdr(Primaries::DISPLAY_P3, 300.0, 0.01, 1000.0).described();
+
+    desk.shell.shows_colours("DP-1", hdr_one);
+    desk.talk(&mut helper);
+
+    assert_eq!(
+        helper.heard.film_events,
+        [
+            FilmEvent::Light {
+                is_hdr: true,
+                white_nits: 300,
+                least_ten_thousandths: 100,
+                brightest_nits: 1000,
+            },
+            FilmEvent::Primaries([
+                (680_000, 320_000),
+                (265_000, 690_000),
+                (150_000, 60_000),
+                (312_700, 329_000),
+            ]),
+            FilmEvent::Done,
+        ]
+    );
+
+    helper.heard.film_events.clear();
+    desk.shell.shows_colours("DP-1", Panel::SRGB.described());
+    desk.talk(&mut helper);
+
+    assert!(matches!(
+        helper.heard.film_events.as_slice(),
+        [
+            FilmEvent::Light { is_hdr: false, .. },
+            FilmEvent::Primaries(_),
+            FilmEvent::Done,
+        ]
+    ));
+
+    let mut program = desk.enter();
+
+    let _pane = program.opened(&mut desk, 300, 200);
+    let mut panel = watching(&mut desk);
+    let mut window_helper = desk.let_in(Guest::Helper);
+
+    let _list: ExtForeignToplevelListV1 = window_helper.global();
+
+    desk.talk(&mut window_helper);
+
+    let source = window_helper
+        .global::<ExtForeignToplevelImageCaptureSourceManagerV1>()
+        .create_source(&window_helper.heard.listed[0], &window_helper.handle, ());
+    let window_session = window_helper.session(&source);
+    let _window_colour = window_helper.film_colour(&window_session);
+
+    desk.talk(&mut window_helper);
+
+    assert!(matches!(
+        window_helper.heard.film_events.as_slice(),
+        [
+            FilmEvent::SessionDone,
+            FilmEvent::Light { is_hdr: false, .. },
+            FilmEvent::Primaries(_),
+            FilmEvent::Done,
+            FilmEvent::SessionDone,
+        ]
+    ));
+
+    window_helper.heard.film_events.clear();
+
+    panel.heard.windows[0].raw().move_to("DP-2".to_owned());
+    desk.talk(&mut panel);
+    desk.shell.was_stale(Duration::ZERO);
+    desk.talk(&mut window_helper);
+
+    assert_eq!(
+        window_helper.heard.film_events,
+        [
+            FilmEvent::Light {
+                is_hdr: true,
+                white_nits: 250,
+                least_ten_thousandths: 500,
+                brightest_nits: 600,
+            },
+            FilmEvent::Primaries([
+                (680_000, 320_000),
+                (265_000, 690_000),
+                (150_000, 60_000),
+                (312_700, 329_000),
+            ]),
+            FilmEvent::Done,
+        ]
+    );
+}
+
+#[test]
+fn colours_asked_for_reach_the_capture_for_frames_captured_after_set() {
+    let mut desk = Desk::new();
+
+    let mut helper = desk.let_in(Guest::Helper);
+
+    let session = helper.session_of_the_screen();
+    let colour = helper.film_colour(&session);
+
+    desk.talk(&mut helper);
+
+    let first = helper.capture(&session, (1000, 800));
+
+    colour.set(Curve::Pq, Corners::Bt2020, 203, 1000);
+    desk.talk(&mut helper);
+
+    let due = desk.shell.captures_due("DP-1");
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].colours, Panel::SRGB);
+
+    for capture in due {
+        capture.was_taken(Duration::from_secs(1), None);
+    }
+
+    desk.talk(&mut helper);
+    first.destroy();
+
+    let (_ten_pool, ten_buffer, _) =
+        helper.pool_and_buffer_in(1000, 800, 1000 * 4, Format::Xrgb2101010);
+    let second = helper.capture_into(&session, &ten_buffer);
+
+    desk.talk(&mut helper);
+
+    let due = desk.shell.captures_due("DP-1");
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].colours, Panel::pq(Primaries::BT2020, 203.0, 1000.0));
+
+    for capture in due {
+        capture.was_taken(Duration::from_secs(2), None);
+    }
+
+    desk.talk(&mut helper);
+    second.destroy();
+
+    colour.set(Curve::Srgb, Corners::DisplayP3, 0, 0);
+
+    let third = helper.capture_into(&session, &ten_buffer);
+
+    desk.talk(&mut helper);
+
+    let due = desk.shell.captures_due("DP-1");
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].colours, Panel::srgb(Primaries::DISPLAY_P3));
+
+    for capture in due {
+        capture.was_taken(Duration::from_secs(3), None);
+    }
+
+    desk.talk(&mut helper);
+    third.destroy();
+
+    colour.set(Curve::Linear, Corners::Bt2020, 0, 0);
+
+    let (_half_pool, half_buffer, _) =
+        helper.pool_and_buffer_in(1000, 800, 1000 * 8, Format::Xbgr16161616f);
+    let _fourth = helper.capture_into(&session, &half_buffer);
+
+    desk.talk(&mut helper);
+
+    let due = desk.shell.captures_due("DP-1");
+
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].colours, Panel::linear(Primaries::BT2020));
+}
+
+#[test]
+fn invalid_film_colour_requests_are_protocol_errors() {
+    let mut desk = Desk::new();
+
+    let mut duplicate = desk.let_in(Guest::Helper);
+
+    let session = duplicate.session_of_the_screen();
+    let _first = duplicate.film_colour(&session);
+    let _second = duplicate.film_colour(&session);
+
+    assert!(!desk.is_heard_by(&mut duplicate));
+    assert_eq!(
+        duplicate.fault(),
+        Some((VdeFilmColoursV1::interface().name.to_owned(), 0))
+    );
+
+    type Says = fn(&VdeFilmColourV1);
+
+    let faults: [(u32, Says); 10] = [
+        (0, |colour| {
+            colour
+                .send_request(vde_film_colour_v1::Request::Set {
+                    curve: WEnum::Unknown(99),
+                    primaries: WEnum::Value(Corners::Bt709),
+                    white_nits: 0,
+                    brightest_nits: 0,
+                })
+                .unwrap();
+        }),
+        (1, |colour| {
+            colour
+                .send_request(vde_film_colour_v1::Request::Set {
+                    curve: WEnum::Value(Curve::Srgb),
+                    primaries: WEnum::Unknown(99),
+                    white_nits: 0,
+                    brightest_nits: 0,
+                })
+                .unwrap();
+        }),
+        (2, |colour| colour.set(Curve::Srgb, Corners::Bt709, 203, 0)),
+        (2, |colour| {
+            colour.set(Curve::Linear, Corners::Bt2020, 0, 1000);
+        }),
+        (2, |colour| {
+            colour.set(Curve::Pq, Corners::Bt709, 203, 1000);
+        }),
+        (2, |colour| {
+            colour.set(Curve::Pq, Corners::DisplayP3, 203, 1000);
+        }),
+        (3, |colour| colour.set(Curve::Pq, Corners::Bt2020, 0, 1000)),
+        (3, |colour| {
+            colour.set(Curve::Pq, Corners::Bt2020, 10_001, 10_001);
+        }),
+        (3, |colour| {
+            colour.set(Curve::Pq, Corners::Bt2020, 203, 100);
+        }),
+        (3, |colour| {
+            colour.set(Curve::Pq, Corners::Bt2020, 203, 10_001);
+        }),
+    ];
+
+    for (code, says) in faults {
+        let mut desk = Desk::new();
+
+        let mut helper = desk.let_in(Guest::Helper);
+
+        let session = helper.session_of_the_screen();
+        let colour = helper.film_colour(&session);
+
+        says(&colour);
+
+        assert!(!desk.is_heard_by(&mut helper));
+        assert_eq!(
+            helper.fault(),
+            Some((VdeFilmColourV1::interface().name.to_owned(), code))
+        );
+    }
+}
+
+#[test]
+fn film_colours_is_offered_only_to_vdes_parts_and_helpers() {
+    let mut desk = Desk::new();
+
+    for (guest, offered) in [
+        (Guest::Part, true),
+        (Guest::Helper, true),
+        (Guest::Program, false),
+        (Guest::X11, false),
+        (Guest::Sandboxed, false),
+    ] {
+        let program = desk.let_in(guest);
+        let has = program
+            .heard
+            .globals
+            .iter()
+            .any(|(_, name, _)| name == VdeFilmColoursV1::interface().name);
+
+        assert_eq!(has, offered, "{guest:?}");
+    }
+}
+
+mod drawn {
+    use std::{fs::File, os::unix::fs::FileExt, time::Duration};
+
+    use vde_color::{Described, Primaries, Signal, Stored, Transfer};
+    use vde_core::{Rect, Rgba, Seen, Size};
+    use vde_protocol::client::vde_film_colour_v1::{Curve, Primaries as Corners};
+    use vde_render::{Depth, Image, Quad, Renderer, Scene};
+    use wayland_client::protocol::wl_shm::Format;
+
+    use super::{Desk, screen};
+    use crate::{captures::Captures, shell::Guest};
+
+    const SIZE: Size = Size {
+        width: 32,
+        height: 16,
+    };
+
+    fn scene(renderer: &Renderer, moved: i32) -> Scene {
+        let mut scene = Scene::default();
+        let pq = renderer
+            .picture_in(
+                Size {
+                    width: 1,
+                    height: 1,
+                },
+                Depth::Ten,
+                false,
+            )
+            .unwrap();
+        let encoded = Transfer::Pq { white_nits: 203.0 }.encoded(1000.0 / 203.0);
+        let level = (encoded * 1023.0).round() as u32;
+        let word = (3 << 30) | (level << 20) | (level << 10) | level;
+
+        pq.fill(4, |bytes| {
+            bytes.copy_from_slice(&word.to_le_bytes());
+            Ok(())
+        })
+        .unwrap();
+
+        scene.quad(Quad {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            colour: Rgba::opaque(255, 255, 255),
+            corner: 0,
+        });
+        scene.image(Image {
+            area: Rect::new(0, 0, 8, 8),
+            seen: Seen::WHOLE,
+            picture: pq,
+            opacity: 1.0,
+            colours: Described {
+                primaries: Primaries::BT2020,
+                signal: Signal::Pq,
+                nits: Signal::Pq.usual_nits(),
+                brightest: None,
+                target: None,
+            },
+            stored: Stored::default(),
+        });
+        scene.quad(Quad {
+            area: Rect::new(moved, 8, 6, 6),
+            colour: Rgba::opaque(40, 120, 220),
+            corner: 0,
+        });
+        scene
+    }
+
+    fn read_file(file: &File, length: usize) -> Vec<u8> {
+        let mut bytes = vec![0; length];
+
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        bytes
+    }
+
+    fn run_alone(
+        renderer: &Renderer,
+        scenes: &[Scene],
+        (format, stride): (Format, i32),
+        set: impl Fn(&vde_protocol::client::vde_film_colour_v1::VdeFilmColourV1),
+    ) -> Vec<(Vec<u8>, Vec<Rect>)> {
+        let mut desk = Desk::new();
+
+        desk.shell.show_on(vec![crate::shell::Shown {
+            size: SIZE,
+            ..screen("DP-1", 1.0)
+        }]);
+        desk.shell.was_stale(Duration::ZERO);
+
+        let mut captures = Captures::default();
+        let mut helper = desk.let_in(Guest::Helper);
+
+        let session = helper.session_of_the_screen();
+        let colour = helper.film_colour(&session);
+
+        set(&colour);
+        desk.talk(&mut helper);
+
+        let (_pool, buffer, file) =
+            helper.pool_and_buffer_in(SIZE.width, SIZE.height, stride, format);
+        let length = (stride * SIZE.height) as usize;
+        let mut results = Vec::new();
+
+        for (step, scene) in scenes.iter().enumerate() {
+            helper.heard.capture_damage.clear();
+
+            let frame = helper.capture_into(&session, &buffer);
+
+            desk.talk(&mut helper);
+            desk.shell.is_stale = true;
+            desk.shell.was_stale(Duration::ZERO);
+
+            let due = desk.shell.captures_due("DP-1");
+
+            assert_eq!(due.len(), 1);
+
+            for capture in due {
+                captures.take(
+                    capture,
+                    scene,
+                    Duration::from_secs(step as u64 + 1),
+                    renderer,
+                );
+            }
+
+            while captures.drawing().next().is_some() {
+                captures.hand_over();
+            }
+
+            captures.hand_over();
+            desk.talk(&mut helper);
+            results.push((
+                read_file(&file, length),
+                helper.heard.capture_damage.clone(),
+            ));
+            frame.destroy();
+            desk.talk(&mut helper);
+        }
+
+        results
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn two_captures_of_one_screen_in_different_colours_match_being_alone_to_the_bit() {
+        let renderer = Renderer::open_to_draw().unwrap();
+        let scenes = [
+            scene(&renderer, 8),
+            scene(&renderer, 16),
+            scene(&renderer, 22),
+        ];
+        let pq_stride = (SIZE.width + 4) * 4;
+        let srgb_stride = (SIZE.width + 2) * 4;
+        let half_stride = (SIZE.width + 2) * 8;
+
+        let alone_pq = run_alone(
+            &renderer,
+            &scenes,
+            (Format::Xrgb2101010, pq_stride),
+            |colour| {
+                colour.set(Curve::Pq, Corners::Bt2020, 203, 10_000);
+            },
+        );
+        let alone_srgb = run_alone(
+            &renderer,
+            &scenes,
+            (Format::Xrgb8888, srgb_stride),
+            |colour| {
+                colour.set(Curve::Srgb, Corners::Bt709, 0, 0);
+            },
+        );
+        let alone_half = run_alone(
+            &renderer,
+            &scenes,
+            (Format::Xbgr16161616f, half_stride),
+            |colour| {
+                colour.set(Curve::Linear, Corners::Bt2020, 0, 0);
+            },
+        );
+
+        let mut desk = Desk::new();
+
+        desk.shell.show_on(vec![crate::shell::Shown {
+            size: SIZE,
+            ..screen("DP-1", 1.0)
+        }]);
+        desk.shell.was_stale(Duration::ZERO);
+
+        let mut captures = Captures::default();
+
+        let make =
+            |desk: &mut Desk,
+             format: Format,
+             stride: i32,
+             set: fn(&vde_protocol::client::vde_film_colour_v1::VdeFilmColourV1)| {
+                let mut helper = desk.let_in(Guest::Helper);
+
+                let session = helper.session_of_the_screen();
+                let colour = helper.film_colour(&session);
+
+                set(&colour);
+                desk.talk(&mut helper);
+
+                let (pool, buffer, file) =
+                    helper.pool_and_buffer_in(SIZE.width, SIZE.height, stride, format);
+
+                (helper, session, colour, pool, buffer, file, stride)
+            };
+
+        let (mut pq_client, pq_session, _pq_c, _pq_p, pq_buf, pq_file, _) =
+            make(&mut desk, Format::Xrgb2101010, pq_stride, |colour| {
+                colour.set(Curve::Pq, Corners::Bt2020, 203, 10_000);
+            });
+        let (mut srgb_client, srgb_session, _srgb_c, _srgb_p, srgb_buf, srgb_file, _) =
+            make(&mut desk, Format::Xrgb8888, srgb_stride, |colour| {
+                colour.set(Curve::Srgb, Corners::Bt709, 0, 0);
+            });
+        let (mut half_client, half_session, _half_c, _half_p, half_buf, half_file, _) =
+            make(&mut desk, Format::Xbgr16161616f, half_stride, |colour| {
+                colour.set(Curve::Linear, Corners::Bt2020, 0, 0);
+            });
+
+        for (step, scene) in scenes.iter().enumerate() {
+            for client in [&mut pq_client, &mut srgb_client, &mut half_client] {
+                client.heard.capture_damage.clear();
+            }
+
+            let pq_frame = pq_client.capture_into(&pq_session, &pq_buf);
+            let srgb_frame = srgb_client.capture_into(&srgb_session, &srgb_buf);
+            let half_frame = half_client.capture_into(&half_session, &half_buf);
+
+            for client in [&mut pq_client, &mut srgb_client, &mut half_client] {
+                desk.talk(client);
+            }
+
+            desk.shell.is_stale = true;
+            desk.shell.was_stale(Duration::ZERO);
+
+            let due = desk.shell.captures_due("DP-1");
+
+            assert_eq!(due.len(), 3);
+
+            for capture in due {
+                captures.take(
+                    capture,
+                    scene,
+                    Duration::from_secs(step as u64 + 1),
+                    &renderer,
+                );
+            }
+
+            while captures.drawing().next().is_some() {
+                captures.hand_over();
+            }
+
+            captures.hand_over();
+
+            for client in [&mut pq_client, &mut srgb_client, &mut half_client] {
+                desk.talk(client);
+            }
+
+            let pq_bytes = read_file(&pq_file, (pq_stride * SIZE.height) as usize);
+            let srgb_bytes = read_file(&srgb_file, (srgb_stride * SIZE.height) as usize);
+            let half_bytes = read_file(&half_file, (half_stride * SIZE.height) as usize);
+
+            assert_eq!(pq_bytes, alone_pq[step].0, "PQ bytes at step {step}");
+            assert_eq!(
+                pq_client.heard.capture_damage, alone_pq[step].1,
+                "PQ damage at step {step}"
+            );
+            assert_eq!(srgb_bytes, alone_srgb[step].0, "sRGB bytes at step {step}");
+            assert_eq!(
+                srgb_client.heard.capture_damage, alone_srgb[step].1,
+                "sRGB damage at step {step}"
+            );
+            assert_eq!(half_bytes, alone_half[step].0, "half bytes at step {step}");
+            assert_eq!(
+                half_client.heard.capture_damage, alone_half[step].1,
+                "half damage at step {step}"
+            );
+
+            if step > 0 {
+                let whole = vec![Rect::new(0, 0, SIZE.width, SIZE.height)];
+
+                assert_ne!(pq_client.heard.capture_damage, whole);
+                assert_ne!(srgb_client.heard.capture_damage, whole);
+                assert_ne!(half_client.heard.capture_damage, whole);
+            }
+
+            pq_frame.destroy();
+            srgb_frame.destroy();
+            half_frame.destroy();
+
+            for client in [&mut pq_client, &mut srgb_client, &mut half_client] {
+                desk.talk(client);
+            }
+        }
+    }
 }

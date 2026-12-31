@@ -204,6 +204,10 @@ struct Heard {
     pings: Vec<(XdgWmBase, u32)>,
     seen: Vec<(String, [i32; 4], bool, String)>,
     taken: Vec<capture::Taken>,
+    capture_shm: Vec<Format>,
+    capture_damage: Vec<Rect>,
+    film_events: Vec<capture::FilmEvent>,
+    shm_offered: Vec<Format>,
     idled: Vec<bool>,
     power: Vec<idle::PowerEvent>,
     gamma: Vec<gamma::GammaEvent>,
@@ -525,7 +529,6 @@ impl Program {
             &self.handle,
             (),
         );
-
         let buffer = pool.create_buffer(
             0,
             width,
@@ -537,6 +540,28 @@ impl Program {
         );
 
         (pool, buffer)
+    }
+
+    fn pool_and_buffer_in(
+        &self,
+        width: i32,
+        height: i32,
+        stride: i32,
+        format: Format,
+    ) -> (WlShmPool, WlBuffer, File) {
+        let length = stride * height;
+        let memory = File::from(memfd_create("vde", MemfdFlags::CLOEXEC).unwrap());
+
+        memory
+            .write_all_at(&vec![0; length.max(0) as usize], 0)
+            .unwrap();
+
+        let pool = self
+            .global::<WlShm>()
+            .create_pool(memory.as_fd(), length, &self.handle, ());
+        let buffer = pool.create_buffer(0, width, height, stride, format, &self.handle, ());
+
+        (pool, buffer, memory)
     }
 
     fn seat(&self) -> (WlKeyboard, WlPointer) {
@@ -1109,7 +1134,24 @@ delegate_noop!(Heard: ignore WlSeat);
 delegate_noop!(Heard: WlSubcompositor);
 delegate_noop!(Heard: WlSubsurface);
 delegate_noop!(Heard: WlShmPool);
-delegate_noop!(Heard: ignore WlShm);
+
+impl Dispatch<WlShm, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlShm,
+        event: wayland_client::protocol::wl_shm::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wayland_client::protocol::wl_shm::Event::Format {
+            format: WEnum::Value(format),
+        } = event
+        {
+            heard.shm_offered.push(format);
+        }
+    }
+}
 
 #[test]
 fn a_window_is_told_its_state_and_then_shown_in_the_middle() {

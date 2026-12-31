@@ -36,6 +36,33 @@ impl Display {
         }
     }
 
+    pub const fn srgb(primaries: Primaries) -> Self {
+        Self {
+            primaries,
+            panel: primaries,
+            ..Self::SRGB
+        }
+    }
+
+    pub const fn linear(primaries: Primaries) -> Self {
+        Self {
+            primaries,
+            transfer: Transfer::Linear,
+            panel: primaries,
+            ..Self::SRGB
+        }
+    }
+
+    pub const fn pq(primaries: Primaries, white_nits: f64, most_nits: f64) -> Self {
+        Self {
+            primaries,
+            transfer: Transfer::Pq { white_nits },
+            most_nits,
+            least_nits: 0.0,
+            panel: primaries,
+        }
+    }
+
     pub fn told([red, green, blue, white]: [Chromaticity; 4], gamma: Option<f64>) -> Option<Self> {
         let primaries = Primaries {
             red,
@@ -106,6 +133,7 @@ impl Display {
     pub fn room(&self) -> f64 {
         match self.transfer {
             Transfer::Pq { white_nits } => (self.most_nits / white_nits).max(1.0),
+            Transfer::Linear => f64::INFINITY,
             Transfer::Srgb | Transfer::Gamma(_) => 1.0,
         }
     }
@@ -115,6 +143,7 @@ impl Display {
             Transfer::Srgb => Signal::Srgb,
             Transfer::Gamma(gamma) => Signal::Gamma(gamma),
             Transfer::Pq { .. } => Signal::Pq,
+            Transfer::Linear => Signal::Linear,
         };
         let usual = signal.usual_nits();
 
@@ -127,7 +156,7 @@ impl Display {
                     least: self.least_nits,
                     ..usual
                 },
-                Transfer::Srgb | Transfer::Gamma(_) => usual,
+                Transfer::Srgb | Transfer::Gamma(_) | Transfer::Linear => usual,
             },
             brightest: self.is_hdr().then_some(self.most_nits),
             target: self.is_hdr().then_some(self.panel),
@@ -213,7 +242,7 @@ mod tests {
             let table = display.warm_table(3400.0, LENGTH).unwrap();
             let white = match display.transfer {
                 Transfer::Pq { .. } => display.transfer.encoded(1.0),
-                Transfer::Srgb | Transfer::Gamma(_) => 1.0,
+                Transfer::Srgb | Transfer::Gamma(_) | Transfer::Linear => 1.0,
             };
             let at = (white * (LENGTH - 1) as f64).round() as usize;
             let gains = white_on(&display, Some(3400.0));
@@ -268,5 +297,23 @@ mod tests {
 
         assert_eq!(steeper.transfer, Transfer::Gamma(2.4));
         assert_ne!(wider.primaries, Primaries::BT709);
+    }
+
+    #[test]
+    fn each_way_to_write_a_film_has_its_room_and_corners() {
+        let p3 = Display::srgb(Primaries::DISPLAY_P3);
+        let linear = Display::linear(Primaries::BT2020);
+        let pq = Display::pq(Primaries::BT2020, 203.0, 1000.0);
+
+        assert_eq!(p3.primaries, Primaries::DISPLAY_P3);
+        assert_eq!(p3.room(), 1.0);
+        assert!(!p3.is_hdr());
+
+        assert_eq!(linear.transfer, Transfer::Linear);
+        assert_eq!(linear.room(), f64::INFINITY);
+        assert!(!linear.is_hdr());
+
+        assert!(pq.is_hdr());
+        assert!((pq.room() - 1000.0 / 203.0).abs() < 1e-9);
     }
 }

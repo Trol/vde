@@ -357,6 +357,7 @@ fn correction_for(display: &Display, filter: Filter) -> Result<Correction> {
             Transfer::Pq { white_nits } => Curve::Pq {
                 white_nits: white_nits as f32,
             },
+            Transfer::Linear => Curve::Linear,
         },
         glass: None,
     })
@@ -1584,6 +1585,564 @@ mod tests {
                     }
                 }
             }
+        }
+
+        fn f16_to_f32(bits: u16) -> f32 {
+            let sign = u32::from(bits >> 15) << 31;
+            let exponent = u32::from((bits >> 10) & 0x1f);
+            let fraction = u32::from(bits & 0x3ff);
+
+            match exponent {
+                0 if fraction == 0 => f32::from_bits(sign),
+
+                0 => {
+                    let magnitude = fraction as f32 * 2.0_f32.powi(-24);
+
+                    if sign != 0 { -magnitude } else { magnitude }
+                }
+
+                31 => f32::from_bits(sign | (0xff << 23) | (fraction << 13)),
+                _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
+            }
+        }
+
+        fn f32_to_f16(value: f32) -> u16 {
+            let bits = value.to_bits();
+            let sign = ((bits >> 16) & 0x8000) as u16;
+            let exponent = ((bits >> 23) & 0xff) as i32 - 127;
+            let fraction = bits & 0x7f_ffff;
+
+            if exponent > 15 {
+                return sign | 0x7c00;
+            }
+
+            if exponent < -14 {
+                if exponent < -24 {
+                    return sign;
+                }
+
+                let full = fraction | 0x80_0000;
+                let shift = (-14 - exponent) as u32;
+
+                return sign | ((full >> (13 + shift)) as u16);
+            }
+
+            let rounded = fraction + 0x1000;
+
+            if rounded & 0x80_0000 != 0 {
+                sign | (((exponent + 16) as u16) << 10)
+            } else {
+                sign | (((exponent + 15) as u16) << 10) | ((rounded >> 13) as u16)
+            }
+        }
+
+        fn pack_ten(signal: [f64; 3]) -> [u8; 4] {
+            let [red, green, blue] =
+                signal.map(|value| (value.clamp(0.0, 1.0) * 1023.0).round() as u32);
+
+            let word = (3 << 30) | (red << 20) | (green << 10) | blue;
+
+            word.to_le_bytes()
+        }
+
+        fn pack_half(values: [f64; 3]) -> [u8; 8] {
+            let [red, green, blue, alpha] = [values[0], values[1], values[2], 1.0]
+                .map(|value| f32_to_f16(value as f32).to_le_bytes());
+
+            [
+                red[0], red[1], green[0], green[1], blue[0], blue[1], alpha[0], alpha[1],
+            ]
+        }
+
+        fn unpack_eight(bytes: &[u8], width: usize, x: usize, y: usize) -> [u8; 3] {
+            let at = (y * width + x) * 4;
+
+            [bytes[at + 2], bytes[at + 1], bytes[at]]
+        }
+
+        fn unpack_ten(bytes: &[u8], width: usize, x: usize, y: usize) -> [u32; 3] {
+            let at = (y * width + x) * 4;
+            let word = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+
+            [20, 10, 0].map(|shift| (word >> shift) & 0x3ff)
+        }
+
+        fn unpack_half(bytes: &[u8], width: usize, x: usize, y: usize) -> [f64; 3] {
+            let at = (y * width + x) * 8;
+
+            [0, 2, 4].map(|offset| {
+                f64::from(f16_to_f32(u16::from_le_bytes([
+                    bytes[at + offset],
+                    bytes[at + offset + 1],
+                ])))
+            })
+        }
+
+        fn expected_working_of(
+            display: &Display,
+            described: Option<&Described>,
+            working: [f64; 3],
+        ) -> [f64; 3] {
+            let rolled = described.map_or(working, |described| {
+                let brightest = working.into_iter().fold(0.0, f64::max);
+
+                if brightest <= 0.0 {
+                    return working;
+                }
+
+                let scale = RollOff::between(described.most_light(), display.room())
+                    .map_or(1.0, |rolls_off| rolls_off.rolled(brightest) / brightest);
+
+                working.map(|channel| channel * scale)
+            });
+
+            display
+                .correction()
+                .unwrap()
+                .applied_to(rolled)
+                .map(|light| display.transfer.encoded(light))
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_scene_with_srgb_bt2020_and_pq_patches_is_drawn_right_in_each_format() {
+            const PATCH: i32 = 8;
+            const COUNT: i32 = 11;
+            const BOARD: Size = Size {
+                width: PATCH * COUNT,
+                height: 8,
+            };
+            const PQ_NITS: [f64; 4] = [100.0, 203.0, 1000.0, 4000.0];
+
+            let renderer = Renderer::open_to_draw().unwrap();
+            let mut scene = Scene::default();
+            let to_working = Primaries::BT709.conversion_to(&Primaries::WORKING).unwrap();
+
+            let srgb_patches = [
+                Rgba::opaque(255, 255, 255),
+                Rgba::opaque(64, 64, 64),
+                Rgba::opaque(128, 128, 128),
+                Rgba::opaque(192, 192, 192),
+            ];
+            let mut expected: Vec<(Option<Described>, [f64; 3])> = Vec::new();
+
+            for (slot, colour) in srgb_patches.into_iter().enumerate() {
+                scene.quad(Quad {
+                    area: Rect::new(slot as i32 * PATCH, 0, PATCH, BOARD.height),
+                    colour,
+                    corner: 0,
+                });
+
+                let linear = [colour.red, colour.green, colour.blue]
+                    .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0));
+
+                expected.push((None, to_working.applied_to(linear)));
+            }
+
+            let bt2020_described = Described {
+                primaries: Primaries::BT2020,
+                signal: Signal::Linear,
+                nits: Signal::Linear.usual_nits(),
+                brightest: Some(80.0),
+                target: None,
+            };
+
+            for (offset, primary) in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+                .into_iter()
+                .enumerate()
+            {
+                let slot = 4 + offset as i32;
+                let picture = renderer
+                    .picture_in(
+                        Size {
+                            width: 1,
+                            height: 1,
+                        },
+                        Depth::Half,
+                        false,
+                    )
+                    .unwrap();
+
+                picture
+                    .fill(8, |bytes| {
+                        bytes.copy_from_slice(&pack_half(primary));
+                        Ok(())
+                    })
+                    .unwrap();
+                scene.image(Image {
+                    area: Rect::new(slot * PATCH, 0, PATCH, BOARD.height),
+                    seen: Seen::WHOLE,
+                    picture,
+                    opacity: 1.0,
+                    colours: bt2020_described,
+                    stored: Stored::default(),
+                });
+                expected.push((Some(bt2020_described), primary));
+            }
+
+            let pq_described = Described {
+                primaries: Primaries::BT2020,
+                signal: Signal::Pq,
+                nits: Signal::Pq.usual_nits(),
+                brightest: Some(4000.0),
+                target: None,
+            };
+
+            for (offset, nits) in PQ_NITS.into_iter().enumerate() {
+                let slot = 7 + offset as i32;
+                let encoded = Transfer::Pq { white_nits: 203.0 }.encoded(nits / 203.0);
+                let picture = renderer
+                    .picture_in(
+                        Size {
+                            width: 1,
+                            height: 1,
+                        },
+                        Depth::Ten,
+                        false,
+                    )
+                    .unwrap();
+
+                picture
+                    .fill(4, |bytes| {
+                        bytes.copy_from_slice(&pack_ten([encoded; 3]));
+                        Ok(())
+                    })
+                    .unwrap();
+                scene.image(Image {
+                    area: Rect::new(slot * PATCH, 0, PATCH, BOARD.height),
+                    seen: Seen::WHOLE,
+                    picture,
+                    opacity: 1.0,
+                    colours: pq_described,
+                    stored: Stored::default(),
+                });
+                expected.push((Some(pq_described), [nits / 203.0; 3]));
+            }
+
+            let pq_display = Display::pq(Primaries::BT2020, 203.0, 10_000.0);
+            let mut pq_canvas = renderer
+                .canvas_to_read(
+                    Onto {
+                        depth: Depth::Ten,
+                        ..Onto::plain(BOARD)
+                    },
+                    &pq_display,
+                )
+                .unwrap();
+
+            pq_canvas.draw_to_read(&scene).unwrap();
+
+            let pq_bytes = pq_canvas.read().unwrap().unwrap();
+
+            for (slot, (described, working)) in expected.iter().enumerate() {
+                let found =
+                    unpack_ten(pq_bytes, BOARD.width as usize, slot * PATCH as usize + 4, 4);
+                let wanted = expected_working_of(&pq_display, described.as_ref(), *working)
+                    .map(|value| (value.clamp(0.0, 1.0) * 1023.0).round() as u32);
+
+                for (found, wanted) in found.into_iter().zip(wanted) {
+                    assert!(
+                        found.abs_diff(wanted) <= 2,
+                        "PQ slot {slot}: {found} is not {wanted}"
+                    );
+                }
+            }
+
+            let white_pq_at_203 =
+                (Transfer::Pq { white_nits: 203.0 }.encoded(1.0) * 1023.0).round() as u32;
+
+            assert!(
+                unpack_ten(pq_bytes, BOARD.width as usize, 4, 4)[0].abs_diff(white_pq_at_203) <= 1
+            );
+
+            let dim_pq = Display::pq(Primaries::BT2020, 100.0, 10_000.0);
+            let mut dim_canvas = renderer
+                .canvas_to_read(
+                    Onto {
+                        depth: Depth::Ten,
+                        ..Onto::plain(BOARD)
+                    },
+                    &dim_pq,
+                )
+                .unwrap();
+
+            dim_canvas.draw_to_read(&scene).unwrap();
+
+            let dim_bytes = dim_canvas.read().unwrap().unwrap();
+            let white_pq_at_100 =
+                (Transfer::Pq { white_nits: 100.0 }.encoded(1.0) * 1023.0).round() as u32;
+
+            assert!(
+                unpack_ten(dim_bytes, BOARD.width as usize, 4, 4)[0].abs_diff(white_pq_at_100) <= 1
+            );
+
+            let p3_display = Display::srgb(Primaries::DISPLAY_P3);
+            let mut p3_canvas = renderer
+                .canvas_to_read(
+                    Onto {
+                        depth: Depth::Ten,
+                        ..Onto::plain(BOARD)
+                    },
+                    &p3_display,
+                )
+                .unwrap();
+
+            p3_canvas.draw_to_read(&scene).unwrap();
+
+            let p3_bytes = p3_canvas.read().unwrap().unwrap();
+
+            for (slot, (described, working)) in expected.iter().enumerate() {
+                let found =
+                    unpack_ten(p3_bytes, BOARD.width as usize, slot * PATCH as usize + 4, 4);
+                let wanted = expected_working_of(&p3_display, described.as_ref(), *working)
+                    .map(|value| (value.clamp(0.0, 1.0) * 1023.0).round() as u32);
+
+                for (found, wanted) in found.into_iter().zip(wanted) {
+                    assert!(
+                        found.abs_diff(wanted) <= 2,
+                        "P3 slot {slot}: {found} is not {wanted}"
+                    );
+                }
+            }
+
+            assert_eq!(unpack_ten(p3_bytes, BOARD.width as usize, 4, 4), [1023; 3]);
+
+            let linear_display = Display::linear(Primaries::BT2020);
+            let mut linear_canvas = renderer
+                .canvas_to_read(
+                    Onto {
+                        depth: Depth::Half,
+                        ..Onto::plain(BOARD)
+                    },
+                    &linear_display,
+                )
+                .unwrap();
+
+            linear_canvas.draw_to_read(&scene).unwrap();
+
+            let linear_bytes = linear_canvas.read().unwrap().unwrap();
+
+            for (slot, (described, working)) in expected.iter().enumerate() {
+                let found = unpack_half(
+                    linear_bytes,
+                    BOARD.width as usize,
+                    slot * PATCH as usize + 4,
+                    4,
+                );
+                let wanted = expected_working_of(&linear_display, described.as_ref(), *working);
+
+                for (found, wanted) in found.into_iter().zip(wanted) {
+                    let allowed = (wanted.abs() * 0.015).max(0.01);
+
+                    assert!(
+                        (found - wanted).abs() <= allowed,
+                        "linear slot {slot}: {found} is not {wanted}"
+                    );
+                }
+
+                let first_at = (4 * BOARD.width as usize + slot * PATCH as usize + 2) * 8;
+                let first = &linear_bytes[first_at..first_at + 8];
+
+                for x in 2..6 {
+                    let at = (4 * BOARD.width as usize + slot * PATCH as usize + x) * 8;
+
+                    assert_eq!(&linear_bytes[at..at + 8], first);
+                }
+            }
+
+            assert!(unpack_half(linear_bytes, BOARD.width as usize, 4, 4)[0] > 0.99);
+            assert!(
+                unpack_half(
+                    linear_bytes,
+                    BOARD.width as usize,
+                    10 * PATCH as usize + 4,
+                    4
+                )[0] > 19.0
+            );
+
+            let mut srgb_canvas = renderer
+                .canvas_to_read(Onto::plain(BOARD), &Display::SRGB)
+                .unwrap();
+
+            srgb_canvas.draw_to_read(&scene).unwrap();
+
+            let srgb_bytes = srgb_canvas.read().unwrap().unwrap();
+
+            for (slot, (described, working)) in expected.iter().enumerate() {
+                let found = unpack_eight(
+                    srgb_bytes,
+                    BOARD.width as usize,
+                    slot * PATCH as usize + 4,
+                    4,
+                );
+                let wanted = expected_working_of(&Display::SRGB, described.as_ref(), *working)
+                    .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8);
+
+                for (found, wanted) in found.into_iter().zip(wanted) {
+                    assert!(
+                        found.abs_diff(wanted) <= 2,
+                        "sRGB slot {slot}: {found} is not {wanted}"
+                    );
+                }
+            }
+
+            assert_eq!(
+                unpack_eight(srgb_bytes, BOARD.width as usize, 4, 4),
+                [255; 3]
+            );
+
+            let pq_seen: Vec<u8> = (7..11)
+                .map(|slot| {
+                    unpack_eight(
+                        srgb_bytes,
+                        BOARD.width as usize,
+                        slot * PATCH as usize + 4,
+                        4,
+                    )[0]
+                })
+                .collect();
+
+            assert!(
+                pq_seen.windows(2).all(|pair| pair[0] < pair[1]),
+                "{pq_seen:?}"
+            );
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn hdr_is_rolled_off_for_srgb_up_to_the_light_it_reaches_and_linear_white_stays_white() {
+            const BOARD: Size = Size {
+                width: 32,
+                height: 8,
+            };
+
+            let renderer = Renderer::open_to_draw().unwrap();
+            let mut canvas = renderer
+                .canvas_to_read(Onto::plain(BOARD), &Display::SRGB)
+                .unwrap();
+
+            let mut read_patches = |described: Described, depth: Depth, rows: &[Vec<u8>]| {
+                let mut scene = Scene::default();
+                let stride = depth.bytes_of_a_pixel() as u32;
+
+                for (slot, pixel) in rows.iter().enumerate() {
+                    let picture = renderer
+                        .picture_in(
+                            Size {
+                                width: 1,
+                                height: 1,
+                            },
+                            depth,
+                            false,
+                        )
+                        .unwrap();
+
+                    picture
+                        .fill(stride, |bytes| {
+                            bytes.copy_from_slice(pixel);
+                            Ok(())
+                        })
+                        .unwrap();
+                    scene.image(Image {
+                        area: Rect::new(slot as i32 * 8, 0, 8, BOARD.height),
+                        seen: Seen::WHOLE,
+                        picture,
+                        opacity: 1.0,
+                        colours: described,
+                        stored: Stored::default(),
+                    });
+                }
+
+                canvas.draw_to_read(&scene).unwrap();
+
+                let bytes = canvas.read().unwrap().unwrap();
+
+                (0..rows.len())
+                    .map(|slot| unpack_eight(bytes, BOARD.width as usize, slot * 8 + 4, 4)[0])
+                    .collect::<Vec<u8>>()
+            };
+
+            let pq = Described {
+                primaries: Primaries::BT2020,
+                signal: Signal::Pq,
+                nits: Signal::Pq.usual_nits(),
+                brightest: None,
+                target: None,
+            };
+            let pq_pixels: Vec<Vec<u8>> = [100.0, 203.0, 500.0, 1000.0]
+                .map(|nits| {
+                    let encoded = Transfer::Pq { white_nits: 203.0 }.encoded(nits / 203.0);
+
+                    pack_ten([encoded; 3]).to_vec()
+                })
+                .into_iter()
+                .collect();
+
+            let pq_seen = read_patches(pq, Depth::Ten, &pq_pixels);
+
+            assert!(
+                pq_seen.windows(2).all(|pair| pair[0] < pair[1]),
+                "PQ clipped: {pq_seen:?}"
+            );
+
+            let hlg = Described {
+                primaries: Primaries::BT2020,
+                signal: Signal::Hlg,
+                nits: Signal::Hlg.usual_nits(),
+                brightest: None,
+                target: None,
+            };
+            let hlg_pixels: Vec<Vec<u8>> = [0.5, 0.75, 0.9, 1.0]
+                .map(|signal| pack_ten([signal; 3]).to_vec())
+                .into_iter()
+                .collect();
+
+            let hlg_seen = read_patches(hlg, Depth::Ten, &hlg_pixels);
+
+            assert!(
+                hlg_seen.windows(2).all(|pair| pair[0] < pair[1]),
+                "HLG clipped: {hlg_seen:?}"
+            );
+
+            let scrgb = Described {
+                primaries: Primaries::BT709,
+                signal: Signal::Linear,
+                nits: Nits {
+                    white: 203.0,
+                    ..Signal::Linear.usual_nits()
+                },
+                brightest: Some(1000.0),
+                target: None,
+            };
+            let scrgb_pixels: Vec<Vec<u8>> =
+                [100.0 / 80.0, 203.0 / 80.0, 500.0 / 80.0, 1000.0 / 80.0]
+                    .map(|signal| pack_half([signal; 3]).to_vec())
+                    .into_iter()
+                    .collect();
+
+            let scrgb_seen = read_patches(scrgb, Depth::Half, &scrgb_pixels);
+
+            assert!(
+                scrgb_seen.windows(2).all(|pair| pair[0] < pair[1]),
+                "scRGB clipped: {scrgb_seen:?}"
+            );
+
+            let ext_linear = Described {
+                primaries: Primaries::BT709,
+                signal: Signal::Linear,
+                nits: Signal::Linear.usual_nits(),
+                brightest: None,
+                target: None,
+            };
+            let linear_pixels: Vec<Vec<u8>> = [0.25, 0.5, 1.0]
+                .map(|signal| pack_half([signal; 3]).to_vec())
+                .into_iter()
+                .collect();
+
+            let linear_seen = read_patches(ext_linear, Depth::Half, &linear_pixels);
+
+            assert!(linear_seen[0] < linear_seen[1]);
+            assert_eq!(linear_seen[2], 255);
         }
     }
 }

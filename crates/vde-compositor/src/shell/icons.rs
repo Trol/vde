@@ -469,6 +469,14 @@ impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
                     return;
                 };
 
+                if !shm.is_for_windows() {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "an icon must be in 8-bit sRGB",
+                    );
+                    return;
+                }
+
                 let is_square =
                     shm.size.width == shm.size.height && (1..=LARGEST).contains(&shm.size.width);
 

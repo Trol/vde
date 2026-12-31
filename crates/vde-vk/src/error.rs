@@ -67,6 +67,8 @@ pub enum Error {
     ForeignPicture,
     #[error("a picture is not drawn onto one of another size")]
     OtherSize,
+    #[error("a picture is not drawn onto one of another depth")]
+    OtherDepth,
     #[error("the Vulkan device draws none of the layouts the screen takes")]
     NoCommonLayout,
     #[error("the painter owns no halves to draw into or export")]

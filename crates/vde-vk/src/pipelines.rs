@@ -242,6 +242,7 @@ pub enum Curve {
     Srgb,
     Gamma(f32),
     Pq { white_nits: f32 },
+    Linear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -310,6 +311,7 @@ impl Look {
             Curve::Srgb => (0, 0.0),
             Curve::Gamma(gamma) => (1, gamma),
             Curve::Pq { white_nits } => (2, white_nits),
+            Curve::Linear => (3, 0.0),
         };
 
         let (enlarged, enlarged_from) = match correction.glass {
@@ -353,6 +355,7 @@ pub struct Pipelines {
     pub(crate) blurs: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
     pub(crate) deep_screen: vk::Pipeline,
+    pub(crate) half_screen: vk::Pipeline,
 }
 
 impl Pipelines {
@@ -369,6 +372,7 @@ impl Pipelines {
             blurs: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
             deep_screen: vk::Pipeline::null(),
+            half_screen: vk::Pipeline::null(),
         };
 
         pipelines
@@ -446,9 +450,10 @@ impl Pipelines {
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
         let blurs = self.built(module, [c"quad_corner", c"blurred_pixel"], LIGHT, replaced);
-        let [screen, deep_screen] = [
+        let [screen, deep_screen, half_screen] = [
             (Depth::Eight, c"screen_pixel"),
             (Depth::Ten, c"deep_screen_pixel"),
+            (Depth::Half, c"half_screen_pixel"),
         ]
         .map(|(depth, pixel)| {
             self.built(module, [c"screen_corner", pixel], depth.format(), replaced)
@@ -462,6 +467,7 @@ impl Pipelines {
         self.blurs = blurs.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
         self.deep_screen = deep_screen.unwrap_or_default();
+        self.half_screen = half_screen.unwrap_or_default();
 
         quads
             .and(picture)
@@ -469,6 +475,7 @@ impl Pipelines {
             .and(blurs)
             .and(screen)
             .and(deep_screen)
+            .and(half_screen)
             .map(drop)
     }
 
@@ -542,6 +549,7 @@ impl Drop for Pipelines {
             raw.destroy_pipeline(self.blurs, None);
             raw.destroy_pipeline(self.screen, None);
             raw.destroy_pipeline(self.deep_screen, None);
+            raw.destroy_pipeline(self.half_screen, None);
             raw.destroy_pipeline_layout(self.layout, None);
             raw.destroy_sampler(self.sampler, None);
             raw.destroy_descriptor_set_layout(self.picture_layout, None);

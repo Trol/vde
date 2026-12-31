@@ -116,18 +116,18 @@ the settings say so. For one in a sandbox it is a wall.
   console or another desktop gets its own colours back.
 - [S] VDE in several windows of another desktop: the pointer is placed as if all screens were upright, unscaled and in a row.
 - [S] The brightness of screens on a cable tried on many monitors, through docks and hubs, and what one does that says it hears and does not.
-- [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
-  `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
-  takes: PQ in BT.2020 with ten bits for HDR, ten bits for wide gamuts, and half floats for who wants light as it is.
-- [M] What a film is written in told over PipeWire: the best is offered first and eight bits in sRGB last, each with
-  its corners, curve, matrix and range, so that nothing is washed out or guessed. Curve and corners are `MANDATORY`
-  for PQ and Display P3, so that a program that says nothing of colours never gets PQ believing it is sRGB. PipeWire
-  has no field for how bright white and the brightest light are: they are told as properties of the node. Proven
-  against a real PipeWire daemon with a folder of its own.
-- [M] Who takes no HDR gets a picture made for it: rolled off as BT.2390 says and dithered, never cut off, with white as bright as on any screen. Two who
-  look at one screen each get their own, and one of them never makes it worse for the other.
-- [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
-  that protocol says nothing of colours.
+- [L] A screen or window that is shared over PipeWire keeps its colours and its light. The compositor films in PQ,
+  wide gamuts and half floats for who asks over `vde_film_colours_v1`; `vde-wayland`, `vde-stream` and `vde-cast`
+  still ask for `BGRx` in sRGB alone. The best is offered first and eight bits in sRGB last, each with its corners,
+  curve, matrix and range, so that nothing is washed out or guessed. Curve and corners are `MANDATORY` for PQ and
+  Display P3, so that a program that says nothing of colours never gets PQ believing it is sRGB. PipeWire has no
+  field for how bright white and the brightest light are: they are told as properties of the node. Proven against a
+  real PipeWire daemon with a folder of its own.
+- [S] Films drawn into dma-bufs in ten bits and half floats, seen on real cards: the software driver has no
+  modifiers, so only films read back into shared memory are tested by their pixels.
+- [S] PQ that does not say how bright it gets is taken to reach 1000 nits, and what is brighter is cut off there.
+  Taking it to reach 10,000 turns its white grey on a screen without HDR, so the light of the picture itself would
+  have to be measured.
 - [S] A film goes on without a break when HDR is turned on or off or a window goes to another screen: what it is
   written in is agreed on anew in the same node, and one agreed on in PQ stays in PQ, as light without HDR can be
   written so too.

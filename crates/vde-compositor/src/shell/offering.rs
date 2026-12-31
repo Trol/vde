@@ -2,7 +2,10 @@ use std::{collections::BTreeSet, fmt, time::Duration};
 
 use vde_config::{Kind, Offered, Permitted, Power, Protocol};
 use vde_protocol::{
-    server::{vde_film_frames_v1::VdeFilmFramesV1, vde_lookout_v1::VdeLookoutV1},
+    server::{
+        vde_film_colours_v1::VdeFilmColoursV1, vde_film_frames_v1::VdeFilmFramesV1,
+        vde_lookout_v1::VdeLookoutV1,
+    },
     x11::server::vde_x11_v1::VdeX11V1,
 };
 use wayland_protocols::{
@@ -111,6 +114,7 @@ impl Audience {
             Self::X11
         } else if interface == VdeFilmFramesV1::interface().name
             || interface == VdeLookoutV1::interface().name
+            || interface == VdeFilmColoursV1::interface().name
             || Protocol::named(interface).is_none()
         {
             Self::Own

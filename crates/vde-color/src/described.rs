@@ -362,6 +362,10 @@ mod tests {
         };
 
         assert!((film.most_light() - 1000.0 / 203.0).abs() < 1e-9);
+        assert_eq!(
+            described(Primaries::BT709, Signal::Linear).most_light(),
+            1.0
+        );
         assert_eq!(graded.most_light(), 2.0);
         assert_eq!(Described::SRGB.most_light(), 1.0);
         assert!(graded.is_written_like(&film));
