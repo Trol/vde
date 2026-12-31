@@ -1,5 +1,5 @@
 use vde_stream::{Colours, Look, Nits, Pixel};
-use vde_wayland::{Depth, Gamut, Light, Writing};
+use vde_wayland::{Depth, Gamut, Light, ToCast, Writing};
 
 use super::{nits_of, offered, wanted, writing};
 
@@ -22,19 +22,28 @@ const PQ: (Pixel, Colours) = (Pixel::Xrgb210, Colours::PQ);
 const LINEAR: (Pixel, Colours) = (Pixel::RgbaF16, Colours::LINEAR);
 const P3: (Pixel, Colours) = (Pixel::Xrgb210, Colours::P3);
 const PLAIN: (Pixel, Colours) = (Pixel::Bgrx, Colours::SRGB);
+const SEE_THROUGH: (Pixel, Colours) = (Pixel::Bgra, Colours::SRGB);
+
+fn screen() -> ToCast {
+    ToCast::Screen("DP-1".to_owned())
+}
+
+fn window() -> ToCast {
+    ToCast::Window("vde-3-7".to_owned())
+}
 
 #[test]
 fn a_screen_of_srgb_is_offered_in_srgb_alone() {
     let srgb = light(false, SRGB_MEASURED);
 
-    assert_eq!(wanted(Some(&srgb), None), [PLAIN]);
+    assert_eq!(wanted(Some(&srgb), &screen(), None), [PLAIN]);
 }
 
 #[test]
 fn a_wide_screen_without_hdr_is_offered_in_linear_light_and_p3_before_srgb() {
     for corners in [DISPLAY_P3, BT2020] {
         assert_eq!(
-            wanted(Some(&light(false, corners)), None),
+            wanted(Some(&light(false, corners)), &screen(), None),
             [LINEAR, P3, PLAIN]
         );
     }
@@ -43,25 +52,25 @@ fn a_wide_screen_without_hdr_is_offered_in_linear_light_and_p3_before_srgb() {
 #[test]
 fn a_screen_that_shows_hdr_is_offered_in_pq_first() {
     assert_eq!(
-        wanted(Some(&light(true, BT2020)), None),
+        wanted(Some(&light(true, BT2020)), &screen(), None),
         [PQ, LINEAR, P3, PLAIN]
     );
     assert_eq!(
-        wanted(Some(&light(true, SRGB_MEASURED)), None),
+        wanted(Some(&light(true, SRGB_MEASURED)), &screen(), None),
         [PQ, LINEAR, PLAIN]
     );
 }
 
 #[test]
 fn a_compositor_that_tells_no_light_is_offered_in_srgb_alone() {
-    assert_eq!(wanted(None, None), [PLAIN]);
+    assert_eq!(wanted(None, &screen(), None), [PLAIN]);
 }
 
 #[test]
 fn a_look_is_offered_only_when_the_session_offers_its_pixels_somewhere() {
-    let all = wanted(Some(&light(true, BT2020)), None);
+    let all = wanted(Some(&light(true, BT2020)), &screen(), None);
     let looks = offered(&all, |depth| match depth {
-        Depth::Eight => (vec![7], true),
+        Depth::Eight | Depth::EightSeeThrough => (vec![7], true),
         Depth::Ten => (vec![9], false),
         Depth::Half => (Vec::new(), false),
     });
@@ -126,10 +135,47 @@ fn the_look_agreed_on_stays_at_its_place_where_a_new_film_would_not_be_offered_i
     let srgb = light(false, SRGB_MEASURED);
     let hdr = light(true, SRGB_MEASURED);
 
-    assert_eq!(wanted(Some(&srgb), Some(PQ)), [PQ, PLAIN]);
-    assert_eq!(wanted(Some(&srgb), Some(LINEAR)), [LINEAR, PLAIN]);
-    assert_eq!(wanted(Some(&srgb), Some(P3)), [P3, PLAIN]);
-    assert_eq!(wanted(Some(&hdr), Some(P3)), [PQ, LINEAR, P3, PLAIN]);
-    assert_eq!(wanted(Some(&hdr), Some(PLAIN)), [PQ, LINEAR, PLAIN]);
-    assert_eq!(wanted(None, Some(P3)), [P3, PLAIN]);
+    assert_eq!(wanted(Some(&srgb), &screen(), Some(PQ)), [PQ, PLAIN]);
+    assert_eq!(
+        wanted(Some(&srgb), &screen(), Some(LINEAR)),
+        [LINEAR, PLAIN]
+    );
+    assert_eq!(wanted(Some(&srgb), &screen(), Some(P3)), [P3, PLAIN]);
+    assert_eq!(
+        wanted(Some(&hdr), &screen(), Some(P3)),
+        [PQ, LINEAR, P3, PLAIN]
+    );
+    assert_eq!(
+        wanted(Some(&hdr), &screen(), Some(PLAIN)),
+        [PQ, LINEAR, PLAIN]
+    );
+    assert_eq!(wanted(None, &screen(), Some(P3)), [P3, PLAIN]);
+}
+
+#[test]
+fn a_window_is_offered_with_its_alpha_right_before_without() {
+    let srgb = light(false, SRGB_MEASURED);
+    let hdr = light(true, BT2020);
+
+    assert_eq!(wanted(Some(&srgb), &window(), None), [SEE_THROUGH, PLAIN]);
+    assert_eq!(
+        wanted(Some(&hdr), &window(), None),
+        [PQ, LINEAR, P3, SEE_THROUGH, PLAIN]
+    );
+    assert_eq!(wanted(None, &window(), None), [SEE_THROUGH, PLAIN]);
+    assert_eq!(
+        wanted(Some(&srgb), &window(), Some(PQ)),
+        [PQ, SEE_THROUGH, PLAIN]
+    );
+}
+
+#[test]
+fn a_screen_is_never_offered_with_alpha() {
+    for is_hdr in [false, true] {
+        for corners in [SRGB_MEASURED, DISPLAY_P3, BT2020] {
+            let looks = wanted(Some(&light(is_hdr, corners)), &screen(), None);
+
+            assert!(!looks.contains(&SEE_THROUGH), "{looks:?}");
+        }
+    }
 }

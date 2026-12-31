@@ -10,7 +10,7 @@ use rustix::{
     fs::{MemfdFlags, memfd_create},
     io::Errno,
 };
-use vde_core::{DeviceNumber, Size};
+use vde_core::{DeviceNumber, DmaBuf, Size};
 use vde_render::Lender;
 use vde_stream::{Colours, Memory, News, Offer, Picture, Pixel, Source};
 use vde_wayland::{Cast, CastNews, Depth, Pace, Sheet, ToCast};
@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub struct Film {
+    what: ToCast,
     cast: Cast,
     source: Source,
     lender: Option<Lender>,
@@ -44,7 +45,7 @@ impl Film {
             .inspect_err(|error| eprintln!("vde-cast: pictures are not shared by a GPU: {error}"))
             .ok();
 
-        let offer = offer_of(&cast, lender.as_ref(), None).ok_or(Error::NotThere)?;
+        let offer = offer_of(&cast, lender.as_ref(), what, None).ok_or(Error::NotThere)?;
         let mut source = Source::offered("vde-screen", offer.clone())?;
 
         if let Some(light) = cast.light() {
@@ -52,6 +53,7 @@ impl Film {
         }
 
         Ok(Self {
+            what: what.clone(),
             source,
             cast,
             lender,
@@ -79,6 +81,7 @@ impl Film {
                     }
 
                     CastNews::Taken { shown } => {
+                        self.source.changed(self.cast.changed());
                         self.pace.saw_one(shown);
                         self.taken = self.under_way.take().map(|at| (at, shown));
                     }
@@ -214,7 +217,7 @@ impl Film {
 
         let agreed = self.agreed_on();
         let held = self.negotiation.held(agreed);
-        let Some(offer) = offer_of(&self.cast, self.lender.as_ref(), held) else {
+        let Some(offer) = offer_of(&self.cast, self.lender.as_ref(), &self.what, held) else {
             return Ok(());
         };
         let is_of_another_size = offer.size != self.negotiation.offered().size;
@@ -262,7 +265,10 @@ impl Film {
         for _ in 0..count {
             let (sheet, memory) = match (of.modifier, &self.lender) {
                 (Some(modifier), Some(lender)) => {
-                    let lent = lender.lend_in(of.size, lent_depth(of.pixel), &[modifier])?;
+                    let lent = labelled(
+                        lender.lend_in(of.size, lent_depth(of.pixel), &[modifier])?,
+                        of.pixel,
+                    );
                     let plane = lent.planes.first().copied().unwrap_or_default();
                     let sheet = self.cast.sheet_of_the_gpu(&lent).ok_or(Error::NotThere)?;
 
@@ -376,7 +382,12 @@ impl Film {
     }
 }
 
-fn offer_of(cast: &Cast, lender: Option<&Lender>, held: Option<(Pixel, Colours)>) -> Option<Offer> {
+fn offer_of(
+    cast: &Cast,
+    lender: Option<&Lender>,
+    what: &ToCast,
+    held: Option<(Pixel, Colours)>,
+) -> Option<Offer> {
     const AT_MOST_A_SECOND: u32 = 240;
 
     let size = cast.size()?;
@@ -391,14 +402,17 @@ fn offer_of(cast: &Cast, lender: Option<&Lender>, held: Option<(Pixel, Colours)>
 
     Some(Offer {
         size,
-        looks: looks::offered(&looks::wanted(cast.light().as_ref(), held), written_by),
+        looks: looks::offered(
+            &looks::wanted(cast.light().as_ref(), what, held),
+            written_by,
+        ),
         at_most_a_second: AT_MOST_A_SECOND,
     })
 }
 
 fn lent_in(depth: Depth) -> vde_render::Depth {
     match depth {
-        Depth::Eight => vde_render::Depth::Eight,
+        Depth::Eight | Depth::EightSeeThrough => vde_render::Depth::Eight,
         Depth::Ten => vde_render::Depth::Ten,
         Depth::Half => vde_render::Depth::Half,
     }
@@ -406,6 +420,17 @@ fn lent_in(depth: Depth) -> vde_render::Depth {
 
 fn lent_depth(pixel: Pixel) -> vde_render::Depth {
     lent_in(looks::depth_of(pixel))
+}
+
+fn labelled(lent: DmaBuf, pixel: Pixel) -> DmaBuf {
+    match looks::depth_of(pixel) {
+        Depth::EightSeeThrough => DmaBuf {
+            format: DmaBuf::ARGB8888,
+            ..lent
+        },
+
+        Depth::Eight | Depth::Ten | Depth::Half => lent,
+    }
 }
 
 fn in_memory(size: Size, pixel: Pixel) -> Result<Memory> {

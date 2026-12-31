@@ -1,6 +1,6 @@
 use vde_core::Size;
 use vde_stream::{Colours, Offer, Pixel};
-use vde_wayland::Light;
+use vde_wayland::{Light, ToCast};
 
 use super::Negotiation;
 use crate::looks::{offered, wanted};
@@ -9,6 +9,7 @@ const PQ: (Pixel, Colours) = (Pixel::Xrgb210, Colours::PQ);
 const LINEAR: (Pixel, Colours) = (Pixel::RgbaF16, Colours::LINEAR);
 const P3: (Pixel, Colours) = (Pixel::Xrgb210, Colours::P3);
 const PLAIN: (Pixel, Colours) = (Pixel::Bgrx, Colours::SRGB);
+const SEE_THROUGH: (Pixel, Colours) = (Pixel::Bgra, Colours::SRGB);
 
 const NARROW: [(i32, i32); 3] = [(640_000, 330_000), (300_000, 600_000), (150_000, 60_000)];
 const WIDE: [(i32, i32); 3] = [(680_000, 320_000), (265_000, 690_000), (150_000, 60_000)];
@@ -42,9 +43,13 @@ fn light(seen: Seen) -> Light {
 }
 
 fn offer_in(seen: Seen, held: Option<(Pixel, Colours)>, width: i32) -> Offer {
+    offer_of(&ToCast::Screen("DP-1".to_owned()), seen, held, width)
+}
+
+fn offer_of(what: &ToCast, seen: Seen, held: Option<(Pixel, Colours)>, width: i32) -> Offer {
     Offer {
         size: Size { width, height: 1 },
-        looks: offered(&wanted(Some(&light(seen)), held), |_| (vec![1], true)),
+        looks: offered(&wanted(Some(&light(seen)), what, held), |_| (vec![1], true)),
         at_most_a_second: 60,
     }
 }
@@ -53,19 +58,30 @@ fn running(seen: Seen, agreed: (Pixel, Colours)) -> Negotiation {
     Negotiation::of(offer_in(seen, Some(agreed), 8))
 }
 
-fn is_offered_anew(agreed: (Pixel, Colours), from: Seen, to: Seen) -> bool {
-    running(from, agreed).takes(Some(agreed), offer_in(to, Some(agreed), 8))
+fn kinds() -> [ToCast; 2] {
+    [
+        ToCast::Screen("DP-1".to_owned()),
+        ToCast::Window("vde-3-7".to_owned()),
+    ]
+}
+
+fn is_offered_anew(what: &ToCast, agreed: (Pixel, Colours), from: Seen, to: Seen) -> bool {
+    let of = |seen| offer_of(what, seen, Some(agreed), 8);
+
+    Negotiation::of(of(from)).takes(Some(agreed), of(to))
 }
 
 #[test]
 fn an_agreement_in_pq_or_linear_light_is_never_reached_anew_for_a_change_of_light() {
-    for agreed in [PQ, LINEAR] {
-        for from in ALL {
-            for to in ALL {
-                assert!(
-                    !is_offered_anew(agreed, from, to),
-                    "{agreed:?} {from:?} {to:?}"
-                );
+    for what in kinds() {
+        for agreed in [PQ, LINEAR] {
+            for from in ALL {
+                for to in ALL {
+                    assert!(
+                        !is_offered_anew(&what, agreed, from, to),
+                        "{what:?} {agreed:?} {from:?} {to:?}"
+                    );
+                }
             }
         }
     }
@@ -92,16 +108,31 @@ fn an_agreement_in_p3_or_srgb_is_reached_anew_only_when_a_better_look_has_come()
                 [false, false, false, false],
             ],
         ),
+        (
+            SEE_THROUGH,
+            [
+                [false, true, true, true],
+                [false, false, true, true],
+                [false, true, false, true],
+                [false, false, false, false],
+            ],
+        ),
     ];
 
-    for (agreed, expected) in comes {
-        for (from, row) in ALL.into_iter().zip(expected) {
-            for (to, is_anew) in ALL.into_iter().zip(row) {
-                assert_eq!(
-                    is_offered_anew(agreed, from, to),
-                    is_anew,
-                    "{agreed:?} {from:?} {to:?}"
-                );
+    for what in kinds() {
+        for (agreed, expected) in comes {
+            if agreed == SEE_THROUGH && matches!(what, ToCast::Screen(_)) {
+                continue;
+            }
+
+            for (from, row) in ALL.into_iter().zip(expected) {
+                for (to, is_anew) in ALL.into_iter().zip(row) {
+                    assert_eq!(
+                        is_offered_anew(&what, agreed, from, to),
+                        is_anew,
+                        "{what:?} {agreed:?} {from:?} {to:?}"
+                    );
+                }
             }
         }
     }
@@ -188,4 +219,26 @@ fn what_was_agreed_on_is_held_while_a_new_agreement_is_reached() {
     negotiation.forgets_the_renewal();
 
     assert_eq!(negotiation.held(None), None);
+}
+
+#[test]
+fn a_window_agreed_on_in_srgb_is_reached_anew_for_a_better_look_and_keeps_its_alpha_offered() {
+    let window = ToCast::Window("vde-3-7".to_owned());
+    let of = |seen, agreed| offer_of(&window, seen, Some(agreed), 8);
+
+    for agreed in [SEE_THROUGH, PLAIN] {
+        let mut negotiation = Negotiation::of(of(Seen::Plain, agreed));
+
+        assert!(negotiation.takes(Some(agreed), of(Seen::Hdr, agreed)));
+        assert!(
+            negotiation
+                .offered()
+                .look(SEE_THROUGH.0, SEE_THROUGH.1)
+                .is_some()
+        );
+
+        negotiation.forgets_the_renewal();
+
+        assert!(!negotiation.takes(Some(agreed), of(Seen::Plain, agreed)));
+    }
 }

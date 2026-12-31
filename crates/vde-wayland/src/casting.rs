@@ -12,7 +12,7 @@ use rustix::{
     fs::{MemfdFlags, memfd_create},
     time::{ClockId, clock_gettime},
 };
-use vde_core::{DmaBuf, Pixels, Size};
+use vde_core::{DmaBuf, Pixels, Rect, Size};
 use vde_protocol::client::{
     vde_film_colour_v1::{self, Curve, Primaries, VdeFilmColourV1},
     vde_film_colours_v1::VdeFilmColoursV1,
@@ -84,6 +84,7 @@ pub enum CastNews {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
     Eight,
+    EightSeeThrough,
     Ten,
     Half,
 }
@@ -149,15 +150,18 @@ struct Heard {
     light: Option<Light>,
     awaits_the_light: bool,
     shown: Option<Duration>,
+    damage: Vec<Rect>,
+    changed: Vec<Rect>,
     news: Vec<CastNews>,
 }
 
 impl Depth {
-    const ALL: [Self; 3] = [Self::Eight, Self::Ten, Self::Half];
+    const ALL: [Self; 4] = [Self::Eight, Self::EightSeeThrough, Self::Ten, Self::Half];
 
     const fn in_memory(self) -> Format {
         match self {
             Self::Eight => Format::Xrgb8888,
+            Self::EightSeeThrough => Format::Argb8888,
             Self::Ten => Format::Xrgb2101010,
             Self::Half => Format::Xbgr16161616f,
         }
@@ -166,6 +170,7 @@ impl Depth {
     const fn on_the_gpu(self) -> u32 {
         match self {
             Self::Eight => DmaBuf::XRGB8888,
+            Self::EightSeeThrough => DmaBuf::ARGB8888,
             Self::Ten => DmaBuf::XRGB2101010,
             Self::Half => DmaBuf::XBGR16161616F,
         }
@@ -315,6 +320,8 @@ impl Cast {
             frame.destroy();
         }
 
+        self.heard.damage.clear();
+
         if let Some(colour) = self.colour.take() {
             colour.destroy();
         }
@@ -369,6 +376,10 @@ impl Cast {
 
     pub const fn size(&self) -> Option<Size> {
         self.heard.size
+    }
+
+    pub fn changed(&self) -> &[Rect] {
+        &self.heard.changed
     }
 
     pub fn modifiers(&self, depth: Depth) -> &[u64] {
@@ -808,13 +819,23 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Heard {
                 heard.shown = Some(Duration::new(seconds, tv_nsec));
             }
 
+            ext_image_copy_capture_frame_v1::Event::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => heard.damage.push(Rect::new(x, y, width, height)),
+
             ext_image_copy_capture_frame_v1::Event::Ready => {
                 let shown = heard.shown.take().map_or_else(Instant::now, at_the_clock);
+
+                heard.changed = std::mem::take(&mut heard.damage);
 
                 heard.news.push(CastNews::Taken { shown });
             }
 
             ext_image_copy_capture_frame_v1::Event::Failed { reason } => {
+                heard.damage.clear();
                 heard.news.push(match reason.into_result() {
                     Ok(FailureReason::Stopped) => CastNews::Over,
                     _ => CastNews::Failed,

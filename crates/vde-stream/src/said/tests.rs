@@ -2,7 +2,7 @@ use vde_core::Size;
 
 use super::{
     Agreed, CORNERS, CURVE, LEFT_OPEN, MANDATORY, MATRIX, MODIFIER, PIXEL, RANGE, Settled, buffers,
-    formats,
+    formats, told_beside,
 };
 use crate::{
     look::{Colours, Look, Offer, Pixel},
@@ -120,6 +120,36 @@ fn every_look_but_the_last_asks_that_its_curve_and_corners_be_named() {
     let asked = [MANDATORY, MANDATORY, 0, 0, 0];
 
     assert_eq!(flags, [asked, asked, asked, [0; 5]]);
+}
+
+#[test]
+fn neither_look_in_srgb_asks_that_anything_be_named() {
+    let offer = offer(vec![
+        look(Pixel::Bgra, Colours::SRGB, &[], true),
+        look(Pixel::Bgrx, Colours::SRGB, &[], true),
+    ]);
+    let formats = formats(&offer, None);
+    let told_of: Vec<_> = formats
+        .iter()
+        .map(|format| [PIXEL, CURVE, CORNERS].map(|key| told(format, key)))
+        .collect();
+
+    assert_eq!(
+        told_of,
+        [[(12, 0), (7, 0), (1, 0)], [(8, 0), (7, 0), (1, 0)]]
+    );
+    assert_eq!(Agreed::of(&formats[0]).unwrap().pixel, Pixel::Bgra);
+}
+
+#[test]
+fn what_is_told_beside_pictures_has_room_for_sixteen_areas_of_damage() {
+    let [_, _, damage] = told_beside();
+
+    assert_eq!(damage.field(1).unwrap().pod, Pod::Id(3));
+    assert_eq!(
+        damage.field(2).unwrap().pod,
+        Pod::Choice(How::Range, vec![Pod::Int(256), Pod::Int(16), Pod::Int(256)])
+    );
 }
 
 #[test]

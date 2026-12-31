@@ -13,7 +13,7 @@ use rustix::{
     event::{PollFd, PollFlags, poll},
     fs::{MemfdFlags, memfd_create},
 };
-use vde_core::Size;
+use vde_core::{Rect, Size};
 use vde_protocol::server::{
     vde_film_colour_v1::{self, Curve, Primaries, VdeFilmColourV1},
     vde_film_colours_v1::{self, VdeFilmColoursV1},
@@ -64,6 +64,7 @@ enum Asked {
 struct Server {
     asked: Arc<Mutex<Vec<Asked>>>,
     frame: Option<WlBuffer>,
+    taken: i32,
 }
 
 struct Pool {
@@ -78,6 +79,7 @@ struct Lent {
 fn told_of_the_session(session: &ExtImageCopyCaptureSessionV1, has_floats: bool) {
     session.buffer_size(SIZE.width as u32, SIZE.height as u32);
     session.shm_format(ServerFormat::Xrgb8888);
+    session.shm_format(ServerFormat::Argb8888);
     session.shm_format(ServerFormat::Xrgb2101010);
 
     if has_floats {
@@ -227,6 +229,12 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Server {
                 let bytes: Vec<u8> = (0..lent.length).map(|at| (at % 251) as u8).collect();
 
                 lent.memory.write_all_at(&bytes, 0).unwrap();
+                server.taken += 1;
+
+                for at in 0..server.taken {
+                    raw.damage(at, at, 2, 1);
+                }
+
                 raw.ready();
             }
 
@@ -349,6 +357,7 @@ fn served(offers_colours: bool) -> (Cast, Arc<Mutex<Vec<Asked>>>) {
     let mut server = Server {
         asked: Arc::clone(&asked),
         frame: None,
+        taken: 0,
     };
 
     thread::spawn(move || {
@@ -515,5 +524,57 @@ fn pictures_of_eight_bytes_a_pixel_are_written_into_memory_of_that_size() {
     assert_eq!(
         bytes,
         (0..length).map(|at| (at % 251) as u8).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn what_changed_in_each_picture_taken_is_told_anew() {
+    let (mut cast, _) = served(false);
+
+    cast.heard.news.clear();
+
+    assert!(cast.changed().is_empty());
+
+    let memory = File::from(memfd_create("picture", MemfdFlags::CLOEXEC).unwrap());
+
+    memory
+        .set_len((SIZE.width * 4 * SIZE.height) as u64)
+        .unwrap();
+
+    let sheet = cast.sheet(memory.as_fd(), SIZE, SIZE.width * 4, Depth::Eight);
+
+    for taken in 1..=2 {
+        cast.take(&sheet).unwrap();
+        heard_until(&mut cast, |news| matches!(news, CastNews::Taken { .. }));
+        cast.look().unwrap();
+
+        let areas: Vec<_> = (0..taken).map(|at| Rect::new(at, at, 2, 1)).collect();
+
+        assert_eq!(cast.changed(), areas);
+    }
+}
+
+#[test]
+fn a_picture_one_can_see_through_is_written_into_memory_with_alpha() {
+    let (mut cast, asked) = served(true);
+
+    cast.hears_of_the_light().unwrap();
+
+    assert!(cast.is_written_in_memory(Depth::EightSeeThrough));
+
+    let memory = File::from(memfd_create("picture", MemfdFlags::CLOEXEC).unwrap());
+
+    memory
+        .set_len((SIZE.width * 4 * SIZE.height) as u64)
+        .unwrap();
+
+    let sheet = cast.sheet(memory.as_fd(), SIZE, SIZE.width * 4, Depth::EightSeeThrough);
+
+    cast.take(&sheet).unwrap();
+    heard_until(&mut cast, |news| matches!(news, CastNews::Taken { .. }));
+
+    assert_eq!(
+        asked.lock().last(),
+        Some(&Asked::Sheet(ServerFormat::Argb8888, 32))
     );
 }

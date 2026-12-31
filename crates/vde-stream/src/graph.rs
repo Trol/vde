@@ -205,6 +205,28 @@ impl Graph {
         self.is_running
     }
 
+    pub fn has_one_unseen(&self) -> Result<bool> {
+        if self.next.is_some() {
+            return Ok(true);
+        }
+
+        let Some(position) = &self.position else {
+            return Ok(false);
+        };
+        let driver = position.word(CLOCK_ID)?;
+
+        for target in &self.targets {
+            let status = Status::of(target.record.word(STATUS)?);
+            let is_at_it = matches!(status, Status::Waits | Status::Triggered | Status::Awake);
+
+            if is_at_it && target.record.word(DRIVER_WE_FOLLOW)? == driver {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
+    }
+
     pub fn is_done(&self) -> Result<bool> {
         match &self.transport {
             Some(transport) => Ok(Status::of(transport.record.word(STATUS)?) == Status::Finished),
@@ -513,6 +535,36 @@ mod tests {
         assert_eq!(two.exchange.word(0).unwrap(), HAS_DATA);
         assert_eq!(two.exchange.word(4).unwrap(), 2);
         assert!(is_signalled(&two.wakes));
+    }
+
+    #[test]
+    fn a_picture_who_looks_has_not_finished_with_counts_as_unseen() {
+        let mut two = two(OURS);
+
+        two.graph.targets.remove(0);
+
+        assert!(!two.graph.has_one_unseen().unwrap());
+
+        two.graph.show(1).unwrap();
+
+        assert!(two.graph.has_one_unseen().unwrap());
+
+        two.follower.put(STATUS, Status::Finished as u32).unwrap();
+
+        assert!(!two.graph.has_one_unseen().unwrap());
+    }
+
+    #[test]
+    fn a_picture_that_waits_for_the_driver_counts_as_unseen() {
+        let mut two = two(THEIRS);
+
+        two.graph.targets.clear();
+
+        assert!(!two.graph.has_one_unseen().unwrap());
+
+        two.graph.show(2).unwrap();
+
+        assert!(two.graph.has_one_unseen().unwrap());
     }
 
     #[test]

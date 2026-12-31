@@ -18,7 +18,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{MemfdFlags, memfd_create},
 };
-use vde_core::Size;
+use vde_core::{Rect, Size};
 
 use super::{Memory, News, Source};
 use crate::{
@@ -74,6 +74,7 @@ struct Buffer {
     chunk: Region,
     data: Region,
     header: Option<Region>,
+    damage: Option<(Region, u64)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -87,6 +88,7 @@ struct Consumer {
     memory: HashMap<u32, Rc<File>>,
     graph: Graph,
     wanted: Vec<Wanted>,
+    asks_beside: Vec<(u32, i32)>,
     format: Option<Pod>,
     formats_told: usize,
     buffers: Vec<Buffer>,
@@ -105,6 +107,7 @@ struct Joined {
     made: Vec<File>,
     given: Option<super::Picture>,
     refused: usize,
+    joins: usize,
     _daemon: Daemon,
 }
 
@@ -184,11 +187,20 @@ fn wanted_format(wanted: Wanted) -> Pod {
 
 impl Consumer {
     fn greeted(connection: Connection, wanted: Vec<Wanted>) -> Self {
+        Self::greeted_asking(connection, wanted, Vec::new())
+    }
+
+    fn greeted_asking(
+        connection: Connection,
+        wanted: Vec<Wanted>,
+        asks_beside: Vec<(u32, i32)>,
+    ) -> Self {
         let mut consumer = Self {
             connection,
             memory: HashMap::new(),
             graph: Graph::default(),
             wanted,
+            asks_beside,
             format: None,
             formats_told: 0,
             buffers: Vec::new(),
@@ -259,6 +271,14 @@ impl Consumer {
         let mut params: Vec<Pod> = self.wanted.iter().copied().map(wanted_format).collect();
 
         params.push(said::exchanges());
+        params.extend(self.asks_beside.iter().map(|&(kind, length)| Pod::Object {
+            kind: 0x40005,
+            id: said::META,
+            fields: vec![
+                Field::new(1, Pod::Id(kind)),
+                Field::new(2, Pod::Int(length)),
+            ],
+        }));
 
         if let Some(agreed) = self.agreed() {
             params.extend(self.format.clone());
@@ -268,6 +288,7 @@ impl Consumer {
         let has_a_format = self.format.is_some();
         let kinds = [
             (said::ENUM_FORMAT, 2),
+            (said::META, 2),
             (said::EXCHANGE, 2),
             (said::FORMAT, if has_a_format { 6 } else { 4 }),
             (said::BUFFERS, if has_a_format { 2 } else { 0 }),
@@ -545,13 +566,17 @@ impl Consumer {
         self.buffers = (0..count)
             .map(|_| {
                 let beside = self.region(said).unwrap();
-                let (mut at, mut header) = (0, None);
+                let (mut at, mut header, mut damage) = (0, None, None);
 
                 for _ in 0..said.number().unwrap() {
                     let (kind, length) = (said.number().unwrap(), said.number().unwrap());
 
                     if kind == said::HEADER {
                         header = Some(beside.part(at));
+                    }
+
+                    if kind == said::DAMAGE {
+                        damage = Some((beside.part(at), u64::from(length)));
                     }
 
                     at += u64::from(length.next_multiple_of(8));
@@ -569,6 +594,7 @@ impl Consumer {
                     chunk: beside.part(at),
                     data: Region::new(Rc::clone(&self.memory[&memory]), offset, length),
                     header,
+                    damage,
                 }
             })
             .collect();
@@ -602,6 +628,22 @@ impl Consumer {
 
         self.graph.was_woken().unwrap();
         found
+    }
+
+    fn damage(&self, at: usize) -> Option<Vec<Rect>> {
+        let (region, length) = self.buffers[at].damage.as_ref()?;
+
+        let areas = (0..length / 16)
+            .map(|area| {
+                let [x, y, width, height] = [0, 4, 8, 12]
+                    .map(|number| region.word(area * 16 + number).unwrap().cast_signed());
+
+                Rect::new(x, y, width, height)
+            })
+            .take_while(|area| !area.is_empty())
+            .collect();
+
+        Some(areas)
     }
 
     fn stamp(&self, at: usize) -> Stamp {
@@ -653,10 +695,14 @@ fn blank(length: u64) -> File {
 
 impl Joined {
     fn of(wanted: &[Wanted]) -> Self {
+        Self::asking(wanted, &[])
+    }
+
+    fn asking(wanted: &[Wanted], beside: &[(u32, i32)]) -> Self {
         let daemon = Daemon::started();
 
         let source = Source::over(daemon.reached(), "vde-screen", every_look()).unwrap();
-        let consumer = Consumer::greeted(daemon.reached(), wanted.to_vec());
+        let consumer = Consumer::greeted_asking(daemon.reached(), wanted.to_vec(), beside.to_vec());
 
         Self {
             source,
@@ -665,12 +711,17 @@ impl Joined {
             made: Vec::new(),
             given: None,
             refused: 0,
+            joins: 0,
             _daemon: daemon,
         }
     }
 
     fn linked(wanted: &[Wanted]) -> Self {
-        let mut joined = Self::of(wanted);
+        Self::of(wanted).link()
+    }
+
+    fn link(self) -> Self {
+        let mut joined = self;
 
         joined.until("both ends to be there", |joined| {
             let ends = [joined.source_node, joined.consumer.node];
@@ -730,6 +781,7 @@ impl Joined {
                 match news {
                     News::Named { node, .. } => self.source_node = Some(node),
                     News::Refused => self.refused += 1,
+                    News::Joined => self.joins += 1,
 
                     News::Needs { count, of } => {
                         let stride = of.size.width.unsigned_abs() * u32::from(of.pixel.bytes());
@@ -772,6 +824,12 @@ impl Joined {
     }
 
     fn shows(&mut self) -> Stamp {
+        let at = self.shows_one();
+
+        self.consumer.stamp(at)
+    }
+
+    fn shows_one(&mut self) -> usize {
         let mut shown = None;
 
         self.until("a picture to be shown", |joined| {
@@ -793,7 +851,20 @@ impl Joined {
         self.until("the picture to arrive", |joined| {
             joined.consumer.handed().contains(&at)
         });
-        self.consumer.stamp(at)
+        at
+    }
+
+    fn shows_at_once(&mut self) -> usize {
+        let at = self.source.free_one().unwrap().unwrap();
+
+        self.source.show(at, Instant::now()).unwrap();
+        at
+    }
+
+    fn damage_of_what_is_shown(&mut self) -> Vec<Rect> {
+        let at = self.shows_one();
+
+        self.consumer.damage(at).unwrap()
     }
 
     fn agreement(&mut self) -> (Pixel, Colours) {
@@ -1105,4 +1176,305 @@ fn an_offer_that_crosses_a_format_on_its_way_is_agreed_on_after_it() {
     joined.reaches(PLAIN_LOOK);
 
     assert_later(before, joined.shows());
+}
+
+const SILENT_BGRA: Wanted = Wanted {
+    pixel: Pixel::Bgra,
+    colours: None,
+};
+
+const WHOLE: Rect = Rect::new(0, 0, SIZE.width, SIZE.height);
+
+const WANTS_A_HEADER: (u32, i32) = (said::HEADER, 32);
+const WANTS_DAMAGE: (u32, i32) = (said::DAMAGE, 256);
+
+fn a_window() -> Offer {
+    let looks = [Pixel::Bgra, Pixel::Bgrx].map(|pixel| Look {
+        pixel,
+        colours: Colours::SRGB,
+        modifiers: Vec::new(),
+        is_in_memory: true,
+    });
+
+    Offer {
+        looks: looks.to_vec(),
+        ..every_look()
+    }
+}
+
+fn a_film_told_of_damage(wanted: &[Wanted], beside: &[(u32, i32)]) -> Joined {
+    let mut joined = Joined::asking(wanted, beside);
+
+    joined.source.offer(offer_of(&[PLAIN_LOOK])).unwrap();
+
+    let mut joined = joined.link();
+
+    joined.reaches(PLAIN_LOOK);
+    joined
+}
+
+fn dots(count: i32) -> Vec<Rect> {
+    (0..count).map(|at| Rect::new(at * 2, at, 1, 1)).collect()
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn the_first_picture_is_whole_and_the_next_say_what_changed_clipped_to_them() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+
+    joined.source.changed(&[Rect::new(1, 1, 2, 2)]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [WHOLE]);
+
+    joined
+        .source
+        .changed(&[Rect::new(8, 4, 16, 8), Rect::new(60, 30, 10, 10)]);
+
+    assert_eq!(
+        joined.damage_of_what_is_shown(),
+        [Rect::new(8, 4, 16, 8), Rect::new(60, 30, 4, 2)]
+    );
+    assert_eq!(joined.damage_of_what_is_shown(), []);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn what_changed_in_a_picture_that_was_never_handed_over_is_told_with_the_next() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+    let (one, two) = (Rect::new(1, 1, 2, 2), Rect::new(10, 10, 4, 4));
+
+    joined.damage_of_what_is_shown();
+    joined.source.changed(&[one]);
+    joined.source.changed(&[two]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [one, two]);
+
+    joined.until("who looks to be done", |joined| {
+        joined.consumer.handed();
+        joined.source.can_show().unwrap()
+    });
+    joined.source.changed(&[one]);
+    joined.shows_at_once();
+    joined.source.changed(&[two]);
+
+    let at = joined.shows_at_once();
+
+    assert_eq!(joined.consumer.damage(at), Some(vec![two, one]));
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_shorter_list_ends_where_a_longer_one_lay_in_the_same_buffer_before() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+    let one = Rect::new(9, 9, 3, 3);
+    let pictures = 2 * joined.consumer.buffers.len();
+
+    joined.damage_of_what_is_shown();
+
+    for areas in [dots(6), vec![one], Vec::new()] {
+        for _ in 0..pictures {
+            joined.source.changed(&areas);
+
+            assert_eq!(joined.damage_of_what_is_shown(), areas);
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn the_first_picture_after_a_pause_is_whole() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+    let part = Rect::new(2, 2, 4, 4);
+
+    joined.damage_of_what_is_shown();
+
+    for active in [false, true] {
+        joined
+            .consumer
+            .say(said::NODE, calls::ACTIVATE, vec![Pod::Bool(active)]);
+        joined.until("the stream to follow", |joined| {
+            joined.consumer.handed();
+            joined.source.runs() == active
+        });
+    }
+
+    joined.source.changed(&[part]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [WHOLE]);
+
+    joined.source.changed(&[part]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [part]);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn past_the_room_who_looks_has_what_changed_is_the_one_area_around_it() {
+    let around = |count: i32| Rect::new(0, 0, count * 2 - 1, count);
+
+    for (length, room) in [(256, 16), (64, 4)] {
+        let mut joined =
+            a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, (said::DAMAGE, length)]);
+
+        joined.damage_of_what_is_shown();
+        joined.source.changed(&dots(room));
+
+        assert_eq!(joined.damage_of_what_is_shown(), dots(room));
+
+        joined.source.changed(&dots(room + 1));
+
+        assert_eq!(joined.damage_of_what_is_shown(), [around(room + 1)]);
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_picture_shown_again_and_one_after_who_joins_are_whole() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+    let part = Rect::new(2, 2, 4, 4);
+
+    joined.damage_of_what_is_shown();
+    joined.source.changed(&[part]);
+
+    let at = joined.shows_one();
+
+    assert_eq!(joined.consumer.damage(at), Some(vec![part]));
+
+    joined.until("who looks to be done", |joined| {
+        joined.consumer.handed();
+        joined.source.can_show().unwrap()
+    });
+    joined.source.changed(&[part]);
+    joined.source.show_again().unwrap();
+
+    assert_eq!(joined.consumer.damage(at), Some(vec![WHOLE]));
+    assert_eq!(joined.damage_of_what_is_shown(), [part]);
+
+    let joins = joined.joins;
+    let mut second = Consumer::greeted(joined._daemon.reached(), vec![SILENT_BGRX]);
+
+    joined.until("another to be there", |joined| {
+        second.look();
+
+        let ends = [joined.source_node, second.node];
+
+        ends.iter()
+            .all(|node| node.is_some_and(|node| second.port_of(node).is_some()))
+    });
+    second.is_linked_to(joined.source_node.unwrap());
+    joined.until("the other to join", |joined| {
+        second.look();
+        joined.joins > joins
+    });
+    joined.source.changed(&[part]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [WHOLE]);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn the_first_picture_of_a_new_agreement_is_whole() {
+    let mut joined = a_film_told_of_damage(&[PQ, SILENT_BGRX], &[WANTS_A_HEADER, WANTS_DAMAGE]);
+    let part = Rect::new(2, 2, 4, 4);
+
+    joined.damage_of_what_is_shown();
+    joined.source.offer(every_look()).unwrap();
+    joined.reaches(PQ_LOOK);
+    joined.source.changed(&[part]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [WHOLE]);
+
+    joined.source.changed(&[part]);
+
+    assert_eq!(joined.damage_of_what_is_shown(), [part]);
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_does_not_ask_for_damage_gets_its_pictures_as_before() {
+    let mut joined = a_film_told_of_damage(&[SILENT_BGRX], &[WANTS_A_HEADER]);
+
+    let mut before = joined.shows();
+
+    assert!(
+        joined
+            .consumer
+            .buffers
+            .iter()
+            .all(|one| one.damage.is_none())
+    );
+
+    for _ in 0..3 {
+        joined.source.changed(&[Rect::new(1, 1, 2, 2)]);
+
+        let after = joined.shows();
+
+        assert_later(before, after);
+        before = after;
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_takes_bgra_gets_it_from_a_window_with_its_alpha() {
+    for wanted in [vec![SILENT_BGRA, SILENT_BGRX], vec![SILENT_BGRA]] {
+        let mut joined = Joined::of(&wanted);
+
+        joined.source.offer(a_window()).unwrap();
+
+        let mut joined = joined.link();
+
+        assert_eq!(joined.agreement(), (Pixel::Bgra, Colours::SRGB));
+
+        let length = SIZE.width.unsigned_abs() * 4 * SIZE.height.unsigned_abs();
+        let mut shown = None;
+
+        joined.until("a picture", |joined| {
+            joined.consumer.handed();
+
+            if joined.source.runs()
+                && joined.source.can_show().unwrap()
+                && let Some(at) = joined.source.free_one().unwrap()
+            {
+                joined.made[at]
+                    .write_all_at(&pattern(at, length), 0)
+                    .unwrap();
+                joined.source.show(at, Instant::now()).unwrap();
+                shown = Some(at);
+            }
+
+            shown.is_some()
+        });
+
+        let at = shown.unwrap();
+
+        joined.until("the picture to arrive", |joined| {
+            joined.consumer.handed().contains(&at)
+        });
+
+        let data = &joined.consumer.buffers[at].data;
+        let bytes: Vec<u8> = (0..u64::from(length))
+            .step_by(4)
+            .flat_map(|at| data.word(at).unwrap().to_ne_bytes())
+            .collect();
+
+        assert!(bytes == pattern(at, length), "other bytes arrived");
+    }
+}
+
+#[test]
+#[ignore = "needs a PipeWire daemon"]
+fn a_program_that_takes_bgra_alone_is_given_nothing_of_a_screen() {
+    let mut joined = Joined::of(&[SILENT_BGRA]);
+
+    joined.source.offer(every_look()).unwrap();
+
+    let mut joined = joined.link();
+
+    joined.until("the link to fail", |joined| {
+        joined.consumer.link_failure.is_some()
+    });
+
+    assert!(joined.source.agreed().is_none());
+    assert!(joined.given.is_none());
 }

@@ -1,6 +1,7 @@
 use vde_core::Size;
 
 use crate::{
+    damage::{BYTES_OF_AN_AREA, MOST_AREAS},
     look::{Colours, Corners, Curve, Look, Matrix, Offer, Pixel, Range},
     pod::{Field, How, Pod},
 };
@@ -22,6 +23,7 @@ pub const MEMORY_FILE: u32 = 2;
 pub const DMA_BUF: u32 = 3;
 
 pub const HEADER: u32 = 1;
+pub const DAMAGE: u32 = 3;
 pub const BUSY: u32 = 7;
 
 const FORMAT_OBJECT: u32 = 0x40003;
@@ -176,8 +178,8 @@ pub fn formats(offer: &Offer, settled: Option<Settled>) -> Vec<Pod> {
             pod: Pod::Choice(How::Any, modifiers.collect()),
         }
     };
-    let of_a_look = |(at, look): (usize, &Look)| {
-        let asks_for_colours = at + 1 < offer.looks.len();
+    let of_a_look = |look: &Look| {
+        let asks_for_colours = look.colours != Colours::SRGB;
         let fixed = settled
             .filter(|settled| (settled.pixel, settled.colours) == (look.pixel, look.colours))
             .map(|settled| Field {
@@ -198,7 +200,7 @@ pub fn formats(offer: &Offer, settled: Option<Settled>) -> Vec<Pod> {
             .collect::<Vec<_>>()
     };
 
-    offer.looks.iter().enumerate().flat_map(of_a_look).collect()
+    offer.looks.iter().flat_map(of_a_look).collect()
 }
 
 fn format(offer: &Offer, look: &Look, asks_for_colours: bool, modifier: Option<Field>) -> Pod {
@@ -295,14 +297,22 @@ pub fn buffers(is_shared_by_the_gpu: bool, size: Size, pixel: Pixel) -> Pod {
     }
 }
 
-pub fn told_beside() -> [Pod; 2] {
-    [(HEADER, 32), (BUSY, 8)].map(|(kind, length)| Pod::Object {
+pub fn told_beside() -> [Pod; 3] {
+    let room_for = |areas: usize| Pod::Int((areas * BYTES_OF_AN_AREA) as i32);
+    let damaged = Pod::Choice(
+        How::Range,
+        [MOST_AREAS, 1, MOST_AREAS].map(room_for).to_vec(),
+    );
+
+    [
+        (HEADER, Pod::Int(32)),
+        (BUSY, Pod::Int(8)),
+        (DAMAGE, damaged),
+    ]
+    .map(|(kind, length)| Pod::Object {
         kind: META_OBJECT,
         id: META,
-        fields: vec![
-            Field::new(1, Pod::Id(kind)),
-            Field::new(2, Pod::Int(length)),
-        ],
+        fields: vec![Field::new(1, Pod::Id(kind)), Field::new(2, length)],
     })
 }
 

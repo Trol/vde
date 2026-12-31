@@ -6,9 +6,10 @@ use std::{
     time::Instant,
 };
 
-use vde_core::Size;
+use vde_core::{Rect, Size};
 
 use crate::{
+    damage::{BYTES_OF_AN_AREA, Damage},
     error::{Error, Result},
     graph::{Graph, Peer, Target, Transport, nanoseconds_at},
     look::{Colours, Nits, Offer, Pixel},
@@ -67,6 +68,7 @@ struct Buffer {
     region: Region,
     header: Option<u64>,
     busy: Option<u64>,
+    damage: Option<(u64, u32)>,
     chunk: u64,
     stride: u32,
     length: u32,
@@ -86,6 +88,9 @@ pub struct Source {
     offers: u32,
     changes: u32,
     numbered: u64,
+    changed: Damage,
+    handed_over: Damage,
+    is_next_whole: bool,
 }
 
 impl Source {
@@ -107,6 +112,9 @@ impl Source {
             offers: 0,
             changes: 0,
             numbered: 0,
+            changed: Damage::default(),
+            handed_over: Damage::default(),
+            is_next_whole: true,
         };
 
         source.greet(name)?;
@@ -246,22 +254,54 @@ impl Source {
         Ok(self.runs() && self.graph.is_done()?)
     }
 
+    pub fn changed(&mut self, areas: &[Rect]) {
+        if let Some(picture) = self.agreed() {
+            self.changed.add(areas, picture.size);
+        }
+    }
+
     pub fn show(&mut self, at: usize, seen: Instant) -> Result<()> {
+        let Some(picture) = self.agreed() else {
+            return Ok(());
+        };
+
+        if at >= self.buffers.len() {
+            return Ok(());
+        }
+
+        let was_never_seen = self.graph.has_one_unseen()?;
+        let mut told = std::mem::take(&mut self.changed);
+
+        if was_never_seen {
+            told.join(&self.handed_over, picture.size);
+        }
+
+        if std::mem::take(&mut self.is_next_whole) {
+            told = Damage::whole(picture.size);
+        }
+
+        self.hand_over(at, seen, told)
+    }
+
+    pub fn show_again(&mut self) -> Result<()> {
+        let (Some(at), Some(picture)) = (self.shown, self.agreed()) else {
+            return Ok(());
+        };
+
+        self.is_next_whole = false;
+        self.hand_over(at, Instant::now(), Damage::whole(picture.size))
+    }
+
+    fn hand_over(&mut self, at: usize, seen: Instant, told: Damage) -> Result<()> {
         if let Some(buffer) = self.buffers.get(at) {
             self.numbered += 1;
-            buffer.describe(self.numbered, seen)?;
+            buffer.describe(self.numbered, seen, &told)?;
             self.shown = Some(at);
+            self.handed_over = told;
             self.graph.show(at as u32)?;
         }
 
         Ok(())
-    }
-
-    pub fn show_again(&mut self) -> Result<()> {
-        match self.shown {
-            Some(at) => self.show(at, Instant::now()),
-            None => Ok(()),
-        }
     }
 
     pub fn agreed(&self) -> Option<Picture> {
@@ -539,6 +579,7 @@ impl Source {
                     };
 
                     if let Some(runs) = runs {
+                        self.is_next_whole |= runs;
                         self.graph.runs(runs)?;
                         news.push(News::Runs(runs));
                     }
@@ -575,6 +616,7 @@ impl Source {
                     }
 
                     if is_new {
+                        self.is_next_whole = true;
                         news.push(News::Joined);
                     }
                 }
@@ -686,6 +728,7 @@ impl Source {
 
         self.buffers = buffers;
         self.shown = None;
+        self.is_next_whole = true;
 
         if let Some(picture) = self.agreed()
             && count > 0
@@ -702,7 +745,7 @@ impl Source {
 
     fn buffer(&self, said: &mut Reader) -> Option<Buffer> {
         let region = self.region(said)?;
-        let (mut at, mut header, mut busy) = (0, None, None);
+        let (mut at, mut header, mut busy, mut damage) = (0, None, None, None);
 
         for _ in 0..said.number()? {
             let (kind, length) = (said.number()?, said.number()?);
@@ -710,6 +753,7 @@ impl Source {
             match kind {
                 said::HEADER => header = Some(at),
                 said::BUSY => busy = Some(at),
+                said::DAMAGE => damage = Some((at, length)),
                 _ => {}
             }
 
@@ -726,6 +770,7 @@ impl Source {
             region,
             header,
             busy,
+            damage,
             chunk: at,
             stride: 0,
             length: 0,
@@ -734,7 +779,7 @@ impl Source {
 }
 
 impl Buffer {
-    fn describe(&self, number: u64, seen: Instant) -> Result<()> {
+    fn describe(&self, number: u64, seen: Instant, changed: &Damage) -> Result<()> {
         const TIME: u64 = 8;
         const NUMBER: u64 = 24;
 
@@ -742,6 +787,12 @@ impl Buffer {
             self.region.put_long(header, 0)?;
             self.region.put_long(header + TIME, nanoseconds_at(seen))?;
             self.region.put_long(header + NUMBER, number)?;
+        }
+
+        if let Some((damage, length)) = self.damage {
+            let room = length as usize / BYTES_OF_AN_AREA;
+
+            self.region.put_all(damage, &changed.written(room))?;
         }
 
         let chunk = [0, self.length, self.stride, 0].map(u32::to_ne_bytes);

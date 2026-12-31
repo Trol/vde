@@ -1016,7 +1016,7 @@ mod drawn {
     use vde_color::{Described, Primaries, Signal, Stored, Transfer};
     use vde_core::{Rect, Rgba, Seen, Size};
     use vde_protocol::client::vde_film_colour_v1::{Curve, Primaries as Corners};
-    use vde_render::{Depth, Image, Quad, Renderer, Scene};
+    use vde_render::{Depth, Framed, Image, Quad, Renderer, Scene};
     use wayland_client::protocol::wl_shm::Format;
 
     use super::{Desk, screen};
@@ -1339,6 +1339,63 @@ mod drawn {
                     .iter()
                     .all(|pixel| pixel[6..] == ONE_AS_A_HALF)
             );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a Vulkan driver"]
+    fn a_picture_one_can_see_through_is_written_with_its_alpha_multiplied_into_its_colours() {
+        const CLEAR: [u8; 4] = [0, 0, 0, 0];
+        const HALF: [u8; 4] = [0, 50, 100, 128];
+        const WHOLE: [u8; 4] = [0, 100, 200, 255];
+
+        let renderer = Renderer::open_to_draw().unwrap();
+        let mut scene = Scene::default();
+
+        scene.framed = Some(Framed::see_through(SIZE));
+
+        let orange = Rgba::opaque(200, 100, 0);
+
+        scene.quad(Quad {
+            area: Rect::new(0, 0, 8, 8),
+            colour: Rgba {
+                alpha: 128,
+                ..orange
+            },
+            corner: 0,
+        });
+        scene.quad(Quad {
+            area: Rect::new(8, 0, 8, 8),
+            colour: orange,
+            corner: 0,
+        });
+
+        for format in [Format::Argb8888, Format::Xrgb8888] {
+            let [(picture, _)] = run_alone(
+                &renderer,
+                std::slice::from_ref(&scene),
+                (format, SIZE.width * 4),
+                |colour| colour.set(Curve::Srgb, Corners::Bt709, 0, 0),
+            )
+            .try_into()
+            .unwrap();
+            let at = |x: i32, y: i32| {
+                let at = ((y * SIZE.width + x) * 4) as usize;
+
+                <[u8; 4]>::try_from(&picture[at..at + 4]).unwrap()
+            };
+
+            for (place, expected) in [((2, 2), HALF), ((10, 2), WHOLE), ((20, 12), CLEAR)] {
+                let found = at(place.0, place.1);
+
+                assert!(
+                    found
+                        .iter()
+                        .zip(expected)
+                        .all(|(found, expected)| found.abs_diff(expected) <= 1),
+                    "{format:?} {place:?}: {found:?} for {expected:?}"
+                );
+            }
         }
     }
 }

@@ -1,17 +1,23 @@
 use vde_stream::{Colours, Corners, Curve, Look, Nits, Pixel};
-use vde_wayland::{Depth, Gamut, Light, Writing};
+use vde_wayland::{Depth, Gamut, Light, ToCast, Writing};
 
 const MOST_NITS: u32 = 10_000;
 
 pub fn depth_of(pixel: Pixel) -> Depth {
     match pixel {
         Pixel::Bgrx => Depth::Eight,
+        Pixel::Bgra => Depth::EightSeeThrough,
         Pixel::Xrgb210 => Depth::Ten,
         Pixel::RgbaF16 => Depth::Half,
     }
 }
 
-pub fn wanted(light: Option<&Light>, held: Option<(Pixel, Colours)>) -> Vec<(Pixel, Colours)> {
+pub fn wanted(
+    light: Option<&Light>,
+    what: &ToCast,
+    held: Option<(Pixel, Colours)>,
+) -> Vec<(Pixel, Colours)> {
+    let is_a_window = matches!(what, ToCast::Window(_));
     let is_hdr = light.is_some_and(|light| light.is_hdr);
     let is_wide = light.is_some_and(reaches_past_srgb);
 
@@ -19,6 +25,7 @@ pub fn wanted(light: Option<&Light>, held: Option<(Pixel, Colours)>) -> Vec<(Pix
         (is_hdr, (Pixel::Xrgb210, Colours::PQ)),
         (is_hdr || is_wide, (Pixel::RgbaF16, Colours::LINEAR)),
         (is_wide, (Pixel::Xrgb210, Colours::P3)),
+        (is_a_window, (Pixel::Bgra, Colours::SRGB)),
         (true, (Pixel::Bgrx, Colours::SRGB)),
     ]
     .into_iter()

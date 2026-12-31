@@ -3,6 +3,7 @@ use vde_core::Size;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pixel {
     Bgrx,
+    Bgra,
     Xrgb210,
     RgbaF16,
 }
@@ -63,7 +64,7 @@ pub struct Nits {
 impl Pixel {
     pub const fn bytes(self) -> u8 {
         match self {
-            Self::Bgrx | Self::Xrgb210 => 4,
+            Self::Bgrx | Self::Bgra | Self::Xrgb210 => 4,
             Self::RgbaF16 => 8,
         }
     }
@@ -71,13 +72,14 @@ impl Pixel {
     pub(crate) const fn number(self) -> u32 {
         match self {
             Self::Bgrx => 8,
+            Self::Bgra => 12,
             Self::RgbaF16 => 78,
             Self::Xrgb210 => 80,
         }
     }
 
     pub(crate) fn of(number: u32) -> Option<Self> {
-        [Self::Bgrx, Self::Xrgb210, Self::RgbaF16]
+        [Self::Bgrx, Self::Bgra, Self::Xrgb210, Self::RgbaF16]
             .into_iter()
             .find(|pixel| pixel.number() == number)
     }

@@ -799,22 +799,33 @@ there is a change to see, no sooner than the other wants one, and a still screen
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
 ends it.
 
-**What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in looks,
-best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its corners
-reach past sRGB, by more than a measurement is out; Display P3 with the sRGB curve in ten bits where its corners reach past sRGB;
-and `BGRx` in sRGB, always and last. A look is there only where the session offers its pixels, for the GPU or in shared memory, and
-within each the settled modifier comes before the open ones and shared memory last. Every format tells corners, curve, matrix and
-range. All but the last flag curve and corners `MANDATORY`, so that a program that says nothing of colours gets `BGRx` as before and
-never numbers it would misread. What was agreed on is read back from the format and refused where it is none of what was offered,
-and the compositor is told to write those colours before the first picture, again in a session made anew. PipeWire has no field
-for how bright white and the brightest light are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept
-up to date as the light changes. A film goes on in the same node when the light or the size changes (`crates/vde-cast/src/negotiation.rs`).
-A change of size is offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when
-a better look has come, and never to one in PQ or linear half floats, which hold any light: only the nits and what the compositor
-writes follow. The look agreed on stays in every new list at its place in the order, so that who can take nothing else goes on.
-PipeWire reaches an agreement anew for each new list. Until it stands, only a change of size is offered, and the light is looked at
-again afterwards; a format PipeWire chose from a list that was replaced meanwhile is refused and chosen again. In half floats alpha is 1.0 in a picture of a screen, and in one of a window it is how much of
-each point the window covers, multiplied into the colours *(open)*.
+**What is shared keeps its colours and its light** where the compositor offers `vde_film_colours_v1`. A stream is offered in
+looks, best first: PQ in BT.2020 with ten bits while the screen shows HDR; linear BT.2020 in half floats where it does or its
+corners reach past sRGB, by more than a measurement is out; Display P3 with the sRGB curve in ten bits where its corners reach
+past sRGB; and `BGRx` in sRGB, always and last. Of a window `BGRA` in sRGB comes right before it. A look is there only where the
+session offers its pixels, for the GPU or in shared memory, and within each the settled modifier comes before the open ones and
+shared memory last. Every format tells corners, curve, matrix and range. All but the two in sRGB flag curve and corners
+`MANDATORY`, so that a program that says nothing of colours gets `BGRA` or `BGRx` and never numbers it would misread. What was
+agreed on is read back from the format and refused where it is none of what was offered, and the compositor is told to write those
+colours before the first picture, again in a session made anew. PipeWire has no field for how bright white and the brightest light
+are: they are the node's properties `vde.white-nits` and `vde.brightest-nits`, kept up to date as the light changes.
+
+**A film goes on in the same node** when the light or the size changes (`crates/vde-cast/src/negotiation.rs`). A change of size is
+offered anew whatever was agreed on. A change of light is offered anew to one agreed on in P3 or sRGB only when a better look has
+come, and never to one in PQ or linear half floats, which hold any light: only the nits and what the compositor writes follow. The
+look agreed on stays in every new list at its place in the order, so that who can take nothing else goes on. PipeWire reaches an
+agreement anew for each new list. Until it stands, only a change of size is offered, and the light is looked at again afterwards;
+a format PipeWire chose from a list that was replaced meanwhile is refused and chosen again.
+
+**What is see-through in a window stays so.** The compositor writes into a picture of a window how much of each point the window
+covers, multiplied into the encoded colours, as PipeWire's users expect. `BGRA` and half floats hand that on. `BGRx` and the ten
+bits have no alpha to say it with, so what is clear lies over black there. Of a screen alpha is 1.0.
+
+**A film says what changed in it** where who looks asks for `SPA_META_VideoDamage`: up to sixteen areas, clipped to the picture,
+past that the one area around them, and an empty one ends the list. They are what changed since the picture handed over before,
+from what the compositor says of each capture. Those of a picture that was taken and never handed over, or that who looks had not
+finished with when the next one came, are added to the next. The first picture after an agreement, a pause or someone joining is
+whole, and so is one shown again (`crates/vde-stream/src/damage.rs`).
 
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
