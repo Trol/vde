@@ -212,8 +212,8 @@ impl OwnSettings {
         M: From<OwnAsked> + From<Change> + Clone + 'static,
     {
         const WIDE: f32 = 640.0;
-        const ACROSS: f32 = 24.0;
-        const DOWN: f32 = 18.0;
+        const ACROSS: f32 = 40.0;
+        const DOWN: f32 = 34.0;
 
         let mut rows = Rows {
             own: self,
@@ -232,7 +232,7 @@ impl OwnSettings {
 
         let page = Element::column([head].into_iter().chain(groups).collect());
 
-        Element::scrolled(
+        Element::stacked(vec![Element::scrolled(
             "own settings",
             Element::around(
                 ACROSS,
@@ -243,7 +243,7 @@ impl OwnSettings {
                     Element::Spread,
                 ]),
             ),
-        )
+        )])
     }
 
     pub fn leaf<M>(&self, name: &str) -> Option<Leaf<M>>

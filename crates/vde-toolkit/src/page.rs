@@ -1780,42 +1780,48 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.icon_within(rect, ICON, icon, ink, behind);
             }
         } else {
-            let text = match button.icon {
-                Some(icon) => {
-                    let side = self.on.of(ICON);
-                    let aside = self.on.of(ASIDE);
+            let gap = self.on.of(ASIDE_IN_A_SIGN);
+            let side = self.on.of(ICON);
+            let words = self.on.measure.width_of(&button.text).ceil();
 
-                    let at = Rect {
-                        x: rect.x + aside,
-                        width: side,
-                        ..rect
-                    };
+            let before = button.icon.map_or(0.0, |_| side + gap);
+            let keys = self.keyed.as_deref().map_or(0.0, |key| {
+                gap + self.on.measure.width_in(Size::Small, key).ceil()
+            });
 
-                    self.on.icon_within(at, ICON, icon, ink, behind);
-                    Rect {
-                        x: at.right(),
-                        width: rect.right() - at.right(),
-                        ..rect
-                    }
-                }
-
-                None => rect,
+            let whole = rect.centered((before + words + keys).min(rect.width), rect.height);
+            let whole = Rect {
+                x: whole.x.round(),
+                ..whole
             };
+            let text = Rect {
+                x: whole.x + before,
+                width: whole.width - before,
+                ..whole
+            };
+
+            if let Some(icon) = button.icon {
+                let at = Rect {
+                    width: side,
+                    ..whole
+                };
+
+                self.on.icon_within(at, ICON, icon, ink, behind);
+            }
 
             match self.keyed.clone() {
                 Some(key) => {
-                    let gap = self.on.of(ASIDE_IN_A_SIGN);
-                    let words = self.on.measure.width_of(&button.text).ceil();
-                    let keys = self.on.measure.width_in(Size::Small, &key).ceil();
-
-                    let whole = text.centered((words + gap + keys).min(text.width), text.height);
                     let faded = mixed(ink, behind, 0.25);
 
-                    self.on.left(whole, &button.text, Ink::of(ink, behind));
-                    self.on.right(whole, &key, Ink::of(faded, behind).small());
+                    self.on.left(text, &button.text, Ink::of(ink, behind));
+                    self.on.right(text, &key, Ink::of(faded, behind).small());
                 }
 
-                None => self.on.middle(text, &button.text, Ink::of(ink, behind)),
+                None if button.icon.is_some() => {
+                    self.on.left(text, &button.text, Ink::of(ink, behind));
+                }
+
+                None => self.on.middle(rect, &button.text, Ink::of(ink, behind)),
             }
         }
 
@@ -2575,7 +2581,9 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
                 return tall;
             }
 
-            let icon = button.icon.map_or(0.0, |_| measure.of(ICON + ASIDE));
+            let icon = button
+                .icon
+                .map_or(0.0, |_| measure.of(ICON + ASIDE_IN_A_SIGN));
 
             icon + measure.width_of(&button.text) + 2.0 * measure.of(16.0)
         }
