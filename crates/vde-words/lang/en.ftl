@@ -49,3 +49,6 @@ items =
         [one] { $count } item
        *[other] { $count } items
     }
+silence = Silence { $name }
+notification-settings = Notification settings
+clear = Clear

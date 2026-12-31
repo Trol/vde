@@ -9,14 +9,14 @@ use vde_core::{Picture, Pixels, Size};
 use vde_dates::Dates;
 use vde_status::{Image, Missed, Notice, Notices};
 use vde_toolkit::{
-    Act, Art, Caption, Cut, Element, Leaf, News, Post, Reply, Setting, Sign, Told, Tone, Typing,
-    Weight,
+    Act, Art, Caption, Cut, Element, Leaf, Menus, News, Post, Reply, Setting, Sign, Told, Tone,
+    Typing, Weight,
     config::Notifications,
     widgets::{Icon, named},
 };
 use vde_words::common;
 
-use crate::{Message, words};
+use crate::{Message, menus::entry, words};
 
 pub const NAME: &str = "missed";
 
@@ -335,7 +335,13 @@ impl Basket {
             .flat_map(|(place, kept)| {
                 let under = usize::from(!is_open && hidden > 0);
                 let draft = self.drafts.get(&kept.notice.id);
-                let card = card_of(kept, under, draft.map(String::as_str), now, dates);
+                let card = card_of(
+                    kept,
+                    (under, wanted.is_silenced(program)),
+                    draft.map(String::as_str),
+                    now,
+                    dates,
+                );
 
                 (place > 0)
                     .then(|| Element::gap(BETWEEN))
@@ -379,7 +385,7 @@ fn name_of(program: &str) -> &str {
 
 fn card_of(
     kept: &Kept,
-    under: usize,
+    (under, is_silenced): (usize, bool),
     draft: Option<&str>,
     now: &ZonedDateTime,
     dates: &Dates,
@@ -440,12 +446,54 @@ fn card_of(
         under,
         pressed,
         reply: reply_of(notice, draft),
+        menu: Some(menu_of(notice, is_silenced)),
         ..News::of(
             named(("kept", id)),
             title.as_str(),
             Message::Missed(Asked::Clear(vec![id])),
         )
     }))
+}
+
+fn menu_of(notice: &Notice, is_silenced: bool) -> Menus<Message> {
+    let (id, program) = (notice.id, notice.program.clone());
+    let said = [&notice.body, &notice.summary]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .cloned();
+
+    Rc::new(move || {
+        let copy = said
+            .clone()
+            .map(|said| entry(Icon::Copy, common::copy().to_owned(), Message::Copy(said)));
+        let clear = entry(
+            Icon::Close,
+            common::clear().to_owned(),
+            Message::Missed(Asked::Clear(vec![id])),
+        );
+        let silence = (!program.is_empty()).then(|| {
+            entry(
+                if is_silenced {
+                    Icon::Check
+                } else {
+                    Icon::Hushed
+                },
+                common::silence(&program),
+                Message::Silence(program.clone(), !is_silenced),
+            )
+        });
+        let settings = entry(
+            Icon::Settings,
+            common::notification_settings().to_owned(),
+            Message::OpenTheSettings("Notifications"),
+        );
+
+        vec![
+            copy.into_iter().collect(),
+            vec![clear],
+            silence.into_iter().chain([settings]).collect(),
+        ]
+    })
 }
 
 fn reply_of(notice: &Notice, draft: Option<&str>) -> Option<Reply<Message>> {
@@ -511,7 +559,7 @@ mod tests {
     use vde_status::{Missed, Notice};
     use vde_toolkit::{Element, Told, config::Notifications, widgets::Icon};
 
-    use super::{Asked, Basket, told_when};
+    use super::{Asked, Basket, menu_of, told_when};
     use crate::Message;
 
     fn notice(id: u32, program: &str) -> Notice {
@@ -581,6 +629,34 @@ mod tests {
         basket.take(Asked::Turn("Chat".to_owned()));
 
         assert_eq!(shown(&basket), 3);
+    }
+
+    #[test]
+    fn a_right_click_on_what_was_missed_offers_to_copy_clear_and_silence_it() {
+        let told = Notice {
+            summary: "Two new messages".to_owned(),
+            body: "Shall we meet?".to_owned(),
+            ..notice(7, "Chat")
+        };
+        let means = |is_silenced| -> Vec<Message> {
+            menu_of(&told, is_silenced)()
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.means)
+                .collect()
+        };
+
+        assert!(matches!(
+            means(false).as_slice(),
+            [
+                Message::Copy(said),
+                Message::Missed(Asked::Clear(ids)),
+                Message::Silence(program, true),
+                Message::OpenTheSettings("Notifications"),
+            ] if said == "Shall we meet?" && *ids == [7] && program == "Chat"
+        ));
+        assert!(matches!(means(true)[2], Message::Silence(_, false)));
+        assert_eq!(menu_of(&notice(1, ""), false)().concat().len(), 2);
     }
 
     fn holding(notices: Vec<Notice>) -> Basket {

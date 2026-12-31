@@ -53,3 +53,6 @@ items =
         [many] { $count } عنصرًا
        *[other] { $count } عنصر
     }
+silence = كتم { $name }
+notification-settings = إعدادات الإشعارات
+clear = إزالة

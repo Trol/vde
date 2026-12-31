@@ -1554,8 +1554,6 @@ impl<A: App> Face<A> {
 
             (_, Deed::Edit { .. }) => self.press_an_editor(who, button, (x, y), at, now),
 
-            (PointerButton::Right, _) if target.menu.is_none() && self.is_live_below() => {}
-
             (PointerButton::Middle, Deed::Preview { closed, .. }) => {
                 let closed = closed.clone();
 
@@ -1565,6 +1563,8 @@ impl<A: App> Face<A> {
             (PointerButton::Right, Deed::Type { .. }) if target.menu.is_none() => {
                 self.offer_about_a_field(who, (x, y));
             }
+
+            (PointerButton::Right, _) if target.menu.is_none() => {}
 
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
@@ -1720,6 +1720,10 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn open_the_menu(&mut self, who: u64, at: (f32, f32), is_led_by_keys: bool) {
+        if self.page.of(who).is_none_or(|target| target.menu.is_none()) {
+            return;
+        }
+
         let was_in_a_leaf = self.has_a_leaf();
         let of_the_leaf = self
             .page

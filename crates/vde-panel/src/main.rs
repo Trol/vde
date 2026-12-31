@@ -197,6 +197,7 @@ enum Message {
     Bluetooth(bluetooth::Asked),
     Missed(missed::Asked),
     Quiet(bool),
+    Silence(String, bool),
     TurnTheCalendar(i32),
     OpenTheSettings(&'static str),
     OpenATerminal,
@@ -1254,6 +1255,13 @@ impl Panel {
 
             Message::Missed(asked) => self.basket.take(asked),
             Message::TurnTheCalendar(months) => self.calendar.turn(months),
+
+            Message::Silence(program, is_silenced) => {
+                self.change(
+                    |settings| settings.notifications.silence(&program, is_silenced),
+                    desk,
+                );
+            }
 
             Message::Quiet(is_quiet) => {
                 self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);

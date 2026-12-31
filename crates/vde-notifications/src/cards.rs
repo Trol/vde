@@ -370,6 +370,10 @@ fn reply_of(notice: &Notice, draft: Option<&Draft>) -> Option<Reply<Message>> {
 fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
     let id = notice.id;
     let program = notice.program.clone();
+    let said = [&notice.body, &notice.summary]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .cloned();
     let of_the_program: Vec<u32> = seen
         .iter()
         .filter(|one| !program.is_empty() && one.notice.program == program)
@@ -395,25 +399,32 @@ fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
         let silence = (!program.is_empty()).then(|| {
             entry(
                 Icon::Hushed,
-                words::silence(&program),
+                common::silence(&program),
                 Message::Silence(program.clone()),
             )
         });
 
         let clears = std::iter::once(entry(
             Icon::Close,
-            words::clear().to_owned(),
+            common::clear().to_owned(),
             Message::Dismiss(id),
         ))
         .chain(all)
         .collect();
+        let copy = said
+            .clone()
+            .map(|said| entry(Icon::Copy, common::copy().to_owned(), Message::Copy(said)));
         let settings = entry(
             Icon::Settings,
-            words::notification_settings().to_owned(),
+            common::notification_settings().to_owned(),
             Message::ShowTheSettings,
         );
 
-        vec![clears, silence.into_iter().chain([settings]).collect()]
+        vec![
+            copy.into_iter().collect(),
+            clears,
+            silence.into_iter().chain([settings]).collect(),
+        ]
     })
 }
 

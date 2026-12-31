@@ -5399,6 +5399,7 @@ impl App for Cupboard {
                     typed: Rc::new(|text| text.len() as u8 + 100),
                     entered: None,
                 }),
+                Element::button("Bare", 8),
                 Element::gap(self.tallest),
             ]),
             wide: 300.0,
@@ -5522,6 +5523,28 @@ fn a_press_beside_the_menu_closes_it_and_one_beside_the_leaf_closes_both() {
     face.press(PointerButton::Left, 0, now);
 
     assert!(!face.app.is_open);
+}
+
+#[test]
+fn a_right_click_on_what_has_no_menu_leaves_the_leaf_open() {
+    let (mut face, now) = cupboard_with_a_menu_open(400.0);
+
+    strike(&mut face, Key::Escape, now);
+
+    let bare = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Say(8)))
+        .unwrap()
+        .rect;
+
+    face.pointed = Some((bare.x + 5.0, bare.y + 5.0));
+    face.press(PointerButton::Right, 0, now);
+    face.settle(now);
+
+    assert!(face.app.is_open);
+    assert!(!face.has_a_menu_on_the_leaf());
 }
 
 #[test]

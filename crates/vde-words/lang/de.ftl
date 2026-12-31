@@ -49,3 +49,6 @@ items =
         [one] { $count } Element
        *[other] { $count } Elemente
     }
+silence = { $name } stummschalten
+notification-settings = Einstellungen für Benachrichtigungen
+clear = Entfernen

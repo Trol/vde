@@ -50,3 +50,6 @@ items =
         [few] { $count } elementy
        *[other] { $count } elementów
     }
+silence = Wycisz { $name }
+notification-settings = Ustawienia powiadomień
+clear = Usuń

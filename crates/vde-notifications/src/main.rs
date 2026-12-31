@@ -64,6 +64,7 @@ enum Message {
     Write(u32, String),
     Send(u32),
     Lifted(u32, Lifting),
+    Copy(String),
     Silence(String),
     ShowTheSettings,
 }
@@ -288,6 +289,7 @@ impl App for Notifications {
                 }
             }
 
+            Message::Copy(said) => desk.copy(said),
             Message::Silence(program) => self.silence(&program),
             Message::ShowTheSettings => show_the_settings(),
         }

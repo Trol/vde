@@ -1,10 +1,7 @@
 more-waiting = { $count } في الانتظار
 more-from = { $count } أخرى من { $name }
 show-less = عرض أقل
-clear = إزالة
 clear-all-from = إزالة الكل من { $name }
-silence = كتم { $name }
-notification-settings = إعدادات الإشعارات
 level-share = { $share }٪
 age-now = الآن
 age-minutes = { $count } د
