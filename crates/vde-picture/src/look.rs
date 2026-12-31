@@ -168,8 +168,7 @@ mod tests {
     };
 
     const COLOUR: [u8; 3] = [200, 100, 50];
-    const IN_SRGB: [u8; 4] = [36, 93, 214, 255];
-    const IN_SRGB_BY_CODE_POINTS: [u8; 4] = [30, 93, 215, 255];
+    const IN_SRGB: [u8; 4] = [30, 93, 215, 255];
     const AS_STORED: [u8; 4] = [50, 100, 200, 255];
 
     fn looked_at(bytes: &[u8], side: u32) -> crate::Result<Looked> {
@@ -335,15 +334,12 @@ mod tests {
         .collect();
         let pixel = |chunks: &[([u8; 4], Vec<u8>)]| first_pixel(&small_png(chunks, COLOUR));
 
-        assert_eq!(pixel(&[code_points(12)]), IN_SRGB_BY_CODE_POINTS);
+        assert_eq!(pixel(&[code_points(12)]), IN_SRGB);
         assert_eq!(pixel(&[code_points(1), iccp(&p3())]), AS_STORED);
         assert_eq!(pixel(&[iccp(&p3()), linear.clone()]), IN_SRGB);
         assert_eq!(pixel(&[srgb, linear.clone()]), AS_STORED);
         assert_eq!(pixel(std::slice::from_ref(&usual)), AS_STORED);
-        assert_eq!(
-            pixel(&[(*b"cHRM", wide.clone()), usual]),
-            IN_SRGB_BY_CODE_POINTS
-        );
+        assert_eq!(pixel(&[(*b"cHRM", wide.clone()), usual]), IN_SRGB);
         assert_eq!(pixel(&[linear]), [122, 167, 228, 255]);
     }
 
@@ -391,7 +387,7 @@ mod tests {
         let in_one = first_pixel(&painted_with(&profile_segments(&p3(), 1)));
         let in_three = first_pixel(&painted_with(&profile_segments(&p3(), 3)));
         let in_srgb = first_pixel(&painted_with(&profile_segments(
-            &matrix_profile(SRGB_COLORANTS, gamma_curve(2.2)),
+            &matrix_profile(SRGB_COLORANTS, srgb_curve()),
             2,
         )));
         let of_grey = first_pixel(&painted_with(&profile_segments(

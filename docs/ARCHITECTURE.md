@@ -475,8 +475,10 @@ belongs by descriptor, each folder after all it holds, so that nothing can be sw
 
 **A picture is read the way it is meant** (`vde-picture`). It stands as the camera was held, and what a matrix profile,
 `cICP`, `gAMA` or `cHRM` says of its colours is brought into sRGB, clipped where sRGB ends; a profile of another kind is left
-aside. sRGB here is the signal of its reference display, a gamma of 2.2, so a picture that says nothing, that alone or sRGB by a
-PNG's own marks costs nothing. An ICC profile whose curve is the one in two pieces names it, and is brought from it to that signal. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
+aside. sRGB here is the signal of its reference display, a gamma of 2.2, so a picture that says nothing, sRGB or that gamma costs
+nothing. An ICC profile that holds sRGB's curve in two pieces, in whatever corners, is read as that gamma as well: nearly every
+camera and editor writes such a one to say sRGB or Display P3, their pictures were made by eye on the same displays, and a photo has to look like
+itself without its profile. Any other curve is taken as it is. A moving GIF, APNG or WebP is decoded one picture after another (`Moving`), which
 holds the file, the picture as it stands and what the last frame has to put back. A broken one is played as far as it goes.
 The frames of a moving WebP are put together here and decoded as still pictures, as the decoder's own animation trusts sizes
 that a file may lie about. Turning a file (`turn_the_file`) writes the orientation into the EXIF of a JPEG or WebP, so nothing
@@ -1520,13 +1522,15 @@ keys from the keyboard.
   two pieces, code 5 would be seven times as bright, so black text on dark grey was lifted wherever the screen did not undo it: on
   Display P3 and in PQ. Now the same grey is the same light on every screen, held by tests of `vde-color` and by drawn ones.
   `srgb` of the first version of the protocol, which calls it ambiguous, means the same. The curve in two pieces
-  (`Signal::Srgb`) is for who names it: `compound_power_2_4`, `ext_srgb` of the first version, and ICC profiles that hold it. A
+  (`Signal::Srgb`) is for who names it: `compound_power_2_4`, `ext_srgb` of the first version, and ICC profiles that hold it, given by a program over the protocol
+  or measured of a screen. In the file of a picture such a profile only says sRGB, and `vde-picture` reads it as gamma 2.2. A
   screen is told as `gamma22`, or by one of those two names where its measured profile holds the pieces.
 - **Colours of programs can also come from an ICC profile** (`icc_v2_v4`). One reader in `vde-color` serves both the
-  compositor and `vde-picture`: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
+  compositor and `vde-picture`, which takes sRGB's two pieces for gamma 2.2: version 2 and 4 RGB display and colour-space profiles with a matrix and curves (`curv`
   and `para`), undoing the `chad` matrix or Bradford from `wtpt` back to the profile's true white and corners. Curves
   within half an eight-bit step of sRGB's two pieces, linear or a pure gamma take those quick paths. Those within it of gamma 2.2 are
-  exactly that, so direct scanout and the short shader still apply on a plain screen, where the two pieces are drawn; other parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
+  exactly that, so direct scanout and the short shader still apply on a plain screen, where the two pieces are drawn; other
+  parametric curves and smooth sampled curves (held in a 33-point monotone cubic table whose
   error against the profile is checked) are drawn per channel through the shader's quad buffer, and profiles whose
   curves cannot be met closely enough or that carry only lookup tables are refused with `failed(unsupported)`. A
   client's file is checked to be a readable, seekable regular file, never mapped, and read on a worker thread with
