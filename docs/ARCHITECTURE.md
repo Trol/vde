@@ -811,7 +811,9 @@ with it, so no compositor waits for it.
 its own, so there is one to see where no program runs.
 
 **A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the
-whole is corrected for the display. Mixing colours after they are encoded would give wrong ones.
+whole is corrected for the display. Mixing colours after they are encoded would give wrong ones. What falls between two levels of the
+display is shown as a fine mixture of both, always the same at the same place, so that a dark gradient or a blur shows no steps. What is a
+whole level already, as every pixel of an ordinary picture, stays as it is to the bit.
 
 **Only what changed is drawn.** The painter remembers what it laid down for the last picture and compares: what moved, came,
 went or shows something else makes up at most four areas, and only those are cleared and laid anew, in the picture of light and

@@ -464,8 +464,19 @@ float4 enlarged_light(int2 shown)
     return lerp(upper, lower, share.y);
 }
 
-[shader("fragment")]
-float4 screen_pixel(float4 position : SV_Position) : SV_Target
+float3 dithered(float3 display, float2 at, float levels)
+{
+    static const float AS_GOOD_AS_WHOLE = 0.15;
+
+    float scattered = frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715))));
+    float3 whole = round(display * levels);
+    float3 beside = display * levels - whole;
+    float3 counts = saturate((abs(beside) - AS_GOOD_AS_WHOLE) / (0.5 - AS_GOOD_AS_WHOLE)) * 0.5;
+
+    return (whole + round(sign(beside) * counts + (scattered - 0.5) * 0.998)) / levels;
+}
+
+float4 corrected(float4 position, float levels)
 {
     int2 shown = upright(int2(position.xy));
     float4 found = look.enlarged > 1.0 ? enlarged_light(shown) : light.Load(int3(shown, 0));
@@ -478,5 +489,19 @@ float4 screen_pixel(float4 position : SV_Position) : SV_Target
     float3 display = float3(
         dot(look.rows[0].rgb, working), dot(look.rows[1].rgb, working), dot(look.rows[2].rgb, working));
 
-    return float4(float3(encoded(display.r), encoded(display.g), encoded(display.b)) * alpha, alpha);
+    float3 shown_as = float3(encoded(display.r), encoded(display.g), encoded(display.b)) * alpha;
+
+    return float4(dithered(shown_as, position.xy, levels), alpha);
+}
+
+[shader("fragment")]
+float4 screen_pixel(float4 position : SV_Position) : SV_Target
+{
+    return corrected(position, 255.0);
+}
+
+[shader("fragment")]
+float4 deep_screen_pixel(float4 position : SV_Position) : SV_Target
+{
+    return corrected(position, 1023.0);
 }

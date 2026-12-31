@@ -112,7 +112,6 @@ the settings say so. For one in a sandbox it is a wall.
   light rests there.
 - [S] The night light goes by a new time zone at once, not only from its next change on.
 - [M] One screen shown on another too, for talks.
-- [S] Eight bits dithered, so that dark gradients show no steps.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
 - [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in

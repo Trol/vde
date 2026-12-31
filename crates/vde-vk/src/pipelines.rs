@@ -407,10 +407,12 @@ impl Pipelines {
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
         let blurs = self.built(module, [c"quad_corner", c"blurred_pixel"], LIGHT, replaced);
-        let [screen, deep_screen] = [Depth::Eight, Depth::Ten].map(|depth| {
-            let shaders = [c"screen_corner", c"screen_pixel"];
-
-            self.built(module, shaders, depth.format(), replaced)
+        let [screen, deep_screen] = [
+            (Depth::Eight, c"screen_pixel"),
+            (Depth::Ten, c"deep_screen_pixel"),
+        ]
+        .map(|(depth, pixel)| {
+            self.built(module, [c"screen_corner", pixel], depth.format(), replaced)
         });
 
         unsafe { raw.destroy_shader_module(module, None) };

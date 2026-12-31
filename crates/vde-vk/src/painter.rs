@@ -1334,6 +1334,43 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU"]
+    fn a_colour_between_two_levels_is_made_of_both_and_a_whole_level_stays_as_it_is() {
+        let mut painter = painter(&device());
+        let mut shown = |level: f32| -> Vec<u8> {
+            let light = level / 255.0;
+            let flat = quad([0.0, 0.0, 64.0, 32.0], [light, light, light, 1.0], 0.0);
+
+            painter
+                .paint(&[flat], &AS_IT_IS, &WHOLE, Half::First)
+                .unwrap();
+
+            let pixels = painter.pixels().unwrap().unwrap();
+
+            (0..32)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .map(|(x, y)| pixel(&pixels, x, y)[0])
+                .collect()
+        };
+
+        for level in [0_u8, 1, 10, 100, 254, 255] {
+            assert!(shown(f32::from(level)).iter().all(|seen| *seen == level));
+        }
+
+        for (level, share) in [(10.5, 0.5), (20.35, 0.29), (20.65, 0.71)] {
+            let seen = shown(level);
+            let higher = seen.iter().filter(|seen| f32::from(**seen) > level);
+            let of_all = higher.count() as f32 / seen.len() as f32;
+
+            assert!(
+                seen.iter()
+                    .all(|seen| (f32::from(*seen) - level).abs() < 1.0)
+            );
+            assert!((of_all - share).abs() < 0.05, "{level}: {of_all}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
     fn what_lies_behind_is_blurred_within_its_area_and_made_anew_only_when_it_changed() {
         let mut painter = painter(&device());
         let white = |width| quad([0.0, 0.0, width, 32.0], [1.0; 4], 0.0);
@@ -1360,7 +1397,10 @@ mod tests {
         assert_eq!(pixel(&pixels, 31, 4), [255; 3]);
         assert_eq!(pixel(&pixels, 32, 4), [0; 3]);
         assert_eq!(pixel(&pixels, 4, 14), [0, 0, 255]);
-        assert!(across.is_sorted_by(|one, other| one >= other), "{across:?}");
+        assert!(
+            across.is_sorted_by(|one, other| one.saturating_add(1) >= *other),
+            "{across:?}"
+        );
         assert!(across[0] > 250 && across[63] < 5, "{across:?}");
         assert!((110..146).contains(&across[32]), "{across:?}");
         assert!(across[26] < 245 && across[38] > 10, "{across:?}");
