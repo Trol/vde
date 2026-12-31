@@ -97,6 +97,13 @@ impl<T: Clone> Menu<T> {
         })
     }
 
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        self.lines.iter().filter_map(|line| match line {
+            Line::Item(entry) => Some(entry.text.as_str()),
+            Line::Told(_) | Line::Parting => None,
+        })
+    }
+
     pub fn as_a_list(
         self,
         ticked: Option<usize>,

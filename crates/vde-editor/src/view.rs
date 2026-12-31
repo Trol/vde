@@ -306,36 +306,51 @@ fn context_menu(snapshot: &Snapshot, sheet: &Sheet) -> Menus<Message> {
     let (can_undo, can_redo) = (sheet.document.can_undo(), sheet.document.can_redo());
 
     Rc::new(move || {
-        let entry = |icon, text: &str, means| Entry {
+        let entry = |icon, text: &str, keys: &str, means| Entry {
             means,
             icon,
             text: text.to_owned(),
             about: String::new(),
-            chords: Vec::new(),
+            chords: vec![keys.to_owned()],
             marked: None,
         };
         let mut history = Vec::new();
         let mut clipboard = Vec::new();
 
         if can_undo {
-            history.push(entry(Icon::Undo, common::undo(), Message::Undo));
+            history.push(entry(Icon::Undo, common::undo(), "ctrl+z", Message::Undo));
         }
 
         if can_redo {
-            history.push(entry(Icon::Restart, common::redo(), Message::Redo));
+            history.push(entry(
+                Icon::Redo,
+                common::redo(),
+                "ctrl+shift+z",
+                Message::Redo,
+            ));
         }
 
         if is_chosen {
-            clipboard.push(entry(Icon::Scissors, common::cut(), Message::Cut));
-            clipboard.push(entry(Icon::Copy, common::copy(), Message::Copy));
+            clipboard.push(entry(Icon::Scissors, common::cut(), "ctrl+x", Message::Cut));
+            clipboard.push(entry(Icon::Copy, common::copy(), "ctrl+c", Message::Copy));
         }
 
-        clipboard.push(entry(Icon::Paste, common::paste(), Message::Paste));
+        clipboard.push(entry(
+            Icon::Paste,
+            common::paste(),
+            "ctrl+v",
+            Message::Paste,
+        ));
 
         vec![
             history,
             clipboard,
-            vec![entry(Icon::List, words::select_all(), Message::SelectAll)],
+            vec![entry(
+                Icon::List,
+                common::select_all(),
+                "ctrl+a",
+                Message::SelectAll,
+            )],
         ]
         .into_iter()
         .filter(|group| !group.is_empty())

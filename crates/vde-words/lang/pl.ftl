@@ -6,6 +6,7 @@ save = Zapisz
 copy = Kopiuj
 cut = Wytnij
 paste = Wklej
+select-all = Zaznacz wszystko
 undo = Cofnij
 redo = Ponów
 delete = Usuń

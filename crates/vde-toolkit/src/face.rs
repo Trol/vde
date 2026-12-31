@@ -20,7 +20,7 @@ use std::{
 use parking_lot::Once;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_config::{Settings, TitleBars, TitleButtons, Windows};
-use vde_core::{Edge, Modifiers, Picture, Secret};
+use vde_core::{Chord, Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
@@ -70,6 +70,7 @@ enum Meant<M> {
     MoveOut(TabId),
     ChooseAWindow(TabId),
     MoveTo(TabId, RoomKey),
+    ByKeysInTheField(Chord),
 }
 
 #[derive(Clone, Debug)]

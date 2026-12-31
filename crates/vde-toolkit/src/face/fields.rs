@@ -1,10 +1,12 @@
 use std::time::Instant;
 
-use vde_core::Modifiers;
+use vde_core::{Chord, Key, KeyEvent, Modifiers};
+use vde_widgets::{Entry, Icon};
+use vde_words::common;
 
-use super::{Face, Holding, Over, editor::CarriedText};
+use super::{Face, Holding, Meant, Over, editor::CarriedText};
 use crate::{
-    app::App,
+    app::{App, Place},
     desk::Wish,
     page::{Deed, Field, Typed},
 };
@@ -20,6 +22,75 @@ impl<A: App> Face<A> {
             self.put_the_cursor(who, x, had_the_keys && extends);
             Some(Holding::Letters(who))
         };
+    }
+
+    pub(super) fn offer_about_a_field(&mut self, who: u64, (x, y): (f32, f32)) {
+        if self.over.is_some() || self.app.place() == Place::Lock {
+            return;
+        }
+
+        self.focused = Some(who);
+
+        if !self.is_chosen_in_a_field(who, x) {
+            self.put_the_cursor(who, x, false);
+        }
+
+        let Some(Deed::Type { key, .. }) = self.deed(who) else {
+            return;
+        };
+        let Some(field) = self.fields.get(&key) else {
+            return;
+        };
+
+        let with = |icon, text: &str, chord: Chord| Entry {
+            means: Meant::ByKeysInTheField(chord),
+            icon,
+            text: text.to_owned(),
+            about: String::new(),
+            chords: vec![chord.to_string()],
+            marked: None,
+        };
+        let entry = |icon, text: &str, letter| {
+            with(
+                icon,
+                text,
+                Chord::new(Modifiers::CONTROL, Key::Letter(letter)),
+            )
+        };
+        let mut history = Vec::new();
+        let mut clipboard = Vec::new();
+
+        if let Field::Plain(written) = field {
+            if written.can_undo() {
+                history.push(entry(Icon::Undo, common::undo(), 'z'));
+            }
+
+            if written.can_redo() {
+                history.push(with(
+                    Icon::Redo,
+                    common::redo(),
+                    Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, Key::Letter('z')),
+                ));
+            }
+
+            if written.selected().is_some() {
+                clipboard.extend([
+                    entry(Icon::Scissors, common::cut(), 'x'),
+                    entry(Icon::Copy, common::copy(), 'c'),
+                ]);
+            }
+        }
+
+        clipboard.push(entry(Icon::Paste, common::paste(), 'v'));
+
+        let all = vec![entry(Icon::List, common::select_all(), 'a')];
+
+        self.open_at(vec![history, clipboard, all], (x, y));
+    }
+
+    pub(super) fn does_in_the_field(&mut self, chord: Chord, now: Instant) {
+        self.type_in_a_field(&KeyEvent::pressed(chord.key, chord.held), now);
+        self.is_stale = true;
     }
 
     fn is_chosen_in_a_field(&self, who: u64, x: f32) -> bool {
@@ -383,5 +454,61 @@ mod tests {
         );
 
         assert_eq!(sought(&face), "ve");
+    }
+
+    fn right_click_at(face: &mut Face<Sample>, at: (f32, f32)) {
+        let button = PointerButton::Right;
+
+        point(face, at);
+        face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+        face.point(Pointed::Released { button }, Instant::now());
+        face.settle(Instant::now());
+    }
+
+    fn offered(face: &Face<Sample>) -> Vec<String> {
+        match &face.over {
+            Some(Over::Menu(menu)) => menu.texts().map(str::to_owned).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn take(face: &mut Face<Sample>, place: usize) {
+        for _ in 0..=place {
+            press(face, Key::Down, Modifiers::NONE);
+        }
+
+        press(face, Key::Enter, Modifiers::NONE);
+    }
+
+    #[test]
+    fn a_right_click_in_a_field_offers_what_can_be_done_with_its_text() {
+        let mut face = with_a_field_of("one two");
+
+        mark(&mut face, 0, 3);
+
+        let inside = before_letter(&face, 1);
+
+        right_click_at(&mut face, inside);
+
+        assert_eq!(
+            offered(&face),
+            ["Undo", "Cut", "Copy", "Paste", "Select all"]
+        );
+
+        face.wishes();
+        take(&mut face, 1);
+
+        assert_eq!(face.wishes(), [Wish::Copy("one".to_owned())]);
+        assert_eq!(face.app.written, " two");
+
+        let after = before_letter(&face, 3);
+
+        right_click_at(&mut face, after);
+
+        assert_eq!(offered(&face), ["Undo", "Paste", "Select all"]);
+
+        take(&mut face, 1);
+
+        assert_eq!(face.wishes(), [Wish::Paste]);
     }
 }

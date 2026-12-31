@@ -601,7 +601,7 @@ impl<A: App> Face<A> {
         self.open_at(vec![windows], at);
     }
 
-    fn open_at(&mut self, menu: Vec<Vec<Entry<Meant<A::Message>>>>, at: (f32, f32)) {
+    pub(super) fn open_at(&mut self, menu: Vec<Vec<Entry<Meant<A::Message>>>>, at: (f32, f32)) {
         self.begin_to_rise();
         self.menu_of = None;
         self.menu_beside = None;

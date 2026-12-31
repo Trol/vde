@@ -41,7 +41,6 @@ save-over-it = Nadpisz
 not-saved-because = Nie zapisano: { $why }
 save-elsewhere = Zapisz gdzie indziej
 try-again = Spróbuj ponownie
-select-all = Zaznacz wszystko
 font = Czcionka
 size = Rozmiar
 wrap-long-lines = Zawijaj długie wiersze

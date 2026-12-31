@@ -1323,6 +1323,12 @@ impl<A: App> Face<A> {
                 self.moves_to(tab, window, now);
             }
 
+            Picked::Taken(Meant::ByKeysInTheField(chord)) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.does_in_the_field(chord, now);
+            }
+
             Picked::Left => {
                 let was_what_is_shown = matches!(self.over, Some(Over::Palette(_)));
 
@@ -1544,6 +1550,10 @@ impl<A: App> Face<A> {
                 let closed = closed.clone();
 
                 self.say(closed, now);
+            }
+
+            (PointerButton::Right, Deed::Type { .. }) if target.menu.is_none() => {
+                self.offer_about_a_field(who, (x, y));
             }
 
             (PointerButton::Right, _) => {

@@ -40,7 +40,6 @@ save-over-it = Save over it
 not-saved-because = Not saved: { $why }
 save-elsewhere = Save elsewhere
 try-again = Try again
-select-all = Select all
 font = Font
 size = Size
 wrap-long-lines = Wrap long lines

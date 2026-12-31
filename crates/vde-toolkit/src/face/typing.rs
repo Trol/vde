@@ -315,7 +315,7 @@ impl<A: App> Face<A> {
         true
     }
 
-    fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
+    pub(super) fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
         if self.type_letters(event, now) {
             return true;
         }

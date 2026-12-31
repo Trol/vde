@@ -40,7 +40,6 @@ save-over-it = Überschreiben
 not-saved-because = Nicht gespeichert: { $why }
 save-elsewhere = Woanders speichern
 try-again = Erneut versuchen
-select-all = Alles auswählen
 font = Schriftart
 size = Größe
 wrap-long-lines = Lange Zeilen umbrechen

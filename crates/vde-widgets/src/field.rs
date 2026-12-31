@@ -212,6 +212,18 @@ impl TextField {
         self.joins = None;
     }
 
+    pub fn can_undo(&self) -> bool {
+        self.history
+            .as_ref()
+            .is_some_and(|history| !history.done.is_empty())
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history
+            .as_ref()
+            .is_some_and(|history| !history.undone.is_empty())
+    }
+
     pub fn undo(&mut self) {
         self.go_back_or_on(true);
     }

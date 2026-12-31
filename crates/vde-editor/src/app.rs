@@ -2127,11 +2127,11 @@ impl App for Editor {
             .on(both(letter('g'))),
             new(Icon::Rows, words::go_to_a_line(), Message::GoTo).on(control(letter('l'))),
             new(Icon::Undo, common::undo(), Message::Undo).on(control(letter('z'))),
-            new(Icon::Restart, common::redo(), Message::Redo).on(both(letter('z'))),
+            new(Icon::Redo, common::redo(), Message::Redo).on(both(letter('z'))),
             new(Icon::Scissors, common::cut(), Message::Cut).on(control(letter('x'))),
             new(Icon::Copy, common::copy(), Message::Copy).on(control(letter('c'))),
             new(Icon::Paste, common::paste(), Message::Paste).on(control(letter('v'))),
-            new(Icon::List, words::select_all(), Message::SelectAll).on(control(letter('a'))),
+            new(Icon::List, common::select_all(), Message::SelectAll).on(control(letter('a'))),
             new(
                 Icon::Look,
                 if choice.wraps {

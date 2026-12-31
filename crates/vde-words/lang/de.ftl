@@ -6,6 +6,7 @@ save = Speichern
 copy = Kopieren
 cut = Ausschneiden
 paste = Einfügen
+select-all = Alles auswählen
 undo = Rückgängig
 redo = Wiederholen
 delete = Löschen

@@ -44,7 +44,6 @@ save-over-it = الحفظ فوقه
 not-saved-because = لم يُحفظ: { $why }
 save-elsewhere = الحفظ في مكان آخر
 try-again = إعادة المحاولة
-select-all = تحديد الكل
 font = الخط
 size = الحجم
 wrap-long-lines = التفاف الأسطر الطويلة
