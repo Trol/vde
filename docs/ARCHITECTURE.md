@@ -1493,6 +1493,9 @@ keys from the keyboard.
 - **The range of colours over a cable can be chosen per screen.** Where a connector offers KMS's `Broadcast RGB`,
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
+- **A change of a screen's colours is whole or not at all.** New buffers in another depth are made and corrected before the
+  screen goes dark for them, and take the old ones' place last. Where any step fails, what was corrected already is put back, so
+  the screen goes on showing the old colours, and only those.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
   or a measured profile gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display
   hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.

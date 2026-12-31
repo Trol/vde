@@ -485,6 +485,7 @@ impl Monitor {
 
         if gives_in {
             self.correct_for(self.without_hdr.clone(), renderer);
+            self.was_hdr_refused &= !self.colouring.display.is_hdr();
             self.has_changed();
         }
 
@@ -496,9 +497,18 @@ impl Monitor {
             return;
         }
 
+        let has_table = self.table_length().is_some();
+        let filter = self.filter_to_draw();
         let before = mem::replace(&mut self.colouring, colouring);
 
-        match self.corrected_from(&before.display, renderer) {
+        let was = before.drawn(has_table);
+        let is = self.drawn_display();
+        let mut screen = Recolouring {
+            monitor: self,
+            renderer,
+        };
+
+        match recoloured(&mut screen, (&was, &is), filter) {
             Ok(()) => self.lay_the_table(),
 
             Err(error) => {
@@ -509,33 +519,6 @@ impl Monitor {
                     "the colours stay as they were"
                 );
             }
-        }
-    }
-
-    fn corrected_from(&mut self, before: &Display, renderer: &Renderer) -> Result<()> {
-        let display = self.drawn_display();
-
-        if display.is_hdr() != before.is_hdr() {
-            let easel = Easel::on(&self.output, renderer, &display, self.turn)?;
-
-            self.darken()?;
-            self.easel = easel;
-        }
-
-        let display = self.drawn_display();
-        let filter = self.filter_to_draw();
-
-        self.easel.canvas.corrects_for(&display, filter)?;
-
-        if display.is_hdr() || before.is_hdr() {
-            let glow = glow_of(&display);
-
-            self.output.glows(glow.as_ref())?;
-        }
-
-        match &mut self.above {
-            Some(above) => above.corrects_for(&display, filter),
-            None => Ok(()),
         }
     }
 
@@ -1221,6 +1204,116 @@ impl Monitor {
     }
 }
 
+trait Recoloured {
+    type Easel;
+
+    fn easel_in(&mut self, display: &Display, filter: Filter) -> Result<Self::Easel>;
+    fn darkens(&mut self) -> Result<()>;
+    fn corrects_the_easel(&mut self, display: &Display, filter: Filter) -> Result<()>;
+    fn corrects_the_pointer(&mut self, display: &Display, filter: Filter) -> Result<()>;
+    fn glows(&mut self, display: &Display) -> Result<()>;
+    fn takes(&mut self, easel: Self::Easel);
+}
+
+fn recoloured<S: Recoloured>(
+    screen: &mut S,
+    (was, is): (&Display, &Display),
+    filter: Filter,
+) -> Result<()> {
+    let easel = (is.is_hdr() != was.is_hdr())
+        .then(|| screen.easel_in(is, filter))
+        .transpose()?;
+    let keeps_its_easel = easel.is_none();
+
+    if easel.is_some() {
+        screen.darkens()?;
+    }
+
+    let done = corrected(screen, is, filter, keeps_its_easel).and_then(|()| {
+        if is.is_hdr() || was.is_hdr() {
+            screen.glows(is)
+        } else {
+            Ok(())
+        }
+    });
+
+    match done {
+        Ok(()) => {
+            if let Some(easel) = easel {
+                screen.takes(easel);
+            }
+
+            Ok(())
+        }
+
+        Err(error) => {
+            if let Err(error) = corrected(screen, was, filter, keeps_its_easel) {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "a screen does not get its old colours back"
+                );
+            }
+
+            Err(error)
+        }
+    }
+}
+
+fn corrected<S: Recoloured>(
+    screen: &mut S,
+    display: &Display,
+    filter: Filter,
+    keeps_its_easel: bool,
+) -> Result<()> {
+    if keeps_its_easel {
+        screen.corrects_the_easel(display, filter)?;
+    }
+
+    screen.corrects_the_pointer(display, filter)
+}
+
+struct Recolouring<'a> {
+    monitor: &'a mut Monitor,
+    renderer: &'a Renderer,
+}
+
+impl Recoloured for Recolouring<'_> {
+    type Easel = Easel;
+
+    fn easel_in(&mut self, display: &Display, filter: Filter) -> Result<Easel> {
+        let Monitor { output, turn, .. } = &*self.monitor;
+
+        let mut easel = Easel::on(output, self.renderer, display, *turn)?;
+
+        easel.canvas.corrects_for(display, filter)?;
+        Ok(easel)
+    }
+
+    fn darkens(&mut self) -> Result<()> {
+        self.monitor.darken()
+    }
+
+    fn corrects_the_easel(&mut self, display: &Display, filter: Filter) -> Result<()> {
+        Ok(self.monitor.easel.canvas.corrects_for(display, filter)?)
+    }
+
+    fn corrects_the_pointer(&mut self, display: &Display, filter: Filter) -> Result<()> {
+        match &mut self.monitor.above {
+            Some(above) => above.corrects_for(display, filter),
+            None => Ok(()),
+        }
+    }
+
+    fn glows(&mut self, display: &Display) -> Result<()> {
+        Ok(self.monitor.output.glows(glow_of(display).as_ref())?)
+    }
+
+    fn takes(&mut self, easel: Easel) {
+        self.monitor.easel = easel;
+        self.monitor.front = Half::default();
+    }
+}
+
 const fn range_of(range: ColourRange) -> kms::ColourRange {
     match range {
         ColourRange::Automatic => kms::ColourRange::Automatic,
@@ -1262,7 +1355,7 @@ impl Drop for Monitor {
 mod tests {
     use std::{collections::BTreeMap, fs};
 
-    use vde_color::{Display, Primaries, Transfer};
+    use vde_color::{Display, Filter, Primaries, Transfer};
     use vde_config::{Screen as Wished, Settings};
     use vde_core::Rgba;
     use vde_edid::HdrLight;
@@ -1270,8 +1363,12 @@ mod tests {
     use vde_render::{Renderer, Writing};
     use vde_theme::Wear;
 
-    use super::{Blamed, Colouring, Letterhead, Monitor, Patience, Pointers, Then, Tried, Wishes};
+    use super::{
+        Blamed, Colouring, Letterhead, Monitor, Patience, Pointers, Recoloured, Then, Tried,
+        Wishes, recoloured,
+    };
     use crate::{
+        error::{Error, Result},
         measured::{
             Profiles,
             tests::{Folder, profile},
@@ -1463,6 +1560,137 @@ mod tests {
             colouring_of(&folder, Wished::default(), None).table(None, LENGTH),
             None
         );
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Step {
+        Easel,
+        Dark,
+        EaselCorrection,
+        PointerCorrection,
+        Glow,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Shows {
+        easel: Display,
+        pointer: Display,
+        glow: Display,
+    }
+
+    struct Fails {
+        at: Option<Step>,
+        shows: Shows,
+    }
+
+    impl Fails {
+        fn at(&mut self, step: Step) -> Result<()> {
+            match self.at.take_if(|at| *at == step) {
+                Some(_) => Err(Error::Render(vde_render::Error::NoCorrection)),
+                None => Ok(()),
+            }
+        }
+    }
+
+    impl Recoloured for Fails {
+        type Easel = Display;
+
+        fn easel_in(&mut self, display: &Display, _: Filter) -> Result<Display> {
+            self.at(Step::Easel)?;
+            Ok(display.clone())
+        }
+
+        fn darkens(&mut self) -> Result<()> {
+            self.at(Step::Dark)
+        }
+
+        fn corrects_the_easel(&mut self, display: &Display, _: Filter) -> Result<()> {
+            self.at(Step::EaselCorrection)?;
+            self.shows.easel = display.clone();
+            Ok(())
+        }
+
+        fn corrects_the_pointer(&mut self, display: &Display, _: Filter) -> Result<()> {
+            self.at(Step::PointerCorrection)?;
+            self.shows.pointer = display.clone();
+            Ok(())
+        }
+
+        fn glows(&mut self, display: &Display) -> Result<()> {
+            self.at(Step::Glow)?;
+            self.shows.glow = display.clone();
+            Ok(())
+        }
+
+        fn takes(&mut self, easel: Display) {
+            self.shows.easel = easel;
+        }
+    }
+
+    fn shows_all(display: &Display) -> Shows {
+        Shows {
+            easel: display.clone(),
+            pointer: display.clone(),
+            glow: display.clone(),
+        }
+    }
+
+    #[test]
+    fn a_change_of_colours_that_fails_half_way_leaves_the_old_colours_whole() {
+        let folder = Folder::new("half-way");
+        let wished = Wished {
+            is_hdr: true,
+            ..Wished::default()
+        };
+
+        let hdr = colouring_of(&folder, wished.clone(), HDR).display;
+        let white = Wished {
+            white: Some(5000),
+            ..wished
+        };
+        let whiter = colouring_of(&folder, white, HDR).display;
+
+        for (was, is) in [(&TOLD, &hdr), (&hdr, &TOLD), (&hdr, &whiter)] {
+            for step in [
+                Step::Easel,
+                Step::Dark,
+                Step::EaselCorrection,
+                Step::PointerCorrection,
+                Step::Glow,
+            ] {
+                let mut screen = Fails {
+                    at: Some(step),
+                    shows: shows_all(was),
+                };
+
+                let outcome = recoloured(&mut screen, (was, is), Filter::default());
+
+                if outcome.is_ok() {
+                    assert_eq!(screen.shows, shows_all(is), "{step:?} is never reached");
+                } else {
+                    assert_eq!(screen.shows, shows_all(was), "{step:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_of_colours_that_goes_well_is_whole() {
+        let folder = Folder::new("goes-well");
+        let wished = Wished {
+            is_hdr: true,
+            ..Wished::default()
+        };
+
+        let hdr = colouring_of(&folder, wished, HDR).display;
+        let mut screen = Fails {
+            at: None,
+            shows: shows_all(&TOLD),
+        };
+
+        recoloured(&mut screen, (&TOLD, &hdr), Filter::default()).unwrap();
+
+        assert_eq!(screen.shows, shows_all(&hdr));
     }
 
     #[test]
