@@ -125,6 +125,7 @@ fn a_part_is_made_filled_shrunk_grown_checked_renamed_and_removed() {
     let bench = Bench::of("/dev/sda");
 
     bench.clears(Table::Gpt);
+
     assert_eq!(bench.disk().table, Some(Table::Gpt));
     assert_eq!(bench.disk().pieces.len(), 1);
 
@@ -140,13 +141,17 @@ fn a_part_is_made_filled_shrunk_grown_checked_renamed_and_removed() {
     let at = bench.opens("Kept");
 
     fs::write(at.join("letter"), "still here").unwrap();
+
     assert!(bench.part("Kept").used().unwrap().1 > 150 * MEBIBYTE);
+
     bench
         .does(Deed::Close(Box::new(bench.part("Kept"))))
         .unwrap();
+
     assert!(bench.part("Kept").at.is_empty());
 
     bench.resizes("Kept", 80 * MEBIBYTE, None).unwrap();
+
     assert_eq!(bench.part("Kept").size, 80 * MEBIBYTE);
     assert_eq!(
         bench
@@ -174,6 +179,7 @@ fn a_part_is_made_filled_shrunk_grown_checked_renamed_and_removed() {
     bench
         .does(Deed::Remove(Box::new(bench.part("Letters"))))
         .unwrap();
+
     assert!(bench.disk().parts().is_empty());
 }
 
@@ -233,10 +239,13 @@ fn an_encrypted_part_is_locked_unlocked_resized_and_given_another_passphrase() {
     bench
         .does(Deed::BeginsAtStart(Box::new(bench.part("Secret")), true))
         .unwrap();
+
     assert!(bench.part("Secret").begins.unwrap().is_on);
+
     bench
         .does(Deed::BeginsAtStart(Box::new(bench.part("Secret")), false))
         .unwrap();
+
     assert!(!bench.part("Secret").begins.unwrap().is_on);
 }
 
@@ -265,6 +274,7 @@ fn an_older_table_holds_parts_within_a_part() {
     bench
         .does(Deed::Remove(Box::new(bench.part("TWO"))))
         .unwrap();
+
     assert_eq!(bench.free().size, 40 * MEBIBYTE);
 }
 
@@ -310,6 +320,7 @@ fn an_image_is_written_read_back_and_saved_as_it_was() {
             file.set_len(bench.disk().size + 1)
         })
         .unwrap();
+
     assert!(matches!(
         bench.disk().write(&huge, &Unwatched),
         Err(Error::TooLarge { .. })
@@ -350,9 +361,11 @@ fn a_stick_is_taken_out_and_an_image_opened_and_closed() {
         .unwrap();
 
     assert_eq!(opened.parts()[0].label, "STICK");
+
     bench.does(Deed::CloseTheImage(Box::new(opened))).unwrap();
 
     bench.does(Deed::TakeOut(Box::new(bench.disk()))).unwrap();
+
     assert!(!bench.disks().iter().any(|disk| disk.device == bench.stick));
 }
 
@@ -366,6 +379,7 @@ fn how_well_a_drive_is_and_what_it_counts_is_read() {
     assert_eq!(health.verdict, Verdict::Good);
     assert!(health.warmth.is_some());
     assert_ne!(health.test, Test::Failed);
+
     bench
         .does(Deed::LookAtTheHealth(Box::new(disk.clone())))
         .unwrap();
@@ -428,9 +442,11 @@ fn a_disc_that_starts_a_computer_is_put_onto_a_stick_file_by_file() {
 
     assert_eq!(said("EFI/Boot/bootx64.efi"), "starts");
     assert_eq!(said("sources/install.wim"), "installs");
+
     bench
         .does(Deed::Close(Box::new(bench.part("START"))))
         .unwrap();
+
     assert!(
         !bench
             .disks()

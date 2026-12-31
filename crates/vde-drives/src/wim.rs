@@ -414,6 +414,7 @@ mod tests {
             let size = part.size();
 
             part.read_to_end(&mut bytes).unwrap();
+
             assert_eq!(bytes.len() as u64, size);
             assert!(size <= 3000);
             assert_eq!(bytes[40..42], number.to_le_bytes());
@@ -423,6 +424,7 @@ mod tests {
             let blobs = blobs_in(&bytes, number);
 
             assert_eq!(blobs.contains_key(&11), number == 1);
+
             found.extend(blobs);
         }
 

@@ -148,6 +148,7 @@ impl Deed {
                 let of_the_part = match disk.table {
                     Some(Table::Mbr) => Options::from([("partition-type", Variant::from(kind))]),
                     Some(Table::Gpt) => Options::new(),
+
                     None => {
                         return Err(Error::DoesNotFit {
                             device: disk.device,
@@ -345,6 +346,7 @@ pub async fn image_opened(bus: &Connection, image: &Path) -> Result<OwnedObjectP
         source,
     })?;
     let options = Options::from([("read-only", Variant::from(true))]);
+
     let opened = bus
         .call_method(
             Some(UDISKS),

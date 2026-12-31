@@ -231,6 +231,7 @@ impl Behind {
 
     fn forgets(&self, is_one: impl Fn(&Shown) -> bool) {
         let mut shown = self.shown.lock();
+
         let before = shown.len();
 
         shown.retain(|one| !is_one(one));
@@ -326,6 +327,7 @@ impl Shown {
 
         let gone = self.begun.elapsed();
         let since = told.done.saturating_sub(self.had);
+
         let left = (gone >= KNOWN_AFTER && since > 0 && told.whole > told.done)
             .then(|| gone.mul_f64((told.whole - told.done) as f64 / since as f64));
         let bytes = (self.tells_bytes && told.whole > 0)
@@ -696,6 +698,7 @@ mod tests {
                 .get_or_insert_with(|| Line::to(self.desk.post()))
                 .clone();
             let going = Arc::new(Going::new(|_| {}));
+
             let running = Running::of(
                 number,
                 Work::Bring {
@@ -754,6 +757,7 @@ mod tests {
     fn what_goes_on_outlives_its_window_and_the_next_one_shows_it() {
         let scratch = Scratch::new("outlives");
         let mut first = Window::at(&scratch.0);
+
         let (number, line, _) = first.copies(&scratch.0.join("film"), &scratch.0.join("into"));
 
         first.files.leave(&mut first.desk);
@@ -769,6 +773,7 @@ mod tests {
         line.send(goes_on(number, 40));
 
         let mut second = Window::at(&scratch.0);
+
         let taken_up = &second.files.doing.running[0];
 
         assert_eq!(taken_up.number, number);
@@ -799,6 +804,7 @@ mod tests {
     fn what_was_said_while_the_window_closed_is_not_lost() {
         let scratch = Scratch::new("closing");
         let mut window = Window::at(&scratch.0);
+
         let (number, line, _) = window.copies(&scratch.0.join("film"), &scratch.0.join("into"));
 
         line.send(is_done(number, Outcome::default()));
@@ -814,6 +820,7 @@ mod tests {
 
         for is_answered in [true, false] {
             let mut window = Window::at(&scratch.0);
+
             let (number, line, _) = window.copies(&scratch.0.join("film"), &scratch.0.join("into"));
 
             window.files.does(Deed::GoOnBehind, &mut window.desk);
@@ -845,6 +852,7 @@ mod tests {
 
         for is_behind in [false, true] {
             let mut window = Window::at(&scratch.0);
+
             let (number, line, going) =
                 window.copies(&scratch.0.join("film"), &scratch.0.join("into"));
 
@@ -870,6 +878,7 @@ mod tests {
     fn how_far_it_is_and_how_long_it_takes_is_told_once_it_is_known() {
         let scratch = Scratch::new("far");
         let mut window = Window::at(&scratch.0);
+
         let (number, line, _) = window.copies(&scratch.0.join("film"), &scratch.0.join("into"));
         let shown = || BEHIND.shown.lock()[0].ongoing.clone();
 

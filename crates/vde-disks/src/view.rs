@@ -39,6 +39,7 @@ pub fn window(app: &Disks) -> View {
         Page::Drive => ("drive", page::view(app, disk)),
         Page::Health => ("health", health::view(app, disk)),
     };
+
     let scrolled = Element::scrolled(
         format!("{key}:{}", disk.id()),
         Element::around(AROUND, AROUND, content),

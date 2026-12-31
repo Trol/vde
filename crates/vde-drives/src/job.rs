@@ -92,9 +92,11 @@ impl Task {
             "filesystem-check" => Self::Checks,
             "filesystem-repair" => Self::Mends,
             "ata-smart-selftest" | "nvme-selftest" => Self::Tests,
+
             "filesystem-mount" | "encrypted-unlock" | "swapspace-start" | "loop-setup" => {
                 Self::Opens
             }
+
             "filesystem-unmount" | "encrypted-lock" | "swapspace-stop" | "drive-eject"
             | "cleanup" => Self::Closes,
             _ => Self::Else,

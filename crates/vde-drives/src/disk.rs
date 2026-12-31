@@ -132,6 +132,7 @@ impl Disk {
             (None, None) => return None,
         };
         let device = device_of(block);
+
         let name = name_of(&kind, whole, block, &device);
         let table = about.get(TABLE);
 

@@ -149,6 +149,7 @@ pub(crate) fn memory_in(meminfo: &str) -> Memory {
 
 pub(crate) fn kibibytes_in(value: &str) -> Option<u64> {
     let mut words = value.split_ascii_whitespace();
+
     let number: u64 = words.next()?.parse().ok()?;
 
     Some(match words.next() {
@@ -199,6 +200,7 @@ pub(crate) fn moved_by_networks(told: &str, mut is_a_card: impl FnMut(&str) -> b
         .filter(|(name, _)| *name != "lo")
         .collect();
     let (cards, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|(name, _)| is_a_card(name));
+
     let counted = if cards.is_empty() { others } else { cards };
 
     counted

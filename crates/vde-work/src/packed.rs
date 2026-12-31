@@ -111,6 +111,7 @@ pub fn told(error: &vde_packing::Error) -> String {
         Packing::NotAnArchive { path } | Packing::HoldsFiles { path } => {
             words::no_archive(path.display())
         }
+
         Packing::Rar { path } => words::rar_not_read(path.display()),
         Packing::Damaged { path, .. }
         | Packing::DamagedZip { path, .. }

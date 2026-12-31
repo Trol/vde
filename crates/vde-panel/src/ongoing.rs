@@ -120,6 +120,7 @@ fn view_of(ongoing: &Ongoing, picture: Option<Picture>) -> Element<Message> {
     } else {
         RowEnd::Nothing
     };
+
     let row = Quick::Row(Row {
         lead: Some(lead),
         about: ongoing.about.clone(),
@@ -171,9 +172,11 @@ mod tests {
         assert_eq!(sign.leaf, Some(NAME));
 
         work.take(Asked::Told(vec![at(Some(0.2)), at(None), at(Some(0.6))]));
+
         assert!(work.sign().unwrap().sign.text.contains("40"));
 
         work.take(Asked::Told(Vec::new()));
+
         assert!(work.sign().is_none());
     }
 }

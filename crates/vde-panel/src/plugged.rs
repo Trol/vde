@@ -368,9 +368,11 @@ mod tests {
         assert!(plugged.sign().is_none());
 
         told(&mut plugged, OfADrive::All(vec![stick]), false);
+
         assert!(plugged.is_there() && plugged.sign().is_some());
 
         told(&mut plugged, OfADrive::All(Vec::new()), false);
+
         assert!(!plugged.is_there() && plugged.sign().is_none());
     }
 
@@ -383,13 +385,16 @@ mod tests {
         told(&mut plugged, OfADrive::All(vec![stick.clone()]), true);
         plugged.leaving.push(stick.clone());
         told(&mut plugged, OfADrive::All(Vec::new()), true);
+
         assert!(plugged.is_letting_go() && plugged.sign().is_some());
 
         told(&mut plugged, OfADrive::LetGo(stick), true);
+
         assert!(!plugged.is_letting_go());
         assert!(plugged.sign().is_some());
 
         plugged.turned(false, &post);
+
         assert!(plugged.sign().is_none());
     }
 

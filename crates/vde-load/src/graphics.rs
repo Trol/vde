@@ -129,6 +129,7 @@ fn memory_among(told: &[(&str, &str)]) -> u64 {
                 .collect();
             let is_of_the_card =
                 |region: &str| OF_THE_CARD.iter().any(|name| region.starts_with(name));
+
             let has_its_own = regions.iter().any(|(region, _)| is_of_the_card(region));
 
             (!regions.is_empty()).then(|| {
@@ -167,6 +168,7 @@ mod tests {
             of_amd(1, 200_000_000, 400_000_000),
             of_amd(2, 300_000_100, 0),
         ];
+
         let drawn = drawn_by(&now, &before, SECOND).unwrap();
 
         assert!((drawn.busy - 0.5).abs() < 0.001, "{}", drawn.busy);

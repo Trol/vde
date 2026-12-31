@@ -388,6 +388,7 @@ fn moved_in(io: &str) -> Option<Moved> {
 
 fn own_pages_in(statm: &str) -> Option<u64> {
     let mut pages = statm.split_ascii_whitespace().skip(1);
+
     let resident: u64 = pages.next()?.parse().ok()?;
     let shared: u64 = pages.next()?.parse().ok()?;
 

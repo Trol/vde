@@ -24,6 +24,7 @@ impl Made {
         let root = env::temp_dir().join(format!("vde-load-{name}-{}", process::id()));
 
         let _ = fs::remove_dir_all(&root);
+
         fs::create_dir_all(root.join("proc")).unwrap();
         fs::create_dir_all(root.join("sys")).unwrap();
 

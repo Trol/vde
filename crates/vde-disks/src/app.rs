@@ -231,6 +231,7 @@ impl Disks {
         };
         let shown = view::shown_pieces(&disk.pieces);
         let chosen = self.piece(disk).map(view::start_of);
+
         let at = shown
             .iter()
             .position(|piece| Some(view::start_of(piece)) == chosen)

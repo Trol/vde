@@ -78,6 +78,7 @@ fn head(app: &Disks, disk: &Disk) -> View {
             means,
         })
     };
+
     let menu: Vec<Vec<Entry<Message>>> = [
         vec![entry(
             Icon::Copy,
@@ -175,6 +176,7 @@ fn map(app: &Disks, disk: &Disk) -> View {
         app.grown(SIDEBAR)
     };
     let gaps = BETWEEN * shown.len().saturating_sub(1) as f32;
+
     let room = (app.width - sidebar - 2.0 * AROUND - gaps - 0.5).max(120.0);
     let widths = widths_of(&shown, room);
     let chosen = app.piece(disk).map(start_of);
@@ -200,6 +202,7 @@ fn widths_of(pieces: &[&Piece], room: f32) -> Vec<f32> {
         .iter()
         .map(|size| (least + spare * (size / whole) as f32).floor())
         .collect();
+
     let left_over = room - widths.iter().sum::<f32>();
 
     if let Some(last) = widths.last_mut() {

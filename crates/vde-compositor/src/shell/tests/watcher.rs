@@ -685,19 +685,23 @@ fn the_panel_is_told_which_windows_are_kept_from_captures_whoever_ruled_it() {
     program.opened_as(&mut desk, ("org.example.Vault", ""));
     program.opened_as(&mut desk, ("org.example.Notes", ""));
     desk.talk(&mut panel);
+
     assert_eq!(told(&panel), [false, false]);
 
     desk.shell.is_ruled_by(&[kept(true)]);
     desk.talk(&mut panel);
+
     assert_eq!(told(&panel), [true, false]);
 
     let mut later = watching(&mut desk);
 
     desk.talk(&mut later);
+
     assert_eq!(told(&later), [true, false]);
 
     desk.shell.is_ruled_by(&[]);
     desk.talk(&mut panel);
+
     assert_eq!(told(&panel), [false, false]);
 }
 

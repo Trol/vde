@@ -73,6 +73,7 @@ fn measured(device: &File, size: u64, told: &dyn Fn(&Speed) -> bool) -> std::io:
     const LONGEST: Duration = Duration::from_secs(12);
 
     let mut held = Aligned::of(A_SPOT);
+
     let mut speed = Speed {
         answers_after: Some(answers_after(device, size, &mut held)?),
         ..Speed::default()
@@ -109,6 +110,7 @@ fn measured(device: &File, size: u64, told: &dyn Fn(&Speed) -> bool) -> std::io:
 fn steps_for(gone: Duration, done: u64, of: u64, longest: Duration) -> u64 {
     let left = longest.saturating_sub(gone).as_secs_f64();
     let takes = gone.as_secs_f64() / done as f64;
+
     let fits = (left / takes.max(f64::EPSILON)).max(1.0);
 
     (((of - done.min(of)) as f64 / fits).ceil() as u64).max(1)

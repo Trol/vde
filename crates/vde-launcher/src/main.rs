@@ -351,6 +351,7 @@ impl App for Launcher {
             }
 
             Message::Does(does) => self.do_what_was_found(does, desk),
+
             Message::Asks(ending, going_on) => {
                 let question = ending.question_while(&going_on);
 
