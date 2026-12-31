@@ -1240,7 +1240,7 @@ mod tests {
                 makes_way: false,
                 hides: Hiding::WhenTouched,
                 buttons: Buttons::Names,
-                is_stacked: true,
+                is_stacked: false,
                 pinned: vec!["org.example.Editor".to_owned()],
                 put_away: vec!["tray-program".to_owned()],
                 never_shown: vec!["vde:clipboard".to_owned()],

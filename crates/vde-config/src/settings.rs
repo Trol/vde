@@ -788,7 +788,7 @@ impl Default for Panel {
             is_everywhere: false,
             shows_only_its_windows: false,
             buttons: Buttons::default(),
-            is_stacked: false,
+            is_stacked: true,
             pinned: Vec::new(),
             put_away: Vec::new(),
             never_shown: Vec::new(),
@@ -1264,6 +1264,15 @@ mod tests {
         assert_eq!(settings.panel.buttons, Buttons::Names);
         assert!(settings.panel.is_stacked);
         assert_eq!(settings.panel.thick(), Panel::THICKEST);
+    }
+
+    #[test]
+    fn windows_of_a_program_share_a_button_until_somebody_turns_that_off() {
+        let untouched = parsed("[panel]").unwrap();
+        let turned_off = parsed("[panel]\nstacked = false").unwrap();
+
+        assert!(untouched.panel.is_stacked);
+        assert!(!turned_off.panel.is_stacked);
     }
 
     #[test]
