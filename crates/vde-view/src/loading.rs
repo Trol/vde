@@ -7,7 +7,7 @@ use std::{
 
 use parking_lot::{Condvar, Mutex};
 use vde_core::{Picture, Pixels, Rect, Size};
-use vde_picture::{Looked, Side};
+use vde_picture::{Grid, Looked, Side};
 use vde_toolkit::Piece;
 
 const HANDS: usize = 2;
@@ -18,6 +18,7 @@ pub struct Shown {
     pub size: Size,
     pub is_see_through: bool,
     pub is_moving: bool,
+    pub grid: Option<Grid>,
     pub halvings: Arc<[Picture]>,
 }
 
@@ -82,6 +83,7 @@ impl Shown {
                 width: self.size.height,
                 height: self.size.width,
             },
+            grid: self.grid.map(|grid| grid.turned(side)),
             halvings,
             ..self.clone()
         }
@@ -243,7 +245,12 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
     const SIDE_OF_A_DRAWING: u32 = 2048;
 
     let looked = vde_picture::look(path, SIDE_OF_A_DRAWING);
-    let Ok(Looked { pixels, is_moving }) = looked else {
+    let Ok(Looked {
+        pixels,
+        is_moving,
+        grid,
+    }) = looked
+    else {
         if hold(plan, path, before, Held::Broken) {
             told(Told::Held(path.to_path_buf()));
         }
@@ -265,6 +272,7 @@ fn do_the(job: &Job, path: &Path, before: u64, plan: &Mutex<Plan>, told: &impl F
         size: levels[0].size,
         is_see_through: !levels[levels.len() - 1].is_opaque(),
         is_moving,
+        grid,
         halvings: levels[left_out..].iter().cloned().collect(),
     };
     let is_whole = left_out == 0;

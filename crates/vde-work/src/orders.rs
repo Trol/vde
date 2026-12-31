@@ -3,8 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use vde_config::{Files, Sorted};
 use vde_core::{address_of, path_of};
-use vde_toolkit::config::{self, Sorted};
 
 const NAMED: [(&str, Sorted); 7] = [
     ("name", Sorted::Name),
@@ -26,14 +26,14 @@ pub struct Sorting {
 pub struct Orders(Vec<(PathBuf, Sorting)>);
 
 impl Sorting {
-    pub const fn of(by: &config::Files) -> Self {
+    pub const fn of(by: &Files) -> Self {
         Self {
             sorted: by.sorted,
             is_falling: by.is_falling,
         }
     }
 
-    pub const fn put_into(self, by: &mut config::Files) {
+    pub const fn put_into(self, by: &mut Files) {
         by.sorted = self.sorted;
         by.is_falling = self.is_falling;
     }
@@ -54,6 +54,12 @@ impl Orders {
             .map(|folder| folder.join("vde/folder-orders"))
     }
 
+    pub fn of_the_person() -> Self {
+        Self::place()
+            .map(|place| Self::load_from(&place))
+            .unwrap_or_default()
+    }
+
     pub fn load_from(path: &Path) -> Self {
         fs::read_to_string(path)
             .map(|text| Self::read(&text))
@@ -65,6 +71,16 @@ impl Orders {
             .iter()
             .find(|(kept, _)| kept == folder)
             .map(|(_, sorting)| *sorting)
+    }
+
+    pub fn by_for(&self, general: &Files, folder: &Path) -> Files {
+        let mut by = general.clone();
+
+        if let Some(own) = self.of(folder) {
+            own.put_into(&mut by);
+        }
+
+        by
     }
 
     pub fn keep(&mut self, folder: &Path, sorting: Sorting) {
@@ -141,7 +157,7 @@ impl Orders {
 mod tests {
     use std::{env, fs, path::Path, process};
 
-    use vde_toolkit::config::Sorted;
+    use vde_config::{Files, Sorted};
 
     use super::{Orders, Sorting};
 
@@ -170,6 +186,27 @@ mod tests {
         assert_eq!(orders, Orders::default());
 
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_without_an_order_of_its_own_follows_the_general_one() {
+        let general = Files {
+            shows_hidden: true,
+            ..Files::default()
+        };
+        let mut orders = Orders::default();
+
+        orders.keep(Path::new("/srv"), BY_SIZE);
+
+        assert_eq!(
+            orders.by_for(&general, Path::new("/srv")),
+            Files {
+                sorted: Sorted::Size,
+                is_falling: true,
+                ..general.clone()
+            }
+        );
+        assert_eq!(orders.by_for(&general, Path::new("/srv/below")), general);
     }
 
     #[test]

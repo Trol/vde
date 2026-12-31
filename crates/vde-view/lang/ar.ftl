@@ -40,6 +40,7 @@ shape-of-the-picture = شكل الصورة
 square = مربع
 shape-of = { $long } إلى { $short }
 turn-the-shape = تدوير الشكل
+crop-without-loss = قص دون فقدان الجودة
 size-of = { $width } × { $height }
 being-saved = جارٍ الحفظ…
 replace = استبدال

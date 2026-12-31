@@ -8,8 +8,9 @@ use vde_toolkit::{
     Resting,
     config::{self, Lock},
 };
+use vde_work::Orders;
 
-use crate::{error::Error, orders::Orders, places};
+use crate::{error::Error, places};
 
 #[derive(Clone, Debug)]
 pub enum Kept {

@@ -227,8 +227,9 @@ the settings say so. For one in a sandbox it is a wall.
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
 - [M] `vde-view` on a screen with more light or colours than sRGB: HDR pictures and those of ten bits and more keep their light, and colours go from the profile in the file to that of
   the screen.
-- [S] `vde-view` looks through a folder in the order the person gave that folder in Files, turns a GIF as well, crops a JPEG without encoding it anew where the edges allow it, and
-  keeps 16 bits of a PNG that is cropped.
+- [S] `vde-view`: an animated PNG turned, and a GIF with a block of plain text, which are refused now.
+- [S] `vde-view`: a JPEG cropped without loss holds nothing at all of what was cut away, which takes the last block at the right and below
+  being made anew where it reaches past the edge.
 - [L] `vde-play`: films and music, played right before anything else. Matrix, range, curve and primaries are as the film says (BT.601, 709, 2020, PQ, HLG), and sensible where it
   says nothing; HDR goes on to a screen that takes it and is rolled off as BT.2390 says on one that does not; where the samples of colour lie, pixels that are not square, turned
   and interlaced films are heeded. Each picture keeps step with the screen and its variable refresh, none is dropped or shown twice without need, sound and picture stay together

@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use png::{BitDepth, ColorType, Limits, Transformations};
-use vde_core::Size;
+use vde_core::{Rect, Size};
 
 use crate::{
     error::{Error, Result},
@@ -13,8 +13,8 @@ use crate::{
 };
 
 #[derive(Debug)]
-struct Stored {
-    size: Size,
+pub(crate) struct Stored {
+    pub(crate) size: Size,
     colour: ColorType,
     depth: BitDepth,
     palette: Option<Vec<u8>>,
@@ -22,7 +22,7 @@ struct Stored {
 }
 
 impl Stored {
-    fn turned(&self, turn: Turn) -> Self {
+    pub(crate) fn turned(&self, turn: Turn) -> Self {
         let bits = self.colour.samples() * self.depth as usize;
         let size = turn.size_of(self.size);
         let (wide, tall) = (self.size.width as usize, self.size.height as usize);
@@ -50,7 +50,32 @@ impl Stored {
         }
     }
 
-    fn encoded(&self) -> Result<Vec<u8>> {
+    pub(crate) fn cut(&self, part: Rect) -> Self {
+        let pixel = self.colour.samples() * self.depth as usize / 8;
+        let line = self.size.width as usize * pixel;
+        let (left, wide) = (
+            part.origin.x as usize * pixel,
+            part.size.width as usize * pixel,
+        );
+        let raw = self
+            .raw
+            .chunks(line)
+            .skip(part.origin.y as usize)
+            .take(part.size.height as usize)
+            .flat_map(|row| &row[left..left + wide])
+            .copied()
+            .collect();
+
+        Self {
+            size: part.size,
+            colour: self.colour,
+            depth: self.depth,
+            palette: self.palette.clone(),
+            raw,
+        }
+    }
+
+    pub(crate) fn encoded(&self) -> Result<Vec<u8>> {
         let failed = |source| Error::PngNotWritten {
             source: Box::new(source),
         };
@@ -124,13 +149,7 @@ pub(super) fn turned(bytes: &[u8], side: Side) -> Result<Option<Vec<u8>>> {
                 }
             }
 
-            b"pHYs" if turn.swaps_sides && body.len() == 9 => {
-                let swapped = [&body[4..8], &body[..4], &body[8..]].concat();
-
-                append_to_a_png(&mut turned, part.kind, &swapped);
-            }
-
-            b"sCAL" if turn.swaps_sides => match swapped_scale(body) {
+            b"pHYs" | b"sCAL" if turn.swaps_sides => match with_sides_swapped(part.kind, body) {
                 Some(swapped) => append_to_a_png(&mut turned, part.kind, &swapped),
                 None => turned.extend(whole),
             },
@@ -142,7 +161,7 @@ pub(super) fn turned(bytes: &[u8], side: Side) -> Result<Option<Vec<u8>>> {
                     0
                 };
 
-                match exif::stood_up(&body[prefix..]) {
+                match exif::set_to(&body[prefix..], Turn::default()) {
                     Some(upright) => {
                         append_to_a_png(
                             &mut turned,
@@ -171,7 +190,15 @@ pub(super) fn turned(bytes: &[u8], side: Side) -> Result<Option<Vec<u8>>> {
     Ok(Some(turned))
 }
 
-fn stored(bytes: &[u8]) -> Result<Stored> {
+pub(crate) fn with_sides_swapped(kind: [u8; 4], body: &[u8]) -> Option<Vec<u8>> {
+    match &kind {
+        b"pHYs" if body.len() == 9 => Some([&body[4..8], &body[..4], &body[8..]].concat()),
+        b"sCAL" => swapped_scale(body),
+        _ => None,
+    }
+}
+
+pub(crate) fn stored(bytes: &[u8]) -> Result<Stored> {
     let failed = |source| Error::Png {
         source: Box::new(source),
     };

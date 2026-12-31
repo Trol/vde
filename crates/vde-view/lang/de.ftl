@@ -40,6 +40,7 @@ shape-of-the-picture = Form des Bildes
 square = Quadrat
 shape-of = { $long } zu { $short }
 turn-the-shape = Form drehen
+crop-without-loss = Verlustfrei zuschneiden
 size-of = { $width } × { $height }
 being-saved = Wird gespeichert …
 replace = Ersetzen

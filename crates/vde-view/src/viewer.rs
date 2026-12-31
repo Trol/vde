@@ -14,21 +14,21 @@ use vde_programs::{Dress, Mimes, own_icons};
 use vde_toolkit::{
     About, App, Area, Canvas, Carried, Closer, Command, Desk, Drawn, Element, Gives, Ground, Hand,
     Heeded, Input, Leaf, Look, Looking, Piece, TitleButton, Tone, Wide,
-    config::Settings,
+    config::{self, Settings},
     is_leftward_now,
     theme::Appearance,
     wayland,
     widgets::{Entry, Icon, Measure, Rect, Sketch},
 };
 use vde_words::common;
-use vde_work::{Bin, Done, Going, Outcome, Watch, Work, name_of};
+use vde_work::{Bin, Done, Going, Orders, Outcome, Sorting, Watch, Work, name_of};
 
 use crate::{
     crop::{self, Crop},
     cropping::{self, Saved},
     error::Error,
     facts::Facts,
-    folder::{self, Listed},
+    folder::{self, Beside, Listed, Order},
     loading::{Held, Loader, Shown, Told},
     playing::{Frame, Player},
     programs, squares,
@@ -46,8 +46,8 @@ const PITCH: f32 = CELL + 10.0;
 pub enum Message {
     Told(Told),
     Thumb(thumbs::Read),
-    Beside(Vec<Listed>),
-    SomethingChanged,
+    Beside(u64, Beside),
+    SomethingChanged(PathBuf),
     Step(i32),
     Show(PathBuf),
     Dropped(Vec<PathBuf>),
@@ -98,6 +98,10 @@ enum Deed {
 pub struct Viewer {
     all: Vec<PathBuf>,
     changed: HashMap<PathBuf, i64>,
+    own_sorting: Option<Sorting>,
+    orders_in: Option<PathBuf>,
+    listings_asked: u64,
+    listing_shown: u64,
     at: usize,
     number: u64,
     of_the_first: Option<(u32, u32)>,
@@ -138,6 +142,10 @@ impl Viewer {
         Self {
             all: vec![picture],
             changed: HashMap::new(),
+            own_sorting: None,
+            orders_in: Orders::place().and_then(|place| Some(place.parent()?.to_path_buf())),
+            listings_asked: 0,
+            listing_shown: 0,
             at: 0,
             number: 0,
             of_the_first,
@@ -238,21 +246,45 @@ impl Viewer {
         if let (Some(watch), Some(folder)) =
             (&self.watch, self.shown().and_then(|path| path.parent()))
         {
-            watch.look_at_soon(&[folder.to_path_buf()]);
+            let watched: Vec<PathBuf> = std::iter::once(folder.to_path_buf())
+                .chain(self.orders_in.clone())
+                .collect();
+
+            watch.look_at_soon(&watched);
+        }
+    }
+
+    fn look_at_what_changed(&mut self, folder: &Path, desk: &Desk<Message>) {
+        let Some(shown) = self.shown().and_then(|path| path.parent()) else {
+            return;
+        };
+
+        if folder == shown {
+            self.look_for_what_lies_beside(desk);
+        } else if self.orders_in.as_deref() == Some(folder) {
+            let (shown, own_sorting, post) = (shown.to_path_buf(), self.own_sorting, desk.post());
+
+            thread::spawn(move || {
+                if Orders::of_the_person().of(&shown) != own_sorting {
+                    post.send(Message::SomethingChanged(shown));
+                }
+            });
         }
     }
 
     fn look_at_what_was_dropped(&self, paths: Vec<PathBuf>, desk: &Desk<Message>) {
         let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
-        let by = self.settings.files.clone();
+        let general = self.settings.files.clone();
 
-        thread::spawn(
-            move || match folder::first_of_the_dropped(&paths, &by, &mimes) {
+        thread::spawn(move || {
+            let order = Order::of_the_person(general);
+
+            match folder::first_of_the_dropped(&paths, &order, &mimes) {
                 Ok(Some(path)) => post.send(Message::Open(path)),
                 Ok(None) => true,
                 Err(error) => post.send(Message::Failed(Arc::new(error))),
-            },
-        );
+            }
+        });
     }
 
     fn open(&mut self, path: PathBuf, desk: &Desk<Message>) {
@@ -271,28 +303,37 @@ impl Viewer {
         self.look_for_what_lies_beside(desk);
     }
 
-    fn look_for_what_lies_beside(&self, desk: &Desk<Message>) {
+    fn look_for_what_lies_beside(&mut self, desk: &Desk<Message>) {
         let Some(shown) = self.shown().cloned() else {
             return;
         };
         let (post, mimes) = (desk.post(), Arc::clone(&self.mimes));
-        let by = self.settings.files.clone();
+        let general = self.settings.files.clone();
+        self.listings_asked += 1;
+
+        let number = self.listings_asked;
 
         thread::spawn(move || {
-            post.send(match folder::pictures_beside(&shown, &by, &mimes) {
-                Ok(all) => Message::Beside(all),
+            let order = Order::of_the_person(general);
+
+            post.send(match folder::pictures_beside(&shown, &order, &mimes) {
+                Ok(beside) => Message::Beside(number, beside),
                 Err(error) => Message::Failed(Arc::new(error)),
             })
         });
     }
 
-    fn lie_beside(&mut self, listed: Vec<Listed>) {
+    fn lie_beside(&mut self, number: u64, Beside { own, all: listed }: Beside) {
         let Some(at) = self
             .shown()
             .and_then(|shown| listed.iter().position(|listed| listed.path == *shown))
+            .filter(|_| number > self.listing_shown)
         else {
             return;
         };
+
+        self.listing_shown = number;
+        self.own_sorting = own;
 
         for Listed { path, changed } in &listed {
             if self.turner.is_awaited(path) {
@@ -517,7 +558,7 @@ impl Viewer {
                     self.fill_the_screen(false, desk);
                 }
 
-                self.crop = Some(Crop::of(path, shown.size));
+                self.crop = Some(Crop::of(path, shown.size, shown.grid));
             }
 
             Some(Held::Shown(_)) => desk.say(words::cannot_be_cropped()),
@@ -557,14 +598,16 @@ impl Viewer {
             crop::Told::TurnsTheShape => crop.turn_the_shape(),
             crop::Told::Moves(right, down) => crop.moves((steps(right), steps(down))),
             crop::Told::Grows(right, down) => crop.grows((steps(right), steps(down))),
+            crop::Told::KeepsTheStored(keeps) => crop.keeps_the_stored(keeps),
 
             crop::Told::Saves(keeps) => {
                 crop.is_being_saved = true;
 
                 let (path, part, post) = (crop.path.clone(), crop.frame, desk.post());
+                let coding = crop.coding();
 
                 thread::spawn(move || {
-                    let saved = cropping::saved(&path, part, keeps, &Bin::of_the_person());
+                    let saved = cropping::saved(&path, part, coding, keeps, &Bin::of_the_person());
 
                     post.send(Message::Cropped(saved.map_err(Arc::new)))
                 });
@@ -1240,7 +1283,7 @@ impl App for Viewer {
 
         self.turner
             .begin(move |file| turned.send(Message::Turned(file)));
-        self.watch = Watch::new(move |_| changed.send(Message::SomethingChanged));
+        self.watch = Watch::new(move |folder| changed.send(Message::SomethingChanged(folder)));
 
         self.watch_the_folder();
         self.gather();
@@ -1251,7 +1294,13 @@ impl App for Viewer {
         const SIDE: u32 = 32;
         const BIG_SIDE: u32 = 96;
 
+        let goes_otherwise = orders_otherwise(&self.settings.files, &settings.files);
+
         self.settings = settings.clone();
+
+        if goes_otherwise {
+            self.look_for_what_lies_beside(desk);
+        }
 
         if self.has_asked_for_the_icon {
             return;
@@ -1320,8 +1369,8 @@ impl App for Viewer {
             }
 
             Message::Thumb(read) => self.thumbs.learn(read),
-            Message::Beside(all) => self.lie_beside(all),
-            Message::SomethingChanged => self.look_for_what_lies_beside(desk),
+            Message::Beside(number, beside) => self.lie_beside(number, beside),
+            Message::SomethingChanged(folder) => self.look_at_what_changed(&folder, desk),
             Message::Step(0) => {}
             Message::Step(by) => self.step(by),
             Message::First => self.go_to(0),
@@ -1459,6 +1508,19 @@ fn nothing() -> Element<Message> {
         tall: CELL,
         draw: Rc::new(|_, _| {}),
     })
+}
+
+fn orders_otherwise(before: &config::Files, after: &config::Files) -> bool {
+    let decides = |by: &config::Files| {
+        (
+            by.sorted,
+            by.is_falling,
+            by.puts_folders_first,
+            by.shows_hidden,
+        )
+    };
+
+    decides(before) != decides(after)
 }
 
 fn done(work: Work) -> Outcome {

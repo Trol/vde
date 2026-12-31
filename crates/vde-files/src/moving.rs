@@ -5,12 +5,12 @@ use vde_toolkit::{
     Desk, Parcel, config,
     widgets::{Tab, TabId, Tabs},
 };
+use vde_work::Orders;
 
 use crate::{
     beside::Beside,
     files::{Files, Kinds, Message, tab_of},
     finding::Scope,
-    orders::Orders,
     seen::Seen,
 };
 
@@ -156,12 +156,11 @@ pub(crate) mod tests {
     use std::{env, fs, path::PathBuf, process, time::Duration};
 
     use vde_toolkit::{App, Desk, Parcel, Pick};
-    use vde_work::Choosing;
+    use vde_work::{Choosing, Orders};
 
     use crate::{
         beside::Siding,
         files::{Files, Message},
-        orders::Orders,
         seen::Step,
     };
 

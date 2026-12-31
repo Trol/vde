@@ -1,9 +1,16 @@
 mod facts;
+mod grid;
+mod huffman;
+mod of_jpeg;
+mod of_png;
+mod scans;
 
 use std::{io::Cursor, ops::ControlFlow, path::Path};
 
 use vde_core::{Pixels, Rect};
 
+pub use crate::cutting::grid::Grid;
+pub(crate) use crate::cutting::of_jpeg::grid_of as grid_of_a_jpeg;
 use crate::{
     error::{Error, Result},
     moving,
@@ -13,7 +20,13 @@ use crate::{
     written::{a_jpeg, a_webp, write_a_png},
 };
 
-pub fn cut_out(path: &Path, part: Rect) -> Result<Vec<u8>> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coding {
+    AsStored,
+    Anew,
+}
+
+pub fn cut_out(path: &Path, part: Rect, coding: Coding) -> Result<Vec<u8>> {
     let (file, size) = opened(path)?;
     let bytes = whole(file, path, size, MOST_BYTES)?;
     let kind = Kind::of(&bytes).ok_or(Error::Unknown)?;
@@ -23,6 +36,16 @@ pub fn cut_out(path: &Path, part: Rect) -> Result<Vec<u8>> {
 
     if moving::moves(&bytes) || matches!(kind, Kind::Gif | Kind::Svg) {
         return Err(cannot());
+    }
+
+    let untouched = match kind {
+        Kind::Png => of_png::cut_in_sixteen_bits(&bytes, part)?,
+        Kind::Jpeg if coding == Coding::AsStored => of_jpeg::cut(&bytes, part),
+        _ => None,
+    };
+
+    if let Some(cut) = untouched {
+        return Ok(cut);
     }
 
     let pixels = decoded(&bytes, 0)?;
@@ -102,14 +125,17 @@ fn a_png(pixels: &Pixels, facts: Option<&[u8]>) -> Result<Vec<u8>> {
 mod tests {
     use std::fs;
 
+    use png::{BitDepth, ColorType, Transformations};
     use vde_core::{Pixels, Rect, Size};
 
-    use super::cut_out;
+    use super::{Coding, cut_out, grid_of_a_jpeg};
     use crate::{
         Error, decoded,
-        made::{painted, scratch, seen, segment, webp_of},
+        made::{painted, png_header, png_of, scratch, seen, segment, webp_of, zlib},
+        parts::{self, PNG_SIGNATURE, append_to_a_png},
         shot::EXIF,
         shot_in,
+        turn::Turn,
         written::write_a_png,
     };
 
@@ -171,7 +197,7 @@ mod tests {
 
         assert!(holds_the_preview(&jpeg));
 
-        let cut = cut_out(&path, Rect::new(2, 10, 9, 20)).unwrap();
+        let cut = cut_out(&path, Rect::new(2, 10, 9, 20), Coding::AsStored).unwrap();
         let shot = shot_in(&mut std::io::Cursor::new(&cut));
 
         assert_eq!(shot.size, Some((9, 20)));
@@ -228,7 +254,7 @@ mod tests {
 
             fs::write(&path, bytes).unwrap();
 
-            let cut = cut_out(&path, part).unwrap();
+            let cut = cut_out(&path, part, Coding::AsStored).unwrap();
             let again = decoded(&cut, 0).unwrap();
 
             assert!(!holds_the_preview(&cut));
@@ -243,6 +269,186 @@ mod tests {
     }
 
     #[test]
+    fn a_jpeg_cut_as_it_is_stored_keeps_its_turn_and_shows_the_very_pixels() {
+        let folder = scratch("cut-stored");
+        let path = folder.join("a.jpg");
+
+        for orientation in 1..=8_u16 {
+            let mut facts = exif_with_a_preview();
+
+            facts[30..32].copy_from_slice(&orientation.to_le_bytes());
+
+            let exif = [EXIF, &facts].concat();
+            let jpeg = painted(48, 32, &[segment(0xe1, &exif)], |x, y| {
+                (x * 3 + y * 5) as u8
+            });
+            let turn = Turn::of(u32::from(orientation));
+
+            fs::write(&path, &jpeg).unwrap();
+
+            let whole = decoded(&jpeg, 0).unwrap();
+            let grid = grid_of_a_jpeg(&jpeg).unwrap();
+            let part = grid.grown(Rect::new(11, 9, 13, 14), whole.size);
+            let cut = cut_out(&path, part, Coding::AsStored).unwrap();
+            let shot = shot_in(&mut std::io::Cursor::new(&cut));
+
+            assert_eq!(decoded(&cut, 0).unwrap(), whole.cut(part), "{orientation}");
+            assert_eq!(shot.turn, turn);
+            assert_eq!(shot.make.as_deref(), Some("Maker"));
+            assert_eq!(shot.exposure, Some((1, 250)));
+            assert!(!holds_the_preview(&cut));
+
+            let anew = cut_out(&path, part, Coding::Anew).unwrap();
+
+            assert_eq!(
+                shot_in(&mut std::io::Cursor::new(&anew)).turn,
+                Turn::default()
+            );
+        }
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_png_of_sixteen_bits_is_cut_with_its_very_samples_and_what_says_its_colours() {
+        let folder = scratch("cut-sixteen");
+        let path = folder.join("a.png");
+        let part = Rect::new(2, 1, 4, 3);
+
+        for (colour, channels) in [
+            (ColorType::Grayscale, 1),
+            (ColorType::GrayscaleAlpha, 2),
+            (ColorType::Rgb, 3),
+            (ColorType::Rgba, 4),
+        ] {
+            let raw: Vec<u8> = (0..9 * 6 * channels)
+                .flat_map(|at: u32| ((at * 1009 + 7) as u16).to_be_bytes())
+                .collect();
+            let mut png = Vec::new();
+
+            let mut encoder = png::Encoder::new(&mut png, 9, 6);
+
+            encoder.set_color(colour);
+            encoder.set_depth(BitDepth::Sixteen);
+
+            let mut writer = encoder.write_header().unwrap();
+
+            writer.write_image_data(&raw).unwrap();
+            writer.finish().unwrap();
+
+            let kept: [(&[u8; 4], &[u8]); 4] = [
+                (b"cICP", &[9, 16, 0, 1]),
+                (b"gAMA", &45455_u32.to_be_bytes()),
+                (b"iCCP", b"a profile\0\0\x78\x01\x01\0\0\xff\xff\0\0\0\x01"),
+                (b"pHYs", &[0, 0, 0, 1, 0, 0, 0, 2, 0]),
+            ];
+            let mut extra = Vec::new();
+
+            for (kind, body) in kept {
+                append_to_a_png(&mut extra, *kind, body);
+            }
+
+            append_to_a_png(&mut extra, *b"tEXt", b"Comment\0what was cut away");
+
+            let header = PNG_SIGNATURE.len() + 25;
+
+            png.splice(header..header, extra);
+            fs::write(&path, &png).unwrap();
+
+            let cut = cut_out(&path, part, Coding::AsStored).unwrap();
+            let (info_colour, depth, samples) = raw_of(&cut);
+            let pixel = channels as usize * 2;
+            let wanted: Vec<u8> = raw
+                .chunks(9 * pixel)
+                .skip(1)
+                .take(3)
+                .flat_map(|row| row[2 * pixel..6 * pixel].to_vec())
+                .collect();
+
+            assert_eq!((info_colour, depth), (colour, BitDepth::Sixteen));
+            assert_eq!(samples, wanted);
+
+            for (kind, body) in kept {
+                let held = parts::of_a_png(&cut)
+                    .find(|part| part.kind == *kind)
+                    .unwrap();
+
+                assert_eq!(&cut[held.body], body);
+            }
+
+            assert!(!cut.windows(8).any(|words| words == b"cut away"));
+        }
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_turned_png_of_sixteen_bits_is_cut_as_it_is_seen_and_a_broken_one_not_at_all() {
+        let folder = scratch("cut-sixteen-turned");
+        let path = folder.join("a.png");
+        let samples: Vec<u8> = (1..=6_u16)
+            .flat_map(|at| (at * 257 + 3).to_be_bytes())
+            .collect();
+        let tiff = [
+            &b"II*\0\x08\0\0\0\x01\0"[..],
+            &[0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0],
+            &[0; 4],
+        ]
+        .concat();
+        let rows: Vec<u8> = samples
+            .chunks(6)
+            .flat_map(|row| [&[0][..], row].concat())
+            .collect();
+        let png = png_of(&[
+            png_header(3, 2, 16, 0),
+            (*b"eXIf", tiff),
+            (*b"IDAT", zlib(&rows)),
+            (*b"IEND", Vec::new()),
+        ]);
+
+        fs::write(&path, &png).unwrap();
+
+        let cut = cut_out(&path, Rect::new(0, 1, 2, 2), Coding::AsStored).unwrap();
+        let (_, _, is) = raw_of(&cut);
+        let numbers: Vec<u16> = is
+            .as_chunks()
+            .0
+            .iter()
+            .map(|pair| (u16::from_be_bytes(*pair) - 3) / 257)
+            .collect();
+
+        assert_eq!(numbers, [5, 2, 6, 3]);
+        assert_eq!(
+            shot_in(&mut std::io::Cursor::new(&cut)).turn,
+            Turn::default()
+        );
+
+        for length in 0..png.len() - 12 {
+            fs::write(&path, &png[..length]).unwrap();
+
+            assert!(
+                cut_out(&path, Rect::new(0, 0, 1, 1), Coding::AsStored).is_err(),
+                "{length}"
+            );
+        }
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn raw_of(png: &[u8]) -> (ColorType, BitDepth, Vec<u8>) {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+
+        decoder.set_transformations(Transformations::IDENTITY);
+
+        let mut reader = decoder.read_info().unwrap();
+        let mut raw = vec![0; reader.output_buffer_size().unwrap()];
+
+        let info = reader.next_frame(&mut raw).unwrap();
+
+        (info.color_type, info.bit_depth, raw)
+    }
+
+    #[test]
     fn what_lies_outside_the_picture_or_moves_is_not_cut() {
         let folder = scratch("cut-refused");
         let path = folder.join("a.jpg");
@@ -250,11 +456,11 @@ mod tests {
         fs::write(&path, painted(16, 8, &[], |_, _| 9)).unwrap();
 
         assert!(matches!(
-            cut_out(&path, Rect::new(16, 0, 5, 5)),
+            cut_out(&path, Rect::new(16, 0, 5, 5), Coding::AsStored),
             Err(Error::CannotBeCut { .. })
         ));
 
-        let cut = cut_out(&path, Rect::new(10, 4, 50, 50)).unwrap();
+        let cut = cut_out(&path, Rect::new(10, 4, 50, 50), Coding::AsStored).unwrap();
 
         assert_eq!(
             decoded(&cut, 0).unwrap().size,

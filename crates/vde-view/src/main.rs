@@ -25,6 +25,7 @@ use vde_toolkit::config::Settings;
 
 use crate::{
     error::{Error, Result},
+    folder::Order,
     viewer::Viewer,
 };
 
@@ -55,7 +56,7 @@ fn named(settings: &Settings, mimes: &Mimes) -> Result<PathBuf> {
     let path = path::absolute(path).map_err(|source| Error::NoFolder { source })?;
 
     if path.is_dir() {
-        folder::first_in(&path, &settings.files, mimes)
+        folder::first_in(&path, &Order::of_the_person(settings.files.clone()), mimes)
     } else {
         Ok(path)
     }

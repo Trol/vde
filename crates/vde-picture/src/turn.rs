@@ -1,4 +1,4 @@
-use vde_core::{Pixels, Size};
+use vde_core::{Pixels, Rect, Size};
 
 use crate::bands::in_bands;
 
@@ -59,6 +59,31 @@ impl Turn {
         (0..quarters).fold(self, |turn, _| {
             Self::of(TO_THE_RIGHT[usize::from(turn.orientation() - 1)])
         })
+    }
+
+    pub(crate) fn mirrors(self) -> (bool, bool) {
+        (self.mirrors_across, self.mirrors_down)
+    }
+
+    pub(crate) fn stored(self, seen: Rect, stored: Size) -> Rect {
+        let across = (seen.origin.x, seen.right());
+        let down = (seen.origin.y, seen.bottom());
+        let (across, down) = if self.swaps_sides {
+            (down, across)
+        } else {
+            (across, down)
+        };
+        let unmirrored = |(from, to): (i32, i32), is_mirrored: bool, length: i32| {
+            if is_mirrored {
+                (length - to, length - from)
+            } else {
+                (from, to)
+            }
+        };
+        let (left, right) = unmirrored(across, self.mirrors_across, stored.width);
+        let (top, bottom) = unmirrored(down, self.mirrors_down, stored.height);
+
+        Rect::new(left, top, right - left, bottom - top)
     }
 
     pub(crate) fn size_of(self, size: Size) -> Size {
@@ -144,7 +169,7 @@ impl Turn {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Pixels, Size};
+    use vde_core::{Pixels, Rect, Size};
 
     use super::{Side, Turn};
 
@@ -177,6 +202,21 @@ mod tests {
         assert_eq!(seen(7), (2, vec![6, 3, 5, 2, 4, 1]));
         assert_eq!(seen(8), (2, vec![3, 6, 2, 5, 1, 4]));
         assert_eq!(seen(9), (3, vec![1, 2, 3, 4, 5, 6]));
+    }
+
+    #[test]
+    fn a_part_that_is_seen_is_found_where_it_is_stored() {
+        let stored = numbered(7, 5);
+        let part = Rect::new(1, 2, 3, 2);
+
+        for orientation in 1..=8 {
+            let turn = Turn::of(orientation);
+
+            let seen = turn.applied(stored.clone()).cut(part);
+            let found = turn.applied(stored.cut(turn.stored(part, stored.size)));
+
+            assert_eq!(found, seen, "{orientation}");
+        }
     }
 
     #[test]

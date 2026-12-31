@@ -4,6 +4,7 @@ use vde_core::{
     Rect, Rgb, Size,
     frame::{Sides, Spot, largest_in_shape, moved, sized, sized_in_shape, spot_of},
 };
+use vde_picture::{Coding, Grid};
 use vde_toolkit::{
     Area, BarButton, Element, Ground, Leads, Pen, Room, Stroke, Tone,
     widgets::{self, Entry, Icon, Sketch},
@@ -36,6 +37,7 @@ pub enum Told {
     TurnsTheShape,
     Moves(i32, i32),
     Grows(i32, i32),
+    KeepsTheStored(bool),
     Saves(Keeps),
     GivesUp,
 }
@@ -53,6 +55,8 @@ pub struct Crop {
     pub frame: Rect,
     pub is_being_saved: bool,
     whole: Size,
+    grid: Option<Grid>,
+    keeps_the_stored: bool,
     shape: Shape,
     is_turned: bool,
     taken: Option<Taken>,
@@ -93,7 +97,7 @@ impl Shape {
 }
 
 impl Crop {
-    pub fn of(path: PathBuf, whole: Size) -> Self {
+    pub fn of(path: PathBuf, whole: Size, grid: Option<Grid>) -> Self {
         const AWAY_FROM_THE_EDGE: i32 = 10;
 
         let (across, down) = (
@@ -101,7 +105,7 @@ impl Crop {
             whole.height / AWAY_FROM_THE_EDGE,
         );
 
-        Self {
+        let mut crop = Self {
             path,
             frame: Rect::new(
                 across,
@@ -111,10 +115,40 @@ impl Crop {
             ),
             is_being_saved: false,
             whole,
+            grid,
+            keeps_the_stored: true,
             shape: Shape::Free,
             is_turned: whole.height > whole.width,
             taken: None,
             over: Spot::Outside,
+        };
+
+        crop.frame = crop.on_the_lines(crop.frame);
+        crop
+    }
+
+    pub const fn coding(&self) -> Coding {
+        if self.keeps_the_stored {
+            Coding::AsStored
+        } else {
+            Coding::Anew
+        }
+    }
+
+    pub fn keeps_the_stored(&mut self, keeps: bool) {
+        self.keeps_the_stored = keeps;
+        self.frame = self.on_the_lines(self.frame);
+    }
+
+    fn lines(&self) -> Option<Grid> {
+        self.grid.filter(|_| self.keeps_the_stored)
+    }
+
+    fn on_the_lines(&self, frame: Rect) -> Rect {
+        match self.lines() {
+            Some(grid) if self.shape == Shape::Free => grid.grown(frame, self.whole),
+            Some(grid) => grid.shifted(frame, self.whole),
+            None => frame,
         }
     }
 
@@ -138,12 +172,23 @@ impl Crop {
 
     fn fit_the_shape(&mut self) {
         if let Some(ratio) = self.ratio() {
-            self.frame = largest_in_shape(self.frame, self.whole, ratio);
+            self.frame = self.on_the_lines(largest_in_shape(self.frame, self.whole, ratio));
         }
     }
 
     pub fn moves(&mut self, by: (i32, i32)) {
-        self.frame = moved(self.frame, by, self.whole);
+        let by = self
+            .lines()
+            .map_or(by, |grid| no_less_than(by, grid.steps()));
+
+        self.frame = self.moved_to(self.frame, by);
+    }
+
+    fn moved_to(&self, from: Rect, by: (i32, i32)) -> Rect {
+        let moved = moved(from, by, self.whole);
+
+        self.lines()
+            .map_or(moved, |grid| grid.nearest(moved, self.whole))
     }
 
     pub fn grows(&mut self, by: (i32, i32)) {
@@ -154,16 +199,19 @@ impl Crop {
             bottom: true,
         };
         let Size { width, height } = self.frame.size;
+        let by = self
+            .lines()
+            .map_or(by, |grid| no_less_than(by, grid.steps_of_the_far_edges()));
         let by = (by.0.max(1 - width), by.1.max(1 - height));
 
         self.frame = self.drawn_to(self.frame, LAST_CORNER, by);
     }
 
     fn drawn_to(&self, from: Rect, sides: Sides, by: (i32, i32)) -> Rect {
-        match self.ratio() {
+        self.on_the_lines(match self.ratio() {
             Some(ratio) => sized_in_shape(from, sides, by, self.whole, ratio),
             None => sized(from, sides, by, self.whole),
-        }
+        })
     }
 
     pub fn stroked(&mut self, stroke: Stroke, scale: f32) {
@@ -201,7 +249,7 @@ impl Crop {
 
                 self.frame = match by {
                     Spot::Edge(sides) => self.drawn_to(from, sides, away),
-                    Spot::Inside => moved(from, away, self.whole),
+                    Spot::Inside => self.moved_to(from, away),
                     Spot::Outside => from,
                 };
             }
@@ -325,10 +373,33 @@ impl Crop {
         };
         let (usual, others) = Shape::ALL.split_at(2);
 
-        [usual, others]
+        let mut shapes: Vec<Vec<Entry<M>>> = [usual, others]
             .map(|shapes| shapes.iter().copied().map(entry).collect())
-            .into()
+            .into();
+
+        if self.grid.is_some() {
+            shapes.push(vec![Entry {
+                means: means(Told::KeepsTheStored(!self.keeps_the_stored)),
+                icon: if self.keeps_the_stored {
+                    Icon::Check
+                } else {
+                    Icon::Blank
+                },
+                text: words::crop_without_loss().to_owned(),
+                about: String::new(),
+                chords: Vec::new(),
+                marked: None,
+            }]);
+        }
+
+        shapes
     }
+}
+
+fn no_less_than((across, down): (i32, i32), (least_across, least_down): (i32, i32)) -> (i32, i32) {
+    let stepped = |by: i32, least: i32| by.signum() * by.abs().max(least);
+
+    (stepped(across, least_across), stepped(down, least_down))
 }
 
 fn draw_the_frame(picture: widgets::Rect, frame: widgets::Rect, on: &mut Sketch<'_>) {
@@ -402,9 +473,11 @@ mod tests {
     use std::path::PathBuf;
 
     use vde_core::{Rect, Size};
+    use vde_picture::{Coding, Grid};
     use vde_toolkit::Stroke;
 
     use super::{Crop, Shape};
+    use crate::scratch::Scratch;
 
     fn crop() -> Crop {
         Crop::of(
@@ -413,7 +486,19 @@ mod tests {
                 width: 1000,
                 height: 500,
             },
+            None,
         )
+    }
+
+    fn grid_of_a_jpeg() -> Grid {
+        let scratch = Scratch::new("crop-grid");
+        let path = scratch.picture("a.jpg", (64, 64));
+
+        let pixels = vde_picture::read(&path, 0).unwrap();
+        let jpeg = vde_picture::Format::Jpeg.encoded(&pixels).unwrap();
+
+        std::fs::write(&path, jpeg).unwrap();
+        vde_picture::look(&path, 0).unwrap().grid.unwrap()
     }
 
     fn drawn(crop: &mut Crop, from: (f32, f32), to: (f32, f32)) {
@@ -449,6 +534,54 @@ mod tests {
         drawn(&mut crop, (0.9, 0.05), (0.2, 0.9));
 
         assert_eq!(crop.frame, Rect::new(0, 200, 600, 250));
+    }
+
+    #[test]
+    fn the_frame_of_a_jpeg_keeps_to_its_blocks_until_it_is_told_not_to() {
+        let mut crop = Crop::of(
+            PathBuf::from("a.jpg"),
+            Size {
+                width: 1000,
+                height: 500,
+            },
+            Some(grid_of_a_jpeg()),
+        );
+
+        assert_eq!(crop.frame, Rect::new(96, 48, 804, 402));
+        assert_eq!(crop.coding(), Coding::AsStored);
+
+        drawn(&mut crop, (0.096, 0.096), (0.3, 0.4));
+
+        assert_eq!(crop.frame, Rect::new(296, 200, 604, 250));
+
+        crop.moves((1, 0));
+
+        assert_eq!(crop.frame, Rect::new(304, 200, 604, 250));
+
+        crop.moves((-1, -20));
+
+        assert_eq!(crop.frame, Rect::new(296, 184, 604, 250));
+
+        crop.grows((-1, 1));
+
+        assert_eq!(crop.frame, Rect::new(296, 184, 603, 251));
+
+        crop.shape(Shape::Square);
+
+        assert_eq!(crop.frame.size.width, crop.frame.size.height);
+        assert_eq!((crop.frame.origin.x % 8, crop.frame.origin.y % 8), (0, 0));
+
+        crop.shape(Shape::Free);
+        crop.grows((-200, -200));
+        crop.keeps_the_stored(false);
+        crop.moves((1, 1));
+
+        assert_eq!(crop.coding(), Coding::Anew);
+        assert_eq!((crop.frame.origin.x % 8, crop.frame.origin.y % 8), (1, 1));
+
+        crop.keeps_the_stored(true);
+
+        assert_eq!((crop.frame.origin.x % 8, crop.frame.origin.y % 8), (0, 0));
     }
 
     #[test]

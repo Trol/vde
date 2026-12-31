@@ -7,6 +7,7 @@ use std::{
 };
 
 use vde_core::Rect;
+use vde_picture::Coding;
 use vde_work::{Bin, Done, Going, Work};
 
 use crate::{
@@ -21,9 +22,9 @@ pub struct Saved {
     pub before: Option<Vec<Done>>,
 }
 
-pub fn saved(path: &Path, part: Rect, keeps: Keeps, bin: &Bin) -> Result<Saved> {
+pub fn saved(path: &Path, part: Rect, coding: Coding, keeps: Keeps, bin: &Bin) -> Result<Saved> {
     let picture =
-        vde_picture::cut_out(path, part).map_err(|source| Error::NotCropped { source })?;
+        vde_picture::cut_out(path, part, coding).map_err(|source| Error::NotCropped { source })?;
 
     match keeps {
         Keeps::Both => beside(path, &picture).map(|path| Saved { path, before: None }),
@@ -120,6 +121,7 @@ mod tests {
     use std::fs;
 
     use vde_core::Rect;
+    use vde_picture::Coding;
     use vde_work::{Bin, Going, Work};
 
     use super::saved;
@@ -136,8 +138,8 @@ mod tests {
         let bin = Bin::at(scratch.at("bin"));
         let part = Rect::new(5, 5, 10, 8);
 
-        let first = saved(&path, part, Keeps::Both, &bin).unwrap();
-        let second = saved(&path, part, Keeps::Both, &bin).unwrap();
+        let first = saved(&path, part, Coding::AsStored, Keeps::Both, &bin).unwrap();
+        let second = saved(&path, part, Coding::AsStored, Keeps::Both, &bin).unwrap();
 
         assert_ne!(first.path, second.path);
         assert_eq!(size_of(&first.path), Some((10, 8)));
@@ -151,7 +153,9 @@ mod tests {
         let path = scratch.picture("wide.png", (40, 20));
         let bin = Bin::at(scratch.at("bin"));
 
-        let done = saved(&path, Rect::new(0, 0, 10, 8), Keeps::TheNewOne, &bin).unwrap();
+        let part = Rect::new(0, 0, 10, 8);
+
+        let done = saved(&path, part, Coding::AsStored, Keeps::TheNewOne, &bin).unwrap();
 
         assert_eq!(size_of(&path), Some((10, 8)));
 

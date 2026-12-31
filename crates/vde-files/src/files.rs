@@ -23,7 +23,7 @@ use vde_toolkit::{
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
 use vde_words::common;
-use vde_work::{Folder, Found, Trouble, Watch, Way, Why, title_of};
+use vde_work::{Folder, Found, Orders, Sorting, Trouble, Watch, Way, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
@@ -36,7 +36,6 @@ use crate::{
     finding::{self, Scope},
     keeper::{Keeper, Kept},
     menus,
-    orders::{Orders, Sorting},
     packing::{self, Packer, Packs},
     pictures::{Pictures, Wanted},
     places::Places,
@@ -218,13 +217,7 @@ impl Files {
     }
 
     pub fn by_for(&self, folder: &Path) -> config::Files {
-        let mut by = self.by.clone();
-
-        if let Some(own) = self.orders.of(folder) {
-            own.put_into(&mut by);
-        }
-
-        by
+        self.orders.by_for(&self.by, folder)
     }
 
     pub fn shown(&self) -> &Seen {
@@ -1643,11 +1636,8 @@ mod tests {
         wayland,
     };
 
-    use super::{Arranging, Files, Folder, Message, Trouble};
-    use crate::{
-        doing::Deed,
-        orders::{Orders, Sorting},
-    };
+    use super::{Arranging, Files, Folder, Message, Orders, Sorting, Trouble};
+    use crate::doing::Deed;
 
     const PATIENCE: Duration = Duration::from_secs(10);
 

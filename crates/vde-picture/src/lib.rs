@@ -19,7 +19,7 @@ mod turning;
 mod written;
 
 pub use crate::{
-    cutting::cut_out,
+    cutting::{Coding, Grid, cut_out},
     error::{Error, Result},
     look::{Looked, look},
     moving::{Frame, Moving},

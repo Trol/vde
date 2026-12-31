@@ -1,6 +1,7 @@
-mod exif;
+pub(crate) mod exif;
+mod of_gif;
 mod of_jpeg;
-mod of_png;
+pub(crate) mod of_png;
 mod of_webp;
 mod replacing;
 
@@ -32,7 +33,8 @@ pub fn turn_the_file(path: &Path, side: Side) -> Result<()> {
         Kind::Jpeg => of_jpeg::turned(&bytes, side),
         Kind::Png => of_png::turned(&bytes, side)?,
         Kind::WebP => of_webp::turned(&bytes, side),
-        Kind::Gif | Kind::Svg => None,
+        Kind::Gif => of_gif::turned(&bytes, side)?,
+        Kind::Svg => None,
     };
     let turned = turned.ok_or_else(|| Error::CannotBeTurned {
         path: path.to_path_buf(),
@@ -48,14 +50,15 @@ mod tests {
         io::Cursor,
         os::unix::fs::{MetadataExt, PermissionsExt, symlink},
         path::Path,
+        time::Duration,
     };
 
-    use gif::Repeat;
-    use vde_core::Pixels;
+    use gif::{DisposalMethod, Repeat};
+    use vde_core::{Pixels, Size};
 
-    use super::turn_the_file;
+    use super::{of_gif, turn_the_file};
     use crate::{
-        Error, decoded,
+        Error, Moving, decoded,
         made::{
             GifFrame, extended_header, gif_of, lossless_chunk, moving_webp, painted, png_header,
             png_of, scratch, segment, small_png, still_webp, webp_of, zlib,
@@ -67,6 +70,9 @@ mod tests {
     };
 
     const SIDES: [Side; 2] = [Side::Right, Side::Left];
+    const COMMENT: &[u8] = b"!\xfe\x05words\0";
+
+    type SaidOfAFrame = (u16, DisposalMethod, Option<u8>, Option<Vec<u8>>);
 
     #[derive(Clone, Copy)]
     struct Written {
@@ -671,26 +677,236 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    fn indexed(width: u16, height: u16, step: u16) -> Vec<u8> {
+        (0..width * height)
+            .map(|at| ((at / step + at % 3) % 4) as u8)
+            .collect()
+    }
+
+    fn animated_gif() -> Vec<u8> {
+        const SCREEN: (u16, u16) = (13, 11);
+        const SEE_THROUGH: u8 = 3;
+
+        let palette = [255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 9, 9];
+        let frames = [
+            ((0, 0), SCREEN, DisposalMethod::Keep, false, 7, None),
+            ((2, 1), (6, 9), DisposalMethod::Background, true, 11, None),
+            (
+                (5, 3),
+                (7, 4),
+                DisposalMethod::Previous,
+                false,
+                13,
+                Some(vec![1, 2, 3, 40, 50, 60, 70, 80, 90, 0, 0, 0]),
+            ),
+            ((1, 2), (3, 8), DisposalMethod::Keep, true, 17, None),
+        ];
+        let mut bytes = Vec::new();
+
+        let mut encoder = gif::Encoder::new(&mut bytes, SCREEN.0, SCREEN.1, &palette).unwrap();
+
+        encoder.set_repeat(Repeat::Finite(2)).unwrap();
+
+        for (number, (at, size, dispose, is_interlaced, delay, local)) in
+            frames.into_iter().enumerate()
+        {
+            let mut buffer = indexed(size.0, size.1, number as u16 + 2);
+
+            if is_interlaced {
+                let rows: Vec<&[u8]> = buffer.chunks(usize::from(size.0)).collect();
+                let passes = [(0, 8), (4, 8), (2, 4), (1, 2)];
+
+                buffer = passes
+                    .iter()
+                    .flat_map(|&(from, step)| (from..rows.len()).step_by(step))
+                    .flat_map(|row| rows[row].to_vec())
+                    .collect();
+            }
+
+            encoder
+                .write_frame(&gif::Frame {
+                    left: at.0,
+                    top: at.1,
+                    width: size.0,
+                    height: size.1,
+                    buffer: buffer.into(),
+                    delay,
+                    dispose,
+                    interlaced: is_interlaced,
+                    transparent: Some(SEE_THROUGH),
+                    palette: local,
+                    ..gif::Frame::default()
+                })
+                .unwrap();
+        }
+
+        drop(encoder);
+        bytes.pop();
+        bytes.extend(COMMENT);
+        bytes.push(b';');
+        bytes
+    }
+
+    fn played(bytes: &[u8]) -> Vec<(Pixels, Duration)> {
+        let mut moving = Moving::of(bytes.into()).unwrap();
+
+        std::iter::from_fn(|| moving.next().unwrap())
+            .map(|frame| (frame.pixels, frame.lasts))
+            .collect()
+    }
+
+    fn said_of_the_frames(bytes: &[u8]) -> Vec<SaidOfAFrame> {
+        let mut decoder = gif::DecodeOptions::new()
+            .read_info(Cursor::new(bytes))
+            .unwrap();
+
+        std::iter::from_fn(|| {
+            decoder.next_frame_info().unwrap().map(|frame| {
+                (
+                    frame.delay,
+                    frame.dispose,
+                    frame.transparent,
+                    frame.palette.clone(),
+                )
+            })
+        })
+        .collect()
+    }
+
+    #[test]
+    fn every_frame_of_a_gif_is_turned_and_everything_else_is_kept() {
+        let folder = scratch("turn-gif");
+        let gif = animated_gif();
+        let before = played(&gif);
+
+        assert_eq!(before.len(), 3 * 4);
+
+        for side in SIDES {
+            let path = put(&folder, "a.gif", &gif);
+
+            turn_the_file(&path, side).unwrap();
+
+            let turned = fs::read(&path).unwrap();
+            let after = played(&turned);
+
+            assert_eq!(after.len(), before.len(), "{side:?}");
+
+            for (number, ((was, lasted), (is, lasts))) in before.iter().zip(&after).enumerate() {
+                assert_eq!(*is, side.applied(was), "{side:?} frame {number}");
+                assert_eq!(lasts, lasted);
+            }
+
+            assert_eq!(said_of_the_frames(&turned), said_of_the_frames(&gif));
+            assert!(turned.ends_with(&[COMMENT, b";"].concat()));
+            assert_eq!(turned[13..13 + 12], gif[13..13 + 12]);
+        }
+
+        let path = put(&folder, "a.gif", &gif);
+
+        for _ in 0..4 {
+            turn_the_file(&path, Side::Right).unwrap();
+        }
+
+        assert_eq!(played(&fs::read(&path).unwrap()), before);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn frames_that_reach_past_the_screen_are_turned_as_they_are_seen() {
+        let folder = scratch("turn-gif-past");
+        let frame = |at, size: (u16, u16), indices| GifFrame {
+            at,
+            size,
+            indices,
+            delay: 5,
+            dispose: DisposalMethod::Keep,
+            is_interlaced: false,
+        };
+        let (first, second) = (indexed(6, 3, 2), indexed(5, 4, 3));
+        let gif = gif_of(
+            (4, 4),
+            Repeat::Infinite,
+            &[
+                frame((0, 0), (6, 3), &first),
+                frame((3, 2), (5, 4), &second),
+            ],
+        );
+        let path = put(&folder, "a.gif", &gif);
+        let before = Moving::of(gif.into()).unwrap().next().unwrap().unwrap();
+
+        turn_the_file(&path, Side::Left).unwrap();
+
+        let mut moving = Moving::of(fs::read(&path).unwrap().into()).unwrap();
+
+        assert_eq!(
+            moving.next().unwrap().unwrap().pixels,
+            Side::Left.applied(&before.pixels)
+        );
+        assert_eq!(
+            moving.size(),
+            Size {
+                width: 4,
+                height: 6
+            }
+        );
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_broken_or_cut_off_gif_is_turned_whole_or_left_alone() {
+        let folder = scratch("turn-gif-broken");
+        let gif = animated_gif();
+
+        for length in 6..gif.len() {
+            let cut = &gif[..length];
+            let path = put(&folder, "a.gif", cut);
+
+            if turn_the_file(&path, Side::Right).is_err() {
+                assert_eq!(fs::read(&path).unwrap(), cut, "{length}");
+            }
+        }
+
+        for at in 6..gif.len() {
+            for flipped in [0x01, 0x80, 0xff] {
+                let mut broken = gif.clone();
+
+                broken[at] ^= flipped;
+
+                let _ = of_gif::turned(&broken, Side::Left);
+            }
+        }
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn what_cannot_be_turned_is_told_and_left_alone() {
         let folder = scratch("turn-refused");
-        let gif = gif_of(
-            (1, 1),
-            Repeat::Infinite,
-            &[GifFrame {
-                at: (0, 0),
-                size: (1, 1),
-                indices: &[0],
-                delay: 1,
-                dispose: gif::DisposalMethod::Keep,
-                is_interlaced: false,
-            }],
-        );
+        let gif_with_written_text = {
+            let mut bytes = gif_of(
+                (1, 1),
+                Repeat::Infinite,
+                &[GifFrame {
+                    at: (0, 0),
+                    size: (1, 1),
+                    indices: &[0],
+                    delay: 1,
+                    dispose: DisposalMethod::Keep,
+                    is_interlaced: false,
+                }],
+            );
+
+            bytes.pop();
+            bytes.extend([0x21, 0x01, 1, 0, 0, b';']);
+            bytes
+        };
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#.to_vec();
         let moving_png = small_png(&[(*b"acTL", [0, 0, 0, 1, 0, 0, 0, 0].to_vec())], [1, 2, 3]);
         let unknown_critical = small_png(&[(*b"NEeD", Vec::new())], [1, 2, 3]);
 
-        for whole in [gif, svg, moving_png, unknown_critical] {
+        for whole in [gif_with_written_text, svg, moving_png, unknown_critical] {
             let path = put(&folder, "a", &whole);
 
             assert!(matches!(

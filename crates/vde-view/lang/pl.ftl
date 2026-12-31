@@ -40,6 +40,7 @@ shape-of-the-picture = Kształt obrazu
 square = Kwadrat
 shape-of = { $long } do { $short }
 turn-the-shape = Obróć kształt
+crop-without-loss = Przytnij bezstratnie
 size-of = { $width } × { $height }
 being-saved = Zapisywanie…
 replace = Zastąp

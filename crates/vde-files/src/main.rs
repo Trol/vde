@@ -14,7 +14,6 @@ mod keeper;
 mod media;
 mod menus;
 mod moving;
-mod orders;
 mod packing;
 mod pictures;
 mod places;

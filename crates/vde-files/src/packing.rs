@@ -396,14 +396,13 @@ mod tests {
 
     use vde_core::Secret;
     use vde_toolkit::{App, Desk};
-    use vde_work::{Format, Outcome, Trouble, Why, Work};
+    use vde_work::{Format, Orders, Outcome, Trouble, Why, Work};
 
     use super::Packs;
     use crate::{
         doing::Deed,
         files::{Files, Message},
         menus::{Around, of_what_is_chosen},
-        orders::Orders,
         view,
     };
 

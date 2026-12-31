@@ -14,6 +14,7 @@ mod keyring;
 mod keys;
 mod leave;
 mod mounts;
+mod orders;
 mod packed;
 mod said;
 mod saving;
@@ -47,6 +48,7 @@ pub use crate::{
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
     mounts::{Filesystem, MOUNTED, Mounts, unescaped},
+    orders::{Orders, Sorting},
     saving::{Stamp, Unsaved, saved},
     seeing::WantsToSee,
     setting::OneSetting,

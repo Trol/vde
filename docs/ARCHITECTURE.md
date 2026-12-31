@@ -405,8 +405,9 @@ aside, and one that says sRGB costs nothing. A moving GIF, APNG or WebP is decod
 holds the file, the picture as it stands and what the last frame has to put back. A broken one is played as far as it goes.
 The frames of a moving WebP are put together here and decoded as still pictures, as the decoder's own animation trusts sizes
 that a file may lie about. Turning a file (`turn_the_file`) writes the orientation into the EXIF of a JPEG or WebP, so nothing
-is lost; a PNG has its pixels turned and keeps depth, colour type and what else it holds. The new file is written beside the
-old, synced and renamed over it.
+is lost; a PNG has its pixels turned and keeps depth, colour type and what else it holds. A GIF keeps every block as it is, but
+for the size of its screen and the place and pixels of each frame, which are turned and packed again, so that timing, loops,
+palettes and comments stay. The new file is written beside the old, synced and renamed over it.
 
 **A picture is there before it is whole** (`vde-view`). Two threads read what is shown, and then the two before and after it, so
 that a step shows what is ready. A large one is first shown from a halving of at most 4096 pixels, and what is closer comes in
@@ -415,9 +416,19 @@ made from those as well, and only what lies further off is read for the strip al
 is held, while one thread turns the files in the order that was asked; what was read before is dropped, since every turn and
 every change of a file is counted, and a reader compares the count it began with. A moving picture has a thread that decodes one
 frame ahead and leaves frames out rather than fall behind.
+It steps through a folder in the order `vde-files` shows it: both read the order of each folder and the general one by
+`Orders` of `vde-work`, and the list is made on a thread of its own, anew when the folder or either order changes.
 Cropped (`cut_out` in `vde-picture`), a picture is written anew, upright and in sRGB. Of what the camera wrote only what is known to
 be harmless is copied, field by field, since previews and the notes of the maker would still show what was cut away. The new
 file is whole before the old one goes to the bin.
+
+**A JPEG is cropped without being encoded anew**: its coefficients are read, the blocks under the frame are kept and written
+with Huffman tables of their own, as one sequential scan, so every sample is the very one it was, and its colour profile and
+orientation stay. That only works from a block line on the two sides where the file begins, which the orientation may put right
+or below, so the frame keeps to those lines where the person sees it (`Grid`), until "Crop without loss" is taken off. On the
+other two sides the last block is kept whole: up to seven samples of what was cut away lie past the edge, unseen but in the
+file, while blocks wholly past it are blanked. Arithmetic, 12-bit and lossless JPEGs, and any that is broken, are encoded anew.
+A PNG of 16 bits keeps its samples and what says what its colours mean, and nothing that could tell of the rest.
 
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.

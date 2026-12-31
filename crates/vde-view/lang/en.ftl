@@ -40,6 +40,7 @@ shape-of-the-picture = Shape of the picture
 square = Square
 shape-of = { $long } to { $short }
 turn-the-shape = Turn the shape
+crop-without-loss = Crop without loss
 size-of = { $width } × { $height }
 being-saved = Saving…
 replace = Replace

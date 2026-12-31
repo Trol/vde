@@ -11,11 +11,11 @@ pub(super) fn turned(tiff: &[u8], side: Side) -> Option<Vec<u8>> {
     oriented(tiff, |turn| turn.then(side))
 }
 
-pub(super) fn stood_up(tiff: &[u8]) -> Option<Vec<u8>> {
-    oriented(tiff, |_| Turn::default())
+pub(crate) fn set_to(tiff: &[u8], turn: Turn) -> Option<Vec<u8>> {
+    oriented(tiff, |_| turn)
 }
 
-pub(super) fn minimal(turn: Turn) -> Vec<u8> {
+pub(crate) fn minimal(turn: Turn) -> Vec<u8> {
     let [low, high] = turn.orientation().to_le_bytes();
     let [tag_low, tag_high] = ORIENTATION.to_le_bytes();
 

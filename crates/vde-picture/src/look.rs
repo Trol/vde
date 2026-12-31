@@ -3,6 +3,7 @@ use std::{path::Path, sync::Arc};
 use vde_core::Pixels;
 
 use crate::{
+    cutting::{Grid, grid_of_a_jpeg},
     error::{Error, Result},
     moving::{self, Moving},
     read::{MOST_BYTES, decoded, opened, whole},
@@ -12,6 +13,7 @@ use crate::{
 pub struct Looked {
     pub pixels: Pixels,
     pub is_moving: bool,
+    pub grid: Option<Grid>,
 }
 
 pub fn look(path: &Path, side: u32) -> Result<Looked> {
@@ -26,6 +28,7 @@ fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
         return Ok(Looked {
             pixels: decoded(bytes, side)?,
             is_moving: false,
+            grid: grid_of_a_jpeg(bytes),
         });
     }
 
@@ -35,6 +38,7 @@ fn looked_at(bytes: &[u8], side: u32) -> Result<Looked> {
     Ok(Looked {
         pixels: first.pixels,
         is_moving: true,
+        grid: None,
     })
 }
 
