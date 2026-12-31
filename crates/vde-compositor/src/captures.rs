@@ -164,12 +164,12 @@ impl Captures {
                 format: capture.buffer.format_code(),
             }))
         })?;
-        let display = capture.colours;
+        let display = capture.colours.clone();
         let reads_back = matches!(capture.buffer, Buffer::Written(_));
 
         let fits = |easel: &Easel| {
-            (easel.size, easel.depth, easel.display, easel.reads_back)
-                == (size, depth, display, reads_back)
+            (easel.size, easel.depth, &easel.display, easel.reads_back)
+                == (size, depth, &display, reads_back)
         };
         let is_its_own = |easel: &Easel| easel.drew_for == capture.session();
 

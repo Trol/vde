@@ -503,7 +503,7 @@ impl Shell {
                 continue;
             }
 
-            if self.is_the_first_seen_by(&waiting.asks, version, waiting.colours)
+            if self.is_the_first_seen_by(&waiting.asks, version, &waiting.colours)
                 && view.subject == Subject::AllAsItMoves
             {
                 view.subject = Subject::AllAtRest;
@@ -521,7 +521,7 @@ impl Shell {
         due
     }
 
-    fn is_the_first_seen_by(&mut self, asks: &Asks, version: Version, colours: Display) -> bool {
+    fn is_the_first_seen_by(&mut self, asks: &Asks, version: Version, colours: &Display) -> bool {
         let last = self.now;
 
         let pictures = match asks {
@@ -531,7 +531,7 @@ impl Shell {
                 .iter_mut()
                 .find(|known| known.number == *session)
                 .map(|session| {
-                    session.seen = Some((version, colours));
+                    session.seen = Some((version, colours.clone()));
                     session.pictures = session.pictures.saturating_add(1);
                     session.pictures
                 }),
@@ -836,12 +836,13 @@ impl Shell {
             return;
         };
         let (colours, offers_floats, has_the_pointer, seen) = (
-            session.colours,
+            session.colours.clone(),
             session.offers_floats,
             session.has_the_pointer,
             session
                 .seen
-                .and_then(|(seen, of)| (of == session.colours).then_some(seen)),
+                .as_ref()
+                .and_then(|(seen, of)| (*of == session.colours).then_some(*seen)),
         );
 
         session.waits_for_a_change |= session.seen.is_some();

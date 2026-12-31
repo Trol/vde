@@ -1351,13 +1351,30 @@ keys from the keyboard.
   every commit that lights it sets the chosen range (`Automatic`, `Full` or `Limited 16:235`), bringing back whatever
   another desktop left there. A driver that refuses it goes on without it, and changing it is confirmed before it stays.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
-  gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display hardware
-  where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
+  or a measured profile gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display
+  hardware where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
   could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
-- **White is the panel's own.** Its white point is adapted to by Bradford, so white stays as bright as the
-  panel goes.
-- **A measured profile wins over the EDID** where the person has one *(open)*.
+- **White is the panel's own, unless a white is chosen.** The panel's white point is adapted to by Bradford, so white
+  stays as bright as the panel goes. A chosen white (`white` of a screen, 4000 to 10000 K, the CIE daylight of that
+  heat) takes its place, with HDR too, and all is scaled so that no channel passes 1: never brighter than the panel
+  can. The night light dims from the chosen white, by table and by matrix alike, never past it.
+- **A measured profile wins over the EDID** while the screen is corrected: `profile` of a screen is the plain name of
+  a file in `profiles/` beside the settings file, and a name with a path in it is refused. `Measured` in `vde-color`
+  takes a display-class version 2 or 4 RGB profile with a matrix and curves that rise, reach white and start near
+  black. The compositor reads it from a regular file of at most 32 MiB when the settings or screens change, never for
+  a frame; one that cannot be used leaves the screen to its EDID, with one warning for each new reason. With HDR the
+  profile is left out, its calibration too, as it was measured without.
+- **A screen's curves are met by the short way or by a table.** Where all three meet sRGB or one pure gamma within
+  half an eight-bit step, `Transfer` stays that. Otherwise each channel has 256 points from light to signal, even over
+  light to the power of 1/2.4 and linear between them, within half a ten-bit step of the exact inverse (sampled over
+  sRGB-encoded light, whose toe is straight, a pure gamma would miss black by many steps). The last pass reads them
+  from the quad buffer. Programs are told the corners and the curve, or for a table the nearest pure gamma, as the
+  protocol can name no curve for each channel.
+- **The calibration of the card (`vcgt`) lies in `GAMMA_LUT` with the night light**: the night light's table first,
+  then `vcgt` on its result, one table laid. Where the card has none or refuses it, `vcgt` is composed onto the curve
+  of the last pass, and pictures are drawn. A table lent over `wlr-gamma-control-v1` replaces both, as calibration
+  loaders expect. A `vcgt` that falls, is dark in its middle or at its top, or starts bright spoils the whole profile.
 - **The night light is warm light, not a tint over the signal.** The screen's white moves to that of a black body
   of so many kelvin, black stays black. It is laid into the screen's own table (`GAMMA_LUT`), which decodes, dims each
   channel in light and encodes again, the same for SDR and PQ: nothing is drawn, a program's picture is still shown as
@@ -1403,7 +1420,8 @@ keys from the keyboard.
   fills a screen, or was put away, changes nothing there.
 - **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other, and so is a film that is said to be
-  brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do.
+  brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do. Nothing is shown as it is past a correction
+  it needs: a chosen white, with HDR too, or a calibration the card's table cannot hold.
 - **A program whose window nobody can see is told to rest** (`suspended` of `xdg-shell` 6): put away, on a desktop that is not shown,
   off every screen, or while the screens are locked or dark or another console is shown at once, and covered by opaque windows once that has lasted a second.
   It is told otherwise in the same message that brings it back. What is filmed on its own, or shown in the list of windows or

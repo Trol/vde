@@ -15,7 +15,8 @@ use crate::{
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
     pipelines::{
-        Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Signal, Stored,
+        Colours, Correction, Curve, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Signal,
+        Stored,
     },
     texture::Texture,
 };
@@ -211,23 +212,7 @@ impl Beside<'_> {
             }
 
             Signal::Table(tables) => {
-                let mut words = [0.0_f32; 16];
-                let mut count = 0;
-
-                for point in tables.into_iter().flatten() {
-                    words[count] = f32::from(point) / f32::from(u16::MAX);
-                    count += 1;
-
-                    if count == 16 {
-                        self.laid.push(Laid::words(words));
-                        words = [0.0; 16];
-                        count = 0;
-                    }
-                }
-
-                if count > 0 {
-                    self.laid.push(Laid::words(words));
-                }
+                self.laid.extend(Laid::packed(tables.into_iter().flatten()));
             }
 
             Signal::Srgb | Signal::Gamma(_) | Signal::Linear | Signal::Pq | Signal::Hlg => {}
@@ -383,6 +368,7 @@ struct Drawn<'a> {
     is_whole: bool,
     keeps_the_shown: bool,
     first_of_the_blurs: usize,
+    first_of_the_table: usize,
 }
 
 pub struct Painter {
@@ -631,6 +617,12 @@ impl Painter {
 
         quads.extend(self.blurs.iter().flat_map(Blur::laid));
 
+        let first_of_the_table = quads.len();
+
+        if let Curve::Table(table) = &correction.curve {
+            quads.extend(Laid::packed(table.iter().flatten().copied()));
+        }
+
         self.wait()?;
         self.hold(&quads)?;
         self.held = held;
@@ -671,7 +663,7 @@ impl Painter {
         let has_kept_it = behind.is_some_and(|behind| {
             self.onto.turn == Turn::Upright
                 && correction.glass.is_none()
-                && behind.correction == Some(*correction)
+                && behind.correction.as_ref() == Some(correction)
         });
         let shown = match behind {
             Some(behind) if has_kept_it => behind.areas.clone(),
@@ -688,6 +680,7 @@ impl Painter {
                     is_whole,
                     keeps_the_shown: has_kept_it,
                     first_of_the_blurs,
+                    first_of_the_table,
                 },
                 correction,
                 cut,
@@ -713,14 +706,14 @@ impl Painter {
             (Sheets::Halves { behind, .. }, Target::Half(half)) => {
                 behind[half as usize] = Behind {
                     areas: Areas::default(),
-                    correction: Some(*correction),
+                    correction: Some(correction.clone()),
                 };
             }
 
             (Sheets::Read { behind, .. }, Target::Read) => {
                 *behind = Behind {
                     areas: Areas::default(),
-                    correction: Some(*correction),
+                    correction: Some(correction.clone()),
                 };
             }
 
@@ -735,7 +728,7 @@ impl Painter {
             prints,
             blurs: asked.iter().map(|asked| asked.drawn_before).collect(),
             cut: *cut,
-            correction: *correction,
+            correction: correction.clone(),
         });
         Ok(done)
     }
@@ -1007,7 +1000,7 @@ impl Painter {
         }));
 
         self.begin()?;
-        self.constants(correction, cut);
+        self.constants(correction, cut, drawn_now.first_of_the_table);
         self.turn(&begins);
         self.make_the_blurs(drawn_now, (nothing, drawn, read), cut);
         self.look_at(self.light.extent);
@@ -1170,7 +1163,7 @@ impl Painter {
         }
     }
 
-    fn constants(&self, correction: &Correction, cut: &Cut) {
+    fn constants(&self, correction: &Correction, cut: &Cut, table_at: usize) {
         let raw = &self.opened().raw;
 
         unsafe {
@@ -1187,7 +1180,7 @@ impl Painter {
                 self.pipelines.layout,
                 SEEN_BY_BOTH,
                 0,
-                Look::new(self.light.extent, correction, cut, self.onto.turn).bytes(),
+                Look::new(self.light.extent, correction, cut, self.onto.turn, table_at).bytes(),
             );
         }
     }

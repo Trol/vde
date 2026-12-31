@@ -1,9 +1,10 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, io,
     os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,7 +16,7 @@ use rustix::{
     process::{Resource, Rlimit, getrlimit, setrlimit},
     time::{ClockId, clock_gettime},
 };
-use vde_color::{Filter, Sight};
+use vde_color::{Filter, Measured, Sight};
 use vde_config::{
     Bindings, Clicks, Colours, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
     Settings, Stands, SuperAlone, THE_SECOND_SCREEN, THE_TASK_MANAGER, Text, TitleBars,
@@ -38,6 +39,7 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     lens::Lens,
+    measured::Profiles,
     measures::Measures,
     monitor::{Monitor, Wishes},
     outside::{
@@ -101,6 +103,7 @@ struct Server {
     steady: Steady,
     alarm: Option<Alarm>,
     measures: Option<Measures>,
+    profiles: Profiles,
 }
 
 pub fn served() -> Result<()> {
@@ -161,7 +164,9 @@ impl Server {
 
         settings.speak();
 
-        let wishes = wishes_of(&settings);
+        let mut profiles = Profiles::of_the_person();
+
+        let wishes = wishes_of(&settings, profiles.measured(&settings.screens));
         let mut graphics = Vec::new();
 
         for path in cards()? {
@@ -216,6 +221,7 @@ impl Server {
                 })
                 .ok(),
             measures: Measures::asked_for(env::var_os("VDE_MEASURES"), now()),
+            profiles,
         };
 
         server.set_the_alarm(place.as_ref());
@@ -491,7 +497,8 @@ impl Server {
 
         self.looks_at = None;
 
-        let mut wishes = wishes_of(&self.settings);
+        let measured = self.profiles.measured(&self.settings.screens);
+        let mut wishes = wishes_of(&self.settings, measured);
 
         let mut has_changed = self.take_new_cards(&wishes);
 
@@ -983,7 +990,7 @@ impl Server {
             return Ok(());
         }
 
-        let wishes = wishes_of(&settings);
+        let wishes = wishes_of(&settings, self.profiles.measured(&settings.screens));
 
         for graphics in &mut self.graphics {
             graphics.heed(&wishes);
@@ -1675,7 +1682,7 @@ fn allow_many_files() {
     }
 }
 
-fn wishes_of(settings: &Settings) -> Wishes {
+fn wishes_of(settings: &Settings, measured: BTreeMap<String, Arc<Measured>>) -> Wishes {
     for (name, screen) in &settings.screens {
         if let Some(factor) = screen.scale
             && Scale::nearest(factor).is_none()
@@ -1696,6 +1703,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
         accent: wear.accent.into(),
         pointer: Pointers::wished_for(settings.pointer.worn(), settings.pointer.size),
         screens: settings.screens.clone(),
+        measured,
         lights_all: false,
     }
 }

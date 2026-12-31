@@ -1,4 +1,4 @@
-use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
+use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc, sync::Arc};
 
 use vde_color::{
     Alpha, Described, Display, Filter, Matrix, Primaries, RollOff, Signal, Stored, Transfer,
@@ -351,13 +351,14 @@ fn correction_for(display: &Display, filter: Filter) -> Result<Correction> {
 
     Ok(Correction {
         rows: narrowed(&correction),
-        curve: match display.transfer {
+        curve: match &display.transfer {
             Transfer::Srgb => Curve::Srgb,
-            Transfer::Gamma(gamma) => Curve::Gamma(gamma as f32),
+            Transfer::Gamma(gamma) => Curve::Gamma(*gamma as f32),
             Transfer::Pq { white_nits } => Curve::Pq {
-                white_nits: white_nits as f32,
+                white_nits: *white_nits as f32,
             },
             Transfer::Linear => Curve::Linear,
+            Transfer::Table(encoding) => Curve::Table(Arc::new(*encoding.signals())),
         },
         glass: None,
     })
@@ -702,8 +703,8 @@ mod tests {
         use std::{any::Any, rc::Rc, sync::Arc};
 
         use vde_color::{
-            Alpha, Chromaticity, Described, Display, Filter, Nits, Primaries, Range, RollOff,
-            Signal, Stored, Transfer,
+            Alpha, Chromaticity, Described, Display, Filter, Measured, Nits, Primaries, Range,
+            RollOff, Signal, Stored, Transfer,
         };
         use vde_core::{Rect, Rgb, Rgba, Seen, Size};
         use vde_vk::{Depth, Onto};
@@ -1146,6 +1147,110 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "needs lavapipe"]
+        fn screens_without_a_table_give_the_pixels_they_gave_before() {
+            for ((name, display), [eight, ten]) in golden_displays().into_iter().zip(GIVEN_BEFORE) {
+                assert_eq!(golden_pixels(&display, Depth::Eight), eight, "{name}");
+                assert_eq!(golden_pixels(&display, Depth::Ten), ten, "{name}");
+            }
+        }
+
+        const GIVEN_BEFORE: [[[u32; 12]; 2]; 4] = [
+            [
+                [
+                    4279638045, 4279638045, 4286227191, 4286227191, 4294901760, 4294901760,
+                    4278255360, 4278255360, 4278256131, 4278256131, 4294967295, 4294967295,
+                ],
+                [
+                    3314648181, 3313598581, 3734645727, 3734645727, 4293919744, 4292870144,
+                    3222273024, 3222273025, 3225427980, 3225427980, 4294967295, 4294967295,
+                ],
+            ],
+            [
+                [
+                    4279638045, 4279638045, 4286359281, 4286359025, 4293992735, 4293992735,
+                    4285004105, 4285069897, 4278256131, 4278256131, 4294967295, 4294967295,
+                ],
+                [
+                    3314648179, 3314648179, 3745145800, 3745145800, 4236384381, 4236384381,
+                    3656360229, 3657408805, 3226476556, 3226476556, 4294967295, 4294967295,
+                ],
+            ],
+            [
+                [
+                    4280493097, 4280427561, 4286819058, 4286819058, 4294061355, 4294061355,
+                    4285528402, 4285594195, 4278782990, 4278782990, 4294967295, 4294967295,
+                ],
+                [
+                    3366077602, 3366077602, 3773475787, 3773475787, 4239577260, 4239577260,
+                    3689915723, 3689916748, 3260070967, 3260070967, 4294967295, 4294967295,
+                ],
+            ],
+            [
+                [
+                    4281216819, 4281216819, 4285823376, 4285823376, 4287124280, 4287124280,
+                    4286026328, 4286091865, 4279177492, 4279177492, 4287927444, 4287927444,
+                ],
+                [
+                    3414356173, 3414356173, 3707215427, 3707215427, 3793041633, 3793041633,
+                    3724092771, 3724092772, 3284210769, 3284210769, 3844688466, 3844688466,
+                ],
+            ],
+        ];
+
+        fn golden_displays() -> [(&'static str, Display); 4] {
+            let panel = Primaries {
+                red: Chromaticity { x: 0.664, y: 0.329 },
+                green: Chromaticity { x: 0.279, y: 0.672 },
+                blue: Chromaticity { x: 0.152, y: 0.044 },
+                white: Chromaticity { x: 0.313, y: 0.329 },
+            };
+            let gamma = Display {
+                transfer: Transfer::Gamma(2.4),
+                ..Display::srgb(panel)
+            };
+
+            [
+                ("srgb", Display::SRGB),
+                ("panel", Display::srgb(panel)),
+                ("gamma", gamma),
+                ("pq", Display::pq(Primaries::BT2020, 203.0, 1000.0)),
+            ]
+        }
+
+        fn golden_pixels(display: &Display, depth: Depth) -> Vec<u32> {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let onto = Onto {
+                depth,
+                ..Onto::plain(SIZE)
+            };
+
+            let mut canvas = renderer.canvas_to_read(onto, display).unwrap();
+            let mut scene = Scene::default();
+
+            for (row, colour) in COLOURS.into_iter().enumerate() {
+                scene.quad(Quad {
+                    area: Rect::new(0, row as i32 * 2, SIZE.width, 2),
+                    colour,
+                    corner: 0,
+                });
+            }
+
+            canvas.draw_to_read(&scene).unwrap();
+
+            let pixels = canvas.read().unwrap().unwrap();
+
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .step_by(SIZE.width as usize + 1)
+                .take(COLOURS.len() * 2)
+                .map(|bytes| u32::from_le_bytes(*bytes))
+                .collect()
+        }
+
+        #[test]
         #[ignore = "needs a Vulkan driver"]
         fn the_shader_corrects_as_vde_color_does() {
             let panel = Primaries {
@@ -1163,7 +1268,7 @@ mod tests {
             for transfer in curves {
                 let display = Display {
                     primaries: panel,
-                    transfer,
+                    transfer: transfer.clone(),
                     ..Display::SRGB
                 };
                 let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
@@ -1183,6 +1288,158 @@ mod tests {
                     }
                 }
             }
+        }
+
+        fn measured_profile(gammas: [f64; 3], calibration: Option<[f64; 3]>) -> Vec<u8> {
+            const COLORANTS: [[f64; 3]; 3] = [
+                [0.515_12, 0.241_20, -0.001_05],
+                [0.291_98, 0.692_25, 0.041_89],
+                [0.157_10, 0.066_57, 0.784_07],
+            ];
+            const WHITE: [f64; 3] = [0.950_46, 1.0, 1.089_06];
+
+            let numbers = |values: &[f64]| -> Vec<u8> {
+                values
+                    .iter()
+                    .flat_map(|value| ((value * 65_536.0).round() as i32).to_be_bytes())
+                    .collect()
+            };
+            let xyz = |values: [f64; 3]| [&b"XYZ \0\0\0\0"[..], &numbers(&values)].concat();
+            let gamma = |gamma: f64| [&b"para\0\0\0\0\0\0\0\0"[..], &numbers(&[gamma])].concat();
+            let [red, green, blue] = COLORANTS;
+
+            let mut tags = vec![
+                (*b"rXYZ", xyz(red)),
+                (*b"gXYZ", xyz(green)),
+                (*b"bXYZ", xyz(blue)),
+                (*b"wtpt", xyz(WHITE)),
+                (*b"rTRC", gamma(gammas[0])),
+                (*b"gTRC", gamma(gammas[1])),
+                (*b"bTRC", gamma(gammas[2])),
+            ];
+
+            if let Some(most) = calibration {
+                let formula: Vec<f64> =
+                    most.into_iter().flat_map(|most| [1.1, 0.0, most]).collect();
+
+                tags.push((
+                    *b"vcgt",
+                    [&b"vcgt\0\0\0\0\0\0\0\x01"[..], &numbers(&formula)].concat(),
+                ));
+            }
+
+            let mut header = vec![0; 128];
+
+            header[8] = 4;
+            header[12..24].copy_from_slice(b"mntrRGB XYZ ");
+            header[36..40].copy_from_slice(b"acsp");
+
+            let mut table = (tags.len() as u32).to_be_bytes().to_vec();
+            let mut data = Vec::new();
+            let data_at = 128 + 4 + tags.len() * 12;
+
+            for (name, value) in &tags {
+                table.extend(name);
+                table.extend(((data_at + data.len()) as u32).to_be_bytes());
+                table.extend((value.len() as u32).to_be_bytes());
+                data.extend(value);
+            }
+
+            [header, table, data].concat()
+        }
+
+        fn every_kind_of_colour() -> Vec<Rgba> {
+            (0..=u8::MAX)
+                .map(|at| match at {
+                    0..128 => Rgba::opaque(at * 2, at * 2, at * 2),
+                    128..160 => Rgba::opaque(at - 128, at - 128, at - 128),
+                    160..192 => Rgba::opaque((at - 160) * 8, 0x40, 0xc0),
+                    192..224 => Rgba::opaque(0x20, (at - 192) * 8, 0x80),
+                    224.. => Rgba::opaque(0xe0, 0x90, (at - 224) * 8),
+                })
+                .collect()
+        }
+
+        fn assert_drawn_as_vde_color_says(display: &Display) {
+            let renderer = Renderer::open_to_draw().unwrap();
+            let colours = every_kind_of_colour();
+            let mut scene = Scene::default();
+
+            for (at, colour) in colours.iter().enumerate() {
+                let at = at as i32;
+
+                scene.quad(Quad {
+                    area: Rect::new(at % SIZE.width, at / SIZE.width, 1, 1),
+                    colour: *colour,
+                    corner: 0,
+                });
+            }
+
+            let onto_working = Primaries::BT709.conversion_to(&Primaries::WORKING).unwrap();
+            let correction = display.correction().unwrap();
+
+            for (depth, most) in [(Depth::Eight, 255), (Depth::Ten, 1023)] {
+                let onto = Onto {
+                    depth,
+                    ..Onto::plain(SIZE)
+                };
+                let mut canvas = renderer.canvas_to_read(onto, display).unwrap();
+
+                canvas.draw_to_read(&scene).unwrap();
+
+                let pixels = canvas.read().unwrap().unwrap();
+
+                for (at, colour) in colours.iter().enumerate() {
+                    let (x, y) = (at % SIZE.width as usize, at / SIZE.width as usize);
+
+                    let found = match depth {
+                        Depth::Ten => unpack_ten(pixels, SIZE.width as usize, x, y),
+                        _ => unpack_eight(pixels, SIZE.width as usize, x, y).map(u32::from),
+                    };
+                    let working = onto_working.applied_to(
+                        [colour.red, colour.green, colour.blue]
+                            .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
+                    );
+                    let light = correction.applied_to(working);
+
+                    for channel in 0..3 {
+                        let signal = display.transfer.encoded_in(channel, light[channel]);
+                        let wanted = (signal * f64::from(most)).round() as u32;
+
+                        assert!(
+                            found[channel].abs_diff(wanted) <= 1,
+                            "{depth:?} {colour:?} {channel}: {found:?} is not {wanted}"
+                        );
+                    }
+                }
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn the_shader_encodes_each_channel_of_a_measured_screen_by_its_own_curve() {
+            const GAMMAS: [f64; 3] = [1.8, 2.2, 2.6];
+
+            let measured = Measured::from_bytes(&measured_profile(GAMMAS, None)).unwrap();
+
+            assert!(matches!(measured.display.transfer, Transfer::Table(_)));
+
+            assert_drawn_as_vde_color_says(&measured.display);
+            assert_drawn_as_vde_color_says(&measured.display.clone().whitened(5000));
+        }
+
+        #[test]
+        #[ignore = "needs a Vulkan driver"]
+        fn a_calibration_the_card_cannot_hold_is_drawn_by_the_last_pass() {
+            let bytes = measured_profile([2.2; 3], Some([1.0, 0.9, 0.7]));
+            let measured = Measured::from_bytes(&bytes).unwrap();
+            let calibrated = measured
+                .display
+                .calibrated(measured.calibration.as_ref().unwrap());
+
+            assert_ne!(calibrated, measured.display);
+
+            assert_drawn_as_vde_color_says(&calibrated);
         }
 
         fn shown_stored(described: Described, stored: Stored, texels: &[[u8; 4]]) -> Vec<[u8; 3]> {

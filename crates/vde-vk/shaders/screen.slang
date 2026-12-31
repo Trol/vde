@@ -44,6 +44,9 @@ static const uint HLG = 4;
 static const uint PARAMETRIC = 5;
 static const uint TABLE = 6;
 static const uint TABLE_POINTS = 33;
+static const uint ENCODED_BY_TABLE = 4;
+static const uint ENCODING_POINTS = 256;
+static const float ALMOST_STRAIGHT = 2.4;
 
 static const float PQ_PEAK_NITS = 10000.0;
 static const float NITS_OF_A_WHITE = 203.0;
@@ -331,7 +334,23 @@ float evened(float covered, float letter, float behind)
     return saturate((mixed - behind) / (letter - behind));
 }
 
-float encoded(float linear_light)
+float encoding_point(uint channel, uint index)
+{
+    uint flat = channel * ENCODING_POINTS + index;
+
+    return quad_word(quads[uint(look.parameter) + (flat >> 4)], flat & 15u);
+}
+
+float encoded_by_table(float linear_light, uint channel)
+{
+    float at = pow(saturate(linear_light), 1.0 / ALMOST_STRAIGHT) * float(ENCODING_POINTS - 1);
+    uint index = min(uint(floor(at)), ENCODING_POINTS - 2);
+
+    return lerp(
+        encoding_point(channel, index), encoding_point(channel, index + 1), at - float(index));
+}
+
+float encoded(float linear_light, uint channel)
 {
     if (look.curve == LINEAR)
         return linear_light;
@@ -343,6 +362,9 @@ float encoded(float linear_light)
 
     if (look.curve == GAMMA)
         return pow(shown, 1.0 / look.parameter);
+
+    if (look.curve == ENCODED_BY_TABLE)
+        return encoded_by_table(shown, channel);
 
     return shown <= 0.0031308 ? shown * 12.92 : 1.055 * pow(shown, 1.0 / 2.4) - 0.055;
 }
@@ -612,7 +634,8 @@ float4 corrected(float4 position, float levels)
     float3 display = float3(
         dot(look.rows[0].rgb, working), dot(look.rows[1].rgb, working), dot(look.rows[2].rgb, working));
 
-    float3 shown_as = float3(encoded(display.r), encoded(display.g), encoded(display.b)) * alpha;
+    float3 shown_as =
+        float3(encoded(display.r, 0), encoded(display.g, 1), encoded(display.b, 2)) * alpha;
 
     return float4(levels > 0.0 ? dithered(shown_as, position.xy, levels) : shown_as, alpha);
 }

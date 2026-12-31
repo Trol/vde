@@ -1,6 +1,7 @@
 use std::{array, fmt};
 
 use crate::{
+    calibration::{self, Calibration},
     described::{Described, Parametric, Signal, TABLE_POINTS, table_decoded},
     matrix::Matrix,
     primaries::{Chromaticity, Primaries, bradford_adaptation},
@@ -88,6 +89,7 @@ pub enum Error {
     ImplausiblePrimaries,
     InvalidCurve,
     CurveNotRepresentable,
+    NotMonotone,
 }
 
 impl fmt::Display for Error {
@@ -131,6 +133,8 @@ impl fmt::Display for Error {
             Self::CurveNotRepresentable => {
                 f.write_str("a sampled tone curve cannot be held closely enough")
             }
+
+            Self::NotMonotone => f.write_str("a tone curve of the profile falls back on itself"),
         }
     }
 }
@@ -263,7 +267,31 @@ impl Curve {
         light.clamp(0.0, 1.0)
     }
 
-    fn is_valid(&self) -> bool {
+    pub(crate) fn rises(&self) -> bool {
+        const LOOKED_AT: usize = 4096;
+        const NOT_SEEN: f64 = 1e-4;
+
+        let mut highest = 0.0_f64;
+
+        let mut rises_at = |light: f64| {
+            let holds = light >= highest - NOT_SEEN;
+
+            highest = highest.max(light);
+            holds
+        };
+
+        match self {
+            Self::Table(values) => values
+                .iter()
+                .all(|value| rises_at(f64::from(*value) / f64::from(u16::MAX))),
+
+            Self::Gamma(_) | Self::Parametric { .. } => {
+                (0..=LOOKED_AT).all(|step| rises_at(self.light(step as f64 / LOOKED_AT as f64)))
+            }
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
         match self {
             Self::Gamma(gamma) => gamma.is_finite() && *gamma > 0.0,
             Self::Table(values) => values.len() >= 2,
@@ -353,27 +381,17 @@ struct Entry {
     size: u32,
 }
 
-impl Profile {
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let mut read = |at: u64, into: &mut [u8]| -> Result<(), Error> {
-            let start = usize::try_from(at).map_err(|_| Error::TooShort)?;
-            let end = start.checked_add(into.len()).ok_or(Error::TooShort)?;
+struct Contents {
+    version: (u8, u8),
+    class: Class,
+    space_tag: [u8; 4],
+    entries: Vec<Entry>,
+}
 
-            let slice = bytes.get(start..end).ok_or(Error::TooShort)?;
-
-            into.copy_from_slice(slice);
-            Ok(())
-        };
-
-        match Self::read_from(bytes.len() as u64, &mut read) {
-            Ok(profile) => Ok(profile),
-            Err(ReadError::Profile(error) | ReadError::Io(error)) => Err(error),
-        }
-    }
-
-    pub fn read_from<E>(
+impl Contents {
+    fn read<E>(
         length: u64,
-        mut read_at: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+        read_at: &mut impl FnMut(u64, &mut [u8]) -> Result<(), E>,
     ) -> Result<Self, ReadError<E>> {
         if length < HEADER_AND_COUNT as u64 {
             return Err(ReadError::Profile(Error::TooShort));
@@ -416,7 +434,7 @@ impl Profile {
 
         read_at(HEADER_AND_COUNT as u64, &mut raw_table).map_err(ReadError::Io)?;
 
-        let entries: Vec<Entry> = raw_table
+        let entries = raw_table
             .as_chunks::<TAG_ENTRY>()
             .0
             .iter()
@@ -427,30 +445,92 @@ impl Profile {
             })
             .collect();
 
-        let space = match &space_tag {
+        Ok(Self {
+            version,
+            class,
+            space_tag,
+            entries,
+        })
+    }
+}
+
+impl Profile {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let mut read = |at: u64, into: &mut [u8]| -> Result<(), Error> {
+            let start = usize::try_from(at).map_err(|_| Error::TooShort)?;
+            let end = start.checked_add(into.len()).ok_or(Error::TooShort)?;
+
+            let slice = bytes.get(start..end).ok_or(Error::TooShort)?;
+
+            into.copy_from_slice(slice);
+            Ok(())
+        };
+
+        match Self::read_from(bytes.len() as u64, &mut read) {
+            Ok(profile) => Ok(profile),
+            Err(ReadError::Profile(error) | ReadError::Io(error)) => Err(error),
+        }
+    }
+
+    pub fn read_from<E>(
+        length: u64,
+        mut read_at: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+    ) -> Result<Self, ReadError<E>> {
+        let contents = Contents::read(length, &mut read_at)?;
+
+        Self::of(&contents, length, &mut read_at)
+    }
+
+    pub(crate) fn read_with_calibration<E>(
+        length: u64,
+        mut read_at: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+    ) -> Result<(Self, Option<Calibration>), ReadError<E>> {
+        let contents = Contents::read(length, &mut read_at)?;
+        let profile = Self::of(&contents, length, &mut read_at)?;
+
+        let calibration = find_entry(&contents.entries, *b"vcgt")
+            .map(|entry| read_calibration(entry, length, &mut read_at))
+            .transpose()?;
+
+        Ok((profile, calibration))
+    }
+
+    fn of<E>(
+        contents: &Contents,
+        length: u64,
+        mut read_at: &mut impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+    ) -> Result<Self, ReadError<E>> {
+        let Contents {
+            version,
+            class,
+            space_tag,
+            entries,
+        } = contents;
+
+        let space = match space_tag {
             b"GRAY" => {
-                let curve = read_curve(&entries, length, *b"kTRC", &mut Vec::new(), &mut read_at)?;
+                let curve = read_curve(entries, length, *b"kTRC", &mut Vec::new(), &mut read_at)?;
 
                 Space::Grey(curve)
             }
 
             b"RGB " => {
-                let red = read_xyz(&entries, length, *b"rXYZ", &mut read_at)?;
-                let green = read_xyz(&entries, length, *b"gXYZ", &mut read_at)?;
-                let blue = read_xyz(&entries, length, *b"bXYZ", &mut read_at)?;
+                let red = read_xyz(entries, length, *b"rXYZ", &mut read_at)?;
+                let green = read_xyz(entries, length, *b"gXYZ", &mut read_at)?;
+                let blue = read_xyz(entries, length, *b"bXYZ", &mut read_at)?;
 
                 let mut seen = Vec::new();
 
                 let curves = [
-                    read_curve(&entries, length, *b"rTRC", &mut seen, &mut read_at)?,
-                    read_curve(&entries, length, *b"gTRC", &mut seen, &mut read_at)?,
-                    read_curve(&entries, length, *b"bTRC", &mut seen, &mut read_at)?,
+                    read_curve(entries, length, *b"rTRC", &mut seen, &mut read_at)?,
+                    read_curve(entries, length, *b"gTRC", &mut seen, &mut read_at)?,
+                    read_curve(entries, length, *b"bTRC", &mut seen, &mut read_at)?,
                 ];
 
-                let white = find_entry(&entries, *b"wtpt")
+                let white = find_entry(entries, *b"wtpt")
                     .map(|entry| read_xyz_entry(entry, length, &mut read_at))
                     .transpose()?;
-                let adaptation = find_entry(&entries, *b"chad")
+                let adaptation = find_entry(entries, *b"chad")
                     .map(|entry| read_chad_entry(entry, length, &mut read_at))
                     .transpose()?;
 
@@ -466,8 +546,8 @@ impl Profile {
         };
 
         Ok(Self {
-            version,
-            class,
+            version: *version,
+            class: *class,
             space,
         })
     }
@@ -657,6 +737,56 @@ fn read_curve<E>(
     Ok(curve)
 }
 
+fn read_calibration<E>(
+    entry: Entry,
+    length: u64,
+    read_at: &mut impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+) -> Result<Calibration, ReadError<E>> {
+    checked_bounds(entry, length).map_err(ReadError::Profile)?;
+
+    let size = entry.size as usize;
+
+    if size > calibration::MOST_TAG_BYTES {
+        return Err(ReadError::Profile(Error::TagTooLong(entry.name)));
+    }
+
+    let mut bytes = vec![0; size];
+
+    read_at(u64::from(entry.offset), &mut bytes).map_err(ReadError::Io)?;
+
+    Calibration::parsed(&bytes).ok_or(ReadError::Profile(Error::BadTag(entry.name)))
+}
+
+pub(crate) fn quick_transfer(curves: &[Curve; 3]) -> Option<Transfer> {
+    if curves
+        .iter()
+        .all(|curve| is_close_to(curve, |signal| Transfer::Srgb.decoded(signal)))
+    {
+        return Some(Transfer::Srgb);
+    }
+
+    let exact = curves
+        .iter()
+        .map(Curve::exact_gamma)
+        .collect::<Option<Vec<f64>>>();
+    let gamma = match exact.as_deref() {
+        Some(&[red, green, blue]) if red == green && green == blue => red,
+
+        _ => nearest_gamma(curves)?,
+    };
+
+    curves
+        .iter()
+        .all(|curve| is_close_to(curve, |signal| signal.powf(gamma)))
+        .then_some(Transfer::Gamma(gamma))
+}
+
+pub(crate) fn nearest_gamma(curves: &[Curve; 3]) -> Option<f64> {
+    let fitted = curves.iter().map(fitted_gamma).sum::<Option<f64>>()?;
+
+    Some(fitted / 3.0)
+}
+
 fn signal_of(curves: &[Curve; 3]) -> Result<Signal, Error> {
     if !curves.iter().all(Curve::is_valid) {
         return Err(Error::InvalidCurve);
@@ -831,17 +961,17 @@ fn tag_name(bytes: [u8; 4]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{Class, D50, Error, Profile, ReadError, Space};
     use crate::{Described, Matrix, Primaries, Signal, Transfer, primaries::bradford_adaptation};
 
     const D65_XYZ: [f64; 3] = [0.950_455_9, 1.0, 1.089_057_8];
-    const SRGB_D50: [[f64; 3]; 3] = [
+    pub(crate) const SRGB_D50: [[f64; 3]; 3] = [
         [0.436_07, 0.222_49, 0.013_92],
         [0.385_15, 0.716_87, 0.097_10],
         [0.143_07, 0.060_61, 0.714_10],
     ];
-    const DISPLAY_P3_D50: [[f64; 3]; 3] = [
+    pub(crate) const DISPLAY_P3_D50: [[f64; 3]; 3] = [
         [0.515_12, 0.241_20, -0.001_05],
         [0.291_98, 0.692_25, 0.041_89],
         [0.157_10, 0.066_57, 0.784_07],
@@ -856,7 +986,7 @@ mod tests {
         ((value * 65_536.0).round() as i32).to_be_bytes()
     }
 
-    fn xyz_tag(values: [f64; 3]) -> Vec<u8> {
+    pub(crate) fn xyz_tag(values: [f64; 3]) -> Vec<u8> {
         [&b"XYZ \0\0\0\0"[..], &values.map(fixed_bytes).concat()].concat()
     }
 
@@ -871,19 +1001,19 @@ mod tests {
         [&b"sf32\0\0\0\0"[..], &numbers].concat()
     }
 
-    fn para_tag(kind: u16, values: &[f64]) -> Vec<u8> {
+    pub(crate) fn para_tag(kind: u16, values: &[f64]) -> Vec<u8> {
         let numbers: Vec<u8> = values.iter().copied().flat_map(fixed_bytes).collect();
 
         [&b"para\0\0\0\0"[..], &kind.to_be_bytes(), &[0, 0], &numbers].concat()
     }
 
-    fn gamma_curv(gamma: f64) -> Vec<u8> {
+    pub(crate) fn gamma_curv(gamma: f64) -> Vec<u8> {
         let encoded = ((gamma * 256.0).round() as u16).to_be_bytes();
 
         [&b"curv\0\0\0\0\0\0\0\x01"[..], &encoded].concat()
     }
 
-    fn table_curv(count: usize, light: impl Fn(f64) -> f64) -> Vec<u8> {
+    pub(crate) fn table_curv(count: usize, light: impl Fn(f64) -> f64) -> Vec<u8> {
         let values: Vec<u8> = (0..count)
             .flat_map(|step| {
                 let signal = step as f64 / (count - 1) as f64;
@@ -896,11 +1026,11 @@ mod tests {
         [&b"curv\0\0\0\0"[..], &(count as u32).to_be_bytes(), &values].concat()
     }
 
-    fn srgb_para() -> Vec<u8> {
+    pub(crate) fn srgb_para() -> Vec<u8> {
         para_tag(3, &[2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.040_45])
     }
 
-    fn build_profile(
+    pub(crate) fn build_profile(
         major: u8,
         class: &[u8; 4],
         space: &[u8; 4],
@@ -934,7 +1064,7 @@ mod tests {
         whole
     }
 
-    fn rgb_profile(
+    pub(crate) fn rgb_profile(
         major: u8,
         class: &[u8; 4],
         colorants: [[f64; 3]; 3],

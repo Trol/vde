@@ -26,6 +26,22 @@ impl Chromaticity {
         [self.x / self.y, 1.0, (1.0 - self.x - self.y) / self.y]
     }
 
+    pub fn daylight(kelvin: f64) -> Self {
+        let inverse = 1000.0 / kelvin.clamp(4000.0, 25_000.0);
+        let [a, b, c, d] = if kelvin <= 7000.0 {
+            [-4.607_0, 2.967_8, 0.099_11, 0.244_063]
+        } else {
+            [-2.006_4, 1.901_8, 0.247_48, 0.237_040]
+        };
+
+        let x = ((a * inverse + b) * inverse + c) * inverse + d;
+
+        Self {
+            x,
+            y: (-3.0 * x + 2.87) * x - 0.275,
+        }
+    }
+
     fn warmed(self, kelvin: f64) -> Self {
         let from = of_a_black_body(UNTINTED_KELVIN);
         let to = of_a_black_body(kelvin.min(UNTINTED_KELVIN));
@@ -127,7 +143,15 @@ impl Primaries {
     }
 
     pub fn conversion_to(&self, other: &Self) -> Option<Matrix> {
-        let adapted = adaptation(self.white, other.white)?;
+        self.conversion_adapted_to(other, other.white)
+    }
+
+    pub(crate) fn conversion_adapted_to(
+        &self,
+        other: &Self,
+        white: Chromaticity,
+    ) -> Option<Matrix> {
+        let adapted = adaptation(self.white, white)?;
 
         Some(other.to_xyz()?.inverse()? * adapted * self.to_xyz()?)
     }
@@ -224,6 +248,26 @@ mod tests {
         let conversion = Primaries::WORKING.conversion_to(&warm).unwrap();
 
         assert_near(conversion.applied_to([1.0; 3]), [1.0; 3], 1e-9);
+    }
+
+    #[test]
+    fn the_daylight_of_6504_kelvin_is_d65() {
+        let daylight = Chromaticity::daylight(6504.0);
+
+        assert!((daylight.x - 0.3127).abs() < 2e-4, "{daylight:?}");
+        assert!((daylight.y - 0.3290).abs() < 2e-4, "{daylight:?}");
+    }
+
+    #[test]
+    fn daylight_grows_bluer_the_hotter_it_is_and_has_no_step_at_7000_kelvin() {
+        let [warm, below, above, cool] =
+            [4000.0, 7000.0, 7000.1, 10_000.0].map(Chromaticity::daylight);
+
+        assert!(warm.x > below.x && below.x > cool.x);
+        assert!(warm.y > below.y && below.y > cool.y);
+        assert!((below.x - above.x).abs() < 2e-4 && (below.y - above.y).abs() < 2e-4);
+        assert!((warm.x - 0.3823).abs() < 1e-3, "{warm:?}");
+        assert!((cool.x - 0.2788).abs() < 1e-3, "{cool:?}");
     }
 
     #[test]

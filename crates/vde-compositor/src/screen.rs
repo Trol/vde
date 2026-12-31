@@ -14,7 +14,7 @@ pub struct Screen {
     pub scale: Scale,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Colours {
     Told(Display),
     Assumed(Assumption),
@@ -28,9 +28,9 @@ pub enum Assumption {
 }
 
 impl Colours {
-    pub const fn display(self) -> Display {
+    pub fn display(&self) -> Display {
         match self {
-            Self::Told(display) => display,
+            Self::Told(display) => display.clone(),
             Self::Assumed(_) => Display::SRGB,
         }
     }

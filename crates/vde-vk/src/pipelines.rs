@@ -1,4 +1,4 @@
-use std::{ffi::CStr, io::Cursor, rc::Rc};
+use std::{ffi::CStr, io::Cursor, rc::Rc, sync::Arc};
 
 use ash::vk;
 use vde_core::{Seen, Turn};
@@ -178,7 +178,23 @@ impl Laid {
         }
     }
 
-    pub const fn words(words: [f32; 16]) -> Self {
+    pub fn packed(points: impl Iterator<Item = u16>) -> Vec<Self> {
+        let points: Vec<f32> = points
+            .map(|point| f32::from(point) / f32::from(u16::MAX))
+            .collect();
+
+        points
+            .chunks(16)
+            .map(|chunk| {
+                let mut words = [0.0; 16];
+
+                words[..chunk.len()].copy_from_slice(chunk);
+                Self::words(words)
+            })
+            .collect()
+    }
+
+    const fn words(words: [f32; 16]) -> Self {
         Self {
             area: [words[0], words[1], words[2], words[3]],
             colour: [words[4], words[5], words[6], words[7]],
@@ -237,12 +253,15 @@ impl Laid {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+pub const ENCODING_POINTS: usize = 256;
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
     Srgb,
     Gamma(f32),
     Pq { white_nits: f32 },
     Linear,
+    Table(Arc<[[u16; ENCODING_POINTS]; 3]>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,7 +270,7 @@ pub struct Glass {
     pub from: [f32; 2],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Correction {
     pub rows: [[f32; 3]; 3],
     pub curve: Curve,
@@ -305,13 +324,20 @@ pub(crate) struct Look {
 }
 
 impl Look {
-    pub const fn new(extent: vk::Extent2D, correction: &Correction, cut: &Cut, turn: Turn) -> Self {
+    pub const fn new(
+        extent: vk::Extent2D,
+        correction: &Correction,
+        cut: &Cut,
+        turn: Turn,
+        table_at: usize,
+    ) -> Self {
         let [[a, b, c], [d, e, f], [g, h, i]] = correction.rows;
-        let (curve, parameter) = match correction.curve {
+        let (curve, parameter) = match &correction.curve {
             Curve::Srgb => (0, 0.0),
-            Curve::Gamma(gamma) => (1, gamma),
-            Curve::Pq { white_nits } => (2, white_nits),
+            Curve::Gamma(gamma) => (1, *gamma),
+            Curve::Pq { white_nits } => (2, *white_nits),
             Curve::Linear => (3, 0.0),
+            Curve::Table(_) => (4, table_at as f32),
         };
 
         let (enlarged, enlarged_from) = match correction.glass {

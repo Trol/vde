@@ -54,8 +54,8 @@ pub use crate::{
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     rules::{Allowed, Bar, Kinds, Large, Meets, OnDesktop, OpensAs, OpensAt, Reads, Rule, Ruled},
     screens::{
-        ColourRange, NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, repeated_by,
-        turning,
+        ColourRange, NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, profile_in,
+        profiles_folder, repeated_by, turning,
     },
     seen::SeenIcon,
     settings::{

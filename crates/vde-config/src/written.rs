@@ -840,6 +840,7 @@ impl Settings {
                 .filter(|white| *white != i64::from(Screen::USUAL_WHITE_NITS))
                 .map(Value::from);
             let range = unless_usual(&screen.range, &ColourRange::default());
+            let chosen_white = screen.white.map(|kelvin| Value::from(i64::from(kelvin)));
             let turned = turning::NAMES
                 .iter()
                 .find(|(turn, _)| *turn == screen.turned)
@@ -863,6 +864,8 @@ impl Settings {
                 ("hdr", is_hdr),
                 ("white-nits", white),
                 ("range", range),
+                ("profile", screen.profile.as_deref().map(Value::from)),
+                ("white", chosen_white),
             ];
             let is_needed = told.iter().any(|(_, value)| value.is_some());
 
@@ -1504,6 +1507,8 @@ mod tests {
                     is_hdr: true,
                     white_nits: 250,
                     range: ColourRange::Limited,
+                    profile: Some("panel.icc".to_owned()),
+                    white: Some(5500),
                 },
             )]),
             text: Text {
@@ -2038,6 +2043,53 @@ mod tests {
 
         assert!(path.is_symlink());
         assert_eq!(Settings::read(&kept).unwrap(), everything());
+    }
+
+    #[test]
+    fn a_screens_profile_and_white_are_read_written_left_out_when_unset_and_absent_from_older_files()
+     {
+        let folder = Folder::new("screen-profile");
+        let path = folder.0.join("settings.toml");
+        let older = "version = 1\n\n[screens.DP-1]\nhdr = true\ncorrected = false\n";
+
+        fs::write(&path, older).unwrap();
+
+        let loaded = Settings::read(&path).unwrap();
+
+        assert_eq!(loaded.screens["DP-1"].profile, None);
+        assert_eq!(loaded.screens["DP-1"].white, None);
+        assert!(loaded.screens["DP-1"].is_hdr && !loaded.screens["DP-1"].is_corrected);
+
+        Settings::change_at(&path, |settings| {
+            let screen = settings.screens.get_mut("DP-1").unwrap();
+
+            screen.profile = Some("panel.icc".to_owned());
+            screen.white = Some(5000);
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        let read = Settings::read(&path).unwrap();
+
+        assert!(text.contains("profile = \"panel.icc\""), "{text}");
+        assert!(text.contains("white = 5000"), "{text}");
+        assert_eq!(read.screens["DP-1"].profile.as_deref(), Some("panel.icc"));
+        assert_eq!(read.screens["DP-1"].white, Some(5000));
+
+        Settings::change_at(&path, |settings| {
+            let screen = settings.screens.get_mut("DP-1").unwrap();
+
+            screen.profile = None;
+            screen.white = None;
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(
+            !text.contains("profile") && !text.contains("white"),
+            "{text}"
+        );
     }
 
     #[test]

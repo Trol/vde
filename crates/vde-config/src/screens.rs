@@ -1,7 +1,18 @@
-use std::{collections::BTreeMap, fmt, str::FromStr};
+use std::{
+    collections::BTreeMap,
+    ffi::OsStr,
+    fmt,
+    ops::RangeInclusive,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use vde_core::{Point, Turn};
+
+use crate::{error, settings::place};
+
+const PROFILES: &str = "profiles";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -24,6 +35,8 @@ pub struct Screen {
     pub is_hdr: bool,
     pub white_nits: u32,
     pub range: ColourRange,
+    pub profile: Option<String>,
+    pub white: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -76,6 +89,12 @@ pub struct NoPlace;
 
 impl Screen {
     pub const USUAL_WHITE_NITS: u32 = 203;
+    pub const WHITES: RangeInclusive<u32> = 4000..=10_000;
+
+    pub fn white_kelvin(&self) -> Option<u32> {
+        self.white
+            .map(|kelvin| kelvin.clamp(*Self::WHITES.start(), *Self::WHITES.end()))
+    }
 
     pub fn may_not_be_seen_as(&self, before: &Self) -> bool {
         let shown = |screen: &Self| {
@@ -105,8 +124,20 @@ impl Default for Screen {
             is_hdr: false,
             white_nits: Self::USUAL_WHITE_NITS,
             range: ColourRange::default(),
+            profile: None,
+            white: None,
         }
     }
+}
+
+pub fn profiles_folder() -> error::Result<PathBuf> {
+    Ok(place()?.with_file_name(PROFILES))
+}
+
+pub fn profile_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    let is_a_plain_name = Path::new(name).file_name() == Some(OsStr::new(name));
+
+    is_a_plain_name.then(|| folder.join(name))
 }
 
 impl WishedMode {
@@ -271,11 +302,61 @@ pub mod turning {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, path::Path};
 
     use vde_core::Point;
 
-    use super::{ColourRange, NoMode, NoPlace, Screen, Side, Stands, WishedMode, repeated_by};
+    use super::{
+        ColourRange, NoMode, NoPlace, Screen, Side, Stands, WishedMode, profile_in,
+        profiles_folder, repeated_by,
+    };
+
+    #[test]
+    fn a_profile_is_named_by_a_plain_file_name_and_lies_in_the_folder_of_profiles() {
+        let folder = Path::new("/home/x/.config/vde/profiles");
+
+        for name in ["panel.icc", "My screen (D65).icm", "..hidden", "a..b"] {
+            assert_eq!(profile_in(folder, name), Some(folder.join(name)), "{name}");
+        }
+
+        for name in [
+            "",
+            ".",
+            "..",
+            "/",
+            "/etc/passwd",
+            "../panel.icc",
+            "a/panel.icc",
+            "panel.icc/",
+            "panel.icc/.",
+            "./panel.icc",
+        ] {
+            assert_eq!(profile_in(folder, name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_folder_of_profiles_is_beside_the_settings_file() {
+        let folder = profiles_folder().unwrap();
+
+        assert!(folder.ends_with("vde/profiles"), "{}", folder.display());
+    }
+
+    #[test]
+    fn a_white_outside_the_daylight_that_can_be_chosen_is_taken_to_its_nearest() {
+        let white = |white| {
+            Screen {
+                white,
+                ..Screen::default()
+            }
+            .white_kelvin()
+        };
+
+        assert_eq!(white(None), None);
+        assert_eq!(white(Some(5000)), Some(5000));
+        assert_eq!(white(Some(1000)), Some(4000));
+        assert_eq!(white(Some(u32::MAX)), Some(10_000));
+    }
 
     #[test]
     fn changing_the_colour_range_may_leave_nothing_to_see() {
