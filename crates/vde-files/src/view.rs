@@ -1150,6 +1150,15 @@ impl Shown {
     }
 }
 
+pub fn picture_of_a_folder(files: &Files, path: &Path) -> Option<Picture> {
+    const SIDE: u32 = 16;
+    const PLAIN: &str = "folder";
+
+    let own = files.places.icon_of(path).unwrap_or(PLAIN);
+
+    icon(&files.pictures, own, SIDE)
+}
+
 fn icon(pictures: &Pictures, name: &str, side: u32) -> Option<Picture> {
     pictures.of(Wanted::Icon {
         name: name.to_owned(),

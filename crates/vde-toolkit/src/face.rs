@@ -25,9 +25,9 @@ use vde_core::{Chord, Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
-    Around, Asked, Beside, Chrome, ChromeLook, Entry, GrowsFrom, Icon, Measure, Menu, Message,
-    Palette, Panel, Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, Standing, TabId,
-    TextField, Thickness, Tiles,
+    Around, Asked, Beside, Chrome, ChromeLook, Entry, Folds, GrowsFrom, Icon, Measure, Menu,
+    Message, Palette, Panel, Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch,
+    Standing, TabId, TextField, Thickness, Tiles,
 };
 
 pub(crate) use self::tearing::Departure;
@@ -289,6 +289,7 @@ pub struct Face<A: App> {
     pub(crate) lodger: Option<Lodger>,
     pub(crate) carries_windows: bool,
     loose: Option<Loose>,
+    folds: Folds,
     gap: Option<Gap>,
     lands: Option<(TabId, f32)>,
     departing: Vec<Departure>,
@@ -440,6 +441,7 @@ impl<A: App> Face<A> {
             lodger: None,
             carries_windows: false,
             loose: None,
+            folds: Folds::default(),
             gap: None,
             lands: None,
             departing: Vec::new(),
@@ -1194,9 +1196,20 @@ impl<A: App> Face<A> {
         let window = Rect::new(0.0, 0.0, width, height);
         let look = self.look();
 
+        let mut folds = std::mem::take(&mut self.folds);
+
+        folds.awaits(self.gap.as_ref().map(Gap::tab));
+
         let mut chrome = match self.strip_tabs() {
             Some(tabs) if !self.extent.states.is_full_screen || tabs.open().len() > 1 => {
-                let chrome = Chrome::laid_out(&tabs, window, &self.measure, look);
+                let mut chrome = Chrome::folded(&tabs, window, &self.measure, look, &mut folds);
+
+                chrome.wears(
+                    tabs.open()
+                        .iter()
+                        .filter_map(|tab| Some((tab.id, self.app.sign_of_tab(tab.id)?)))
+                        .collect(),
+                );
 
                 Some(if self.app.has_settings() {
                     chrome
@@ -1211,6 +1224,8 @@ impl<A: App> Face<A> {
 
             _ => None,
         };
+
+        self.folds = folds;
 
         if self.windows.buttons == TitleButtons::Left {
             chrome = chrome.map(Chrome::with_its_buttons_first);

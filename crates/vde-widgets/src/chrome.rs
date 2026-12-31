@@ -1,7 +1,9 @@
 mod beside;
+mod folded;
 mod titled;
 
 pub(crate) use beside::draw_name;
+pub use folded::Folds;
 use vde_core::{Picture, Rgb};
 
 use crate::{
@@ -78,6 +80,12 @@ struct SettingsPlaced {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum TabSign {
+    Picture(Picture),
+    Icon(Icon),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Chrome {
     pub whole: Rect,
     pub body: Rect,
@@ -89,6 +97,8 @@ pub struct Chrome {
     awaited: Option<TabId>,
     divider: Option<Rect>,
     is_leftward: bool,
+    is_cut: (bool, bool),
+    signs: Vec<(TabId, TabSign)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +176,50 @@ impl Seen<'_> {
 impl Chrome {
     pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) -> Self {
         beside::laid_out(tabs, window, measure, look)
+    }
+
+    pub fn folded(
+        tabs: &Tabs,
+        window: Rect,
+        measure: &Measure,
+        look: ChromeLook,
+        folds: &mut Folds,
+    ) -> Self {
+        folded::laid_out(tabs, window, measure, look, folds)
+    }
+
+    pub fn wears(&mut self, signs: Vec<(TabId, TabSign)>) {
+        self.signs = signs;
+    }
+
+    pub fn names_cut_short<'a>(
+        &'a self,
+        tabs: &'a Tabs,
+        measure: &'a Measure,
+    ) -> impl Iterator<Item = (&'a Tab, Rect)> {
+        self.placed(tabs)
+            .filter(|(tab, placed)| {
+                self.awaited != Some(tab.id) && folded::is_cut(tab, placed.rect, measure)
+            })
+            .map(|(tab, placed)| (tab, placed.rect.shared_with(&self.strip)))
+            .filter(|(_, seen)| seen.width > 0.0)
+    }
+
+    fn sign_of(&self, tab: TabId) -> Option<&TabSign> {
+        self.signs
+            .iter()
+            .find(|(known, _)| *known == tab)
+            .map(|(_, sign)| sign)
+    }
+
+    fn puts_the_plus(&mut self, at: Rect) {
+        if let Some((_, plus)) = self
+            .parts
+            .iter_mut()
+            .find(|(part, _)| *part == Part::OpenTab)
+        {
+            *plus = at;
+        }
     }
 
     #[must_use]
@@ -317,6 +371,23 @@ impl Chrome {
             .unwrap_or_else(|| others().count())
     }
 
+    pub fn place_when_held(&self, tab: TabId, left: f32) -> usize {
+        let Some(held) = self.tabs.iter().position(|placed| placed.id == tab) else {
+            return self.place_for(tab, left);
+        };
+        let right = left + self.tabs[held].rect.width;
+        let middle = |placed: &Placed| placed.rect.x + placed.rect.width / 2.0;
+
+        let before = self.tabs[..held]
+            .iter()
+            .filter(|placed| middle(placed) <= left);
+        let passed = self.tabs[held + 1..]
+            .iter()
+            .filter(|placed| middle(placed) < right);
+
+        before.count() + passed.count()
+    }
+
     pub fn hold(&mut self, tab: TabId, left: f32) {
         let strip = self.strip;
         let end = self
@@ -447,7 +518,11 @@ impl Chrome {
             held: self.held,
         };
 
-        beside::draw(self, &seen, on);
+        if look.has_plain_tabs {
+            folded::draw(self, &seen, on);
+        } else {
+            beside::draw(self, &seen, on);
+        }
     }
 
     fn placed<'a>(&'a self, tabs: &'a Tabs) -> impl Iterator<Item = (&'a Tab, &'a Placed)> {
@@ -682,7 +757,7 @@ fn scrolled_to_show(focused: (f32, f32), shown: f32, whole: f32) -> f32 {
 mod tests {
     use vde_theme::{Appearance, Hue, Theme};
 
-    use super::{Chrome, ChromeLook, Part, TabStyle, Thickness};
+    use super::{Chrome, ChromeLook, Folds, Part, TabStyle, Thickness};
     use crate::{
         Host, Measure, Moving, Name, Pane, Rect, Shape, Sketch, Tab, TabId, Tabs, Wear, Working,
     };
@@ -1348,5 +1423,179 @@ mod tests {
         tabs.focused_mut().is_filled_by_one = true;
 
         assert_eq!(signs(&tabs), 0);
+    }
+
+    const OF_A_PROGRAM: ChromeLook = ChromeLook {
+        has_an_icon: true,
+        has_plain_tabs: true,
+        ..LOOK
+    };
+
+    fn folded(tabs: &Tabs, window: Rect, folds: &mut Folds) -> Chrome {
+        Chrome::folded(tabs, window, &measure(), OF_A_PROGRAM, folds)
+    }
+
+    fn widths_of(chrome: &Chrome) -> Vec<f32> {
+        chrome.tabs.iter().map(|tab| tab.rect.width).collect()
+    }
+
+    #[test]
+    fn the_tab_that_is_shown_is_open_and_all_others_are_folded_alike() {
+        let mut tabs = many(4);
+
+        let chrome = folded(&tabs, WINDOW, &mut Folds::default());
+        let shown = tabs.focused_place();
+        let widths = widths_of(&chrome);
+
+        assert_eq!(widths[shown], 220.0);
+        assert!(
+            widths
+                .iter()
+                .enumerate()
+                .all(|(place, width)| place == shown || *width == 112.0)
+        );
+
+        tabs.focus(tabs.open()[0].id);
+
+        let other = folded(&tabs, WINDOW, &mut Folds::default());
+
+        assert_eq!(widths_of(&other)[0], 220.0);
+        assert_eq!(
+            other.part_rect(Part::OpenTab),
+            chrome.part_rect(Part::OpenTab)
+        );
+    }
+
+    #[test]
+    fn many_tabs_fold_as_far_as_their_icon_and_are_scrolled_only_then() {
+        let window = Rect::new(0.0, 0.0, 960.0, 600.0);
+        let few = folded(&many(15), window, &mut Folds::default());
+
+        assert_eq!(few.is_cut, (false, false));
+        assert!(widths_of(&few).iter().all(|width| *width >= 28.0));
+
+        let mut folds = Folds::default();
+        let mut tabs = many(60);
+
+        tabs.focus(tabs.open()[0].id);
+
+        let chrome = folded(&tabs, window, &mut folds);
+        let shown = tabs.focused().id;
+
+        assert!(chrome.is_cut.1);
+        assert!(chrome.tab_rect(shown).unwrap().width > 140.0);
+        assert!(folds.scroll(400.0));
+        assert!(folded(&tabs, window, &mut folds).is_cut.0);
+
+        let last = tabs.open()[59].id;
+
+        tabs.focus(last);
+
+        let chrome = folded(&tabs, window, &mut folds);
+
+        assert_eq!(chrome.is_cut, (true, false));
+        assert!(chrome.tab_rect(last).unwrap().width > 140.0);
+        assert!(!folds.scroll(50.0));
+    }
+
+    #[test]
+    fn the_next_tab_can_be_closed_where_the_last_one_was_until_the_pointer_leaves() {
+        let window = Rect::new(0.0, 0.0, 700.0, 600.0);
+        let mut folds = Folds::default();
+        let mut tabs = many(8);
+
+        tabs.focus(tabs.open()[2].id);
+
+        let before = folded(&tabs, window, &mut folds);
+        let first = tabs.focused().id;
+        let closed_at = |chrome: &Chrome, tab: TabId| {
+            chrome
+                .tabs
+                .iter()
+                .find(|placed| placed.id == tab)
+                .and_then(|placed| placed.closing)
+                .unwrap()
+        };
+
+        folds.keeps(&before, first);
+
+        let next = tabs.open()[3].id;
+
+        tabs.close(first);
+        tabs.focus(next);
+
+        let after = folded(&tabs, window, &mut folds);
+
+        assert_eq!(closed_at(&after, next), closed_at(&before, first));
+
+        let last = tabs.open()[6].id;
+
+        tabs.focus(last);
+
+        let before = folded(&tabs, window, &mut folds);
+
+        folds.keeps(&before, last);
+        tabs.close(last);
+
+        let now_last = tabs.open()[5].id;
+
+        tabs.focus(now_last);
+
+        let after = folded(&tabs, window, &mut folds);
+
+        assert_eq!(closed_at(&after, now_last), closed_at(&before, last));
+        assert!(folds.lets_go());
+        assert_ne!(
+            closed_at(&folded(&tabs, window, &mut folds), now_last),
+            closed_at(&before, last)
+        );
+        assert!(!folds.lets_go());
+    }
+
+    #[test]
+    fn a_neighbour_makes_way_once_the_edge_of_the_held_tab_is_past_its_middle() {
+        let mut tabs = many(4);
+
+        tabs.focus(tabs.open()[1].id);
+
+        let chrome = folded(&tabs, WINDOW, &mut Folds::default());
+        let held = tabs.focused().id;
+        let left = chrome.tab_rect(held).unwrap().x;
+        let place = |by: f32| chrome.place_when_held(held, left + by);
+
+        assert_eq!(place(0.0), 1);
+        assert_eq!(place(57.0), 1);
+        assert_eq!(place(60.0), 2);
+        assert_eq!(place(175.0), 3);
+        assert_eq!(place(-57.0), 1);
+        assert_eq!(place(-60.0), 0);
+    }
+
+    #[test]
+    fn a_name_without_room_is_known_and_so_is_the_place_that_awaits_a_tab() {
+        let mut tabs = many(20);
+        let mut folds = Folds::default();
+        let window = Rect::new(0.0, 0.0, 700.0, 600.0);
+
+        tabs.focus(tabs.open()[0].id);
+
+        let measure = measure();
+        let chrome = folded(&tabs, window, &mut folds);
+
+        assert!(
+            chrome
+                .names_cut_short(&tabs, &measure)
+                .all(|(tab, _)| tab.id != tabs.focused().id)
+        );
+        assert!(chrome.names_cut_short(&tabs, &measure).count() > 10);
+
+        let awaited = tabs.open()[3].id;
+
+        folds.awaits(Some(awaited));
+
+        let chrome = folded(&tabs, window, &mut folds);
+
+        assert!(chrome.tab_rect(awaited).unwrap().width > 140.0);
+        assert!(chrome.tab_rect(tabs.focused().id).unwrap().width < 60.0);
     }
 }

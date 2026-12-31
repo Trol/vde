@@ -74,6 +74,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [S] Pictures and links dragged out of a browser, which names no file, kept by Files where they are dropped.
+- [S] `vde-toolkit`: a list of all tabs beside the plus where they no longer fit, a ring in a tab while its file or folder is read, the arrow keys in the
+  bar of tabs, and the editor's buttons behind the three dots in a narrow window.
 - [S] `vde-toolkit`: a tab pulled off its window by a finger, which stays where it was now, as a finger cannot start that drag.
 - [S] Tabs dragged out of Files, the editor, Firefox and Chromium tried in a real session, on a scaled screen and on two screens.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.

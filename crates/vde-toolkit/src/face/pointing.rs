@@ -398,6 +398,11 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if self.scroll_the_tabs(by) {
+            self.is_stale = true;
+            return;
+        }
+
         let Some(region) = self.page.sideways_at(x, y) else {
             return;
         };
@@ -429,6 +434,10 @@ impl<A: App> Face<A> {
 
         self.rests();
         self.is_stale = true;
+
+        if self.scroll_the_tabs(by) {
+            return;
+        }
 
         if self.scroll_the_editor(at, (0.0, by), now) {
             return;
@@ -554,6 +563,7 @@ impl<A: App> Face<A> {
         self.pointed = surface
             .map(|(x, y)| self.within_surface(x, y))
             .map(|at| self.caught_beside_a_button(at));
+        self.lets_the_tabs_fold_again();
 
         if let Some(holding) = self.holding {
             self.drag(holding, now);
@@ -832,7 +842,7 @@ impl<A: App> Face<A> {
                 });
 
                 if has_moved {
-                    self.carry(tab, x, now);
+                    self.carry(tab, x - aside, now);
                 }
             }
 
@@ -1006,8 +1016,11 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn carry(&mut self, tab: TabId, x: f32, now: Instant) {
-        let place = self.chrome.as_ref().map(|chrome| chrome.place_for(tab, x));
+    fn carry(&mut self, tab: TabId, left: f32, now: Instant) {
+        let place = self
+            .chrome
+            .as_ref()
+            .map(|chrome| chrome.place_when_held(tab, left));
         let stands = self.app.tabs().and_then(|tabs| tabs.place_of(tab));
 
         if let Some(place) = place
@@ -1376,6 +1389,24 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn close_where_it_is_pointed(&mut self, tab: TabId, now: Instant) {
+        if let Some(chrome) = &self.chrome {
+            self.folds.keeps(chrome, tab);
+        }
+
+        self.ask_for_a_tab(TabAsked::Close(tab), now);
+    }
+
+    fn scroll_the_tabs(&mut self, by: f32) -> bool {
+        self.over.is_none() && self.is_on_the_title_bar() && self.folds.scroll(by)
+    }
+
+    pub(super) fn lets_the_tabs_fold_again(&mut self) {
+        if !self.is_on_the_title_bar() && self.folds.lets_go() {
+            self.is_stale = true;
+        }
+    }
+
     fn press_the_chrome(
         &mut self,
         part: Part,
@@ -1421,7 +1452,7 @@ impl<A: App> Face<A> {
             }
 
             (Part::Tab(tab) | Part::CloseTab(tab), PointerButton::Middle) => {
-                self.ask_for_a_tab(TabAsked::Close(tab), now);
+                self.close_where_it_is_pointed(tab, now);
             }
 
             (Part::SettingsTab, PointerButton::Left) => {
@@ -1884,7 +1915,7 @@ impl<A: App> Face<A> {
                 Part::Settings => self.ask_for_a_tab(TabAsked::OpenTheSettings, now),
                 Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
                 Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
-                Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
+                Part::CloseTab(tab) => self.close_where_it_is_pointed(tab, now),
                 _ => {}
             },
 

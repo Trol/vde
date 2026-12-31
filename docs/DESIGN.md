@@ -167,6 +167,10 @@ dragged it stays an arrow, with a plus where it would be copied, as a hand hides
 - A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
 - What comes among others waits for the room it needs, and what goes is gone before the others close over it: words never lie on words.
 - The tab that is shown lies over all others while it moves.
+- The shown tab is open, 150 to 220 wide, and every other is folded towards its icon, 28 to 112 wide and all alike. No name decides a width, and the sum
+  of the widths stays when another tab is shown, so the pressed tab stays under the pointer.
+- A name that does not fit fades out over 16 and is told in full below the bar. It never ends in "…", so nothing changes while a tab opens.
+- Where a tab was closed, the next one's cross comes to lie. Widths are kept until the pointer leaves the bar.
 - Springs go at the speed chosen in the settings, as all motion does. In a pile, what stays closes up and what comes waits until there is room.
 - Words that a mark glides over change their colour where the mark is, not all at once (`on_what_glides`).
 - What is dragged or slid is under the finger in the same frame, without a spring. The place it would take is shown and glides.

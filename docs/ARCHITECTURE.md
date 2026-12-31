@@ -1045,6 +1045,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   its keyboard come from `Panel`.
 - **A dialog is drawn in its window**, not as a surface of its own: `App::dialog` says what it shows, and it has a bar, holds
   the keys and the pointer, and lets menus, popups and questions rise above it. Whatever is behind it hears nothing.
+- **Tabs of programs fold** (`chrome/folded.rs` of `vde-widgets`). Where each one goes is laid out at once and clicks are read against that; `Mover` lets
+  the edges follow, and `Moving::Unfolding` is a ground as wide as its tab is by now. What has to be known from one layout to the next, how
+  far the bar is scrolled and which widths are kept after a close, is in `Folds`. `App::sign_of_tab` gives the picture of a file or folder.
 - **A program puts its own buttons in the title bar** with `App::title_buttons`, before the window buttons. Tabs make way
   for them, and a press on one never moves the window.
 - **A program says what it is** with `App::about`. A click on its icon then offers all commands and About, which is a

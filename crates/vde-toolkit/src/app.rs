@@ -7,7 +7,9 @@ use vde_theme::{Appearance, Theme};
 use vde_wayland::{
     Bearing, Files, Hung, KnownPlace, Opening, PointerButton, Screen, Station, Wire,
 };
-use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
+use vde_widgets::{
+    Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, TabSign, Tabs,
+};
 
 use crate::{
     about::About,
@@ -355,6 +357,10 @@ pub trait App {
     }
 
     fn tabs(&self) -> Option<&Tabs> {
+        None
+    }
+
+    fn sign_of_tab(&self, _tab: TabId) -> Option<TabSign> {
         None
     }
 

@@ -20,7 +20,7 @@ use vde_toolkit::{
     sheet::Change,
     theme::Appearance,
     wayland,
-    widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
+    widgets::{Icon, Pane, Question, Tab, TabId, TabSign, Tabs},
 };
 use vde_words::common;
 use vde_work::{Bin, Folder, Found, Orders, Sorting, Trouble, Watch, Way, Why, title_of};
@@ -1589,6 +1589,15 @@ impl App for Files {
 
     fn tabs(&self) -> Option<&Tabs> {
         self.chooser.is_none().then_some(&self.tabs)
+    }
+
+    fn sign_of_tab(&self, tab: TabId) -> Option<TabSign> {
+        let path = &self.seen.get(&tab)?.listing.folder.path;
+
+        Some(
+            view::picture_of_a_folder(self, path)
+                .map_or(TabSign::Icon(Icon::Folder), TabSign::Picture),
+        )
     }
 
     fn can_give_away(&self, tab: TabId) -> bool {

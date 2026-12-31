@@ -52,6 +52,12 @@ pub(crate) struct Departure {
     pub hangs_at: Option<(i32, i32)>,
 }
 
+impl Gap {
+    pub(super) const fn tab(&self) -> TabId {
+        self.tab
+    }
+}
+
 impl<A: App> Face<A> {
     pub(super) fn pulls_a_tab(
         &mut self,

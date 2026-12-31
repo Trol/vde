@@ -259,6 +259,7 @@ pub struct Coming {
     pub is_held: bool,
     pub is_there: bool,
     pub is_there_with_what_holds_it: bool,
+    pub hangs_from_its_end: bool,
 }
 
 impl Coming {
@@ -274,6 +275,7 @@ impl Coming {
             is_held: false,
             is_there: false,
             is_there_with_what_holds_it: false,
+            hangs_from_its_end: false,
         }
     }
 
@@ -373,6 +375,13 @@ pub enum Moving {
     },
     Glow {
         who: u64,
+        rect: Rect,
+        tint: Tint,
+        radius: f32,
+        is_on: bool,
+    },
+    Unfolding {
+        who: Option<u64>,
         rect: Rect,
         tint: Tint,
         radius: f32,

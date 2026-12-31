@@ -67,6 +67,13 @@ impl<A: App> Face<A> {
             }
         }
 
+        if let Some(tabs) = self.strip_tabs() {
+            for (tab, rect) in chrome.names_cut_short(&tabs, &self.measure) {
+                page.take_a_button(chrome.whole, rect, named(("tab", tab.id)), Deed::Nothing);
+                page.tell_of_the_last(tab.title().to_owned());
+            }
+        }
+
         if let Some(rect) = chrome.part_rect(Part::Icon)
             && let Some(about) = self.app.about()
         {

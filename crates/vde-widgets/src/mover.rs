@@ -584,6 +584,7 @@ impl Mover {
             is_held,
             is_there,
             is_there_with_what_holds_it,
+            hangs_from_its_end,
         } = *coming;
         let is_there = is_there
             || is_there_with_what_holds_it
@@ -672,6 +673,10 @@ impl Mover {
         if let Some(width) = group.width {
             group.left = level.by.x + at.0 + x.round();
             within = Some(column(group.left, width.at));
+
+            if hangs_from_its_end && let Some(to) = coming.width {
+                x += width.at - to;
+            }
         }
 
         if let Some(pane) = pane_of(who)
@@ -856,6 +861,37 @@ impl Mover {
                 if let Some(tint) = self.glowed(*who, *tint, *is_on, now) {
                     self.placed.push(Shape::Fill {
                         rect: by.rect(*rect),
+                        tint: by.tint(tint),
+                        radius: *radius,
+                    });
+                }
+            }
+
+            Moving::Unfolding {
+                who,
+                rect,
+                tint,
+                radius,
+                is_on,
+            } => {
+                let shown = match who {
+                    Some(who) => self.glowed(*who, *tint, *is_on, now),
+                    None => Some(*tint),
+                };
+                let unfolded = level.who.and_then(|who| {
+                    let group = self.groups.get(&who)?;
+
+                    Some((group.left, group.width?.at.round()))
+                });
+                let (x, width) = unfolded.unwrap_or((rect.x + by.x, rect.width));
+
+                if let Some(tint) = shown {
+                    self.placed.push(Shape::Fill {
+                        rect: Rect {
+                            x,
+                            width,
+                            ..by.rect(*rect)
+                        },
                         tint: by.tint(tint),
                         radius: *radius,
                     });

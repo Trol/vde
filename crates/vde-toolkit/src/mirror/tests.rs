@@ -263,6 +263,7 @@ fn what_unfolds_in_a_turned_window_does_so_where_it_is_seen() {
         [Shape::Moving(Moving::Enter(Coming {
             at: (680.0, 6.0),
             from: (-0.0, 0.0),
+            hangs_from_its_end: true,
             ..tab
         }))]
     );

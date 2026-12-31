@@ -49,6 +49,8 @@ impl Chrome {
             awaited: None,
             divider,
             is_leftward: false,
+            is_cut: (false, false),
+            signs: Vec::new(),
         }
     }
 
