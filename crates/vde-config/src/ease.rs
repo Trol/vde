@@ -1,12 +1,24 @@
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Colours {
+    #[default]
+    AsTheyAre,
+    Grey,
+    ForWeakRed,
+    ForWeakGreen,
+    ForWeakBlue,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Ease {
     #[serde(rename = "high-contrast")]
     pub is_in_high_contrast: bool,
+    pub colours: Colours,
     #[serde(rename = "keys-stick")]
     pub do_keys_stick: bool,
     #[serde(rename = "keys-held-for")]

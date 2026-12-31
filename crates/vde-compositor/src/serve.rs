@@ -15,8 +15,9 @@ use rustix::{
     process::{Resource, Rlimit, getrlimit, setrlimit},
     time::{ClockId, clock_gettime},
 };
+use vde_color::{Filter, Sight};
 use vde_config::{
-    Bindings, Clicks, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
+    Bindings, Clicks, Colours, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
     Settings, Stands, SuperAlone, THE_TASK_MANAGER, Text, TitleBars, TitleButtons, Trial, Varies,
     Watch, When, WishedMode, X11Scale,
 };
@@ -337,10 +338,13 @@ impl Server {
     fn warm_the_screens(&mut self) {
         self.dusk.step(now());
 
-        let warmth = self.dusk.warmth();
+        let filter = Filter {
+            warmth: self.dusk.warmth(),
+            sight: sight_of(self.settings.ease.colours),
+        };
 
         for graphics in &mut self.graphics {
-            graphics.warm(warmth, &mut self.wayland.shell);
+            graphics.filter(filter, &mut self.wayland.shell);
         }
     }
 
@@ -1738,6 +1742,16 @@ const fn command_of(does: Does) -> Command {
         Does::Enlarge => Command::Enlarge,
         Does::Reduce => Command::Reduce,
         Does::UsualSize => Command::ShowTheUsualSize,
+    }
+}
+
+const fn sight_of(colours: Colours) -> Sight {
+    match colours {
+        Colours::AsTheyAre => Sight::Full,
+        Colours::Grey => Sight::Grey,
+        Colours::ForWeakRed => Sight::WeakInRed,
+        Colours::ForWeakGreen => Sight::WeakInGreen,
+        Colours::ForWeakBlue => Sight::WeakInBlue,
     }
 }
 

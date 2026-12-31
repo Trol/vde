@@ -14,6 +14,7 @@ use vde_toolkit::{
 use crate::{
     board::{Board, tiled},
     marks::{At, Brush, Tool, between},
+    straight::along_one_way,
     things::{Area, Grip, Thing, What},
 };
 
@@ -40,7 +41,10 @@ pub struct Writing {
 
 #[derive(Clone, Debug)]
 enum Hand {
-    Draws(Vec<At>),
+    Draws {
+        points: Vec<At>,
+        freely: usize,
+    },
     Carries {
         thing: Arc<Thing>,
         grip: Option<Grip>,
@@ -70,6 +74,8 @@ pub struct Drawing {
     chosen: Option<usize>,
     fonts: Option<Arc<Mutex<Fonts>>>,
     hand: Option<Hand>,
+    reached: Option<At>,
+    is_held_straight: bool,
     clicked: Option<(Instant, At)>,
     awaits_paint: bool,
     turns: u32,
@@ -174,6 +180,8 @@ impl Drawing {
             chosen: None,
             fonts: None,
             hand: None,
+            reached: None,
+            is_held_straight: false,
             clicked: None,
             awaits_paint: false,
             turns: 0,
@@ -279,6 +287,8 @@ impl Drawing {
     pub fn begin(&mut self, at: At) -> bool {
         const AGAIN_WITHIN: Duration = Duration::from_millis(400);
 
+        self.reached = None;
+
         let now = Instant::now();
         let is_again = self
             .clicked
@@ -325,7 +335,10 @@ impl Drawing {
             Tool::Text => self.write_at(at),
 
             _ => {
-                self.hand = Some(Hand::Draws(vec![at]));
+                self.hand = Some(Hand::Draws {
+                    points: vec![at],
+                    freely: 1,
+                });
                 self.paint();
             }
         }
@@ -347,21 +360,36 @@ impl Drawing {
         const STEADY: f32 = 3.0;
 
         let is_steady = |from: At| from.distance(at) < STEADY * self.brush.unit;
+        let tool = self.brush.tool;
+        let whole = self.board.as_ref().map(Board::size).unwrap_or_default();
+
+        self.reached = Some(at);
 
         match &mut self.hand {
             None => return,
 
-            Some(Hand::Draws(points)) => {
-                match self.brush.tool {
+            Some(Hand::Draws { points, freely }) => {
+                match tool {
+                    Tool::Pen | Tool::Highlighter if self.is_held_straight => {
+                        points.truncate(*freely);
+                    }
+
                     Tool::Pen | Tool::Highlighter => {
                         if points.last().is_some_and(|last| last.distance(at) < 1.0) {
                             return;
                         }
+
+                        *freely = points.len() + 1;
                     }
 
                     Tool::Number => points.clear(),
                     _ => points.truncate(1),
                 }
+
+                let at = points
+                    .last()
+                    .filter(|_| self.is_held_straight)
+                    .map_or(at, |from| tool.held_straight(*from, at, whole));
 
                 points.push(at);
             }
@@ -401,6 +429,28 @@ impl Drawing {
         }
     }
 
+    pub const fn is_held_straight(&self) -> bool {
+        self.is_held_straight
+    }
+
+    pub fn hold(
+        &mut self,
+        is_held_straight: bool,
+        asks_to_be_painted: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.is_held_straight == is_held_straight {
+            return false;
+        }
+
+        self.is_held_straight = is_held_straight;
+
+        if let Some(at) = self.reached.filter(|_| self.hand.is_some()) {
+            self.go(at, asks_to_be_painted);
+        }
+
+        true
+    }
+
     pub fn paint(&mut self) {
         self.awaits_paint = false;
 
@@ -418,7 +468,7 @@ impl Drawing {
                 return;
             }
 
-            Some(Hand::Draws(points)) => {
+            Some(Hand::Draws { points, .. }) => {
                 let what = match (self.brush.tool, points.first()) {
                     (Tool::Crop, _) | (_, None) => return,
                     (Tool::Number, Some(at)) => What::Dot {
@@ -439,6 +489,7 @@ impl Drawing {
                 is_lifted,
             }) => {
                 let by = (to.x - from.x, to.y - from.y);
+                let is_held = self.is_held_straight;
 
                 if by == (0.0, 0.0) {
                     return;
@@ -454,15 +505,16 @@ impl Drawing {
                 }
 
                 match grip {
+                    None if is_held => thing.moved(along_one_way(by), &mut fonts),
                     None => thing.moved(by, &mut fonts),
-                    Some(grip) => thing.pulled(*grip, by, &mut fonts),
+                    Some(grip) => thing.pulled(*grip, by, is_held, &mut fonts),
                 }
             }
         };
 
         match thing {
             Some(thing) => board.draw(thing),
-            None if matches!(self.hand, Some(Hand::Draws(_))) => board.drop_the_draft(),
+            None if matches!(self.hand, Some(Hand::Draws { .. })) => board.drop_the_draft(),
             None => {}
         }
     }
@@ -477,7 +529,7 @@ impl Drawing {
         };
 
         match hand {
-            Hand::Draws(_) if self.brush.tool == Tool::Crop => {
+            Hand::Draws { .. } if self.brush.tool == Tool::Crop => {
                 let area = cut_out_by(&hand);
 
                 if let (Some(board), Some(area)) = (&mut self.board, area)
@@ -488,7 +540,7 @@ impl Drawing {
                 }
             }
 
-            Hand::Draws(_) => self.keep_and_choose(),
+            Hand::Draws { .. } => self.keep_and_choose(),
 
             Hand::Carries {
                 is_lifted: true, ..
@@ -700,7 +752,7 @@ impl Drawing {
         if matches!(
             self.hand,
             Some(
-                Hand::Draws(_)
+                Hand::Draws { .. }
                     | Hand::Carries {
                         is_lifted: true,
                         ..
@@ -772,7 +824,7 @@ impl Drawing {
 }
 
 fn cut_out_by(hand: &Hand) -> Option<Rect> {
-    let Hand::Draws(points) = hand else {
+    let Hand::Draws { points, .. } = hand else {
         return None;
     };
 
@@ -958,5 +1010,90 @@ mod tests {
 
         assert!(!drawing.begin(At::new(500.0, 350.0)));
         assert!(drawing.begin(At::new(110.0, 101.0)));
+    }
+
+    fn drawn_along(drawing: &Drawing) -> Vec<At> {
+        let board = drawing.board.as_ref().unwrap();
+
+        match &board.thing(board.topmost().unwrap()).unwrap().what {
+            What::Along(points) => points.iter().map(|at| at.rounded()).collect(),
+            other => panic!("{other:?} is not drawn along a way"),
+        }
+    }
+
+    #[test]
+    fn shift_holds_a_line_level_and_a_box_square_and_letting_it_go_frees_them_at_once() {
+        for (tool, held) in [(Tool::Line, (200.0, 100.0)), (Tool::Box, (200.0, 200.0))] {
+            let mut drawing = drawing(tool);
+
+            drawing.begin(At::new(100.0, 100.0));
+            drawing.go(At::new(200.0, 110.0), || true);
+            drawing.hold(true, || true);
+            drawing.paint();
+            drawing.end();
+
+            assert_eq!(
+                drawn_along(&drawing),
+                [At::new(100.0, 100.0), At::new(held.0, held.1)]
+            );
+
+            drawing.cancel();
+            drawing.begin(At::new(300.0, 100.0));
+            drawing.go(At::new(400.0, 110.0), || true);
+            drawing.hold(false, || true);
+            drawing.end();
+
+            assert_eq!(
+                drawn_along(&drawing),
+                [At::new(300.0, 100.0), At::new(400.0, 110.0)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_pen_draws_straight_on_from_where_shift_was_pressed() {
+        let mut drawing = drawing(Tool::Pen);
+
+        drawing.begin(At::new(100.0, 100.0));
+        drawing.go(At::new(110.0, 120.0), || true);
+        drawing.hold(true, || true);
+        drawing.go(At::new(150.0, 124.0), || true);
+        drawing.go(At::new(210.0, 126.0), || true);
+        drawing.hold(false, || true);
+        drawing.go(At::new(215.0, 140.0), || true);
+        drawing.end();
+
+        assert_eq!(
+            drawn_along(&drawing),
+            [
+                At::new(100.0, 100.0),
+                At::new(110.0, 120.0),
+                At::new(210.0, 120.0),
+                At::new(210.0, 126.0),
+                At::new(215.0, 140.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn shift_moves_a_mark_one_way_and_keeps_its_shape_as_a_corner_is_pulled() {
+        let mut drawing = drawing(Tool::Box);
+
+        drag(&mut drawing, (100.0, 100.0), (200.0, 150.0));
+        drawing.hold(true, || true);
+        drag(&mut drawing, (200.0, 150.0), (300.0, 160.0));
+
+        assert_eq!(
+            drawn_along(&drawing),
+            [At::new(100.0, 100.0), At::new(300.0, 200.0)]
+        );
+
+        drawing.pick(Tool::Select);
+        drag(&mut drawing, (100.0, 130.0), (160.0, 138.0));
+
+        assert_eq!(
+            drawn_along(&drawing),
+            [At::new(160.0, 100.0), At::new(360.0, 200.0)]
+        );
     }
 }

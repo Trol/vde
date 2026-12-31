@@ -1,4 +1,4 @@
-use vde_config::{Does, Ease};
+use vde_config::{Colours, Does, Ease};
 use vde_toolkit::{Element, Tone};
 
 use super::shortcuts;
@@ -14,6 +14,20 @@ pub fn fill(sheet: &mut Sheet) {
             words::ease_high_contrast(),
             words::ease_high_contrast_about(),
             |settings| &mut settings.ease.is_in_high_contrast,
+        ),
+        sheet.drops(
+            words::ease_colours(),
+            words::ease_colours_about(),
+            [
+                (words::ease_colours_as_they_are(), Colours::AsTheyAre),
+                (words::ease_colours_grey(), Colours::Grey),
+                (words::ease_colours_weak_red(), Colours::ForWeakRed),
+                (words::ease_colours_weak_green(), Colours::ForWeakGreen),
+                (words::ease_colours_weak_blue(), Colours::ForWeakBlue),
+            ]
+            .map(|(name, colours)| (name.to_owned(), colours))
+            .into(),
+            |settings| &mut settings.ease.colours,
         ),
         sheet.switch(
             words::animations(),

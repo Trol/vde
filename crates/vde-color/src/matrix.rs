@@ -1,4 +1,4 @@
-use std::ops::Mul;
+use std::ops::{Add, Mul, Sub};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matrix(pub [[f64; 3]; 3]);
@@ -33,6 +33,15 @@ impl Matrix {
     }
 }
 
+impl Matrix {
+    fn with(&self, other: &Self, both: impl Fn(f64, f64) -> f64) -> Self {
+        Self(
+            [0, 1, 2]
+                .map(|row| [0, 1, 2].map(|column| both(self.0[row][column], other.0[row][column]))),
+        )
+    }
+}
+
 impl Mul for Matrix {
     type Output = Self;
 
@@ -44,5 +53,21 @@ impl Mul for Matrix {
                 [0, 1, 2].map(|column| a * x[column] + b * y[column] + c * z[column])
             }),
         )
+    }
+}
+
+impl Add for Matrix {
+    type Output = Self;
+
+    fn add(self, right: Self) -> Self {
+        self.with(&right, |one, other| one + other)
+    }
+}
+
+impl Sub for Matrix {
+    type Output = Self;
+
+    fn sub(self, right: Self) -> Self {
+        self.with(&right, |one, other| one - other)
     }
 }

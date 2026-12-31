@@ -668,6 +668,10 @@ impl Settings {
                 ),
             ),
             (
+                ["ease", "colours"],
+                unless_usual(&self.ease.colours, &usual.ease.colours),
+            ),
+            (
                 ["ease", "keys-stick"],
                 unless_usual(&self.ease.do_keys_stick, &usual.ease.do_keys_stick),
             ),
@@ -1127,12 +1131,13 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Comes, Corner, Crosses, Day, Desks, Detail, Does, Ease, Editor, Error, Files, Filling,
-        Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, LastPart, Lid, Marking, Motion,
-        NightLight, Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part,
-        PictureFile, Pictures, Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper,
-        Settings, Sorted, Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars,
-        TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty, Windows, X11Scale,
+        Colours, Comes, Corner, Crosses, Day, Desks, Detail, Does, Ease, Editor, Error, Files,
+        Filling, Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, LastPart, Lid, Marking,
+        Motion, NightLight, Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel,
+        Part, PictureFile, Pictures, Pointer, Power, Powers, Preferences, Rest, Screen,
+        ScreenWallpaper, Settings, Sorted, Start, Strangers, Stroked, SuperAlone, Switcher, Text,
+        Time, TitleBars, TitleButtons, Touchpad, Typing, Varies, Wallpaper, When, WhenEmpty,
+        Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1405,6 +1410,7 @@ mod tests {
             },
             ease: Ease {
                 is_in_high_contrast: true,
+                colours: Colours::ForWeakGreen,
                 do_keys_stick: true,
                 are_keys_held_for: 250,
                 do_keys_rest_for: 300,

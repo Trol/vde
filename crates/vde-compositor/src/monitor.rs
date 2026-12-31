@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use vde_color::{Described, Display, Primaries};
+use vde_color::{Described, Display, Filter, Primaries};
 use vde_config::{Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
@@ -169,7 +169,7 @@ pub struct Monitor {
     display: Display,
     hdr: Option<HdrLight>,
     was_hdr_refused: bool,
-    warmth: Option<f64>,
+    filter: Filter,
     glass: Option<Glass>,
     was_table_refused: bool,
     takes_otherwise: bool,
@@ -270,7 +270,7 @@ impl Monitor {
             display,
             hdr,
             was_hdr_refused: false,
-            warmth: None,
+            filter: Filter::default(),
             glass: None,
             was_table_refused: false,
             takes_otherwise: false,
@@ -303,10 +303,10 @@ impl Monitor {
     }
 
     pub fn is_drawn_by(&mut self, renderer: &Renderer) -> Result<()> {
-        let warmth = self.warmth_to_draw();
+        let filter = self.filter_to_draw();
         let mut easel = Easel::on(&self.output, renderer, &self.display, self.turn)?;
 
-        easel.canvas.corrects_for(&self.display, warmth)?;
+        easel.canvas.corrects_for(&self.display, filter)?;
 
         let above = match &self.above {
             Some(_) => Above::on(&self.output, renderer, &self.display, self.turn)?,
@@ -321,7 +321,7 @@ impl Monitor {
         self.shapes.forget_what_is_drawn();
 
         if let Some(above) = &mut self.above {
-            above.corrects_for(&self.display, warmth)?;
+            above.corrects_for(&self.display, filter)?;
         }
 
         self.has_changed();
@@ -359,14 +359,14 @@ impl Monitor {
     }
 
     fn corrected_for(&mut self, display: &Display, renderer: &Renderer) -> Result<()> {
-        let warmth = self.warmth_to_draw();
+        let filter = self.filter_to_draw();
 
         if display.is_hdr() == self.display.is_hdr() {
-            self.easel.canvas.corrects_for(display, warmth)?;
+            self.easel.canvas.corrects_for(display, filter)?;
         } else {
             let mut easel = Easel::on(&self.output, renderer, display, self.turn)?;
 
-            easel.canvas.corrects_for(display, warmth)?;
+            easel.canvas.corrects_for(display, filter)?;
             self.darken()?;
             self.easel = easel;
         }
@@ -378,7 +378,7 @@ impl Monitor {
         }
 
         match &mut self.above {
-            Some(above) => above.corrects_for(display, warmth),
+            Some(above) => above.corrects_for(display, filter),
             None => Ok(()),
         }
     }
@@ -390,7 +390,7 @@ impl Monitor {
     pub fn takes_pictures_as_they_are(&self) -> bool {
         self.turn == Turn::Upright
             && (self.display == Display::SRGB || self.display.is_hdr())
-            && self.warmth_to_draw().is_none()
+            && self.filter_to_draw().is_none()
             && self.glass.is_none()
     }
 
@@ -406,19 +406,19 @@ impl Monitor {
         took_them_as_they_are != self.takes_pictures_as_they_are()
     }
 
-    pub fn warm(&mut self, warmth: Option<f64>) -> bool {
-        if self.warmth == warmth {
+    pub fn filter(&mut self, filter: Filter) -> bool {
+        if self.filter == filter {
             return false;
         }
 
         let took_them_as_they_are = self.takes_pictures_as_they_are();
-        let drawn = self.warmth_to_draw();
+        let drawn = self.filter_to_draw();
 
-        self.warmth = warmth;
+        self.filter = filter;
         self.lay_the_table();
 
-        if self.warmth_to_draw() != drawn {
-            self.draw_it_warm();
+        if self.filter_to_draw() != drawn {
+            self.draw_it_filtered();
         } else if self.output.has_new_table() {
             self.has_changed_over_the_pictures();
         }
@@ -436,14 +436,17 @@ impl Monitor {
             .filter(|_| !self.was_table_refused)
     }
 
-    fn warmth_to_draw(&self) -> Option<f64> {
-        self.warmth.filter(|_| self.table_length().is_none())
+    fn filter_to_draw(&self) -> Filter {
+        Filter {
+            warmth: self.filter.warmth.filter(|_| self.table_length().is_none()),
+            sight: self.filter.sight,
+        }
     }
 
     fn lay_the_table(&mut self) {
         let table = self
             .table_length()
-            .zip(self.warmth)
+            .zip(self.filter.warmth)
             .and_then(|(length, warmth)| self.display.warm_table(warmth, length));
 
         if let Err(error) = self.output.tints(table.as_deref()) {
@@ -456,16 +459,16 @@ impl Monitor {
         }
     }
 
-    fn draw_it_warm(&mut self) {
-        let warmth = self.warmth_to_draw();
+    fn draw_it_filtered(&mut self) {
+        let filter = self.filter_to_draw();
 
         let drawn = self
             .easel
             .canvas
-            .corrects_for(&self.display, warmth)
+            .corrects_for(&self.display, filter)
             .map_err(Error::from)
             .and_then(|()| match &mut self.above {
-                Some(above) => above.corrects_for(&self.display, warmth),
+                Some(above) => above.corrects_for(&self.display, filter),
                 None => Ok(()),
             });
 
@@ -766,7 +769,7 @@ impl Monitor {
                 self.was_table_refused = true;
                 self.takes_otherwise = true;
                 self.output.forgets_the_table();
-                self.draw_it_warm();
+                self.draw_it_filtered();
             }
 
             Blamed::Hdr => {
@@ -798,7 +801,7 @@ impl Monitor {
         if std::mem::take(&mut self.was_table_refused) {
             self.takes_otherwise = true;
             self.lay_the_table();
-            self.draw_it_warm();
+            self.draw_it_filtered();
         }
     }
 

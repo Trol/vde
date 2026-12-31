@@ -12,6 +12,7 @@ mod marks;
 mod outline;
 mod part;
 mod placing;
+mod straight;
 mod taker;
 mod things;
 mod tools;

@@ -12,10 +12,10 @@ use vde_core::{
     frame::{Sides, Spot, moved, sized, spot_of},
 };
 use vde_toolkit::{
-    Afloat, App, BarButton, Command, Desk, Drawn, Element, Leads, Leaf, Place, Post, Stroke, Tone,
-    Written,
+    Afloat, App, BarButton, Command, Desk, Drawn, Element, Heeded, Input, Leads, Leaf, Place, Post,
+    Stroke, Tone, Written,
     config::{Afterwards, Films, Pictures},
-    widgets::{self, Icon, Ink, Sketch},
+    widgets::{self, Icon, Ink, Measure, Sketch},
 };
 use vde_words::common;
 
@@ -28,6 +28,7 @@ use crate::{
     outline::{self, Scene},
     part::Share,
     placing,
+    straight::square,
     tools::{self, Keeps, Rack, Turn},
     words,
 };
@@ -352,6 +353,11 @@ impl Taker {
 
         match self.held {
             Some(Held::Draws { from, was }) => {
+                let at = if self.drawing.is_held_straight() {
+                    square(from, at, whole)
+                } else {
+                    at
+                };
                 let is_large = (at.x - from.x).abs() > LEAST || (at.y - from.y).abs() > LEAST;
 
                 self.frame = if is_large {
@@ -920,6 +926,28 @@ impl App for Taker {
         (name == bar::PALETTE && self.frame.is_some()).then(|| bar::palette(&self.drawing))
     }
 
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _whole: widgets::Rect,
+        _measure: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        let Input::Held(held) = input else {
+            return Heeded::Not;
+        };
+
+        if self.drawing.hold(held.has(Modifiers::SHIFT), || {
+            desk.post().send(Message::Paint)
+        }) && let Some(at) = self
+            .over
+            .filter(|_| matches!(self.held, Some(Held::Draws { .. })))
+        {
+            self.go(at, desk);
+        }
+        Heeded::Anew
+    }
+
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Stroke(Stroke::Over { across, down }) => {
@@ -1287,10 +1315,19 @@ mod tests {
     };
 
     use vde_core::{Chord, Key, Modifiers, Rect, Size};
-    use vde_toolkit::{App, Desk, Element, Stroke, config::Pictures};
+    use vde_toolkit::{
+        App, Desk, Element, Heeded, Input, Stroke,
+        config::Pictures,
+        widgets::{self, Measure},
+    };
 
     use super::{Answer, How, Message, Others, Take, Taker};
-    use crate::{board::tests::striped, drawing::Opened, marks::Tool, part::Share};
+    use crate::{
+        board::tests::striped,
+        drawing::Opened,
+        marks::{At, Tool},
+        part::Share,
+    };
 
     const SIZE: Size = Size {
         width: 400,
@@ -1554,5 +1591,30 @@ mod tests {
         for key in ['v', 'p', 'h', 'a', 'l', 'b', 'e', 't', 'n', 'x', 'u'] {
             assert_eq!(taken_by(&taker, key), 1, "{key}");
         }
+    }
+
+    #[test]
+    fn shift_makes_the_part_square_at_once_and_frees_it_again() {
+        let (mut taker, _said) = taker(&Pictures::default());
+        let mut desk = Desk::default();
+        let shift = |taker: &mut Taker, held, desk: &mut Desk<Message>| {
+            taker.hears(
+                Input::Held(held),
+                widgets::Rect::default(),
+                &Measure::like(1.0, 8.0, 17.0),
+                desk,
+            )
+        };
+
+        taker.begin(At::new(20.0, 20.0));
+        taker.over = Some(At::new(100.0, 60.0));
+        taker.go(At::new(100.0, 60.0), &desk);
+
+        assert_eq!(shift(&mut taker, Modifiers::SHIFT, &mut desk), Heeded::Anew);
+        assert_eq!(taker.frame, Some(Rect::new(20, 20, 80, 80)));
+
+        shift(&mut taker, Modifiers::NONE, &mut desk);
+
+        assert_eq!(taker.frame, Some(Rect::new(20, 20, 80, 40)));
     }
 }

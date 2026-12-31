@@ -9,11 +9,11 @@ use std::{
 use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
 use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
-    About, Afloat, App, Canvas, Command, Desk, Element, Frame, Hand, Leaf, Pen, Stroke, Tone,
-    Written,
+    About, Afloat, App, Canvas, Command, Desk, Element, Frame, Hand, Heeded, Input, Leaf, Pen,
+    Stroke, Tone, Written,
     config::{Afterwards, Pictures, Settings},
     theme::Appearance,
-    widgets::{self, Icon, Question},
+    widgets::{self, Icon, Measure, Question},
 };
 use vde_words::common;
 use vde_work::{Asked, name_of};
@@ -578,6 +578,23 @@ impl App for Editor {
         let post = desk.post();
 
         thread::spawn(move || post.send(Message::Opened(Arc::new(opened(&path)))));
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _whole: widgets::Rect,
+        _measure: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        let Input::Held(held) = input else {
+            return Heeded::Not;
+        };
+
+        self.drawing.hold(held.has(Modifiers::SHIFT), || {
+            desk.post().send(Message::Paint)
+        });
+        Heeded::Anew
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {

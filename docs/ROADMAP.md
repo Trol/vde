@@ -130,7 +130,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
 - [S] `vde-clipboard`: what is edited is written in the letters of the interface rather than in those of one width of the editor.
-- [S] The start menu: the arrows left and right through the icons of its rail, and a corner it is resized by.
+- [S] The start menu: the arrows left and right through the icons of its rail.
 - [S] Urgent notifications make way while the notification centre is open, and the programs in Settings → Notifications appear as they send one.
 - [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
 - [S] In the notification centre an answer typed where one is asked for, and a card dragged aside cleared.
@@ -147,9 +147,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Films larger than the graphics card codes in H.264, often 4096 × 2176, in HEVC or AV1. They are made smaller now.
 - [S] A window filmed for itself, wherever it goes, where the part of the screen it lay in is filmed now.
 - [S] Films of the screen tried on Intel and NVIDIA cards, at 4K, with real microphones, and opened by the programs people send them to.
-- [M] Marks on a picture picked up again after they were made: moved, resized, recoloured or thrown away one by one, and lines, boxes and ellipses held
-  straight or square with Shift.
-- [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] Which parts the session starts, from the settings.
 - [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
@@ -184,7 +181,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Settings → People: those who have never logged in here and are not in `/etc/passwd`, such as people of `systemd-homed` or of a company.
 - [M] Settings: printers.
 - [S] Which of Shift, Ctrl, Alt and Super stick is shown on the screen, for who turned that on. It is only felt now.
-- [S] Colours changed for those who tell red and green or blue and yellow apart badly, and a screen in grey.
 - [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
 - [S] Arabic looked at on a real screen in every program of VDE, with the pointer, a finger, popups and a change of language while they run: the turning is
   known from tests alone.

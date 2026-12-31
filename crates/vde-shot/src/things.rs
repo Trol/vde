@@ -3,7 +3,10 @@ use std::sync::Arc;
 use vde_core::{Rect, frame::Sides};
 use vde_toolkit::render::Fonts;
 
-use crate::marks::{At, Brush, Mark, Tool};
+use crate::{
+    marks::{At, Brush, Mark, Tool},
+    straight::{as_wide_for_its_height, straight},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
@@ -122,7 +125,13 @@ impl Thing {
         Self::of(brush, self.what.clone(), fonts)
     }
 
-    pub fn pulled(&self, grip: Grip, (x, y): (f32, f32), fonts: &mut Fonts) -> Option<Arc<Self>> {
+    pub fn pulled(
+        &self,
+        grip: Grip,
+        (x, y): (f32, f32),
+        is_held_straight: bool,
+        fonts: &mut Fonts,
+    ) -> Option<Arc<Self>> {
         let What::Along(points) = &self.what else {
             return None;
         };
@@ -130,15 +139,24 @@ impl Thing {
 
         match grip {
             Grip::End(end) => {
+                let other = *points.get(1_usize.checked_sub(end)?)?;
                 let at = points.get_mut(end)?;
 
                 *at = at.moved(x, y);
+
+                if is_held_straight {
+                    *at = straight(other, *at);
+                }
             }
 
             Grip::Sides(sides) => {
                 let (from, to) = self.corners()?;
 
-                points = sized_freely((from, to), sides, (x, y)).into();
+                points = if is_held_straight && is_a_corner(sides) {
+                    sized_in_its_shape((from, to), sides, (x, y)).into()
+                } else {
+                    sized_freely((from, to), sides, (x, y)).into()
+                };
             }
         }
 
@@ -251,6 +269,30 @@ impl Thing {
             }
         }
     }
+}
+
+const fn is_a_corner(sides: Sides) -> bool {
+    (sides.left || sides.right) && (sides.top || sides.bottom)
+}
+
+fn sized_in_its_shape((from, to): (At, At), sides: Sides, (across, down): (f32, f32)) -> [At; 2] {
+    let (left, right) = if sides.left {
+        (to.x, from.x)
+    } else {
+        (from.x, to.x)
+    };
+    let (top, bottom) = if sides.top {
+        (to.y, from.y)
+    } else {
+        (from.y, to.y)
+    };
+    let still = At::new(left, top);
+    let corner = At::new(right, bottom);
+
+    [
+        still,
+        as_wide_for_its_height(still, corner, corner.moved(across, down)),
+    ]
 }
 
 fn sized_freely((from, to): (At, At), sides: Sides, (across, down): (f32, f32)) -> [At; 2] {

@@ -2,6 +2,7 @@ use crate::{
     described::{Described, Nits, Signal},
     matrix::Matrix,
     primaries::{Chromaticity, Primaries, UNTINTED_KELVIN},
+    sight::Filter,
     transfer::Transfer,
 };
 
@@ -60,9 +61,12 @@ impl Display {
         Primaries::WORKING.conversion_to(&self.primaries)
     }
 
-    pub fn correction_warmed(&self, warmth: Option<f64>) -> Option<Matrix> {
-        let correction = self.correction()?;
-        let Some(kelvin) = warmth.filter(|kelvin| *kelvin < UNTINTED_KELVIN) else {
+    pub fn correction_filtered(&self, filter: Filter) -> Option<Matrix> {
+        let correction = match filter.sight.helped() {
+            Some(helped) => self.correction()? * helped,
+            None => self.correction()?,
+        };
+        let Some(kelvin) = filter.warmth.filter(|kelvin| *kelvin < UNTINTED_KELVIN) else {
             return Some(correction);
         };
 
@@ -79,7 +83,7 @@ impl Display {
         const FULL: f64 = u16::MAX as f64;
 
         let gains = self
-            .correction_warmed(Some(kelvin))?
+            .correction_filtered(Filter::warmed(kelvin))?
             .applied_to([1.0; 3])
             .map(|gain| gain.clamp(0.0, 1.0));
         let last = length.saturating_sub(1).max(1) as f64;
@@ -141,7 +145,7 @@ fn is_the_gamma_of_srgb(gamma: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::Display;
-    use crate::{Chromaticity, Primaries, Transfer};
+    use crate::{Chromaticity, Filter, Primaries, Transfer};
 
     const WHITE_NITS: f64 = 203.0;
     const LENGTH: usize = 1024;
@@ -160,7 +164,10 @@ mod tests {
 
     fn white_on(display: &Display, warmth: Option<f64>) -> [f64; 3] {
         display
-            .correction_warmed(warmth)
+            .correction_filtered(Filter {
+                warmth,
+                ..Filter::default()
+            })
             .unwrap()
             .applied_to([1.0; 3])
     }
@@ -190,10 +197,13 @@ mod tests {
     fn the_coolest_warmth_changes_nothing() {
         for display in displays() {
             assert_eq!(
-                display.correction_warmed(Some(6500.0)),
+                display.correction_filtered(Filter::warmed(6500.0)),
                 display.correction()
             );
-            assert_eq!(display.correction_warmed(None), display.correction());
+            assert_eq!(
+                display.correction_filtered(Filter::default()),
+                display.correction()
+            );
         }
     }
 

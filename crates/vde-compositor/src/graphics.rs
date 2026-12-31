@@ -8,6 +8,7 @@ use std::{
 };
 
 use rustix::fs::makedev;
+use vde_color::Filter;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Scale, Size};
 use vde_edid::Edid;
 use vde_render::{Content, Framed, Image, Picture, Renderer, Scene};
@@ -252,9 +253,9 @@ impl Graphics {
         }
     }
 
-    pub fn warm(&mut self, warmth: Option<f64>, shell: &mut Shell) {
+    pub fn filter(&mut self, filter: Filter, shell: &mut Shell) {
         for monitor in &mut self.monitors {
-            if monitor.warm(warmth) {
+            if monitor.filter(filter) {
                 tell_of(monitor, shell);
             }
         }

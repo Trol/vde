@@ -32,7 +32,7 @@ pub use crate::{
         AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, THE_TASK_MANAGER, Taken,
     },
     console::Console,
-    ease::Ease,
+    ease::{Colours, Ease},
     error::{Error, Result},
     films::Films,
     first_start::FirstStart,

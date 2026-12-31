@@ -164,6 +164,10 @@ impl Board {
         }
     }
 
+    pub const fn size(&self) -> Size {
+        self.grid.size
+    }
+
     pub const fn crop(&self) -> Rect {
         self.state.crop
     }

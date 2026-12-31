@@ -1,6 +1,8 @@
 use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
-use vde_color::{Alpha, Described, Display, Matrix, Primaries, RollOff, Signal, Stored, Transfer};
+use vde_color::{
+    Alpha, Described, Display, Filter, Matrix, Primaries, RollOff, Signal, Stored, Transfer,
+};
 use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
     Colours, Correction, Curve, Cut, Glass, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke,
@@ -42,7 +44,7 @@ impl Canvas {
 
         Ok(Self {
             painter: Painter::new(pipelines, onto, modifiers)?,
-            correction: correction_for(display, None)?,
+            correction: correction_for(display, Filter::default())?,
             room: display.room(),
             into_light,
             borrowed: Vec::new(),
@@ -52,10 +54,10 @@ impl Canvas {
         })
     }
 
-    pub fn corrects_for(&mut self, display: &Display, warmth: Option<f64>) -> Result<()> {
+    pub fn corrects_for(&mut self, display: &Display, filter: Filter) -> Result<()> {
         self.correction = Correction {
             glass: self.correction.glass,
-            ..correction_for(display, warmth)?
+            ..correction_for(display, filter)?
         };
         self.room = display.room();
         Ok(())
@@ -268,9 +270,9 @@ impl Canvas {
     }
 }
 
-fn correction_for(display: &Display, warmth: Option<f64>) -> Result<Correction> {
+fn correction_for(display: &Display, filter: Filter) -> Result<Correction> {
     let correction = display
-        .correction_warmed(warmth)
+        .correction_filtered(filter)
         .ok_or(Error::NoCorrection)?;
 
     Ok(Correction {
@@ -397,8 +399,8 @@ mod tests {
     use std::{any::Any, rc::Rc, sync::Arc};
 
     use vde_color::{
-        Alpha, Chromaticity, Described, Display, Nits, Primaries, Range, RollOff, Signal, Stored,
-        Transfer,
+        Alpha, Chromaticity, Described, Display, Filter, Nits, Primaries, Range, RollOff, Signal,
+        Stored, Transfer,
     };
     use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
     use vde_vk::{Depth, Half, Onto};
@@ -420,17 +422,17 @@ mod tests {
     ];
 
     fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
-        shown_warmed(display, colour, None)
+        shown_filtered(display, colour, Filter::default())
     }
 
-    fn shown_warmed(display: &Display, colour: Rgba, warmth: Option<f64>) -> [u8; 3] {
+    fn shown_filtered(display: &Display, colour: Rgba, filter: Filter) -> [u8; 3] {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
 
         let mut canvas = renderer.canvas(SIZE, &modifiers, display).unwrap();
         let mut scene = Scene::default();
 
-        canvas.corrects_for(display, warmth).unwrap();
+        canvas.corrects_for(display, filter).unwrap();
         scene.quad(Quad {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             colour,
@@ -463,13 +465,17 @@ mod tests {
 
         for display in [Display::SRGB, hdr] {
             let gains = display
-                .correction_warmed(Some(KELVIN))
+                .correction_filtered(Filter::warmed(KELVIN))
                 .unwrap()
                 .applied_to([1.0; 3]);
             let wanted = gains.map(|gain| (display.transfer.encoded(gain) * 255.0).round() as i32);
 
-            let white = shown_warmed(&display, Rgba::opaque(255, 255, 255), Some(KELVIN));
-            let black = shown_warmed(&display, Rgba::opaque(0, 0, 0), Some(KELVIN));
+            let white = shown_filtered(
+                &display,
+                Rgba::opaque(255, 255, 255),
+                Filter::warmed(KELVIN),
+            );
+            let black = shown_filtered(&display, Rgba::opaque(0, 0, 0), Filter::warmed(KELVIN));
 
             for (found, wanted) in white.into_iter().zip(wanted) {
                 assert!((i32::from(found) - wanted).abs() <= 1, "{white:?}");
@@ -489,7 +495,7 @@ mod tests {
         for grey in [0, 1, 32, 128, 200, 255] {
             let colour = Rgba::opaque(grey, grey, grey);
 
-            let drawn = shown_warmed(&Display::SRGB, colour, Some(KELVIN));
+            let drawn = shown_filtered(&Display::SRGB, colour, Filter::warmed(KELVIN));
 
             for (channel, found) in drawn.into_iter().enumerate() {
                 let looked_up = i32::from(table[usize::from(grey)][channel] >> 8);
@@ -512,7 +518,9 @@ mod tests {
         let mut taken = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let mut scene = Scene::default();
 
-        screen.corrects_for(&Display::SRGB, Some(3400.0)).unwrap();
+        screen
+            .corrects_for(&Display::SRGB, Filter::warmed(3400.0))
+            .unwrap();
         scene.quad(Quad {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             colour: Rgba::opaque(255, 255, 255),

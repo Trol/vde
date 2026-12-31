@@ -1117,6 +1117,9 @@ keys from the keyboard.
   taken of the screen are drawn apart and keep true colours. Sunset is that of the city of the time zone, as the machine's
   zone table places it, and nothing is asked of the network. `wlr-gamma-control-v1` is not offered, so nothing else
   writes the table.
+- **Colours for weak eyes are part of the same step.** `Sight` in `vde-color` is one matrix in light: grey by the light of each colour, or, for eyes
+  weak in red, green or blue, what they lose of a colour moved to where they see it (Machado's matrices, then Fidaner's shift). Greys stay. It costs
+  nothing for each picture, a program's own picture is not shown past it, and pictures taken of the screen keep their true colours.
 - **The magnifier is a glass before the last step.** The whole screen is drawn as ever and only the last pass (`Glass`, a part of `Correction`)
   reads it from nearer, so that nothing is laid out or drawn anew and moving costs one pass. `Lens` follows the pointer at
   once and glides to where the person writes. While it enlarges, no picture is shown past the shader and the pointer is drawn

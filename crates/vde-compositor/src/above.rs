@@ -1,6 +1,6 @@
 use std::os::fd::{AsFd, OwnedFd};
 
-use vde_color::{Described, Display, Stored};
+use vde_color::{Described, Display, Filter, Stored};
 use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn};
 use vde_render::{Canvas, Framed, Half, Image, Onto, Picture as Drawn, Renderer, Scene};
 
@@ -106,8 +106,8 @@ impl Above {
         }))
     }
 
-    pub fn corrects_for(&mut self, display: &Display, warmth: Option<f64>) -> Result<()> {
-        self.canvas.corrects_for(display, warmth)?;
+    pub fn corrects_for(&mut self, display: &Display, filter: Filter) -> Result<()> {
+        self.canvas.corrects_for(display, filter)?;
         self.drawn = None;
         Ok(())
     }
